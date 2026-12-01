@@ -5,6 +5,19 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-11-30
+
+### CI: new RustSec advisories
+
+- **What**: `Cargo.lock` takes Arrow and Parquet 59.3.3, `url` 2.5.9, `cookie` 0.18.3, `zstd`
+  0.13.6 and `zstd-safe` 7.4.2;
+  `deny.toml` drops the three zstd ignores (fixed in the 0.13 line now) and ignores
+  RUSTSEC-2026-0543 (chrono unmaintained, no safe upgrade, required by Arrow and DataFusion);
+  `THIRD_PARTY_NOTICES.md` regenerated (zstd-sys 2.2.0 adds BSD-2-Clause, already allowed).
+- **Why**: `cargo deny check advisories` failed on every PR from 2026-11-30 (RUSTSEC-2026-0543,
+  -0592, -0594, -0595).
+- **Numbers**: 21 crates updated; advisory ignores 3 → 1.
+
 ## 2026-11-13
 
 ### M10.11 linter rule LINT019: circular and self-referencing sortByColumn dependencies
