@@ -127,6 +127,15 @@ fn blob_maps_may_not_point_outside() {
     let p = PathPolicy::restricted([&root], Vec::<&Path>::new()).unwrap();
     assert!(denied(p.check_blob_map(&root.join("map.json"))));
     assert!(p.check_blob_map(&root.join("ok.json")).is_ok());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let outside = dir.path().join("outside-map.json");
+        fs::write(&outside, r#"{"containers": {}}"#).unwrap();
+        symlink(&outside, root.join("escape-map.json")).unwrap();
+        assert!(denied(p.check_blob_map(&root.join("escape-map.json"))));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

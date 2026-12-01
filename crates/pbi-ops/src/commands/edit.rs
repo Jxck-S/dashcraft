@@ -4587,7 +4587,7 @@ impl Command for DocumentSaveAs {
         let out_dir = super::export::check_out_dir(ws, &params.out_dir, params.overwrite)?;
         let entry = doc(ws, &params.doc_id)?;
         let session = entry.session();
-        let report = session.save_as(&out_dir, params.overwrite).await?;
+        let report = session.save_as(out_dir.path(), params.overwrite).await?;
         let mut warnings = Vec::new();
         if report.data_not_carried {
             warnings.push(
@@ -4600,11 +4600,10 @@ impl Command for DocumentSaveAs {
             );
         }
         // The reread project's folder (absolute), as doc.save reports it.
-        let project_dir = session
-            .opened()
-            .container
-            .root_dir()
-            .map_or_else(|| out_dir.clone(), std::path::Path::to_path_buf);
+        let project_dir = session.opened().container.root_dir().map_or_else(
+            || out_dir.path().to_path_buf(),
+            std::path::Path::to_path_buf,
+        );
         entry.relocate(
             project_dir.join(&report.pbip_file),
             params

@@ -18,6 +18,7 @@ pbi-session = { workspace = true }
 pbi-render = { workspace = true }
 arrow = { workspace = true }
 base64 = { workspace = true }
+cap-std = { workspace = true }
 chrono = { workspace = true }
 indexmap = { workspace = true }
 schemars = { workspace = true }

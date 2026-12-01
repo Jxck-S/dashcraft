@@ -72,6 +72,13 @@ pub enum ImageError {
 /// [`ImageError`] when the bytes are too large, not a supported format or
 /// do not decode.
 pub fn decode_image(bytes: &[u8]) -> Result<ImageResource, ImageError> {
+    crate::catch_panic(
+        || decode_image_inner(bytes),
+        |msg| ImageError::Invalid(format!("decoder panicked: {msg}")),
+    )
+}
+
+fn decode_image_inner(bytes: &[u8]) -> Result<ImageResource, ImageError> {
     if bytes.len() > MAX_IMAGE_BYTES {
         return Err(ImageError::TooLarge);
     }

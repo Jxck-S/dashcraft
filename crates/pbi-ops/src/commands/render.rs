@@ -20,7 +20,7 @@ use crate::command::{Category, Command, CommandMeta};
 use crate::ctx::Ctx;
 use crate::dto::RefreshCounts;
 use crate::error::OpError;
-use crate::files::{check_output_file, write_bytes};
+use crate::files::check_output;
 use crate::resolve;
 use crate::workspace::{DocEntry, Workspace};
 
@@ -388,7 +388,7 @@ async fn render(
     let output = req
         .output_path
         .as_deref()
-        .map(|p| check_output_file(ws.policy(), p, req.overwrite))
+        .map(|p| check_output(ws.policy(), p, req.overwrite))
         .transpose()?;
     let data = session
         .has_model()
@@ -470,11 +470,11 @@ async fn render(
         duration_ms: 0,
     };
     match output {
-        Some(path) => {
+        Some(target) => {
             let overwrite = req.overwrite;
-            let target = path.clone();
-            tokio::task::spawn_blocking(move || write_bytes(&target, overwrite, &bytes)).await??;
-            out.output_path = Some(path.to_string_lossy().into_owned());
+            let shown = target.path().to_string_lossy().into_owned();
+            tokio::task::spawn_blocking(move || target.write_bytes(overwrite, &bytes)).await??;
+            out.output_path = Some(shown);
         }
         None if bytes.len() > MAX_INLINE_BYTES => {
             return Err(OpError::invalid_params(format!(
