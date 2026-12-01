@@ -158,7 +158,7 @@ function writeReport(startedAt, final = true) {
   const failed = results.filter((r) => !r.ok && r.required)
   const report = { reader: reader.name, platform, startedAt, finishedAt: final ? new Date().toISOString() : null, passed: results.filter((r) => r.ok).length, failed: failed.length, notes: results.filter((r) => !r.ok && !r.required).length, results }
   writeFileSync(join(out, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
-  const cell = (s) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 300)
+  const cell = (s) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 300)
   const md = [
     `## A6 screen reader: ${reader.name} on ${platform}`,
     '',

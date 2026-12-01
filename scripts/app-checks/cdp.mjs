@@ -10,6 +10,11 @@ export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 export const CTRL = 2
 export const ALT = 1
+/**
+ * `value` as a JavaScript literal to splice into an evaluated expression: JSON, with `<`, `>`,
+ * `/`, U+2028 and U+2029 escaped as `\uXXXX` (the same value once evaluated).
+ */
+export const js = (value) => JSON.stringify(value).replace(/[<>\/\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
 
 /**
  * Copies Acme, starts the app on it with DevTools on `port` and connects to the page. `keep`

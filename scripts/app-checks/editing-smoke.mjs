@@ -7,7 +7,7 @@
 //   node scripts/app-checks/editing-smoke.mjs [path/to/dashcraft-app.exe]
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CTRL, launch, openFileMenu, openProperties, reporter, selectTotalSales, sleep, title } from './cdp.mjs'
+import { CTRL, js, launch, openFileMenu, openProperties, reporter, selectTotalSales, sleep, title } from './cdp.mjs'
 
 const { check, finish } = reporter()
 const qat = (label) => `(() => { const b = document.querySelector('.qat button[aria-label="${label}"]'); return b ? { disabled: b.disabled, title: b.title } : null })()`
@@ -66,7 +66,7 @@ try {
 
   const closeDoc = `[...document.querySelectorAll('.backstage button')].find((b) => b.textContent.trim() === 'Close').click(), true`
   const unsaved = `document.querySelector('[role="dialog"][aria-label="Unsaved changes"]')`
-  const choose = (label) => `[...${unsaved}.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click(), true`
+  const choose = (label) => `[...${unsaved}.querySelectorAll('button')].find((b) => b.textContent.trim() === ${js(label)}).click(), true`
   check('File opens', await openFileMenu(session))
   check('File → Save is enabled', await evaluate(`[...document.querySelectorAll('.backstage button')].some((b) => b.textContent.trim() === 'Save' && !b.disabled)`))
   await evaluate(closeDoc)
