@@ -744,6 +744,10 @@ impl Out {
     fn raw_object(&mut self, level: usize, key: &str, o: &RawObject, depth: usize) {
         self.description(level, o.description.as_deref());
         let head = match &o.name {
+            // `ref <name>` would read back as a `ref` line; a quoted name cannot.
+            Some(n) if key == "ref" => {
+                format!("{key} '{}'", n.replace('\n', " ").replace('\'', "''"))
+            }
             Some(n) => format!("{key} {}", quote_name(n)),
             None => key.to_owned(),
         };

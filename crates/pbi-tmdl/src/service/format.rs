@@ -96,6 +96,7 @@ pub fn format(text: &str, options: &FormatOptions) -> Result<String, FormatError
         nl,
         indent,
         style: file.indent,
+        indented: false,
     };
     if file.bom {
         out.out.push('\u{feff}');
@@ -135,6 +136,8 @@ struct Emitter {
     indent: String,
     /// The input's indentation unit (to measure its levels).
     style: IndentStyle,
+    /// Whether an indented line has been written.
+    indented: bool,
 }
 
 impl Emitter {
@@ -144,8 +147,20 @@ impl Emitter {
                 self.out.push_str(&self.indent);
             }
             self.out.push_str(text);
+            self.indented |= level > 0;
         }
         self.out.push_str(self.nl);
+    }
+
+    /// The depth of an expression block one level below its line, at `level + 1`. A reader
+    /// takes the first indented line of a space-indented file, when it starts a block, to be
+    /// two levels deep (`detect_indent_style`), so such a block moves to `level + 2` there.
+    fn shallow_depth(&self, level: usize) -> usize {
+        if !self.indented && self.indent.starts_with(' ') {
+            level + 2
+        } else {
+            level + 1
+        }
     }
 
     fn blank(&mut self) {
@@ -226,7 +241,7 @@ impl Emitter {
             };
             let closing_ws = closing.indentation();
             let depth = if measure_indent(closing_ws, self.style).level == level + 1 {
-                level + 1
+                self.shallow_depth(level)
             } else {
                 level + 2
             };
@@ -249,7 +264,11 @@ impl Emitter {
             .iter()
             .find(|l| !l.is_blank())
             .is_some_and(|l| measure_indent(&l.text, self.style).level < level + 2);
-        let depth = if shallow { level + 1 } else { level + 2 };
+        let depth = if shallow {
+            self.shallow_depth(level)
+        } else {
+            level + 2
+        };
         let last = block.lines.iter().rposition(|l| !l.is_blank());
         for (i, l) in block.lines.iter().enumerate() {
             if l.is_blank() {
@@ -475,6 +494,30 @@ mod tests {
         assert_eq!(tabs(text), want);
         let f = parse_file("", &tabs(text)).unwrap();
         assert_eq!(f.nodes[0].children[0].description(), None);
+    }
+
+    #[test]
+    fn a_leading_shallow_block_with_spaces_formats_to_itself() {
+        // Fuzz findings: a top-level block one level deep, written with spaces, read back as
+        // two levels of half the width and moved on the second run.
+        let spaces = FormatOptions {
+            indent: IndentStyle::Spaces(2),
+            line_ending: None,
+        };
+        for t in [
+            "database=\n\tcomp#atibilityLevel: database\n\tcompatibilityLeve =  en-US\n\tdowe\x01",
+            "igned=\n\tisActive: false\n\tfromColumn: Orders.'Ship Date'\n\ttoColumn: Date.Da = te\n\nreladataTypetionship 561c8eRINCIPALNAME()\n",
+            "mltl Mo$el\nureatOOOOOOO=\n\tc",
+            "x = ```\n\tc\n\t```\n",
+        ] {
+            let out = format(t, &spaces).unwrap();
+            assert_eq!(format(&out, &spaces).unwrap(), out, "{t:?}");
+        }
+        assert_eq!(
+            format("x =\n\tc\ny =\n\td\n", &spaces).unwrap(),
+            "x =\n    c\ny =\n  d\n"
+        );
+        assert_eq!(tabs("x =\n\tc\n"), "x =\n\tc\n");
     }
 
     #[test]
