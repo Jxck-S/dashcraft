@@ -8,6 +8,7 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 - Linter rule `LINT019` (`CIRCULAR_SORT_BY`): flags self-referencing (`col.sortByColumn == col.name`) and circular `sortByColumn` chains (`A → B → A`) on model columns with Power BI Desktop-aligned error diagnostics (M10.11).
 
 ### Fixed
+- Compare announces the result after the dialog opens and explains which version each line marker belongs to (M8.3).
 - Renaming a column of a calculated table no longer rewrites the table's own expression, where `[Date]` names a column of the expression's result; the next recompute of the table failed and left it empty (found by the nightly property test).
 - TMDL formatter: a file whose first indented block is one level deep formats to itself with spaces too; the preserving writer quotes the name of an untyped `ref` object so it does not read back as a `ref` line (nightly fuzz findings).
 
