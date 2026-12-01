@@ -75,9 +75,11 @@ impl Changes {
                         out.created.insert(table.id);
                     }
                     Some(b) => {
-                        let old_expr = b
-                            .calculated_expression()
-                            .map(|e| normalized(e, &table.name));
+                        let old_expr = b.calculated_expression().map(|e| {
+                            let mut text = e.to_owned();
+                            renames.rewrite_calculated_table_dax(&mut text, &table.name, new);
+                            text
+                        });
                         if old_expr.as_deref() != table.calculated_expression() {
                             out.calc.insert(table.id);
                         }

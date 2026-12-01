@@ -526,7 +526,12 @@ impl Plan {
                 changed |= self.text(expression, owner, &location, "expression", out);
             }
         }
-        for p in &mut t.partitions {
+        // A calculated table's expression defines its columns: its `[Date]`
+        // names a column of its own result (CALENDAR's, say), and its model
+        // columns cannot be used in it (a circular dependency). Renaming one
+        // of them leaves it alone.
+        let own_column = self.kind == RenameKind::Column && self.table_id == owner;
+        for p in t.partitions.iter_mut().filter(|_| !own_column) {
             if let PartitionSource::Calculated { expression } = &mut p.source {
                 let location = format!("calculated table '{name}'");
                 changed |= self.text(expression, owner, &location, "expression", out);
@@ -953,6 +958,22 @@ impl ModelRenames {
     /// Rewrites the references in `dax`, evaluated on `table`, to every
     /// rename; `true` if it changed.
     pub fn rewrite_dax(&self, dax: &mut String, table: &str, model: &Model) -> bool {
+        self.rewrite(dax, table, model, true)
+    }
+
+    /// [`rewrite_dax`](Self::rewrite_dax) for the expression of calculated
+    /// table `table`, which renames of its own columns leave alone (its
+    /// `[Date]` names a column of its own result).
+    pub fn rewrite_calculated_table_dax(
+        &self,
+        dax: &mut String,
+        table: &str,
+        model: &Model,
+    ) -> bool {
+        self.rewrite(dax, table, model, false)
+    }
+
+    fn rewrite(&self, dax: &mut String, table: &str, model: &Model, own_columns: bool) -> bool {
         let mut changed = false;
         let mut apply = |change: NameChange<'_>| {
             if let Ok(Some(text)) = rename_references(dax, &change) {
@@ -964,6 +985,9 @@ impl ModelRenames {
             apply(NameChange::Table { old, new });
         }
         for (owner, old, new) in &self.columns {
+            if !own_columns && names_eq(owner, table) {
+                continue;
+            }
             let ambiguous = model
                 .tables
                 .iter()

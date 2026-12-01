@@ -488,12 +488,20 @@ fn mutated_fixtures_never_panic_and_round_trip() {
 /// same invariants as the target.
 #[test]
 fn fuzz_findings_round_trip() {
-    let cases: &[(&str, &str)] = &[(
-        // A second `calculationGroup` spelled in another case stays an
-        // untyped property and must be written after the typed group.
-        "regression-calc-group-keyword-case.tmdl",
-        "table T\n\tcalculationGroup\n\t\tprecedence: 1\n\n\tcalculationgroup\n\t\tprecedence: 2\n",
-    )];
+    let cases: &[(&str, &str)] = &[
+        (
+            // A second `calculationGroup` spelled in another case stays an
+            // untyped property and must be written after the typed group.
+            "regression-calc-group-keyword-case.tmdl",
+            "table T\n\tcalculationGroup\n\t\tprecedence: 1\n\n\tcalculationgroup\n\t\tprecedence: 2\n",
+        ),
+        (
+            // An untyped `ref` object whose name follows a bare CR: written as
+            // `ref le` it would read back as a `ref` line, so its name is quoted.
+            "regression-ref-keyword-object.tmdl",
+            "e\t\n    Soruec =\nref\rle\n",
+        ),
+    ];
     for (name, text) in cases {
         let files = vec![("f0.tmdl".to_owned(), (*text).to_owned())];
         let file = parse_file("f0.tmdl", text).unwrap();
