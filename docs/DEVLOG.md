@@ -7,6 +7,24 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-11-30
 
+### Nightly fuzz and property-test findings
+
+- **What**: `pbi-session` (`edit.rs`, `recalc.rs`): a column rename leaves its own calculated
+  table's expression alone, and recalculation normalizes that expression the same way.
+  `pbi-tmdl`: the formatter puts a leading one-level block two levels deep when indenting with
+  spaces, so the indent width it detects on re-reading is the same (`service/format.rs`); the
+  preserving writer quotes untyped `ref` object names (`writer.rs`). Tests:
+  `renaming_a_calculated_table_column_keeps_its_expression` (`pbi-ops` e2e), a formatter unit
+  test and a `fuzz_findings_round_trip` case; four crash inputs added as
+  `fuzz/seeds/{tmdl,tmdl_service}/regression-*`.
+- **Why**: nightly fuzz failed intermittently on `tmdl_service.rs:119` (format not idempotent)
+  and `tmdl.rs:63` (preserving writer changed the model); the registry property test (seed 40)
+  left time-intelligence measures BLANK after undoing everything. Renaming `Date[Date]` rewrote
+  `YEAR([Date])` in Date's `ADDCOLUMNS(CALENDAR(…))` to the new name, which CALENDAR does not
+  return; the next recompute (here, undoing an expression change) failed and emptied the table.
+- **Numbers**: the property test on seeds 40–43 at 10,000 steps passes (seed 40 failed at step
+  68); all four crash inputs pass the fuzz invariants.
+
 ### CI: new RustSec advisories
 
 - **What**: `Cargo.lock` takes Arrow and Parquet 59.3.3, `url` 2.5.9, `cookie` 0.18.3, `zstd`
@@ -31,6 +49,19 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   raw TMDL/TMSL loads or external project edits to pass unflagged.
 - **Numbers**: 1 new lint rule (19 → 20); 4 new unit tests covering duplicate active paths, reversed
   endpoints, inactive relationships, and independent table pairs; 0 new dependencies.
+
+## 2026-11-20
+
+### M8 Compare announcements and accessibility checks
+
+- **What**: Compare shows the meaning of the line markers and announces the result through a
+  persistent live region. The screen-reader journey keeps speech from the step that opens the
+  dialog. Windows also checks the UI Automation tree for the bar, Compare and Document recovery.
+- **Why**: M8's A6 comparison result went unrecorded in the latest scheduled run. The old step
+  cleared the speech log after Compare had opened.
+- **Numbers**: One announcement promoted to a required check and three Windows UI Automation
+  checks added. The 59 frontend tests and 32 Rust app tests pass. The updated hosted A6 evidence
+  remains open.
 
 ## 2026-11-13
 
