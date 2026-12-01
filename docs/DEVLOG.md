@@ -5,6 +5,23 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-01
+
+### CodeQL code-scanning alerts
+
+- **What**: `scripts/app-checks/cdp.mjs` gains `js(value)`: `JSON.stringify` with `<`, `>`, `/`,
+  U+2028 and U+2029 escaped as `\uXXXX`; `bookmarks`, `editing-smoke`, `external-changes`,
+  `formula-keys` and `recovery` use it where a value is spliced into an evaluated function
+  expression. `screen-reader.mjs` escapes backslashes before pipes in report cells.
+  `app/tests/daxEditor.test.ts` removes the caret marker by index instead of a first-match
+  `replace`; `pbi-core/tests/formats.rs` `assert_no_leak` no longer prints the hidden value and
+  reports the caller's line (`#[track_caller]`).
+- **Why**: alerts 1 to 11 (`js/bad-code-sanitization`, `js/incomplete-sanitization`,
+  `rust/cleartext-logging`).
+- **Numbers**: 11 open alerts → 0 expected after the next scan; app `npm run check` 59 tests pass,
+  `pbi-core --test formats` 17 tests pass; evaluated values are identical (checked by evaluating
+  `js` output).
+
 ## 2026-11-30
 
 ### Nightly fuzz and property-test findings

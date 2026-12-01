@@ -8,7 +8,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { aceJs, installChecker } from './a11y.mjs'
-import { launch, reporter, selectTotalSales, sleep, title } from './cdp.mjs'
+import { js, launch, reporter, selectTotalSales, sleep, title } from './cdp.mjs'
 
 const { check, finish } = reporter()
 const PORT = 9337
@@ -22,7 +22,7 @@ const journals = (data) => {
   }
 }
 const click = (selector, text) =>
-  `(() => { const b = [...document.querySelectorAll(${JSON.stringify(selector)})].find((b) => b.textContent.trim() === ${JSON.stringify(text)}); if (!b || b.disabled) return false; b.click(); return true })()`
+  `(() => { const b = [...document.querySelectorAll(${js(selector)})].find((b) => b.textContent.trim() === ${js(text)}); if (!b || b.disabled) return false; b.click(); return true })()`
 /** Ends the app as a crash would (no close request, no save question). */
 const crash = async (session) => {
   session.close()
