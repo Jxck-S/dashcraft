@@ -6,6 +6,49 @@ parallel-agent protocol, build/test commands, fixtures and expected values, how 
 definition of done, dev log, naming and trademark policy. This file only adds Copilot-specific
 notes; if the two disagree, `AGENTS.md` wins (and fix the disagreement).
 
+## Quick commands
+
+Run these from the repository root. `dashcraft-app` is a workspace member but is not a default
+member, so app checks are explicit.
+
+```sh
+cargo fmt --all --check
+cargo xtask layers
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked --no-fail-fast
+
+# Iterate on one crate or test
+cargo clippy -p <crate> --all-targets --no-deps -- -D warnings
+cargo test -p <crate> <test_name_filter>
+cargo test -p <crate> --test <integration_test> <test_name_filter>
+
+# App frontend
+cd app && npm run check && npm run build
+```
+
+For workspace-specific gates, fixtures, snapshots, performance checks and generated files, follow
+[AGENTS.md §7](../AGENTS.md#7-build-test-validate).
+
+## Architecture and extension points
+
+The data path is format detection and safe containers in `pbi-core` → format readers and the
+`pbi-model` document → `pbi-session` (M refresh, VertiPaq loading and DAX evaluation) →
+`pbi-render` (visual query, DataView, scene graph, SVG/PNG). `pbi-engine` owns Arrow-backed storage
+and relationships; `pbi-dax` owns formula semantics. The app and CLI are adapters, not alternate
+places for domain behavior.
+
+User-facing capabilities belong in the typed `pbi-ops` command registry first; CLI, app, RPC and
+MCP surfaces should execute through it. Dependencies point down the crate layers; put cross-crate
+orchestration in `pbi-session` or `pbi-ops`, and update the layer checker and architecture graph
+when intentionally adding an edge. Consult `docs/ARCHITECTURE.md` and the relevant ADR before
+changing these boundaries.
+
+Preserve format fidelity: unknown fields and source details must round-trip, model edits use
+`Document` commands, and unsupported M/DAX returns a typed result rather than failing silently or
+crashing. Engine entry points are async and cancellable. New parsers need bounded input handling
+and a fuzz target; new DAX functions, visuals, formats and registry commands each have their
+documented coverage/catalog update requirements in `AGENTS.md` §8 and `docs/ARCHITECTURE.md`.
+
 ## Where to find what
 
 | Topic | Section |
