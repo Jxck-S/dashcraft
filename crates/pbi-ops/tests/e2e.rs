@@ -3918,6 +3918,57 @@ async fn calculated_table_update_through_the_registry() {
     assert_eq!(table("Products Never Sold").await, before);
 }
 
+/// Renaming a column of a calculated table leaves the table's expression
+/// alone: its `[Date]` names CALENDAR's column, not the renamed one, so the
+/// table still computes (a nightly property test found the rewrite).
+#[tokio::test(flavor = "multi_thread")]
+async fn renaming_a_calculated_table_column_keeps_its_expression() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query"}))
+        .await;
+    let expression = || {
+        r.ws.get(&doc)
+            .unwrap()
+            .session()
+            .model()
+            .table("Date")
+            .and_then(|t| t.calculated_expression().map(str::to_owned))
+    };
+    let original = expression();
+    assert!(
+        original
+            .as_deref()
+            .is_some_and(|e| e.contains("YEAR([Date])")),
+        "{original:?}"
+    );
+    let rows = scalar(&r, &doc, "COUNTROWS('Date')").await;
+    let ytd = scalar(&r, &doc, "[Sales YTD]").await;
+    assert!(ytd.as_f64().is_some(), "{ytd}");
+
+    let out = r
+        .run(
+            "model.object.rename",
+            json!({"docId": doc, "table": "Date", "column": "Date", "newName": "Day"}),
+        )
+        .await;
+    assert_eq!(out["changed"], true, "{out}");
+    assert!(out.get("recalculated").is_none(), "{out}");
+    assert_eq!(expression(), original);
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    assert_eq!(scalar(&r, &doc, "COUNTROWS('Date')").await, rows);
+    assert_eq!(scalar(&r, &doc, "[Sales YTD]").await, ytd);
+
+    r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(expression(), original);
+    assert_eq!(scalar(&r, &doc, "[Sales YTD]").await, ytd);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn open_and_detect_name_a_missing_input_once() {
     let runner = Runner::new();
