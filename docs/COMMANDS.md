@@ -193,6 +193,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`export.table`](#exporttable) | Writes one table's data as CSV or Parquet (with model metadata); loads the data on first use. | L A W |
 | [`export.visualData`](#exportvisualdata) | Exports a visual's summarized data or its underlying rows as CSV, with the page's filters, slicers and selections applied. | L A W |
 | [`export.model`](#exportmodel) | The model documentation as JSON (model doc) or a Markdown data dictionary, inline or to a file; no data needed. | A W |
+| [`export.pdf`](#exportpdf) | Exports one, selected, or all report pages to a deterministic vector PDF (inline base64 or to outputPath); loads data on first use. | L A W |
 | [`convert.pbip`](#convertpbip) | Writes the document, unsaved edits included, as a PBIP project (TMDL + PBIR) into a folder; the open document keeps its source (doc.saveAs moves it). | L A W |
 | [`convert.pbit`](#convertpbit) | Writes a PBIT template (model schema and one report, no data), unsaved edits included. | L A W |
 | [`text.parsePeople`](#textparsepeople) | Parses one people-picker cell (a Python-style list of dicts) into `First Last` names (the "Parse people field" transform). | A |
@@ -2847,6 +2848,43 @@ Examples:
 
 - Inline Markdown: `{"docId":"d1","format":"markdown"}`
 - JSON to a file, no DAX/M: `{"docId":"d1","format":"json","path":"target/tmp/model.json","includeExpressions":false,"overwrite":true}`
+
+### `export.pdf`
+
+**Export pages to PDF.** Exports one, selected, or all report pages to a deterministic vector PDF (inline base64 or to outputPath); loads data on first use.
+
+_long-running, agent-safe, writes files; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `report` (optional) | string \| null | Report: name (exact, case-insensitive, unique part) or 1-based index. Default: the first report. |
+| `pages` (optional) | string[] | Pages to export (internal name, display name, 1-based index, or unique part of display name). Default: the active page (unless `allPages` is true). |
+| `allPages` (optional) | boolean | Export every page of the report in order (cannot be combined with `pages`). |
+| `slicers` (optional) | SlicerParam[] | Slicer selections replacing the saved ones on each matching page. |
+| `outputPath` (optional) | string \| null | Write the PDF to this file instead of returning it inline as base64. |
+| `overwrite` (optional) | boolean | Replace an existing `outputPath`. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `ok` | boolean | No visual failed and local data loaded cleanly. |
+| `report` | string |  |
+| `pageCount` | integer |  |
+| `pages` | ExportPdfPageOut[] |  |
+| `pdfBase64`? | string \| null | The PDF document, base64-encoded (inline exports without `outputPath`). |
+| `outputPath`? | string \| null | The written file (when `outputPath` is given). |
+| `bytes` | integer | Size of the PDF document in bytes. |
+| `data`? | RefreshCounts \| null | Data refresh counts for the document's semantic model. |
+| `durationMs` | integer | Total query, render, and PDF encoding wall time. |
+
+Examples:
+
+- Active page inline: `{"docId":"d1"}`
+- All pages to a file: `{"docId":"d1","report":"Overview","allPages":true,"outputPath":"target/tmp/overview.pdf","overwrite":true}`
 
 ## Convert
 

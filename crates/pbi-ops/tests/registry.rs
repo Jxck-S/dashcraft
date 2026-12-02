@@ -166,6 +166,7 @@ fn catalog_covers_the_v1_surface() {
         "canvas.reset",
         "export.table",
         "export.model",
+        "export.pdf",
         "convert.pbip",
         "convert.pbit",
         "text.parsePeople",
@@ -475,4 +476,76 @@ async fn mutating_commands_run_one_at_a_time_per_document() {
         *LOG.lock().unwrap(),
         ["start a", "end a", "start b", "end b"]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn export_pdf_renders_inline_multipage_and_guards_overwrite() {
+    use base64::Engine as _;
+
+    let dir = tmp_dir("pbi-ops-pdf-");
+    let escape = tmp_dir("pbi-ops-pdf-escape-");
+    let pbip = mini_pbip(dir.path());
+    let policy = pbi_ops::PathPolicy::restricted([dir.path()], [dir.path()]).unwrap();
+    let r = Runner::with(Registry::default_catalog(), Workspace::with_policy(policy));
+    let doc = r.open(json!({"path": pbip})).await;
+
+    // Inline active page.
+    let inline = r.run("export.pdf", json!({"docId": doc})).await;
+    assert_eq!(inline["pageCount"], 1);
+    assert_eq!(inline["ok"], true);
+    let b64 = inline["pdfBase64"].as_str().expect("pdfBase64");
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .unwrap();
+    assert!(raw.starts_with(b"%PDF-1.7\n"));
+    assert_eq!(raw.len(), inline["bytes"].as_u64().unwrap() as usize);
+
+    // Multi-page to file, plus overwrite guard and confined path refusal.
+    let out_pdf = dir.path().join("report.pdf");
+    let multi = r
+        .run(
+            "export.pdf",
+            json!({
+                "docId": doc,
+                "allPages": true,
+                "outputPath": out_pdf,
+            }),
+        )
+        .await;
+    assert_eq!(multi["pageCount"], 2);
+    assert!(multi.get("pdfBase64").is_none());
+    let file_bytes = std::fs::read(&out_pdf).unwrap();
+    assert!(file_bytes.starts_with(b"%PDF-1.7\n"));
+
+    let outside = r
+        .try_run(
+            "export.pdf",
+            json!({"docId": doc, "outputPath": escape.path().join("out.pdf")}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(outside.code, OpErrorCode::PathDenied);
+
+    let clash = r
+        .try_run("export.pdf", json!({"docId": doc, "outputPath": out_pdf}))
+        .await
+        .unwrap_err();
+    assert_eq!(clash.code, OpErrorCode::Io);
+
+    let overwritten = r
+        .run(
+            "export.pdf",
+            json!({"docId": doc, "pages": ["1"], "outputPath": out_pdf, "overwrite": true}),
+        )
+        .await;
+    assert_eq!(overwritten["pageCount"], 1);
+
+    let both_flags = r
+        .try_run(
+            "export.pdf",
+            json!({"docId": doc, "allPages": true, "pages": ["1"]}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(both_flags.code, OpErrorCode::InvalidParams);
 }

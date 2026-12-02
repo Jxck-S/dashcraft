@@ -11,6 +11,7 @@ pub mod inspect;
 pub mod lint;
 pub mod m;
 pub mod meta;
+pub mod pdf;
 pub mod recovery;
 pub mod render;
 pub mod security;
@@ -170,6 +171,7 @@ pub fn catalog() -> Registry {
         .with::<export::ExportTable>()
         .with::<export::ExportVisualData>()
         .with::<export::ExportModel>()
+        .with::<pdf::ExportPdf>()
         .with::<export::ConvertPbip>()
         .with::<export::ConvertPbit>()
         // transform

@@ -365,6 +365,104 @@ impl BoundsAcc {
     }
 }
 
+/// Endpoint-to-center arc parameterization (SVG 1.1 §F.6.5–6).
+pub(crate) struct ArcCenter {
+    pub cx: f64,
+    pub cy: f64,
+    pub rx: f64,
+    pub ry: f64,
+    pub cos_phi: f64,
+    pub sin_phi: f64,
+    pub theta1: f64,
+    pub delta: f64,
+}
+
+impl ArcCenter {
+    pub(crate) fn from_endpoint(
+        from: (f64, f64),
+        rx: f64,
+        ry: f64,
+        x_rotation: f64,
+        large_arc: bool,
+        sweep: bool,
+        to: (f64, f64),
+    ) -> Option<Self> {
+        let (x1, y1) = from;
+        let (x2, y2) = to;
+        let (mut rx, mut ry) = (rx.abs(), ry.abs());
+        if rx == 0.0 || ry == 0.0 || !rx.is_finite() || !ry.is_finite() || from == to {
+            return None;
+        }
+        let (sin_phi, cos_phi) = x_rotation.to_radians().sin_cos();
+        let dx = (x1 - x2) / 2.0;
+        let dy = (y1 - y2) / 2.0;
+        let x1p = cos_phi * dx + sin_phi * dy;
+        let y1p = -sin_phi * dx + cos_phi * dy;
+        let lambda = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+        if lambda > 1.0 {
+            let s = lambda.sqrt();
+            rx *= s;
+            ry *= s;
+        }
+        let num = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+        let den = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+        let mut coef = if den > 0.0 {
+            (num / den).max(0.0).sqrt()
+        } else {
+            0.0
+        };
+        if large_arc == sweep {
+            coef = -coef;
+        }
+        let cxp = coef * rx * y1p / ry;
+        let cyp = -coef * ry * x1p / rx;
+        let cx = cos_phi * cxp - sin_phi * cyp + (x1 + x2) / 2.0;
+        let cy = sin_phi * cxp + cos_phi * cyp + (y1 + y2) / 2.0;
+        let angle = |ux: f64, uy: f64, vx: f64, vy: f64| {
+            let dot = ux * vx + uy * vy;
+            let len = (ux * ux + uy * uy).sqrt() * (vx * vx + vy * vy).sqrt();
+            let mut a = if len > 0.0 {
+                (dot / len).clamp(-1.0, 1.0).acos()
+            } else {
+                0.0
+            };
+            if ux * vy - uy * vx < 0.0 {
+                a = -a;
+            }
+            a
+        };
+        let theta1 = angle(1.0, 0.0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+        let mut delta = angle(
+            (x1p - cxp) / rx,
+            (y1p - cyp) / ry,
+            (-x1p - cxp) / rx,
+            (-y1p - cyp) / ry,
+        );
+        if !sweep && delta > 0.0 {
+            delta -= std::f64::consts::TAU;
+        } else if sweep && delta < 0.0 {
+            delta += std::f64::consts::TAU;
+        }
+        Some(Self {
+            cx,
+            cy,
+            rx,
+            ry,
+            cos_phi,
+            sin_phi,
+            theta1,
+            delta,
+        })
+    }
+
+    pub(crate) fn point(&self, px: f64, py: f64) -> (f64, f64) {
+        (
+            self.cx + self.rx * px * self.cos_phi - self.ry * py * self.sin_phi,
+            self.cy + self.rx * px * self.sin_phi + self.ry * py * self.cos_phi,
+        )
+    }
+}
+
 /// Points along an SVG arc (endpoint parameterization, SVG 1.1 §F.6.5).
 fn sample_arc(
     from: (f64, f64),
@@ -375,71 +473,15 @@ fn sample_arc(
     sweep: bool,
     to: (f64, f64),
 ) -> Vec<(f64, f64)> {
-    let (x1, y1) = from;
-    let (x2, y2) = to;
-    let (mut rx, mut ry) = (rx.abs(), ry.abs());
-    if rx == 0.0 || ry == 0.0 || !rx.is_finite() || !ry.is_finite() || from == to {
+    let Some(arc) = ArcCenter::from_endpoint(from, rx, ry, x_rotation, large_arc, sweep, to) else {
         return Vec::new();
-    }
-    let (sin_phi, cos_phi) = x_rotation.to_radians().sin_cos();
-    let dx = (x1 - x2) / 2.0;
-    let dy = (y1 - y2) / 2.0;
-    let x1p = cos_phi * dx + sin_phi * dy;
-    let y1p = -sin_phi * dx + cos_phi * dy;
-    let lambda = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
-    if lambda > 1.0 {
-        let s = lambda.sqrt();
-        rx *= s;
-        ry *= s;
-    }
-    let num = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
-    let den = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
-    let mut coef = if den > 0.0 {
-        (num / den).max(0.0).sqrt()
-    } else {
-        0.0
     };
-    if large_arc == sweep {
-        coef = -coef;
-    }
-    let cxp = coef * rx * y1p / ry;
-    let cyp = -coef * ry * x1p / rx;
-    let cx = cos_phi * cxp - sin_phi * cyp + (x1 + x2) / 2.0;
-    let cy = sin_phi * cxp + cos_phi * cyp + (y1 + y2) / 2.0;
-    let angle = |ux: f64, uy: f64, vx: f64, vy: f64| {
-        let dot = ux * vx + uy * vy;
-        let len = (ux * ux + uy * uy).sqrt() * (vx * vx + vy * vy).sqrt();
-        let mut a = if len > 0.0 {
-            (dot / len).clamp(-1.0, 1.0).acos()
-        } else {
-            0.0
-        };
-        if ux * vy - uy * vx < 0.0 {
-            a = -a;
-        }
-        a
-    };
-    let theta1 = angle(1.0, 0.0, (x1p - cxp) / rx, (y1p - cyp) / ry);
-    let mut delta = angle(
-        (x1p - cxp) / rx,
-        (y1p - cyp) / ry,
-        (-x1p - cxp) / rx,
-        (-y1p - cyp) / ry,
-    );
-    if !sweep && delta > 0.0 {
-        delta -= std::f64::consts::TAU;
-    } else if sweep && delta < 0.0 {
-        delta += std::f64::consts::TAU;
-    }
     const STEPS: u32 = 16;
     (0..=STEPS)
         .map(|i| {
-            let t = theta1 + delta * f64::from(i) / f64::from(STEPS);
+            let t = arc.theta1 + arc.delta * f64::from(i) / f64::from(STEPS);
             let (s, c) = t.sin_cos();
-            (
-                cx + rx * c * cos_phi - ry * s * sin_phi,
-                cy + rx * c * sin_phi + ry * s * cos_phi,
-            )
+            arc.point(c, s)
         })
         .collect()
 }

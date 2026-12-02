@@ -5,6 +5,14 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-02
+
+### Vector PDF export (`pbi-render::pdf`, `export.pdf`, `dashcraft render --pdf`)
+
+- **What**: Added clean-room vector PDF 1.7 generation in `pbi-render::pdf` (`mod.rs`, `emit.rs`, `ttf_subset.rs`), registered the `export.pdf` command in `pbi-ops` (`commands/pdf.rs`, syncing `docs/COMMANDS.md` and `app/src/lib/ops.gen.ts`), and added `--pdf <FILE>` plus `--out-dir --format pdf|all` to `dashcraft render` (`crates/dashcraft-cli/src/cmd/render.rs`). Documented in `docs/CLI.md`, `docs/ARCHITECTURE.md`, `docs/GAPS.md`, and `CHANGELOG.md`.
+- **Why**: Close the deterministic, text-selectable vector PDF export item (`M24.9`).
+- **Numbers**: `cargo fmt --all -- --check`, `cargo xtask layers`, `cargo deny --offline check bans licenses sources`, `cargo clippy -p pbi-render -p pbi-ops --all-targets --locked -- -D warnings`, and 611 tests across `pbi-render`, `pbi-ops`, `pbi-ai`, and `dashcraft-cli` passed (`0` failed; includes 6 new PDF tests covering all 9 bundled fonts, xref/stream/ToUnicode/FontFile2 structure, multi-page determinism, registry `export.pdf`, and CLI flags).
+
 ## 2026-12-01
 
 ### Restricted output overwrite safety

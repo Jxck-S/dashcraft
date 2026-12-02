@@ -515,3 +515,82 @@ fn pages_are_found_by_name_index_and_default() {
         assert_eq!(json["pages"][0]["displayName"], expected, "--page {page:?}");
     }
 }
+
+#[test]
+fn pdf_renders_multipage_deterministically_and_checks_guards() {
+    let tmp = tmp_dir();
+    let pbip = mini_pbip(tmp.path());
+    let (pdf_a, pdf_b) = (tmp.path().join("a.pdf"), tmp.path().join("b.pdf"));
+
+    for out in [&pdf_a, &pdf_b] {
+        let o = dashcraft(&[
+            "render",
+            s(&pbip),
+            "--all-pages",
+            "--pdf",
+            s(out),
+            "--now",
+            NOW,
+            "--json",
+        ]);
+        // Details page has a visual bound to a missing measure -> exit 2, PDF still written.
+        assert_exit(&o, 2);
+        let v: Value = serde_json::from_str(&stdout(&o)).unwrap();
+        assert_eq!(v["pdf"]["format"], "pdf");
+        assert_eq!(v["pages"].as_array().unwrap().len(), 2);
+    }
+    let (bytes_a, bytes_b) = (fs::read(&pdf_a).unwrap(), fs::read(&pdf_b).unwrap());
+    assert!(bytes_a.starts_with(b"%PDF-1.7\n"));
+    assert_eq!(bytes_a, bytes_b, "PDF output must be byte-identical");
+
+    // Existing PDF needs --force.
+    let no_force = dashcraft(&["render", s(&pbip), "--page", "1", "--pdf", s(&pdf_a)]);
+    assert_exit(&no_force, 1);
+    assert!(
+        stderr(&no_force).contains("--force"),
+        "{}",
+        stderr(&no_force)
+    );
+
+    let single = tmp.path().join("one.pdf");
+    let ok = dashcraft(&["render", s(&pbip), "--page", "1", "--pdf", s(&single)]);
+    assert_exit(&ok, 0);
+    assert!(stdout(&ok).contains("1 page"), "{}", stdout(&ok));
+
+    // --png/--svg + --pdf duplicate target check.
+    let dup = dashcraft(&[
+        "render",
+        s(&pbip),
+        "--png",
+        s(&single),
+        "--pdf",
+        s(&single),
+        "--force",
+    ]);
+    assert_exit(&dup, 1);
+    assert!(stderr(&dup).contains("--png and --pdf"), "{}", stderr(&dup));
+
+    // --out-dir --format pdf writes one PDF per page.
+    let dir = tmp.path().join("pdf-dir");
+    let out_dir = dashcraft(&[
+        "render",
+        s(&pbip),
+        "--out-dir",
+        s(&dir),
+        "--all-pages",
+        "--format",
+        "pdf",
+        "--now",
+        NOW,
+    ]);
+    assert_exit(&out_dir, 2);
+    let mut files: Vec<String> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    files.sort();
+    assert_eq!(files, ["01-Overview.pdf", "02-Details.pdf"]);
+    for name in &files {
+        assert!(fs::read(dir.join(name)).unwrap().starts_with(b"%PDF-1.7\n"));
+    }
+}

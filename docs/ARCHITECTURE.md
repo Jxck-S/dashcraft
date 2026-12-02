@@ -24,8 +24,10 @@ flowchart LR
   visuals --> scene[Scene graph]
   scene --> svg[SVG]
   scene --> png[PNG]
+  scene --> pdf[PDF]
   svg --> app[App canvas]
   png --> cli[dashcraft render]
+  pdf --> cli
 ```
 
 1. **Detection and containers** (`pbi-core::detect`, `pbi-core::container`). The format is recognised from content: ZIP entry names, JSON keys, `$schema` URLs, XML namespaces, byte signatures and encodings. Inputs open through the `Container` trait (`DirContainer`, `ZipContainer`, `MemContainer`, `SubContainer`), which normalizes entry names, refuses absolute, `..` and drive-letter paths, never follows symlinks, and caps entry count, sizes and compression ratios. Nothing is extracted to disk.
@@ -40,7 +42,7 @@ flowchart LR
 5. **Visual queries** (`pbi-render::query`). For each visible visual: report, page and visual filters, other slicers' selections and another visual's selected points (per `visualInteractions`) are intersected into a filter context; the projections become `EVALUATE SUMMARIZECOLUMNS(…)`; post-processing applies visual-level measure filters, sorting, row/category/series limits, totals and formatting. The result is a Power BI-shaped `DataView` (`single`, `categorical`, `table`, `matrix`), or a `VisualQueryError` with the failing measure's DAX. Queries run on one immutable engine snapshot per page and can be cancelled.
 6. **Layout, theme and text** (`pbi-render::layout`, `theme`, `text`). Page scaling, paint order, groups and container chrome from `visualContainerObjects`; theme resolution with Power BI's precedence; text shaped and measured with `cosmic-text` over the bundled Selawik faces only.
 7. **Visuals → scene** (`pbi-render::visuals`, `scene`). `render_visual` dispatches on `visualType`; each built-in visual draws its content into a retained scene graph (groups with transforms, clips, opacity and hit ids; rects, paths, lines, laid-out text lines, data-URI images). Unknown types draw a placeholder. Nothing panics.
-8. **Output** (`pbi-render::svg`, `png`). The scene serializes to deterministic SVG (sorted attributes, rounded numbers, sequential clip ids, XML-escaped text, `data-hit` attributes) and rasterizes to PNG through `usvg`/`resvg`/`tiny-skia` with only the bundled fonts and `data:` images, so the same inputs give the same bytes on every OS.
+8. **Output** (`pbi-render::svg`, `png`, `pdf`). The scene serializes to deterministic SVG (sorted attributes, rounded numbers, sequential clip ids, XML-escaped text, `data-hit` attributes), rasterizes to PNG through `usvg`/`resvg`/`tiny-skia` with only the bundled fonts and `data:` images, and exports to deterministic searchable PDF 1.7 (`pbi-render::pdf`, vector paths, `ExtGState` opacity, Transparency Form XObjects, `Type0`/`CIDFontType2` TrueType subsets with `ToUnicode` maps, and Flate-compressed images with `/SMask`), so the same inputs give the same bytes on every OS.
 9. **Front ends.** Every front end is an adapter over the command registry (`pbi-ops`, below). The CLI (`dashcraft-cli`, binary `dashcraft`) drives the session and renderer on a blocking Tokio runtime for its classic subcommands and runs registry commands for `run`, `serve`, `mcp` and `lsp` (a Language Server Protocol server in `src/lsp/` that maps LSP requests onto the `dax.*`, `m.*` and `tmdl.*` language commands). The app (`dashcraft-app`, binary `dashcraft-app`, Tauri 2) holds one `pbi_ops::Workspace`; documents, refresh, grid pages, DAX, measures and the interactive canvas (per page `InteractionState` and view state, [ADR-0006](adr/0006-interaction-state.md)) run through one generic `ops_execute` IPC command → `Registry::execute`. Canvas renders return SVG, which the Svelte front end sanitizes with `DOMParser` before inserting it, then maps pointer events on `data-hit` groups back to `canvas.click`, `canvas.scroll` and `canvas.tooltip` commands.
 
 ## Crate graph
