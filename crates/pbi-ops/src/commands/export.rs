@@ -1,8 +1,6 @@
 //! `export.table`, `export.visualData`, `export.model`, `convert.pbip`,
 //! `convert.pbit`.
 
-use std::fs;
-use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 use pbi_core::{pbip_files, pbit_bytes};
@@ -21,7 +19,7 @@ use crate::canvas::{self, Target};
 use crate::command::{Category, Command, CommandMeta};
 use crate::ctx::Ctx;
 use crate::error::OpError;
-use crate::files::{check_output_file, write_bytes, write_file_atomic};
+use crate::files::{OutDirTarget, check_out_dir_target, check_output};
 use crate::resolve;
 use crate::workspace::Workspace;
 
@@ -34,25 +32,8 @@ pub(crate) fn check_out_dir(
     ws: &Workspace,
     out_dir: &Path,
     overwrite: bool,
-) -> Result<PathBuf, OpError> {
-    let checked = ws.policy().check_write(out_dir)?;
-    if let Ok(meta) = fs::metadata(&checked) {
-        if !meta.is_dir() {
-            return Err(OpError::invalid_params(format!(
-                "{} exists and is not a folder",
-                out_dir.display()
-            )));
-        }
-        let mut entries = fs::read_dir(&checked)
-            .map_err(|e| OpError::io(format!("cannot read {}: {e}", out_dir.display())))?;
-        if entries.next().is_some() && !overwrite {
-            return Err(OpError::io(format!(
-                "{} is not empty; pass \"overwrite\": true to write into it",
-                out_dir.display()
-            )));
-        }
-    }
-    Ok(checked)
+) -> Result<OutDirTarget, OpError> {
+    check_out_dir_target(ws.policy(), out_dir, overwrite)
 }
 
 /// Table export format.
@@ -150,7 +131,7 @@ impl Command for ExportTable {
     }
 
     async fn run(ws: &Workspace, p: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
-        let path = check_output_file(ws.policy(), &p.path, p.overwrite)?;
+        let target = check_output(ws.policy(), &p.path, p.overwrite)?;
         let entry = loaded_doc(ws, &p.doc_id, ctx).await?;
         resolve::require_model(&entry)?;
         let session = entry.session().clone();
@@ -163,10 +144,10 @@ impl Command for ExportTable {
             )));
         }
         let format = p.format;
-        let target = path.clone();
+        let path = target.path().to_string_lossy().into_owned();
         let t = table.clone();
-        let summary = tokio::task::spawn_blocking(move || {
-            write_file_atomic(&target, p.overwrite, |w| match format {
+        let (summary, bytes) = tokio::task::spawn_blocking(move || {
+            target.write_atomic(p.overwrite, |w| match format {
                 TableFormat::Csv => {
                     let options = CsvExportOptions {
                         delimiter: p.delimiter.unwrap_or(','),
@@ -190,11 +171,10 @@ impl Command for ExportTable {
             })
         })
         .await??;
-        let bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         Ok(ExportTableOut {
             table,
             format,
-            path: path.to_string_lossy().into_owned(),
+            path,
             rows: summary.rows,
             columns: summary.columns,
             bytes,
@@ -298,17 +278,22 @@ impl Command for ExportVisualData {
     }
 
     async fn run(ws: &Workspace, p: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
-        let path = p
+        let target = p
             .path
             .as_deref()
-            .map(|path| check_output_file(ws.policy(), path, p.overwrite))
+            .map(|path| check_output(ws.policy(), path, p.overwrite))
             .transpose()?;
         let entry = loaded_doc(ws, &p.doc_id, ctx).await?;
         resolve::require_model(&entry)?;
-        let target = Target::resolve(entry, p.report.as_deref(), p.page.as_deref())?;
+        let target_page = Target::resolve(entry, p.report.as_deref(), p.page.as_deref())?;
         let underlying = p.mode == VisualDataMode::Underlying;
-        let table =
-            canvas::visual_data(&target, &p.visual, underlying, ctx.cancel_token().clone()).await?;
+        let table = canvas::visual_data(
+            &target_page,
+            &p.visual,
+            underlying,
+            ctx.cancel_token().clone(),
+        )
+        .await?;
         let csv = visual_csv(&table, p.formatted, p.excel_safe);
         let mut out = ExportVisualDataOut {
             mode: p.mode,
@@ -319,17 +304,13 @@ impl Command for ExportVisualData {
             path: None,
             csv: None,
         };
-        match path {
-            Some(path) => {
-                let target = path.clone();
-                tokio::task::spawn_blocking(move || {
-                    write_file_atomic(&target, p.overwrite, |w| {
-                        w.write_all(csv.as_bytes())
-                            .map_err(|e| OpError::io(e.to_string()))
-                    })
-                })
-                .await??;
-                out.path = Some(path.to_string_lossy().into_owned());
+        match target {
+            Some(target) => {
+                let shown = target.path().to_string_lossy().into_owned();
+                let overwrite = p.overwrite;
+                tokio::task::spawn_blocking(move || target.write_bytes(overwrite, csv.as_bytes()))
+                    .await??;
+                out.path = Some(shown);
             }
             None => out.csv = Some(csv),
         }
@@ -476,7 +457,7 @@ impl Command for ExportModel {
         let target = p
             .path
             .as_deref()
-            .map(|path| check_output_file(ws.policy(), path, p.overwrite))
+            .map(|path| check_output(ws.policy(), path, p.overwrite))
             .transpose()?;
         let entry = doc(ws, &p.doc_id)?;
         resolve::require_model(&entry)?;
@@ -519,14 +500,14 @@ impl Command for ExportModel {
         };
         let bytes = text.len();
         match target {
-            Some(path) => {
+            Some(target) => {
                 let overwrite = p.overwrite;
-                let out = path.clone();
-                tokio::task::spawn_blocking(move || write_bytes(&out, overwrite, text.as_bytes()))
+                let shown = target.path().to_string_lossy().into_owned();
+                tokio::task::spawn_blocking(move || target.write_bytes(overwrite, text.as_bytes()))
                     .await??;
                 Ok(ExportModelOut {
                     format: p.format,
-                    path: Some(path.to_string_lossy().into_owned()),
+                    path: Some(shown),
                     bytes,
                     json: None,
                     markdown: None,
@@ -597,10 +578,10 @@ impl Command for ConvertPbip {
 
     async fn run(ws: &Workspace, p: Self::Params, _ctx: &Ctx) -> Result<Self::Output, OpError> {
         let out_dir = check_out_dir(ws, &p.out_dir, p.overwrite)?;
+        let shown = out_dir.path().to_string_lossy().into_owned();
         let entry = doc(ws, &p.doc_id)?;
         let opened = entry.session().edited_opened()?;
-        let policy = ws.policy().clone();
-        let dir = out_dir.clone();
+        let dir = out_dir;
         let (files, bytes) = tokio::task::spawn_blocking(move || {
             let files = pbip_files(&opened)?;
             let mut written = Vec::with_capacity(files.len());
@@ -616,13 +597,7 @@ impl Command for ConvertPbip {
                         "refusing to write unsafe path {rel:?}"
                     )));
                 }
-                let path = policy.check_write(&dir.join(rel_path))?;
-                if let Some(parent) = path.parent() {
-                    fs::create_dir_all(parent).map_err(|e| {
-                        OpError::io(format!("cannot create {}: {e}", parent.display()))
-                    })?;
-                }
-                write_bytes(&path, true, &data)?;
+                dir.child(rel_path).write_bytes(p.overwrite, &data)?;
                 bytes += data.len() as u64;
                 written.push(rel);
             }
@@ -630,7 +605,7 @@ impl Command for ConvertPbip {
         })
         .await??;
         Ok(ConvertPbipOut {
-            out_dir: out_dir.to_string_lossy().into_owned(),
+            out_dir: shown,
             files,
             bytes,
         })
@@ -691,7 +666,7 @@ impl Command for ConvertPbit {
     }
 
     async fn run(ws: &Workspace, p: Self::Params, _ctx: &Ctx) -> Result<Self::Output, OpError> {
-        let out = check_output_file(ws.policy(), &p.out_path, p.overwrite)?;
+        let out = check_output(ws.policy(), &p.out_path, p.overwrite)?;
         let entry = doc(ws, &p.doc_id)?;
         let mut opened = entry.session().edited_opened()?;
         let names: Vec<String> = opened
@@ -725,19 +700,16 @@ impl Command for ConvertPbit {
             opened.report_sources.insert(0, source);
         }
         let overwrite = p.overwrite;
-        let target = out.clone();
+        let shown = out.path().to_string_lossy().into_owned();
         let bytes = tokio::task::spawn_blocking(move || {
             let bytes = pbit_bytes(&opened)?;
-            write_file_atomic(&target, overwrite, |w| {
-                w.write_all(&bytes)
-                    .map_err(|e| OpError::io(format!("cannot write {}: {e}", target.display())))
-            })?;
+            out.write_bytes(overwrite, &bytes)?;
             Ok::<_, OpError>(bytes.len() as u64)
         })
         .await??;
         let report = names.get(index).cloned().unwrap_or_default();
         Ok(ConvertPbitOut {
-            out_path: out.to_string_lossy().into_owned(),
+            out_path: shown,
             omitted_reports: names.into_iter().filter(|n| *n != report).collect(),
             report,
             bytes,

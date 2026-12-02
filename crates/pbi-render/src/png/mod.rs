@@ -59,6 +59,8 @@ pub enum PngError {
     Size { width: f32, height: f32, scale: f32 },
     #[error("PNG encoding failed: {0}")]
     Encode(String),
+    #[error("rasterizer panicked: {0}")]
+    Panic(String),
 }
 
 /// A demultiplied RGBA8 image (row-major, 4 bytes per pixel).
@@ -76,14 +78,20 @@ pub fn render_png(scene: &Scene, opts: &PngOptions) -> Result<Vec<u8>, PngError>
 
 /// Renders an SVG document to PNG bytes.
 pub fn render_svg_png(svg: &str, opts: &PngOptions) -> Result<Vec<u8>, PngError> {
-    rasterize(svg, opts)?
-        .encode_png()
-        .map_err(|e| PngError::Encode(e.to_string()))
+    crate::catch_panic(
+        || {
+            rasterize(svg, opts)?
+                .encode_png()
+                .map_err(|e| PngError::Encode(e.to_string()))
+        },
+        PngError::Panic,
+    )
 }
 
 /// Renders a scene to raw RGBA (e.g. for image comparisons).
 pub fn render_rgba(scene: &Scene, opts: &PngOptions) -> Result<RgbaImage, PngError> {
-    let pixmap = rasterize(&to_svg(scene, &SvgOptions::default()), opts)?;
+    let svg = to_svg(scene, &SvgOptions::default());
+    let pixmap = crate::catch_panic(|| rasterize(&svg, opts), PngError::Panic)?;
     let (width, height) = (pixmap.width(), pixmap.height());
     let data = pixmap
         .pixels()

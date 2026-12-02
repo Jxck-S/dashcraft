@@ -7,6 +7,13 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-01
 
+### Restricted output overwrite safety
+
+- **What**: `pbi-ops` checks nonempty capability roots, honors `overwrite` for each PBIP file,
+  and fails safely when atomic no-clobber creation is unavailable.
+- **Why**: avoid replacing existing files during restricted project conversion or a concurrent write.
+- **Numbers**: 2 regression cases cover a nonempty root and a file created after the directory check.
+
 ### CodeQL code-scanning alerts
 
 - **What**: `scripts/app-checks/cdp.mjs` gains `js(value)`: `JSON.stringify` with `<`, `>`, `/`,

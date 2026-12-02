@@ -127,6 +127,15 @@ fn blob_maps_may_not_point_outside() {
     let p = PathPolicy::restricted([&root], Vec::<&Path>::new()).unwrap();
     assert!(denied(p.check_blob_map(&root.join("map.json"))));
     assert!(p.check_blob_map(&root.join("ok.json")).is_ok());
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let outside = dir.path().join("outside-map.json");
+        fs::write(&outside, r#"{"containers": {}}"#).unwrap();
+        symlink(&outside, root.join("escape-map.json")).unwrap();
+        assert!(denied(p.check_blob_map(&root.join("escape-map.json"))));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -156,6 +165,22 @@ async fn commands_apply_the_policy() {
     let doc = r
         .open(json!({"path": "Mini.pbip", "autoRefresh": false}))
         .await;
+    let existing = write.join("Mini.pbip");
+    fs::write(&existing, b"existing").unwrap();
+    let e = r
+        .try_run("convert.pbip", json!({"docId": doc, "outDir": write}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, OpErrorCode::Io);
+    assert_eq!(fs::read(&existing).unwrap(), b"existing");
+    let converted = r
+        .run(
+            "convert.pbip",
+            json!({"docId": doc, "outDir": write, "overwrite": true}),
+        )
+        .await;
+    assert!(!converted["files"].as_array().unwrap().is_empty());
+    assert_ne!(fs::read(&existing).unwrap(), b"existing");
     let e = r
         .try_run(
             "export.model",
