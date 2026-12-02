@@ -13,6 +13,7 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 - Compare announces the result after the dialog opens and explains which version each line marker belongs to (M8.3).
 - Renaming a column of a calculated table no longer rewrites the table's own expression, where `[Date]` names a column of the expression's result; the next recompute of the table failed and left it empty (found by the nightly property test).
 - TMDL formatter: a file whose first indented block is one level deep formats to itself with spaces too; the preserving writer quotes the name of an untyped `ref` object so it does not read back as a `ref` line (nightly fuzz findings).
+- CodeQL code-scanning alerts: the app-check scripts escape values spliced into evaluated JavaScript, the screen-reader report escapes backslashes in table cells, and two tests no longer print or partially replace the values they check.
 
 ### Security
 - Dependencies: Arrow and Parquet 59.3.3 (RUSTSEC-2026-0595), `url` 2.5.9 (RUSTSEC-2026-0592), `cookie` 0.18.3 (RUSTSEC-2026-0594) and `zstd` 0.13.6 / `zstd-safe` 7.4.2 (RUSTSEC-2026-0391, -0398, -0403; their ignores are removed).

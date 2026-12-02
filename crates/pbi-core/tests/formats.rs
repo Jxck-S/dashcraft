@@ -64,10 +64,15 @@ fn tmp_dir() -> tempfile::TempDir {
         .unwrap()
 }
 
-/// Serialized document + outline must never contain `secret`.
-fn assert_no_leak(opened: &OpenedDocument, secret: &str) {
+/// Serialized document + outline must never contain `needle`. The failure message names the
+/// calling line (`track_caller`) rather than echoing the value.
+#[track_caller]
+fn assert_no_leak(opened: &OpenedDocument, needle: &str) {
     let json = opened.inspect_json().to_string();
-    assert!(!json.contains(secret), "{secret} leaked");
+    assert!(
+        !json.contains(needle),
+        "a value that must stay hidden leaked into the inspect output"
+    );
 }
 
 // ---------------------------------------------------------------------------

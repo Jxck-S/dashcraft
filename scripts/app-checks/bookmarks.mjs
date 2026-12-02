@@ -10,7 +10,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { aceJs, installChecker } from './a11y.mjs'
-import { launch, reporter, root, sleep, title } from './cdp.mjs'
+import { js, launch, reporter, root, sleep, title } from './cdp.mjs'
 
 const { check, finish } = reporter()
 const PORT = 9339
@@ -49,7 +49,7 @@ try {
   const picked = await waitFor(`(() => { const s = document.querySelector('.report-pick select'); const o = s && [...s.options].find((o) => o.textContent.includes('Stores')); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return o.textContent })()`)
   check('the Stores report opens', picked, picked ?? 'no report picker')
   const page = expected[0].page
-  await waitFor(`(() => { const t = [...document.querySelectorAll('.page-tab')].find((t) => t.textContent.trim() === ${JSON.stringify(page)}); t?.click(); return t?.getAttribute('aria-selected') === 'true' })()`)
+  await waitFor(`(() => { const t = [...document.querySelectorAll('.page-tab')].find((t) => t.textContent.trim() === ${js(page)}); t?.click(); return t?.getAttribute('aria-selected') === 'true' })()`)
   const button = `[...document.querySelectorAll('.svg-layer [data-hit$="|button"]')].find((g) => g.textContent.includes('West region'))`
   check(`${page} shows the West region bookmark button`, await waitFor(`!!${button}`, 60000))
 

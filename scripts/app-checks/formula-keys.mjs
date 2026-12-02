@@ -10,7 +10,7 @@
 //   npm install --prefix target/tmp/a11y --no-save accessibility-checker-engine
 //   node scripts/app-checks/formula-keys.mjs [path/to/dashcraft-app.exe]
 import { installChecker, requireChecker } from './a11y.mjs'
-import { ALT, CTRL, launch, reporter, selectTotalSales, sleep } from './cdp.mjs'
+import { ALT, CTRL, js, launch, reporter, selectTotalSales, sleep } from './cdp.mjs'
 
 const SHIFT = 8
 requireChecker()
@@ -34,7 +34,7 @@ try {
   const show = (s) => JSON.stringify(s)
   // Replaces the text as one edit, closes a suggestion list it opened and places the selection.
   const setText = async (text, start, end = start) => {
-    await evaluate(`(() => { const t = ${bar}; t.focus(); t.select(); document.execCommand('insertText', false, ${JSON.stringify(text)}); return true })()`)
+    await evaluate(`(() => { const t = ${bar}; t.focus(); t.select(); document.execCommand('insertText', false, ${js(text)}); return true })()`)
     await sleep(300)
     if (await evaluate(listOpen)) await key('Escape', 'Escape', 27)
     await evaluate(`(() => { const t = ${bar}; t.focus(); t.setSelectionRange(${start}, ${end}); t.dispatchEvent(new MouseEvent('click')); return true })()`)

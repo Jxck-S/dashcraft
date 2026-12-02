@@ -41,7 +41,7 @@ import {
 /** Text with the selection marked: `|` a cursor, `«…»` a selection. */
 function marked(source: string): { text: string; sel: Selection } {
   const caret = source.indexOf('|')
-  if (caret >= 0) return { text: source.replace('|', ''), sel: { start: caret, end: caret } }
+  if (caret >= 0) return { text: source.slice(0, caret) + source.slice(caret + 1), sel: { start: caret, end: caret } }
   const start = source.indexOf('«')
   const end = source.indexOf('»') - 1
   return { text: source.replace('«', '').replace('»', ''), sel: { start, end } }

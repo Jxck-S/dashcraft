@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { aceJs, installChecker } from './a11y.mjs'
-import { CTRL, launch, openFileMenu, reporter, root, selectTotalSales, sleep, title } from './cdp.mjs'
+import { CTRL, js, launch, openFileMenu, reporter, root, selectTotalSales, sleep, title } from './cdp.mjs'
 
 const { check, finish } = reporter()
 const PORT = 9338
@@ -24,10 +24,10 @@ const MINE = 'Total Sales = SUM(Orders[Line Amount]) + 0'
 const bar = `document.querySelector('.bar.external')`
 const compare = `document.querySelector('[role="dialog"][aria-label^="Compare "]')`
 const click = (selector, text) =>
-  `(() => { const b = [...document.querySelectorAll(${JSON.stringify(selector)})].find((b) => b.textContent.trim() === ${JSON.stringify(text)}); if (!b || b.disabled) return false; b.click(); return true })()`
+  `(() => { const b = [...document.querySelectorAll(${js(selector)})].find((b) => b.textContent.trim() === ${js(text)}); if (!b || b.disabled) return false; b.click(); return true })()`
 /** Clicks the File menu action whose heading is `heading`. */
 const action = (heading) =>
-  `(() => { const b = [...document.querySelectorAll('.backstage .action')].find((b) => b.querySelector('strong')?.textContent.trim() === ${JSON.stringify(heading)}); if (!b || b.disabled) return false; b.click(); return true })()`
+  `(() => { const b = [...document.querySelectorAll('.backstage .action')].find((b) => b.querySelector('strong')?.textContent.trim() === ${js(heading)}); if (!b || b.disabled) return false; b.click(); return true })()`
 /** Edits a file of the project copy as another program would. */
 const edit = (copy, table, from, to) => {
   const file = join(copy, 'AcmeOutfitters.SemanticModel', 'definition', 'tables', `${table}.tmdl`)
