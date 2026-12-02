@@ -241,7 +241,7 @@ fn scale_of(format: RenderFormat, scale: Option<f32>) -> Result<f32, OpError> {
 }
 
 /// Saved selections replaced by `slicers`.
-fn interaction_state(
+pub(crate) fn interaction_state(
     page: &pbi_model::Page,
     slicers: &[SlicerParam],
 ) -> Result<(InteractionState, Vec<SlicerOut>), OpError> {
@@ -249,14 +249,31 @@ fn interaction_state(
     let mut from_params = Vec::new();
     for s in slicers {
         let v = resolve::slicer(page, s.visual.as_deref(), s.field.as_deref())?;
-        if s.values.is_empty() && !s.invert {
-            state.clear_slicer(&v.name);
-        } else {
-            state.select(v.name.clone(), selection_of(s.values.clone(), s.invert)?);
-        }
+        apply_slicer_param(&mut state, &v.name, s)?;
         from_params.push(v.name.clone());
     }
-    let out = state
+    let out = slicer_out_list(&state, &from_params);
+    Ok((state, out))
+}
+
+pub(crate) fn apply_slicer_param(
+    state: &mut InteractionState,
+    visual_name: &str,
+    s: &SlicerParam,
+) -> Result<(), OpError> {
+    if s.values.is_empty() && !s.invert {
+        state.clear_slicer(visual_name);
+    } else {
+        state.select(
+            visual_name.to_owned(),
+            selection_of(s.values.clone(), s.invert)?,
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn slicer_out_list(state: &InteractionState, from_params: &[String]) -> Vec<SlicerOut> {
+    state
         .slicer_selections
         .iter()
         .map(|(name, sel)| SlicerOut {
@@ -271,8 +288,7 @@ fn interaction_state(
             }
             .to_owned(),
         })
-        .collect();
-    Ok((state, out))
+        .collect()
 }
 
 /// The selected tuples as JSON, one-field tuples as bare values.
@@ -321,7 +337,7 @@ fn crop(scene: Scene, visual: &str) -> Result<Scene, OpError> {
     Ok(out)
 }
 
-fn visuals_out(
+pub(crate) fn visuals_out(
     rendered: &RenderedPage,
     only: Option<&str>,
 ) -> (Vec<VisualStatusOut>, VisualCounts) {

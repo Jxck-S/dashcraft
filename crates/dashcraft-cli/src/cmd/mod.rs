@@ -58,7 +58,7 @@ pub enum Command {
     /// Export a table's data (CSV, Parquet) or the model documentation
     /// (JSON model doc, Markdown data dictionary).
     Export(export::ExportArgs),
-    /// Refresh, then render report pages to PNG or SVG headlessly
+    /// Refresh, then render report pages to PNG, SVG, or PDF headlessly
     /// (exit 2 if the refresh or a visual fails).
     Render(render::RenderArgs),
     /// List the command catalog that `run` and `serve` execute (--json,
