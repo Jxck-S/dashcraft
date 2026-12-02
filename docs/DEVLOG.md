@@ -5,6 +5,15 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-01
+
+### Restricted output overwrite safety
+
+- **What**: `pbi-ops` checks nonempty capability roots, honors `overwrite` for each PBIP file,
+  and fails safely when atomic no-clobber creation is unavailable.
+- **Why**: avoid replacing existing files during restricted project conversion or a concurrent write.
+- **Numbers**: 2 regression cases cover a nonempty root and a file created after the directory check.
+
 ## 2026-11-30
 
 ### Nightly fuzz and property-test findings

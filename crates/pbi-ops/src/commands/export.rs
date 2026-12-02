@@ -597,7 +597,7 @@ impl Command for ConvertPbip {
                         "refusing to write unsafe path {rel:?}"
                     )));
                 }
-                dir.child(rel_path).write_bytes(true, &data)?;
+                dir.child(rel_path).write_bytes(p.overwrite, &data)?;
                 bytes += data.len() as u64;
                 written.push(rel);
             }

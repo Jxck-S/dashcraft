@@ -165,6 +165,22 @@ async fn commands_apply_the_policy() {
     let doc = r
         .open(json!({"path": "Mini.pbip", "autoRefresh": false}))
         .await;
+    let existing = write.join("Mini.pbip");
+    fs::write(&existing, b"existing").unwrap();
+    let e = r
+        .try_run("convert.pbip", json!({"docId": doc, "outDir": write}))
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, OpErrorCode::Io);
+    assert_eq!(fs::read(&existing).unwrap(), b"existing");
+    let converted = r
+        .run(
+            "convert.pbip",
+            json!({"docId": doc, "outDir": write, "overwrite": true}),
+        )
+        .await;
+    assert!(!converted["files"].as_array().unwrap().is_empty());
+    assert_ne!(fs::read(&existing).unwrap(), b"existing");
     let e = r
         .try_run(
             "export.model",

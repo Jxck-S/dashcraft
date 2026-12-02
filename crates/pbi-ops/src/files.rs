@@ -129,7 +129,11 @@ pub(crate) fn check_out_dir_target(
 ) -> Result<OutDirTarget, OpError> {
     let resolved = policy.resolve_write(out_dir)?;
     let (is_dir, has_entries) = match &resolved.confined {
-        Some(c) => match c.root.metadata(&c.rel) {
+        Some(c) => match c.root.metadata(if c.rel.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            &c.rel
+        }) {
             Ok(meta) => {
                 let empty = if meta.is_dir() {
                     let mut entries = if c.rel.as_os_str().is_empty() {
@@ -381,18 +385,6 @@ fn write_confined_atomic<T>(
                     display_path.display()
                 )));
             }
-            Err(e) if e.kind() == io::ErrorKind::Unsupported => {
-                if parent_dir.symlink_metadata(file_name).is_ok() {
-                    return Err(OpError::io(format!(
-                        "{} already exists; pass \"overwrite\": true to replace it",
-                        display_path.display()
-                    )));
-                }
-                parent_dir
-                    .rename(&guard.name, parent_dir, file_name)
-                    .map_err(|err| map_confined_io(err, display_path, "cannot write"))?;
-                guard.armed = false;
-            }
             Err(e) => return Err(map_confined_io(e, display_path, "cannot write")),
         }
     }
@@ -496,6 +488,25 @@ mod tests {
 
     use super::*;
     use crate::OpErrorCode;
+
+    #[test]
+    fn confined_directory_preserves_files_created_after_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let policy = PathPolicy::restricted(Vec::<&Path>::new(), [dir.path()]).unwrap();
+        let target = check_out_dir_target(&policy, dir.path(), false).unwrap();
+        let path = dir.path().join("report.txt");
+        fs::write(&path, b"existing").unwrap();
+
+        assert_eq!(
+            target
+                .child(Path::new("report.txt"))
+                .write_bytes(false, b"new")
+                .unwrap_err()
+                .code,
+            OpErrorCode::Io
+        );
+        assert_eq!(fs::read(path).unwrap(), b"existing");
+    }
 
     #[test]
     fn confined_write_respects_overwrite_and_leaves_no_temps() {
