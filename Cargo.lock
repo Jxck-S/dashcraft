@@ -4690,6 +4690,7 @@ dependencies = [
  "pbi-pbir",
  "pbi-session",
  "pretty_assertions",
+ "read-fonts 0.41.0",
  "resvg",
  "serde",
  "serde_json",
@@ -4697,7 +4698,6 @@ dependencies = [
  "tiny-skia",
  "tokio",
  "tracing",
- "ttf-parser",
  "usvg",
 ]
 

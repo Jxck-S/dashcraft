@@ -20,7 +20,7 @@ use pbi_render::scene::{
     RectNode, Scene, Stroke, TextAnchor, TextNode, Transform,
 };
 use pbi_render::text::TextStyle;
-use ttf_parser::Face;
+use read_fonts::{FontRef, TableProvider};
 
 struct ParsedPdf {
     objects: BTreeMap<u32, Vec<u8>>,
@@ -299,14 +299,15 @@ fn deterministic_structural_pdf_with_fonts_images_and_transparency() {
     assert!(all_dicts.contains("/Type /ExtGState"));
     assert!(all_dicts.contains("/CIDToGIDMap /Identity"));
 
-    // Verify embedded FontFile2 subsets re-parse with ttf-parser.
+    // Verify embedded FontFile2 subsets re-parse cleanly with read-fonts.
     let mut font_files = 0usize;
     let mut mapped_strings = BTreeSet::new();
     for (id, dict_bytes) in &parsed.objects {
         let d = String::from_utf8_lossy(dict_bytes);
         if d.contains("/Length1 ") {
             let font_bytes = &parsed.streams[id];
-            Face::parse(font_bytes, 0).expect("embedded FontFile2 must parse cleanly");
+            let reparsed = FontRef::new(font_bytes).expect("embedded FontFile2 must parse cleanly");
+            assert!(reparsed.head().is_ok());
             font_files += 1;
         }
         if let Some(stm) = parsed.streams.get(id) {

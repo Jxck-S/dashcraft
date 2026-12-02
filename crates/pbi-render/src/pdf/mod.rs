@@ -23,7 +23,8 @@ use std::io::{Cursor, Write as _};
 use base64::Engine as _;
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
-use ttf_parser::Face;
+use read_fonts::tables::hmtx::Hmtx;
+use read_fonts::{FontRef, TableProvider};
 
 use crate::images::{
     MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE, limits_for, looks_like_svg,
@@ -115,7 +116,8 @@ struct PageStream {
 
 struct FaceState {
     res_name: String,
-    face: Face<'static>,
+    hmtx: Hmtx<'static>,
+    upem: u16,
     metrics: FaceMetrics,
     gids: BTreeSet<u16>,
     unicode: BTreeMap<u16, String>,
@@ -274,12 +276,21 @@ impl ResourceHost for PdfDoc<'_> {
         let state = match self.faces.entry(face) {
             std::collections::btree_map::Entry::Vacant(slot) => {
                 let parsed =
-                    Face::parse(face.data(), 0).map_err(|_| PdfError::Font(face.full_name()))?;
+                    FontRef::new(face.data()).map_err(|_| PdfError::Font(face.full_name()))?;
+                let hmtx = parsed
+                    .hmtx()
+                    .map_err(|_| PdfError::Font(face.full_name()))?;
+                let upem = parsed
+                    .head()
+                    .map_err(|_| PdfError::Font(face.full_name()))?
+                    .units_per_em()
+                    .max(1);
                 let metrics =
                     face_metrics(face.data()).ok_or_else(|| PdfError::Font(face.full_name()))?;
                 slot.insert(FaceState {
                     res_name: format!("F{next_idx}"),
-                    face: parsed,
+                    hmtx,
+                    upem,
                     metrics,
                     gids: BTreeSet::from([0]),
                     unicode: BTreeMap::new(),
@@ -295,7 +306,7 @@ impl ResourceHost for PdfDoc<'_> {
             {
                 state.unicode.entry(gid).or_insert_with(|| t.to_owned());
             }
-            widths.push(glyph_width_1000(&state.face, gid));
+            widths.push(glyph_width_1000(&state.hmtx, state.upem, gid));
         }
         Ok((state.res_name.clone(), state.metrics, widths))
     }

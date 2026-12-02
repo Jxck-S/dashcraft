@@ -9,7 +9,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use ttf_parser::{Face, GlyphId, Permissions, RawFace, Tag, name_id};
+use read_fonts::tables::hmtx::Hmtx;
+use read_fonts::types::{GlyphId, NameId, Tag};
+use read_fonts::{FontRef, TableProvider};
 
 /// A subsetted TrueType font and PDF descriptor metrics.
 #[derive(Debug, Clone)]
@@ -37,14 +39,15 @@ pub(crate) struct FaceMetrics {
 
 /// Extracts layout-independent metrics from raw TTF bytes.
 pub(crate) fn face_metrics(data: &[u8]) -> Option<FaceMetrics> {
-    let face = Face::parse(data, 0).ok()?;
-    let upem = face.units_per_em().max(1);
-    let (underline_pos_em, underline_thickness_em) = face
-        .underline_metrics()
-        .map(|u| {
+    let font = FontRef::new(data).ok()?;
+    let upem = font.head().ok()?.units_per_em().max(1);
+    let (underline_pos_em, underline_thickness_em) = font
+        .post()
+        .ok()
+        .map(|p| {
             (
-                f64::from(u.position) / f64::from(upem),
-                f64::from(u.thickness.max(1)) / f64::from(upem),
+                f64::from(p.underline_position().to_i16()) / f64::from(upem),
+                f64::from(p.underline_thickness().to_i16().max(1)) / f64::from(upem),
             )
         })
         .unwrap_or((-0.12, 0.06));
@@ -55,9 +58,9 @@ pub(crate) fn face_metrics(data: &[u8]) -> Option<FaceMetrics> {
 }
 
 /// Returns glyph advance width scaled and rounded into 1000-unit PDF space.
-pub(crate) fn glyph_width_1000(face: &Face<'_>, gid: u16) -> u16 {
-    let upem = f64::from(face.units_per_em().max(1));
-    let adv = f64::from(face.glyph_hor_advance(GlyphId(gid)).unwrap_or(0));
+pub(crate) fn glyph_width_1000(hmtx: &Hmtx<'_>, upem: u16, gid: u16) -> u16 {
+    let upem = f64::from(upem.max(1));
+    let adv = f64::from(hmtx.advance(GlyphId::from(gid)).unwrap_or(0));
     let scaled = (adv * 1000.0 / upem).round();
     if scaled.is_finite() && scaled >= 0.0 {
         scaled.min(f64::from(u16::MAX)) as u16
@@ -72,25 +75,29 @@ pub(crate) fn subset_ttf(
     fallback_name: &str,
     used_gids: &BTreeSet<u16>,
 ) -> Option<FontSubset> {
-    let face = Face::parse(data, 0).ok()?;
-    let raw = RawFace::parse(data, 0).ok()?;
-    if !embedding_allowed(&face, &raw) {
+    let font = FontRef::new(data).ok()?;
+    if !embedding_allowed(&font) {
         return None;
     }
 
-    let head = raw.table(Tag::from_bytes(b"head"))?;
-    let hhea = raw.table(Tag::from_bytes(b"hhea"))?;
-    let maxp = raw.table(Tag::from_bytes(b"maxp"))?;
-    let hmtx = raw.table(Tag::from_bytes(b"hmtx"))?;
-    let glyf = raw.table(Tag::from_bytes(b"glyf"))?;
-    let loca = raw.table(Tag::from_bytes(b"loca"))?;
+    let head_table = font.head().ok()?;
+    let hhea_table = font.hhea().ok()?;
+    let maxp_table = font.maxp().ok()?;
+    let hmtx_table = font.hmtx().ok()?;
+    let raw_table = |tag: &[u8; 4]| font.data_for_tag(Tag::new(tag)).map(|d| d.as_bytes());
+    let head = raw_table(b"head")?;
+    let hhea = raw_table(b"hhea")?;
+    let maxp = raw_table(b"maxp")?;
+    let hmtx = raw_table(b"hmtx")?;
+    let glyf = raw_table(b"glyf")?;
+    let loca = raw_table(b"loca")?;
     if head.len() < 54 || maxp.len() < 6 {
         return None;
     }
 
-    let upem = face.units_per_em().max(1);
-    let num_glyphs = face.number_of_glyphs();
-    let long_loca = read_i16(head, 50)? != 0;
+    let upem = head_table.units_per_em().max(1);
+    let num_glyphs = maxp_table.num_glyphs();
+    let long_loca = head_table.index_to_loc_format() != 0;
 
     let kept = glyph_closure(glyf, loca, long_loca, num_glyphs, used_gids)?;
     let (new_glyf, new_loca) = rebuild_glyf_loca(glyf, loca, long_loca, num_glyphs, &kept)?;
@@ -102,7 +109,7 @@ pub(crate) fn subset_ttf(
         .get_mut(50..52)?
         .copy_from_slice(&1i16.to_be_bytes());
 
-    let new_post = minimal_post_v3(raw.table(Tag::from_bytes(b"post")));
+    let new_post = minimal_post_v3(raw_table(b"post"));
 
     let mut tables: BTreeMap<[u8; 4], Vec<u8>> = BTreeMap::new();
     tables.insert(*b"glyf", new_glyf);
@@ -113,22 +120,25 @@ pub(crate) fn subset_ttf(
     tables.insert(*b"maxp", maxp.to_vec());
     tables.insert(*b"post", new_post);
     for tag in [b"OS/2", b"cvt ", b"fpgm", b"gasp", b"name", b"prep"] {
-        if let Some(bytes) = raw.table(Tag::from_bytes(tag)) {
+        if let Some(bytes) = raw_table(tag) {
             tables.insert(*tag, bytes.to_vec());
         }
     }
 
     let sfnt = assemble_sfnt(&tables)?;
-    let ps_name = postscript_name(&face).unwrap_or_else(|| pdf_safe_name(fallback_name));
+    let ps_name = postscript_name(&font).unwrap_or_else(|| pdf_safe_name(fallback_name));
     let tag = subset_tag(&ps_name, &kept);
     let base_font = format!("{tag}+{ps_name}");
 
     let to_1000 = |v: i16| -> i32 { (f64::from(v) * 1000.0 / f64::from(upem)).round() as i32 };
-    let bbox = face.global_bounding_box();
-    let ascent_1000 = to_1000(face.ascender());
-    let descent_1000 = to_1000(face.descender());
-    let cap_height_1000 = face.capital_height().map_or(ascent_1000, to_1000);
-    let italic_angle = face.italic_angle();
+    let ascent_1000 = to_1000(hhea_table.ascender().to_i16());
+    let descent_1000 = to_1000(hhea_table.descender().to_i16());
+    let cap_height_1000 = font
+        .os2()
+        .ok()
+        .and_then(|o| o.s_cap_height())
+        .map_or(ascent_1000, to_1000);
+    let italic_angle = font.post().ok().map_or(0.0, |p| p.italic_angle().to_f32());
     let mut flags = 32u32; // Nonsymbolic
     if italic_angle != 0.0 {
         flags |= 64; // Italic
@@ -136,7 +146,7 @@ pub(crate) fn subset_ttf(
 
     let mut widths_1000 = BTreeMap::new();
     for &gid in &kept {
-        widths_1000.insert(gid, glyph_width_1000(&face, gid));
+        widths_1000.insert(gid, glyph_width_1000(&hmtx_table, upem, gid));
     }
 
     Some(FontSubset {
@@ -146,10 +156,10 @@ pub(crate) fn subset_ttf(
         descent_1000,
         cap_height_1000,
         bbox_1000: [
-            to_1000(bbox.x_min),
-            to_1000(bbox.y_min),
-            to_1000(bbox.x_max),
-            to_1000(bbox.y_max),
+            to_1000(head_table.x_min()),
+            to_1000(head_table.y_min()),
+            to_1000(head_table.x_max()),
+            to_1000(head_table.y_max()),
         ],
         italic_angle,
         flags,
@@ -157,28 +167,27 @@ pub(crate) fn subset_ttf(
     })
 }
 
-fn embedding_allowed(face: &Face<'_>, raw: &RawFace<'_>) -> bool {
-    if matches!(face.permissions(), Some(Permissions::Restricted)) {
-        return false;
-    }
-    if let Some(os2) = raw.table(Tag::from_bytes(b"OS/2"))
-        && let Some(fs_type) = read_u16(os2, 8)
-    {
-        // Bit 8 (0x0100): no subsetting; Bit 9 (0x0200): bitmap embedding only.
-        if fs_type & 0x0300 != 0 {
+fn embedding_allowed(font: &FontRef<'_>) -> bool {
+    if let Ok(os2) = font.os2() {
+        let fs_type = os2.fs_type();
+        // OpenType OS/2 `fsType`: Restricted (bit 1 without bits 2/3), no subsetting (0x0100), bitmap-only (0x0200).
+        if (fs_type & 0x000F == 0x0002) || (fs_type & 0x0300 != 0) {
             return false;
         }
     }
     true
 }
 
-fn postscript_name(face: &Face<'_>) -> Option<String> {
-    for id in [name_id::POST_SCRIPT_NAME, name_id::FAMILY] {
-        for name in face.names() {
-            if name.name_id == id
-                && let Some(text) = name.to_string()
+fn postscript_name(font: &FontRef<'_>) -> Option<String> {
+    let name = font.name().ok()?;
+    let strings = name.string_data();
+    for id in [NameId::POSTSCRIPT_NAME, NameId::FAMILY_NAME] {
+        for rec in name.name_record() {
+            if rec.name_id() == id
+                && rec.is_unicode()
+                && let Ok(text) = rec.string(strings)
             {
-                let clean = pdf_safe_name(&text);
+                let clean = pdf_safe_name(&text.chars().collect::<String>());
                 if !clean.is_empty() {
                     return Some(clean);
                 }
@@ -404,11 +413,12 @@ mod tests {
     #[test]
     fn subsets_all_bundled_faces_and_reparses() {
         for face in BundledFace::ALL {
-            let orig = Face::parse(face.data(), 0).expect("valid bundled font");
+            let orig = FontRef::new(face.data()).expect("valid bundled font");
+            let orig_cmap = orig.cmap().expect("cmap");
             let mut gids = BTreeSet::new();
             for ch in ['A', 'g', 'é', '0', '9', '%'] {
-                if let Some(gid) = orig.glyph_index(ch) {
-                    gids.insert(gid.0);
+                if let Some(gid) = orig_cmap.map_codepoint(ch) {
+                    gids.insert(gid.to_u32() as u16);
                 }
             }
             let subset = subset_ttf(face.data(), &face.full_name(), &gids)
@@ -420,13 +430,20 @@ mod tests {
                 subset.bytes.len(),
                 face.data().len()
             );
-            let reparsed = Face::parse(&subset.bytes, 0).expect("reparse subset");
-            assert_eq!(reparsed.units_per_em(), orig.units_per_em());
+            let reparsed = FontRef::new(&subset.bytes).expect("reparse subset");
+            assert_eq!(
+                reparsed.head().unwrap().units_per_em(),
+                orig.head().unwrap().units_per_em()
+            );
+            let loca = reparsed.loca(None).expect("loca");
+            let glyf = reparsed.glyf().expect("glyf");
             for ch in ['A', 'g', 'é', '0', '9'] {
-                if let Some(gid) = orig.glyph_index(ch) {
+                if let Some(gid) = orig_cmap.map_codepoint(ch)
+                    && gid.to_u32() != 0
+                {
                     assert!(
-                        reparsed.glyph_bounding_box(gid).is_some() || gid.0 == 0,
-                        "{} missing glyph box for {ch:?}",
+                        loca.get_glyf(gid, &glyf).expect("glyf").is_some(),
+                        "{} missing glyph outline for {ch:?}",
                         face.file_name()
                     );
                 }

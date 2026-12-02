@@ -27,7 +27,7 @@ cosmic-text = { workspace = true }
 image = { workspace = true }
 base64 = { workspace = true }
 flate2 = { workspace = true }
-ttf-parser = { workspace = true }
+read-fonts = { workspace = true }
 tracing = { workspace = true }
 chrono = { workspace = true }
 
