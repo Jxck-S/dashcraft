@@ -61,10 +61,13 @@ pub mod colors;
 pub mod format;
 pub mod funnel;
 pub mod gauge;
+pub mod geo;
 pub mod labels;
 pub mod legend;
 pub mod line;
+pub mod map;
 pub mod pie;
+pub mod ribbon;
 pub mod scale;
 pub mod scatter;
 pub mod treemap;
@@ -123,6 +126,10 @@ pub enum ChartKind {
     Gauge,
     Treemap,
     Waterfall,
+    /// Stacked columns ordered by rank per category, joined by ribbons.
+    Ribbon,
+    /// Offline geographic map (`map`, `filledMap`, `shapeMap`, `azureMap`).
+    Map(map::MapKind),
 }
 
 impl ChartKind {
@@ -149,6 +156,11 @@ impl ChartKind {
             "gauge" => ChartKind::Gauge,
             "treemap" => ChartKind::Treemap,
             "waterfallChart" => ChartKind::Waterfall,
+            "ribbonChart" => ChartKind::Ribbon,
+            "map" => ChartKind::Map(map::MapKind::Bubble),
+            "filledMap" => ChartKind::Map(map::MapKind::Filled),
+            "shapeMap" => ChartKind::Map(map::MapKind::Shape),
+            "azureMap" => ChartKind::Map(map::MapKind::Azure),
             _ => return None,
         })
     }
@@ -681,6 +693,8 @@ pub fn render(ctx: &VisualCtx<'_>) -> Option<Group> {
         ChartKind::Gauge => gauge::render(&cc),
         ChartKind::Treemap => treemap::render(&cc),
         ChartKind::Waterfall => waterfall::render(&cc),
+        ChartKind::Ribbon => ribbon::render(&cc),
+        ChartKind::Map(map_kind) => map::render(&cc, map_kind),
     };
     if data.truncated {
         data_reduced_hint(&mut g, area, ctx.theme);

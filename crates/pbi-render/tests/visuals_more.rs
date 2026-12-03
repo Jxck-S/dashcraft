@@ -131,6 +131,14 @@ impl Dv {
         self
     }
 
+    /// Highlights of the last pushed value column.
+    fn with_highlights(mut self, values: &[Option<f64>]) -> Self {
+        if let Some(last) = self.cat().values.last_mut() {
+            last.highlights = Some(values.iter().map(|v| num(*v)).collect());
+        }
+        self
+    }
+
     fn build(self) -> DataView {
         self.dv
     }
@@ -357,12 +365,17 @@ fn is_nice(step: f64) -> bool {
         .any(|n| (m - n).abs() < 1e-6)
 }
 
-const TYPES: [&str; 5] = [
+const TYPES: [&str; 10] = [
     "scatterChart",
     "funnel",
     "gauge",
     "treemap",
     "waterfallChart",
+    "ribbonChart",
+    "map",
+    "filledMap",
+    "shapeMap",
+    "azureMap",
 ];
 
 // ---------------------------------------------------------------------------
@@ -372,7 +385,7 @@ const TYPES: [&str; 5] = [
 #[test]
 fn new_types_render_as_charts_not_placeholders() {
     let dv = Dv::new()
-        .category("Cat", "Category", &["A", "B"])
+        .category("City", "Category", &["Seattle", "Austin"])
         .measure("M", "Y", Some("0"))
         .values("M", None, &[Some(3.0), Some(1.0)])
         .build();
@@ -1211,6 +1224,11 @@ fn robust_against_empty_blank_nan_and_huge_inputs() {
 
 #[test]
 fn renders_are_deterministic() {
+    let map_dv = Dv::new()
+        .category("City", "Category", &["Seattle", "Austin"])
+        .measure("S", "Size", None)
+        .values("S", None, &[Some(10.0), Some(20.0)])
+        .build();
     let dvs = [
         ("scatterChart", scatter_dv(true)),
         ("funnel", funnel_dv()),
@@ -1220,6 +1238,11 @@ fn renders_are_deterministic() {
         ),
         ("treemap", funnel_dv()),
         ("waterfallChart", breakdown_dv()),
+        ("ribbonChart", ribbon_dv()),
+        ("map", map_dv.clone()),
+        ("filledMap", map_dv.clone()),
+        ("shapeMap", map_dv.clone()),
+        ("azureMap", map_dv),
     ];
     for (t, dv) in &dvs {
         let a = svg_of(render(t, dv));
@@ -1242,7 +1265,7 @@ fn selection_dims_other_points_in_the_source_visual() {
             Value::String("Solution".into()),
         )],
     ));
-    for t in ["funnel", "treemap"] {
+    for t in ["funnel", "treemap", "ribbonChart"] {
         let g = render_opts(
             t,
             &funnel_dv(),
@@ -1365,4 +1388,193 @@ fn visual_cache_reuses_unchanged_new_visuals() {
             "{name}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// Ribbon charts & offline Natural Earth maps
+// ---------------------------------------------------------------------------
+
+fn ribbon_dv() -> DataView {
+    // Series A leads in Q1 (80 vs 30), trails in Q2 (20 vs 90), and drops in Q3.
+    Dv::new()
+        .category("Quarter", "Category", &["Q1", "Q2", "Q3"])
+        .series_field("Line", "Series")
+        .measure("Sales", "Y", Some("#,0"))
+        .values("Sales", Some("Alpha"), &[Some(80.0), Some(20.0), None])
+        .values("Sales", Some("Beta"), &[Some(30.0), Some(90.0), Some(60.0)])
+        .build()
+}
+
+#[test]
+fn ribbon_ranks_largest_series_on_top_and_connects_smooth_ribbons() {
+    let g = render("ribbonChart", &ribbon_dv());
+    let bars = marks(&g);
+    assert_eq!(bars.len(), 5, "two bars in Q1, two in Q2, one in Q3");
+    let q1_alpha = bars.iter().find(|m| m.series == 0 && m.index == 0).unwrap();
+    let q1_beta = bars.iter().find(|m| m.series == 1 && m.index == 0).unwrap();
+    assert!(
+        q1_alpha.bounds.y < q1_beta.bounds.y,
+        "Alpha (80) must sit above Beta (30) in Q1"
+    );
+    let q2_alpha = bars.iter().find(|m| m.series == 0 && m.index == 1).unwrap();
+    let q2_beta = bars.iter().find(|m| m.series == 1 && m.index == 1).unwrap();
+    assert!(
+        q2_beta.bounds.y < q2_alpha.bounds.y,
+        "Beta (90) swaps above Alpha (20) in Q2"
+    );
+
+    let ribbons = class_group(&g, "pbi-ribbons").expect("ribbon group");
+    let cubic_paths: Vec<&pbi_render::scene::PathNode> = ribbons
+        .children
+        .iter()
+        .filter_map(|c| match c {
+            Node::Path(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    // Alpha connects Q1->Q2 (1); Beta connects Q1->Q2 and Q2->Q3 (2).
+    assert_eq!(cubic_paths.len(), 3, "{cubic_paths:?}");
+    assert!(
+        cubic_paths
+            .iter()
+            .all(|p| p.d.segs.iter().any(|s| matches!(s, PathSeg::CubicTo(..)))),
+        "ribbons use smooth cubic Bezier transitions"
+    );
+    assert!(texts(&g).contains(&"Alpha".to_owned()));
+    assert!(texts(&g).contains(&"Beta".to_owned()));
+}
+
+#[test]
+fn ribbon_supports_highlights_and_data_labels() {
+    let dv = Dv::new()
+        .category("Quarter", "Category", &["Q1", "Q2"])
+        .series_field("Line", "Series")
+        .measure("Sales", "Y", Some("0"))
+        .values("Sales", Some("Alpha"), &[Some(80.0), Some(20.0)])
+        .with_highlights(&[Some(40.0), Some(10.0)])
+        .values("Sales", Some("Beta"), &[Some(30.0), Some(90.0)])
+        .with_highlights(&[None, None])
+        .build();
+    let g = render_with(
+        "ribbonChart",
+        &dv,
+        objects(&[("labels", "show", "true")]),
+        500.0,
+        300.0,
+    );
+    let t = texts(&g);
+    assert!(
+        t.contains(&"40".to_owned()),
+        "highlighted data label: {t:?}"
+    );
+    let svg = svg_of(g);
+    assert!(!svg.contains("NaN") && !svg.contains("inf"));
+}
+
+#[test]
+fn map_renders_offline_city_bubbles_and_disambiguates_states_vs_countries() {
+    let cities = Dv::new()
+        .category(
+            "City",
+            "Category",
+            &["Seattle", "Portland", "Salt Lake City", "Boise"],
+        )
+        .measure("Sales", "Size", Some("$#,0"))
+        .values(
+            "Sales",
+            None,
+            &[Some(400.0), Some(200.0), Some(100.0), Some(50.0)],
+        )
+        .build();
+    let g = render("map", &cities);
+    assert!(
+        class_group(&g, "pbi-map-land").is_some(),
+        "basemap land layer"
+    );
+    let pts = marks(&g);
+    assert_eq!(pts.len(), 4, "4 resolved city bubbles");
+    // Seattle (47.6N) is strictly north (smaller y) than Portland (45.5N) -> Austin/SLC (~40.7N).
+    let seattle = pts.iter().find(|m| m.index == 0).unwrap();
+    let slc = pts.iter().find(|m| m.index == 2).unwrap();
+    assert!(seattle.bounds.center().1 < slc.bounds.center().1);
+    assert!(
+        seattle.bounds.width > slc.bounds.width,
+        "larger Size -> larger bubble"
+    );
+
+    // Batched 2-letter US states (`CA`, `IN`, `ID`, `TX`) must resolve to US states, not Canada/India/Indonesia.
+    let states = Dv::new()
+        .category("State", "Category", &["CA", "IN", "ID", "TX"])
+        .measure("Sales", "Value", Some("0"))
+        .values(
+            "Sales",
+            None,
+            &[Some(10.0), Some(20.0), Some(30.0), Some(40.0)],
+        )
+        .build();
+    let shape = render("shapeMap", &states);
+    let state_marks = marks(&shape);
+    assert_eq!(state_marks.len(), 4);
+    // In Albers USA, Idaho (`index 2`, 44N) is strictly north of Texas (`index 3`, 31N).
+    let idaho = state_marks.iter().find(|m| m.index == 2).unwrap();
+    let texas = state_marks.iter().find(|m| m.index == 3).unwrap();
+    assert!(
+        idaho.bounds.center().1 < texas.bounds.center().1,
+        "Idaho vs Texas"
+    );
+}
+
+#[test]
+fn filled_and_azure_maps_resolve_countries_aliases_latlon_and_unknowns() {
+    let countries = Dv::new()
+        .category(
+            "Country",
+            "Category",
+            &[
+                "Germany",
+                "France",
+                "USA",
+                "South African Republic",
+                "Czech Republic",
+                "Hong Kong SAR",
+                "Atlantis",
+            ],
+        )
+        .measure("Spend", "Value", Some("0"))
+        .values(
+            "Spend",
+            None,
+            &[
+                Some(10.0),
+                Some(20.0),
+                Some(30.0),
+                Some(40.0),
+                Some(50.0),
+                Some(60.0),
+                Some(70.0),
+            ],
+        )
+        .build();
+    let filled = render("filledMap", &countries);
+    // 6 known locations resolve (Atlantis skipped safely without panic).
+    assert_eq!(marks(&filled).len(), 6);
+    let azure = render("azureMap", &countries);
+    assert_eq!(marks(&azure).len(), 6);
+
+    // Explicit Latitude / Longitude map without city lookup.
+    let coords = Dv::new()
+        .category("Site", "Location", &["NorthSite", "SouthSite"])
+        .measure("Lat", "Latitude", None)
+        .values("Lat", None, &[Some(51.5), Some(-33.9)])
+        .measure("Lon", "Longitude", None)
+        .values("Lon", None, &[Some(-0.1), Some(151.2)])
+        .measure("Val", "Size", None)
+        .values("Val", None, &[Some(25.0), Some(5.0)])
+        .build();
+    let m = render("map", &coords);
+    let pts = marks(&m);
+    assert_eq!(pts.len(), 2);
+    assert!(pts[0].bounds.center().1 < pts[1].bounds.center().1);
+    assert!(pts[0].bounds.center().0 < pts[1].bounds.center().0);
+    assert!(pts[0].bounds.width > pts[1].bounds.width);
 }

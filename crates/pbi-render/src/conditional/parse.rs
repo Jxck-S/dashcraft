@@ -34,7 +34,8 @@ fn kind_of(visual_type: &str) -> Kind {
                 | ChartKind::Donut
                 | ChartKind::Treemap
                 | ChartKind::Scatter
-                | ChartKind::Funnel,
+                | ChartKind::Funnel
+                | ChartKind::Map(_),
             ) => Kind::Chart,
             _ => Kind::Other,
         },
