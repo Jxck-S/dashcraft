@@ -64,11 +64,10 @@ fn evaluateandlog(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     Ok(value)
 }
 
-/// `USERCULTURE()`: the culture used for formatting, `en-US` (the only
-/// culture `FORMAT` implements).
-fn userculture(_: &Interp<'_>, _: &Env, args: &[Expr]) -> R {
+/// `USERCULTURE()`: the active model/evaluation culture tag (defaults to `en-US`).
+fn userculture(_: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("USERCULTURE", args, 0, 0)?;
-    Ok(Val::Scalar(Value::string("en-US")))
+    Ok(Val::Scalar(Value::string(env.culture.as_ref())))
 }
 
 /// Compares `(a₁, b₁[, order₁], a₂, b₂[, order₂], …)` pair by pair: the

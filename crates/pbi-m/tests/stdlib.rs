@@ -1236,3 +1236,51 @@ fn library_lists_spec_functions() {
         assert!(names.contains(&required), "{required} missing");
     }
 }
+
+#[test]
+fn culture_conversions_and_formatting() {
+    check(r#"Number.ToText(1234.5, "N1", "de-DE")"#, r#""1.234,5""#);
+    check(r#"Number.ToText(1234.5, "C2", "de-DE")"#, r#""1.234,50 €""#);
+    check(r#"Number.ToText(-12.5, "C2", "de-DE")"#, r#""-12,50 €""#);
+    check(r#"Number.ToText(1234567, "N0", "en-IN")"#, r#""12,34,567""#);
+    check(r#"Number.ToText(0.256, "P1", "fr-FR")"#, r#""25,6 %""#);
+    check(r#"Number.FromText("1.234,50", "de-DE")"#, "1234.5");
+    check(r#"Number.From("1 234,5", "fr-FR")"#, "1234.5");
+    check(
+        r#"Date.ToText(#date(2024, 3, 5), "dd MMMM yyyy", "fr-FR")"#,
+        r#""05 mars 2024""#,
+    );
+    check(
+        r#"Date.ToText(#date(2024, 3, 5), "d", "de-DE")"#,
+        r#""05.03.2024""#,
+    );
+    check(
+        r#"Date.FromText("15 mars 2024", "fr-FR")"#,
+        "#date(2024, 3, 15)",
+    );
+    check(
+        r#"Date.FromText("15.03.2024", "de-DE")"#,
+        "#date(2024, 3, 15)",
+    );
+    check(
+        r#"DateTime.FromText("15/03/2024 14:30", "en-GB")"#,
+        "#datetime(2024, 3, 15, 14, 30, 0)",
+    );
+    check(r#"Text.From(12.5, "de-DE")"#, r#""12,5""#);
+    check(
+        r#"Text.From(#date(2024, 1, 31), "de-DE")"#,
+        r#""31.01.2024""#,
+    );
+    check(r##"Text.Format("#{0}", {12.5}, "de-DE")"##, r#""12,5""#);
+    check(r#"Text.Upper("i", "tr-TR")"#, r#""İ""#);
+    check(r#"Text.Lower("I", "tr-TR")"#, r#""ı""#);
+    check(r#"Text.Proper("istanbul", "tr-TR")"#, r#""İstanbul""#);
+    check(
+        r#"Comparer.FromCulture("tr-TR", true)("İZMİR", "izmir")"#,
+        "0",
+    );
+    check(
+        r#"let T = Table.TransformColumnTypes(#table({"n", "d"}, {{"1.234,5", "31.01.2024"}}), {{"n", type number}, {"d", type date}}, "de-DE") in {T{0}[n], T{0}[d]}"#,
+        "{1234.5, #date(2024, 1, 31)}",
+    );
+}

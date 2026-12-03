@@ -1,12 +1,14 @@
 //! `Number.*`, `Int64.From` & co., and `Logical.*` functions.
 
+use pbi_locale::Culture;
+
 use super::Builder;
-use super::args::{arg, int_arg, num_arg, req_num, text_arg};
-use super::convert::{apply_facet, parse_number, to_logical, to_number};
+use super::args::{arg, culture_arg, int_arg, num_arg, req_num, text_arg};
+use super::convert::{apply_facet, parse_number_in, to_logical, to_number_in};
 use crate::eval::interp::{Interp, convert_error};
 use crate::merror::MError;
 use crate::value::digits::{Digits, Rounding, general_number, round_number};
-use crate::value::format::number_to_text;
+use crate::value::format::number_to_text_in;
 use crate::value::{Facet, Value};
 
 pub(super) fn register(b: &mut Builder) {
@@ -134,13 +136,14 @@ fn number_or_null(
 }
 
 fn from(_: &Interp, args: &[Value]) -> Result<Value, MError> {
-    to_number(arg(args, 0))
+    to_number_in(arg(args, 0), culture_arg(args, 1)?)
 }
 
 fn from_text(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let culture = culture_arg(args, 1)?;
     match text_arg(args, 0, "Number.FromText")? {
         None => Ok(Value::Null),
-        Some(t) => parse_number(t)
+        Some(t) => parse_number_in(t, culture)
             .map(Value::Number)
             .ok_or_else(|| MError::Evaluation {
                 reason: "DataFormat.Error".into(),
@@ -152,49 +155,49 @@ fn from_text(_: &Interp, args: &[Value]) -> Result<Value, MError> {
     }
 }
 
-fn group_thousands(int_part: &str) -> String {
-    let (sign, digits) = match int_part.strip_prefix('-') {
-        Some(d) => ("-", d),
-        None => ("", int_part),
-    };
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    format!("{sign}{out}")
-}
-
-/// `F`/`N`/`P`-style text: the 15-digit buffer rounded half away from zero to `decimals`; a
+/// `F`/`N`/`P`/`C`-style text: the 15-digit buffer rounded half away from zero to `decimals`; a
 /// negative number that rounds to zero loses its sign (.NET Framework).
-fn fixed_text(mut d: Digits, decimals: usize, grouping: bool) -> String {
+fn fixed_parts_in(
+    mut d: Digits,
+    decimals: usize,
+    grouping: bool,
+    culture: &Culture,
+) -> (bool, String) {
     d.round(
         i32::try_from(decimals).unwrap_or(i32::MAX),
         Rounding::HalfAwayFromZero,
     );
     let (int, frac) = d.fixed_parts(decimals);
-    let sign = if d.negative && !d.is_zero() { "-" } else { "" };
-    let int = if grouping { group_thousands(&int) } else { int };
-    if decimals == 0 {
-        format!("{sign}{int}")
+    let negative = d.negative && !d.is_zero();
+    let int = if grouping {
+        culture.group_digits(&int, false)
     } else {
-        format!("{sign}{int}.{frac}")
-    }
+        int
+    };
+    let mag = if decimals == 0 {
+        int
+    } else {
+        format!("{int}{}{frac}", culture.decimal)
+    };
+    (negative, mag)
 }
 
-fn fixed(n: f64, decimals: usize, grouping: bool) -> String {
+fn fixed_text_in(d: Digits, decimals: usize, grouping: bool, culture: &Culture) -> String {
+    let (neg, mag) = fixed_parts_in(d, decimals, grouping, culture);
+    if neg { format!("-{mag}") } else { mag }
+}
+
+fn fixed(n: f64, decimals: usize, grouping: bool, culture: &Culture) -> String {
     match Digits::of(n, 15) {
-        Some(d) => fixed_text(d, decimals, grouping),
-        None => number_to_text(n),
+        Some(d) => fixed_text_in(d, decimals, grouping, culture),
+        None => number_to_text_in(n, culture),
     }
 }
 
 /// `E`-style text: `d.ddd` + `E` + sign + at least three exponent digits.
-fn exponential(n: f64, decimals: usize, e: char) -> String {
+fn exponential(n: f64, decimals: usize, e: char, culture: &Culture) -> String {
     let Some(mut d) = Digits::of(n, 15) else {
-        return number_to_text(n);
+        return number_to_text_in(n, culture);
     };
     if !d.is_zero() {
         let keep = i64::try_from(decimals).unwrap_or(0) + 1 - i64::from(d.exponent()) - 1;
@@ -203,12 +206,25 @@ fn exponential(n: f64, decimals: usize, e: char) -> String {
             Rounding::HalfAwayFromZero,
         );
     }
-    d.scientific(Some(decimals), e, 3)
+    let s = d.scientific(Some(decimals), e, 3);
+    if culture.decimal == '.' {
+        s
+    } else {
+        s.replace('.', &culture.decimal.to_string())
+    }
 }
 
-/// .NET-style numeric formats: `G[n]`, `R`, `D[n]`, `E[n]`, `F[n]`, `N[n]`, `P[n]`, `X[n]`, and
+fn apply_decimal(s: String, culture: &Culture) -> String {
+    if culture.decimal == '.' {
+        s
+    } else {
+        s.replace('.', &culture.decimal.to_string())
+    }
+}
+
+/// .NET-style numeric formats: `G[n]`, `R`, `C[n]`, `D[n]`, `E[n]`, `F[n]`, `N[n]`, `P[n]`, `X[n]`, and
 /// simple custom patterns (`0.00`, `#,##0.##`, `000`).
-pub(crate) fn format_number(n: f64, fmt: &str) -> Result<String, MError> {
+pub(crate) fn format_number_in(n: f64, fmt: &str, culture: &Culture) -> Result<String, MError> {
     let precision = |rest: &str, default: usize| -> Result<usize, MError> {
         if rest.is_empty() {
             Ok(default)
@@ -230,14 +246,24 @@ pub(crate) fn format_number(n: f64, fmt: &str) -> Result<String, MError> {
         'E'
     };
     match first {
-        None => Ok(number_to_text(n)),
-        Some('R') if standard => Ok(number_to_text(n)),
+        None => Ok(number_to_text_in(n, culture)),
+        Some('R') if standard => Ok(number_to_text_in(n, culture)),
         Some('G') if standard => {
             let p = precision(rest, 0)?;
             Ok(match Digits::of(n, if p == 0 { 15 } else { p }) {
-                Some(d) if p == 0 => general_number(n, &d, 15, e),
-                Some(d) => d.general(p, e),
-                None => number_to_text(n),
+                Some(d) if p == 0 => apply_decimal(general_number(n, &d, 15, e), culture),
+                Some(d) => apply_decimal(d.general(p, e), culture),
+                None => number_to_text_in(n, culture),
+            })
+        }
+        Some('C') if standard => {
+            let decimals = precision(rest, usize::from(culture.currency.digits))?;
+            Ok(match Digits::of(n, 15) {
+                Some(d) => {
+                    let (neg, mag) = fixed_parts_in(d, decimals, true, culture);
+                    culture.format_currency(&mag, neg, true)
+                }
+                None => number_to_text_in(n, culture),
             })
         }
         Some('D') if standard => {
@@ -252,17 +278,18 @@ pub(crate) fn format_number(n: f64, fmt: &str) -> Result<String, MError> {
                 format!("{i:0width$}")
             })
         }
-        Some('E') if standard => Ok(exponential(n, precision(rest, 6)?, e)),
-        Some('F') if standard => Ok(fixed(n, precision(rest, 2)?, false)),
-        Some('N') if standard => Ok(fixed(n, precision(rest, 2)?, true)),
+        Some('E') if standard => Ok(exponential(n, precision(rest, 6)?, e, culture)),
+        Some('F') if standard => Ok(fixed(n, precision(rest, 2)?, false, culture)),
+        Some('N') if standard => Ok(fixed(n, precision(rest, 2)?, true, culture)),
         Some('P') if standard => {
             let decimals = precision(rest, 2)?;
             Ok(match Digits::of(n, 15) {
                 Some(mut d) => {
                     d.shift(2);
-                    format!("{}%", fixed_text(d, decimals, true))
+                    let signed = fixed_text_in(d, decimals, true, culture);
+                    culture.format_percent(&signed)
                 }
-                None => number_to_text(n),
+                None => number_to_text_in(n, culture),
             })
         }
         Some('X') if standard && n.fract() == 0.0 && n >= 0.0 => {
@@ -274,11 +301,11 @@ pub(crate) fn format_number(n: f64, fmt: &str) -> Result<String, MError> {
                 s
             })
         }
-        _ => custom_format(n, fmt),
+        _ => custom_format(n, fmt, culture),
     }
 }
 
-fn custom_format(n: f64, fmt: &str) -> Result<String, MError> {
+fn custom_format(n: f64, fmt: &str, culture: &Culture) -> Result<String, MError> {
     let start = fmt
         .find(['0', '#'])
         .ok_or_else(|| MError::expression(format!("The format '{fmt}' is not supported.")))?;
@@ -291,7 +318,7 @@ fn custom_format(n: f64, fmt: &str) -> Result<String, MError> {
     }
     let percent = suffix.contains('%') || prefix.contains('%');
     let Some(mut d) = Digits::of(n, 15) else {
-        return Ok(number_to_text(n));
+        return Ok(number_to_text_in(n, culture));
     };
     if percent {
         d.shift(2);
@@ -313,11 +340,11 @@ fn custom_format(n: f64, fmt: &str) -> Result<String, MError> {
     let digits = int_part.trim_start_matches('0');
     let mut int_digits = format!("{digits:0>int_min$}");
     if grouping {
-        int_digits = group_thousands(&int_digits);
+        int_digits = culture.group_digits(&int_digits, false);
     }
     let mut out = format!("{prefix}{sign}{int_digits}");
     if !frac.is_empty() {
-        out.push('.');
+        out.push(culture.decimal);
         out.push_str(&frac);
     }
     out.push_str(suffix);
@@ -326,7 +353,10 @@ fn custom_format(n: f64, fmt: &str) -> Result<String, MError> {
 
 fn to_text(_: &Interp, args: &[Value]) -> Result<Value, MError> {
     let fmt = text_arg(args, 1, "Number.ToText")?.unwrap_or("");
-    number_or_null(args, |n| Ok(Value::text(format_number(n, fmt)?)))
+    let culture = culture_arg(args, 2)?;
+    number_or_null(args, |n| {
+        Ok(Value::text(format_number_in(n, fmt, culture)?))
+    })
 }
 
 /// Rounds to `digits` decimals breaking ties with an M `RoundingMode` (default `ToEven`).
@@ -468,7 +498,7 @@ fn is_odd(_: &Interp, args: &[Value]) -> Result<Value, MError> {
 }
 
 fn integer_from(args: &[Value], facet: Facet) -> Result<Value, MError> {
-    match to_number(arg(args, 0))? {
+    match to_number_in(arg(args, 0), culture_arg(args, 1)?)? {
         Value::Number(n) => {
             let mode = num_arg(args, 2)?;
             let r = round_with_mode(n, 0, mode)?;
@@ -499,7 +529,7 @@ fn byte_from(_: &Interp, args: &[Value]) -> Result<Value, MError> {
 }
 
 fn currency_from(_: &Interp, args: &[Value]) -> Result<Value, MError> {
-    match to_number(arg(args, 0))? {
+    match to_number_in(arg(args, 0), culture_arg(args, 1)?)? {
         Value::Number(n) => Ok(Value::Number(round_with_mode(n, 4, num_arg(args, 2)?)?)),
         other => Ok(other),
     }
@@ -531,7 +561,7 @@ mod tests {
 
     #[test]
     fn formats_numbers() {
-        let f = |n, s| format_number(n, s).unwrap_or_else(|e| e.to_string());
+        let f = |n, s| format_number_in(n, s, Culture::en_us()).unwrap_or_else(|e| e.to_string());
         assert_eq!(f(1234.5, "N"), "1,234.50");
         assert_eq!(f(1234.5, "F1"), "1234.5");
         assert_eq!(f(0.256, "P1"), "25.6%");

@@ -6,6 +6,7 @@
 //! Rounding is half away from zero.
 
 use pbi_engine::Value;
+use pbi_locale::Culture;
 
 /// A finite decimal number `±0.d₁d₂…dₙ × 10^point` with no leading or
 /// trailing zero digits (zero has no digits).
@@ -103,6 +104,23 @@ impl Digits {
     #[must_use]
     pub fn is_negative(&self) -> bool {
         self.neg && !self.is_zero()
+    }
+
+    pub(crate) fn abs_digits(&self) -> Self {
+        Self {
+            neg: false,
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn scale_pow10(&mut self, by: i64) {
+        self.shift(by);
+    }
+
+    pub(crate) fn rounded_is_zero(&self, decimals: i64) -> bool {
+        let mut copy = self.clone();
+        copy.round(decimals);
+        copy.is_zero()
     }
 
     fn abs(&self) -> Self {
@@ -438,9 +456,9 @@ fn layout(toks: &[Tok]) -> Layout {
     l
 }
 
-/// Renders `value` (non-negative) with one section; also returns whether
-/// every displayed digit is zero.
-fn render_section(section: &str, value: &Digits) -> (String, bool) {
+/// Renders `value` (non-negative) with one section in `culture`; also returns
+/// whether every displayed digit is zero.
+fn render_section(section: &str, value: &Digits, culture: &Culture) -> (String, bool) {
     let toks = tokenize(section);
     let l = layout(&toks);
     let mut d = value.clone();
@@ -476,8 +494,16 @@ fn render_section(section: &str, value: &Digits) -> (String, bool) {
     let push_int_digit = |out: &mut String, j: usize| {
         if let Some(&b) = int_bytes.get(j) {
             out.push(char::from(b));
-            if l.grouping && j + 1 < len && (len - 1 - j).is_multiple_of(3) {
-                out.push(',');
+            if l.grouping && j + 1 < len {
+                let rem = len - 1 - j;
+                let split = if culture.indian_grouping {
+                    rem == 3 || (rem > 3 && (rem - 3).is_multiple_of(2))
+                } else {
+                    rem.is_multiple_of(3)
+                };
+                if split {
+                    out.push(culture.group);
+                }
             }
         }
     };
@@ -515,7 +541,7 @@ fn render_section(section: &str, value: &Digits) -> (String, bool) {
                     }
                 }
                 if !frac.is_empty() {
-                    out.push('.');
+                    out.push(culture.decimal);
                 }
             }
             Tok::Comma => {}
@@ -541,35 +567,47 @@ fn render_section(section: &str, value: &Digits) -> (String, bool) {
     (out, all_zero)
 }
 
-/// Formats a number with a custom numeric format string.
+/// Formats a number with a custom numeric format string (`en-US`).
 #[must_use]
 pub fn format_number(value: &Digits, fmt: &str) -> String {
+    format_number_in(value, fmt, Culture::en_us())
+}
+
+/// Formats a number with a custom numeric format string in `culture`.
+#[must_use]
+pub fn format_number_in(value: &Digits, fmt: &str, culture: &Culture) -> String {
     let sections = split_sections(fmt);
     let section = |i: usize| sections.get(i).copied().filter(|s| !s.is_empty());
     let zero = section(2);
     if value.is_zero()
         && let Some(z) = zero
     {
-        return render_section(z, value).0;
+        return render_section(z, value, culture).0;
     }
     let (body, minus) = match (value.is_negative(), section(1)) {
         (true, Some(neg)) => (neg, false),
         (neg, _) => (sections.first().copied().unwrap_or_default(), neg),
     };
-    let (text, rounded_to_zero) = render_section(body, &value.abs());
+    let (text, rounded_to_zero) = render_section(body, &value.abs(), culture);
     if rounded_to_zero {
         if let Some(z) = zero {
-            return render_section(z, &Digits::zero()).0;
+            return render_section(z, &Digits::zero(), culture).0;
         }
         return text;
     }
     if minus { format!("-{text}") } else { text }
 }
 
-/// `General Number` text of a double: up to 15 significant digits, no
+/// `General Number` text of a double in `en-US`: up to 15 significant digits, no
 /// grouping, scientific notation outside `1E-5 ≤ |x| < 1E+15`.
 #[must_use]
 pub fn general_double(value: f64) -> String {
+    general_double_in(value, Culture::en_us())
+}
+
+/// `General Number` text of a double in `culture`.
+#[must_use]
+pub fn general_double_in(value: f64, culture: &Culture) -> String {
     if value.is_nan() {
         return "NaN".to_owned();
     }
@@ -590,7 +628,7 @@ pub fn general_double(value: f64) -> String {
         let rest = if rest.is_empty() {
             String::new()
         } else {
-            format!(".{rest}")
+            format!("{}{}", culture.decimal, rest)
         };
         let esign = if exp < 0 { "-" } else { "+" };
         return format!("{sign}{first}{rest}E{esign}{:02}", exp.unsigned_abs());
@@ -606,7 +644,7 @@ pub fn general_double(value: f64) -> String {
     if frac.is_empty() {
         format!("{sign}{int}")
     } else {
-        format!("{sign}{int}.{frac}")
+        format!("{sign}{int}{}{frac}", culture.decimal)
     }
 }
 

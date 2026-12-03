@@ -12,7 +12,7 @@ use super::bar::{
 };
 use super::cartesian::{self, Spec};
 use super::colors::series_colors;
-use super::format::{NumberStyle, data_label};
+use super::format::{NumberStyle, data_label_in};
 use super::labels::{DataLabels, baseline_centered, width};
 use super::{ChartCtx, ChartData, DIMMED_OPACITY, Stacking};
 
@@ -196,11 +196,12 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
 
     let (series, _) = split_series(data, false);
     let domain = bar_domain(data, &series, Stacking::Stacked);
+    let culture = cc.culture();
     let spec = Spec {
         domain,
         domain2: None,
-        style: number_style(data, &series, Stacking::Stacked),
-        style2: NumberStyle::from_format(None),
+        style: number_style(data, &series, Stacking::Stacked, culture),
+        style2: NumberStyle::from_format_in(None, culture),
         allow_continuous: false,
         bars: true,
     };
@@ -252,13 +253,14 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
             let Some((value, formatted)) = s.label_value(seg.category) else {
                 continue;
             };
-            let text = data_label(
+            let text = data_label_in(
                 value,
                 formatted,
                 max_abs,
-                &NumberStyle::from_format(s.format_at(seg.category)),
+                &NumberStyle::from_format_in(s.format_at(seg.category), culture),
                 labels.unit,
                 labels.precision,
+                culture,
             );
             let tw = width(fonts, &text, &labels.style);
             let ya = layout.y.scale.map_clamped(seg.from);

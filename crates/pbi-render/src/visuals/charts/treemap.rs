@@ -37,7 +37,7 @@ use crate::scene::{Color, Group, Paint, Rect, RectNode, TextAnchor};
 use crate::text::TextStyle;
 
 use super::colors::series_colors;
-use super::format::{NumberStyle, data_label, shown_value};
+use super::format::{NumberStyle, data_label_in, shown_value};
 use super::labels::{DataLabels, baseline_centered, tailor};
 use super::legend::{Legend, LegendItem};
 use super::{ChartCtx, DIMMED_OPACITY};
@@ -467,7 +467,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
             && labels_left > 0
             && let Some(l) = b.leaves.first()
         {
-            let text = value_text(l, &labels, max_abs);
+            let text = value_text(l, &labels, max_abs, cc.culture());
             let y = header_bottom + vlh / 2.0;
             if y + vlh / 2.0 <= outer.bottom() && room > 4.0 && !text.is_empty() {
                 let text = tailor(fonts, &text, &value_style, room);
@@ -515,7 +515,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
                     bottom -= lh;
                 }
             }
-            let value = value_text(l, &labels, max_abs);
+            let value = value_text(l, &labels, max_abs, cc.culture());
             if labels.show && labels_left > 0 && bottom - vlh >= top_limit && !value.is_empty() {
                 let text = tailor(fonts, &value, &value_style, room);
                 labels_left -= 1;
@@ -534,7 +534,12 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     g
 }
 
-fn value_text(l: &Leaf, labels: &DataLabels, max_abs: f64) -> String {
+fn value_text(
+    l: &Leaf,
+    labels: &DataLabels,
+    max_abs: f64,
+    culture: &pbi_locale::Culture,
+) -> String {
     let Some((value, text)) = shown_value(
         l.value,
         &l.formatted,
@@ -543,13 +548,14 @@ fn value_text(l: &Leaf, labels: &DataLabels, max_abs: f64) -> String {
     ) else {
         return String::new();
     };
-    data_label(
+    data_label_in(
         value,
         text,
         max_abs,
-        &NumberStyle::from_format(l.format_string.as_deref()),
+        &NumberStyle::from_format_in(l.format_string.as_deref(), culture),
         labels.unit,
         labels.precision,
+        culture,
     )
 }
 

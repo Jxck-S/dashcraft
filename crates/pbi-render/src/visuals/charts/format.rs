@@ -3,6 +3,7 @@
 //! string (percent, currency prefix) through [`pbi_dax::format_value`].
 
 use pbi_engine::Value;
+use pbi_locale::Culture;
 
 /// A display unit (`labelDisplayUnits`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,6 +57,21 @@ impl DisplayUnit {
         }
     }
 
+    /// Localized unit suffix for `culture` (`K`/`M`/`bn`/`T`, `Tsd.`/`Mio.`, …).
+    pub fn suffix_in(self, culture: &Culture) -> &'static str {
+        if self.divisor >= 1e12 {
+            culture.units[3]
+        } else if self.divisor >= 1e9 {
+            culture.units[2]
+        } else if self.divisor >= 1e6 {
+            culture.units[1]
+        } else if self.divisor >= 1e3 {
+            culture.units[0]
+        } else {
+            ""
+        }
+    }
+
     pub fn is_none(&self) -> bool {
         self.divisor == 1.0
     }
@@ -68,11 +84,18 @@ pub struct NumberStyle {
     pub percent: bool,
     /// Literal prefix (currency symbol).
     pub prefix: String,
+    /// Literal suffix (trailing currency symbol in locales such as `de-DE`).
+    pub suffix: String,
 }
 
 impl NumberStyle {
-    /// Reads the first section of a Power BI format string.
+    /// Reads the first section of a Power BI format string under `en-US`.
     pub fn from_format(format: Option<&str>) -> Self {
+        Self::from_format_in(format, Culture::en_us())
+    }
+
+    /// Reads the first section of a Power BI format string under `culture`.
+    pub fn from_format_in(format: Option<&str>, culture: &Culture) -> Self {
         let Some(fmt) = format.map(str::trim).filter(|f| !f.is_empty()) else {
             return Self::default();
         };
@@ -80,19 +103,22 @@ impl NumberStyle {
         if lower == "percent" {
             return Self {
                 percent: true,
-                prefix: String::new(),
+                ..Self::default()
             };
         }
         if lower == "currency" {
             return Self {
                 percent: false,
-                prefix: "$".to_owned(),
+                prefix: culture.currency.positive.prefix.to_owned(),
+                suffix: culture.currency.positive.suffix.to_owned(),
             };
         }
         let section = first_section(fmt);
         let mut percent = false;
         let mut prefix = String::new();
+        let mut suffix = String::new();
         let mut seen_digit = false;
+        let mut pending_space = false;
         let mut chars = section.chars().peekable();
         let mut in_quotes = false;
         while let Some(c) = chars.next() {
@@ -101,19 +127,45 @@ impl NumberStyle {
                 _ if in_quotes => {
                     if !seen_digit {
                         prefix.push(c);
+                    } else if !percent {
+                        if pending_space && suffix.is_empty() {
+                            suffix.push(' ');
+                        }
+                        pending_space = false;
+                        suffix.push(c);
                     }
                 }
                 '\\' => {
-                    if let Some(n) = chars.next()
-                        && !seen_digit
-                    {
-                        prefix.push(n);
+                    if let Some(n) = chars.next() {
+                        if !seen_digit {
+                            prefix.push(n);
+                        } else if !percent {
+                            if pending_space && suffix.is_empty() {
+                                suffix.push(' ');
+                            }
+                            pending_space = false;
+                            suffix.push(n);
+                        }
                     }
                 }
                 '%' => percent = true,
-                '0' | '#' => seen_digit = true,
-                '$' | '€' | '£' | '¥' if !seen_digit => prefix.push(c),
-                _ => {}
+                '0' | '#' => {
+                    seen_digit = true;
+                    pending_space = false;
+                }
+                '$' | '€' | '£' | '¥' | '₹' | '₩' => {
+                    if !seen_digit {
+                        prefix.push(c);
+                    } else if !percent {
+                        if pending_space && suffix.is_empty() {
+                            suffix.push(' ');
+                        }
+                        pending_space = false;
+                        suffix.push(c);
+                    }
+                }
+                ' ' if seen_digit && !percent => pending_space = true,
+                _ => pending_space = false,
             }
         }
         let prefix = if prefix.chars().count() <= 4 {
@@ -121,7 +173,16 @@ impl NumberStyle {
         } else {
             String::new()
         };
-        Self { percent, prefix }
+        let suffix = if suffix.chars().count() <= 6 {
+            suffix.trim_end().to_owned()
+        } else {
+            String::new()
+        };
+        Self {
+            percent,
+            prefix,
+            suffix,
+        }
     }
 }
 
@@ -158,8 +219,13 @@ pub fn decimals_for_step(step: f64) -> usize {
     6
 }
 
-/// `v` with `decimals` decimals and thousands separators (`-` sign).
+/// `v` with `decimals` decimals and `en-US` thousands separators (`-` sign).
 pub fn group_number(v: f64, decimals: usize) -> String {
+    group_number_in(v, decimals, Culture::en_us())
+}
+
+/// `v` with `decimals` decimals formatted under `culture`.
+pub fn group_number_in(v: f64, decimals: usize, culture: &Culture) -> String {
     if !v.is_finite() {
         return String::new();
     }
@@ -168,12 +234,15 @@ pub fn group_number(v: f64, decimals: usize) -> String {
     } else {
         format!("#,0.{}", "0".repeat(decimals.min(10)))
     };
-    pbi_dax::format_value(&Value::Double(v), Some(&fmt), "en-US")
+    let tag = if culture.tag.is_empty() {
+        "iv"
+    } else {
+        culture.tag
+    };
+    pbi_dax::format_value(&Value::Double(v), Some(&fmt), tag)
 }
 
-/// A value-axis tick label: display unit (auto from the largest tick when
-/// `unit` is `None`), precision from the step, percent and currency from
-/// the measure's format string.
+/// A value-axis tick label under `en-US`.
 pub fn tick_label(
     v: f64,
     step: f64,
@@ -181,23 +250,47 @@ pub fn tick_label(
     style: &NumberStyle,
     unit: Option<DisplayUnit>,
 ) -> String {
+    tick_label_in(v, step, max_abs, style, unit, Culture::en_us())
+}
+
+/// A value-axis tick label formatted under `culture`.
+pub fn tick_label_in(
+    v: f64,
+    step: f64,
+    max_abs: f64,
+    style: &NumberStyle,
+    unit: Option<DisplayUnit>,
+    culture: &Culture,
+) -> String {
     if !v.is_finite() {
         return String::new();
     }
     if style.percent {
         let decimals = decimals_for_step(step * 100.0);
-        return format!("{}%", group_number(v * 100.0, decimals));
+        return percent_in(v, decimals, culture);
     }
     let unit = unit.unwrap_or_else(|| DisplayUnit::auto(max_abs));
     let decimals = decimals_for_step(step / unit.divisor);
-    let body = group_number(v / unit.divisor, decimals);
-    with_prefix(&style.prefix, &body, unit.suffix)
+    let body = group_number_in(v / unit.divisor, decimals, culture);
+    with_affixes(style, &body, unit, culture)
 }
 
-fn with_prefix(prefix: &str, body: &str, suffix: &str) -> String {
+fn unit_gap(culture: &Culture, unit_suffix: &str) -> &'static str {
+    if unit_suffix.is_empty() || matches!(culture.language, "en" | "ja" | "zh" | "ko") {
+        ""
+    } else {
+        " "
+    }
+}
+
+fn with_affixes(style: &NumberStyle, body: &str, unit: DisplayUnit, culture: &Culture) -> String {
+    let unit_suffix = unit.suffix_in(culture);
+    let gap = unit_gap(culture, unit_suffix);
     match body.strip_prefix('-') {
-        Some(rest) if !prefix.is_empty() => format!("-{prefix}{rest}{suffix}"),
-        _ => format!("{prefix}{body}{suffix}"),
+        Some(rest) if !style.prefix.is_empty() => {
+            format!("-{}{rest}{gap}{unit_suffix}{}", style.prefix, style.suffix)
+        }
+        _ => format!("{}{body}{gap}{unit_suffix}{}", style.prefix, style.suffix),
     }
 }
 
@@ -216,10 +309,7 @@ pub fn shown_value<'a>(
     }
 }
 
-/// A data label: the DataView's formatted text unless a display unit
-/// applies (`unit`, or `Auto` from `max_abs` ≥ 1000), then the scaled value
-/// with `precision` decimals (default: 3 significant digits, trailing
-/// zeros removed).
+/// A data label under `en-US`.
 pub fn data_label(
     v: f64,
     formatted: &str,
@@ -227,6 +317,29 @@ pub fn data_label(
     style: &NumberStyle,
     unit: Option<DisplayUnit>,
     precision: Option<usize>,
+) -> String {
+    data_label_in(
+        v,
+        formatted,
+        max_abs,
+        style,
+        unit,
+        precision,
+        Culture::en_us(),
+    )
+}
+
+/// A data label: the DataView's formatted text unless a display unit
+/// applies (`unit`, or `Auto` from `max_abs` ≥ 1000), then the scaled value
+/// with `precision` decimals under `culture`.
+pub fn data_label_in(
+    v: f64,
+    formatted: &str,
+    max_abs: f64,
+    style: &NumberStyle,
+    unit: Option<DisplayUnit>,
+    precision: Option<usize>,
+    culture: &Culture,
 ) -> String {
     if !v.is_finite() {
         return formatted.to_owned();
@@ -237,7 +350,7 @@ pub fn data_label(
             return formatted.to_owned();
         }
         if style.percent {
-            return format!("{}%", group_number(v * 100.0, precision.unwrap_or(0)));
+            return percent_in(v, precision.unwrap_or(0), culture);
         }
     }
     let scaled = v / unit.divisor;
@@ -255,24 +368,31 @@ pub fn data_label(
             (d, true)
         }
     };
-    let mut body = group_number(scaled, decimals);
-    if trim && body.contains('.') {
+    let mut body = group_number_in(scaled, decimals, culture);
+    let dec = culture.decimal;
+    if trim && decimals > 0 && body.contains(dec) {
         while body.ends_with('0') {
             body.pop();
         }
-        if body.ends_with('.') {
+        if body.ends_with(dec) {
             body.pop();
         }
     }
-    with_prefix(&style.prefix, &body, unit.suffix)
+    with_affixes(style, &body, unit, culture)
 }
 
-/// `share` (0–1) as a percentage with `decimals` decimals (`75.20%`).
+/// `share` (0–1) as a percentage with `decimals` decimals (`75.20%`) under `en-US`.
 pub fn percent(share: f64, decimals: usize) -> String {
+    percent_in(share, decimals, Culture::en_us())
+}
+
+/// `share` (0–1) as a percentage with `decimals` decimals formatted under `culture`.
+pub fn percent_in(share: f64, decimals: usize, culture: &Culture) -> String {
     if !share.is_finite() {
         return String::new();
     }
-    format!("{}%", group_number(share * 100.0, decimals))
+    let num = group_number_in(share * 100.0, decimals, culture);
+    culture.format_percent(&num)
 }
 
 #[cfg(test)]
@@ -298,5 +418,55 @@ mod tests {
         let usd = NumberStyle::from_format(Some("$#,0"));
         assert_eq!(data_label(-1500.0, "", 1500.0, &usd, None, None), "-$1.5K");
         assert_eq!(percent(0.752_04, 2), "75.20%");
+    }
+
+    #[test]
+    fn formats_across_cultures() {
+        let de = pbi_locale::Culture::get("de-DE");
+        let fr = pbi_locale::Culture::get("fr-FR");
+        let gb = pbi_locale::Culture::get("en-GB");
+        let ind = pbi_locale::Culture::get("en-IN");
+
+        assert_eq!(group_number_in(1234.5, 1, de), "1.234,5");
+        assert_eq!(group_number_in(1_234_567.0, 0, ind), "12,34,567");
+        assert_eq!(group_number_in(1234.5, 1, fr), "1\u{a0}234,5");
+
+        let de_cur = NumberStyle::from_format_in(Some("Currency"), de);
+        let gb_cur = NumberStyle::from_format_in(Some("Currency"), gb);
+        assert_eq!(de_cur.prefix, "");
+        assert_eq!(de_cur.suffix, " €");
+        assert_eq!(gb_cur.prefix, "£");
+        assert_eq!(gb_cur.suffix, "");
+
+        assert_eq!(
+            data_label_in(
+                1234.0,
+                "1.234",
+                1234.0,
+                &NumberStyle::default(),
+                Some(DisplayUnit::NONE),
+                Some(0),
+                de
+            ),
+            "1.234"
+        );
+        assert_eq!(
+            data_label_in(1_500_000.0, "", 1_500_000.0, &de_cur, None, None, de),
+            "1,5 Mio. €"
+        );
+        assert_eq!(
+            data_label_in(-1_500_000.0, "", 1_500_000.0, &de_cur, None, None, de),
+            "-1,5 Mio. €"
+        );
+        assert_eq!(
+            data_label_in(-1_500.0, "", 1_500.0, &gb_cur, None, None, gb),
+            "-£1.5K"
+        );
+        assert_eq!(
+            tick_label_in(1500.0, 500.0, 1500.0, &de_cur, None, de),
+            "1,5 Tsd. €"
+        );
+        assert_eq!(percent_in(0.752_04, 2, de), "75,20 %");
+        assert_eq!(percent_in(0.752_04, 2, gb), "75.20%");
     }
 }

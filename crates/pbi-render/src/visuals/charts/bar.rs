@@ -23,7 +23,7 @@ use crate::text::TextStyle;
 use super::axis::{AxisSettings, SCROLLBAR_SIZE, scrollbar};
 use super::cartesian::{self, Spec};
 use super::colors::series_colors;
-use super::format::{NumberStyle, data_label, tick_label};
+use super::format::{NumberStyle, data_label_in, tick_label_in};
 use super::labels::{
     DataLabels, baseline_centered, prefers_white_text, rotated_text, tailor, width,
 };
@@ -155,18 +155,23 @@ pub fn bar_domain(data: &ChartData, series: &[usize], stacking: Stacking) -> (f6
     (lo, hi)
 }
 
-pub(super) fn number_style(data: &ChartData, series: &[usize], stacking: Stacking) -> NumberStyle {
+pub(super) fn number_style(
+    data: &ChartData,
+    series: &[usize],
+    stacking: Stacking,
+    culture: &pbi_locale::Culture,
+) -> NumberStyle {
     if stacking == Stacking::Percent {
         return NumberStyle {
             percent: true,
-            prefix: String::new(),
+            ..NumberStyle::default()
         };
     }
     let fmt = series
         .first()
         .and_then(|s| data.series.get(*s))
         .and_then(|s| s.format_string.as_deref());
-    NumberStyle::from_format(fmt)
+    NumberStyle::from_format_in(fmt, culture)
 }
 
 /// Legend of a bar/column/line chart: shown when there is a series field
@@ -299,7 +304,8 @@ pub fn render_bar(cc: &ChartCtx<'_>, stacking: Stacking) -> Group {
         data.value_title(false),
         true,
     );
-    let style = number_style(data, &series, stacking);
+    let culture = cc.culture();
+    let style = number_style(data, &series, stacking, culture);
     let domain = val.apply_range(bar_domain(data, &series, stacking));
     let n = data.len();
 
@@ -352,7 +358,7 @@ pub fn render_bar(cc: &ChartCtx<'_>, stacking: Stacking) -> Group {
     let right = if scroll {
         SCROLLBAR_SIZE + 5.0
     } else {
-        let last = tick_label(domain.1, 1.0, domain.1.abs(), &style, val.unit);
+        let last = tick_label_in(domain.1, 1.0, domain.1.abs(), &style, val.unit, culture);
         (width(fonts, &last, &val.label_style) / 2.0).max(4.0)
     };
     let plot_x = area.x + left;
@@ -377,7 +383,7 @@ pub fn render_bar(cc: &ChartCtx<'_>, stacking: Stacking) -> Group {
     if val.show {
         let mut last_right = f64::NEG_INFINITY;
         for t in &ticks {
-            let text = tick_label(*t, step_v, max_abs, &style, val.unit);
+            let text = tick_label_in(*t, step_v, max_abs, &style, val.unit, culture);
             let x = x_scale.map(*t);
             let w = width(fonts, &text, &val.label_style);
             if x - w / 2.0 < last_right + 2.0 {
@@ -475,13 +481,14 @@ pub fn render_bar(cc: &ChartCtx<'_>, stacking: Stacking) -> Group {
             let Some((value, formatted)) = s.label_value(seg.category) else {
                 continue;
             };
-            let text = data_label(
+            let text = data_label_in(
                 value,
                 formatted,
                 max_abs,
-                &NumberStyle::from_format(s.format_at(seg.category)),
+                &NumberStyle::from_format_in(s.format_at(seg.category), culture),
                 labels.unit,
                 labels.precision,
+                culture,
             );
             let band = y0 + seg.category as f64 * step + step * inner / 2.0;
             let thick = step * (1.0 - inner) / seg.slot.1.max(1) as f64;
@@ -603,11 +610,12 @@ pub fn render_column(cc: &ChartCtx<'_>, stacking: Stacking, combo: bool) -> Grou
             .flat_map(|s| s.values.iter().flatten().copied());
         scale::value_domain(values, true)
     });
+    let culture = cc.culture();
     let spec = Spec {
         domain,
         domain2,
-        style: number_style(data, &bars_idx, stacking),
-        style2: number_style(data, &lines_idx, Stacking::Clustered),
+        style: number_style(data, &bars_idx, stacking, culture),
+        style2: number_style(data, &lines_idx, Stacking::Clustered, culture),
         allow_continuous: false,
         bars: true,
     };
@@ -656,13 +664,14 @@ pub fn render_column(cc: &ChartCtx<'_>, stacking: Stacking, combo: bool) -> Grou
             let Some((value, formatted)) = s.label_value(seg.category) else {
                 continue;
             };
-            let text = data_label(
+            let text = data_label_in(
                 value,
                 formatted,
                 max_abs,
-                &NumberStyle::from_format(s.format_at(seg.category)),
+                &NumberStyle::from_format_in(s.format_at(seg.category), culture),
                 labels.unit,
                 labels.precision,
+                culture,
             );
             let tw = width(fonts, &text, &labels.style);
             if tw > thick + 6.0 {

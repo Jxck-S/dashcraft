@@ -15,12 +15,13 @@
 //!   or nice numeric ticks.
 
 use pbi_engine::Value;
+use pbi_locale::Culture;
 
 use crate::scene::{Group, Rect, TextAnchor};
 use crate::text::{FontBook, MeasureOptions};
 
 use super::axis::{AxisSettings, SCROLLBAR_SIZE, scrollbar};
-use super::format::{NumberStyle, group_number, tick_label};
+use super::format::{NumberStyle, group_number_in, tick_label_in};
 use super::labels::{baseline_centered, rotated_text, slanted_text, tailor, width};
 use super::scale::{self, LinearScale};
 use super::{ChartCtx, ContinuousKind};
@@ -149,6 +150,7 @@ fn value_axis(
     domain: (f64, f64),
     style: &NumberStyle,
     h: f64,
+    culture: &Culture,
 ) -> ValueAxis {
     let domain = settings.apply_range(domain);
     let ticks = scale::ticks(domain.0, domain.1, scale::tick_count(h, false));
@@ -159,7 +161,7 @@ fn value_axis(
     let max_abs = ticks.iter().map(|t| t.abs()).fold(0.0, f64::max);
     let labels = ticks
         .iter()
-        .map(|t| tick_label(*t, step, max_abs, style, settings.unit))
+        .map(|t| tick_label_in(*t, step, max_abs, style, settings.unit, culture))
         .collect();
     ValueAxis {
         settings,
@@ -218,9 +220,16 @@ pub fn layout(cc: &ChartCtx<'_>, area: Rect, spec: &Spec) -> Layout {
     let bottom_title = title_h(&category);
     let left_title = title_h(&val_settings);
     let right_title = y2_settings.as_ref().map_or(0.0, title_h);
+    let culture = cc.culture();
     // First pass: ticks for an estimated plot height.
     let est_h = (area.height - top - bottom_title - lh_cat - 4.0).max(1.0);
-    let y_est = value_axis(val_settings.clone(), spec.domain, &spec.style, est_h);
+    let y_est = value_axis(
+        val_settings.clone(),
+        spec.domain,
+        &spec.style,
+        est_h,
+        culture,
+    );
     let left_w = left_title
         + if val_settings.show {
             labels_width(fonts, &y_est) + TICK_GAP
@@ -229,7 +238,7 @@ pub fn layout(cc: &ChartCtx<'_>, area: Rect, spec: &Spec) -> Layout {
         };
     let right_w = match (&y2_settings, spec.domain2) {
         (Some(s), Some(d)) if s.show => {
-            let y2_est = value_axis(s.clone(), d, &spec.style2, est_h);
+            let y2_est = value_axis(s.clone(), d, &spec.style2, est_h, culture);
             right_title + labels_width(fonts, &y2_est) + TICK_GAP
         }
         _ => 8.0,
@@ -254,11 +263,11 @@ pub fn layout(cc: &ChartCtx<'_>, area: Rect, spec: &Spec) -> Layout {
     let plot_y = area.y + top;
     let plot_bottom = (area.bottom() - bottom_title - label_row - scroll_h).max(plot_y + 1.0);
     let plot = Rect::new(plot_x, plot_y, plot_w, plot_bottom - plot_y);
-    let mut y = value_axis(val_settings, spec.domain, &spec.style, plot.height);
+    let mut y = value_axis(val_settings, spec.domain, &spec.style, plot.height, culture);
     y.scale = LinearScale::new((y.scale.d0, y.scale.d1), (plot.bottom(), plot.y));
     let y2 = match (y2_settings, spec.domain2) {
         (Some(s), Some(d)) => {
-            let mut a = value_axis(s, d, &spec.style2, plot.height);
+            let mut a = value_axis(s, d, &spec.style2, plot.height, culture);
             a.scale = LinearScale::new((a.scale.d0, a.scale.d1), (plot.bottom(), plot.y));
             Some(a)
         }
@@ -291,6 +300,7 @@ fn continuous_axis(cc: &ChartCtx<'_>, kind: ContinuousKind, plot_x: f64, plot_w:
         hi += 1.0;
     }
     let count = ((plot_w / 90.0).floor() as usize).clamp(2, 12);
+    let culture = cc.culture();
     let ticks: Vec<(f64, String)> = match kind {
         ContinuousKind::Date => scale::time_ticks(lo, hi, count)
             .into_iter()
@@ -298,7 +308,7 @@ fn continuous_axis(cc: &ChartCtx<'_>, kind: ContinuousKind, plot_x: f64, plot_w:
                 let v = Value::from_oadate(t.serial).unwrap_or(Value::Blank);
                 (
                     t.serial,
-                    pbi_dax::format_value(&v, Some(t.unit.format()), "en-US"),
+                    pbi_dax::format_value(&v, Some(t.unit.format()), culture.tag),
                 )
             })
             .collect(),
@@ -309,7 +319,10 @@ fn continuous_axis(cc: &ChartCtx<'_>, kind: ContinuousKind, plot_x: f64, plot_w:
                 _ => 1.0,
             };
             let d = super::format::decimals_for_step(step);
-            ticks.into_iter().map(|t| (t, group_number(t, d))).collect()
+            ticks
+                .into_iter()
+                .map(|t| (t, group_number_in(t, d, culture)))
+                .collect()
         }
     };
     XAxis::Continuous {

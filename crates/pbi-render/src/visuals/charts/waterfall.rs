@@ -35,7 +35,7 @@
 use crate::scene::{Color, Group, Paint, Rect, RectNode, Stroke, TextAnchor};
 
 use super::cartesian::{self, Spec};
-use super::format::{NumberStyle, data_label};
+use super::format::{NumberStyle, data_label_in};
 use super::labels::{DataLabels, baseline_centered, prefers_white_text, width};
 use super::legend::{Legend, LegendItem};
 use super::scale;
@@ -291,8 +291,11 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         data: &columns,
         ..*cc
     };
-    let style =
-        NumberStyle::from_format(data.series.first().and_then(|s| s.format_string.as_deref()));
+    let culture = cc.culture();
+    let style = NumberStyle::from_format_in(
+        data.series.first().and_then(|s| s.format_string.as_deref()),
+        culture,
+    );
     let spec = Spec {
         domain: scale::value_domain(steps.iter().flat_map(|s| [s.from, s.to]), true),
         domain2: None,
@@ -358,13 +361,14 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
             if s.blank {
                 continue;
             }
-            let text = data_label(
+            let text = data_label_in(
                 s.value,
                 &s.formatted,
                 max_abs,
                 &style,
                 labels.unit,
                 labels.precision,
+                culture,
             );
             if text.is_empty() || width(fonts, &text, &labels.style) > w + 6.0 {
                 continue;

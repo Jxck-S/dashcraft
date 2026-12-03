@@ -146,6 +146,7 @@ fn simple_agg_at(i: &Interp<'_>, env: &Env, e: &Expr, chain: usize) -> Option<Si
                 scope: Arc::clone(&env.scope),
                 applied: env.applied.clone(),
                 selected: None,
+                culture: Arc::clone(&env.culture),
             };
             simple_agg_at(i, &menv, &m.expr, chain + 1)
         }
