@@ -66,6 +66,7 @@ fn draws_highlights(visual_type: &str) -> bool {
             | "donutChart"
             | "treemap"
             | "funnel"
+            | "ribbonChart"
     )
 }
 

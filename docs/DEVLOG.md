@@ -5,6 +5,14 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-03
+
+- **Offline maps (`map`, `filledMap`, `shapeMap`, `azureMap`) & `ribbonChart` (`crates/pbi-render`)**:
+  - Replaced placeholder boxes with full clean-room SVG/PNG renderers (`geo.rs`, `map.rs`, `ribbon.rs`) without adding crate dependencies or any runtime network calls.
+  - Bundled distilled public-domain Natural Earth vectors in `crates/pbi-render/assets/geo/` (`177` countries, `51` US states + DC, `7,341` populated places; `461.7 KiB` total, generated via `scripts/geo/build_natural_earth.py`) supporting city/state/country disambiguation, `Latitude`/`Longitude`, Mercator/Equirectangular/Albers USA projections (with disjoint AK/HI insets), gradient & conditional choropleth fills, bubble sizing, collision-checked labels, and `"Natural Earth"` attribution.
+  - Added `ribbonChart` ranking series by descending value within each category and connecting corresponding blocks with smooth cubic Bézier ribbons alongside highlights, inside/outside data labels, and `HitId::data_point` hit areas.
+  - Verified with `123` unit tests, `23` `visuals_more` tests, `7` `samples_reference` tests, `9` `render_snapshots` tests, `3` `visuals_charts_reference` tests, plus rendered PNG inspection on Acme Store Performance, Pipeline Trends, Regional Sales Overview, and Corporate Spend.
+
 ## 2026-12-01
 
 ### Restricted output overwrite safety

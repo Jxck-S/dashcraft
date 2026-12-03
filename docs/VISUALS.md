@@ -77,7 +77,7 @@ Measured with `cargo run --release -p pbi-render --example bench_scroll` on a 25
 | `scatterChart` | `Category`/`Details` (and `Play`) → categories; `Series`/`Legend` → series; `X`, `Y`, `Size`, `Tooltips` → values: one row per Details × Legend value | `Categorical` |
 | `waterfallChart` | `Category` → categories; `Breakdown` → series; `Y` → values | `Categorical` |
 | `gauge` | `Y`, `MinValue`, `MaxValue`, `TargetValue` → values (no category: one row) | `Categorical` |
-| bar, column, line, area, combo, other `*Chart`, `kpi`, `map`, `filledMap` | `Category`/`Axis`/`Details`/`Group`/`Rows`/`Location`/`Play` → categories; `Series`/`Legend`/`ColorBy`/`Breakdown` → series; `Y`, `Y2`, `Tooltips`, `Size`, `X`, … → values | `Categorical` |
+| bar, column, line, area, combo, other `*Chart`, `kpi`, `map`, `filledMap`, `shapeMap`, `azureMap` | `Category`/`Axis`/`Details`/`Group`/`Rows`/`Location`/`Play` → categories; `Series`/`Legend`/`ColorBy`/`Breakdown` → series; `Y`, `Y2`, `Tooltips`, `Size`, `X`, … → values | `Categorical` |
 | anything else | columns → group, measures → values | `Table` (placeholder data) |
 
 - **Implicit measures**: a plain column in a value role uses the model's `summarizeBy` when it is an aggregation; otherwise `SUM` for numbers and `COUNTA` for other types; on cards a text column shows its first value. Explicit aggregations map to `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNTA`, `DISTINCTCOUNT`, `MEDIAN`, `STDEV.P`, `VAR.P`.
@@ -261,6 +261,22 @@ Types: `lineChart`, `areaChart`, `stackedAreaChart`, `lineClusteredColumnComboCh
 - **Ignored**: Analytics pane lines, log-scale axes, conditional colors.
 - **Interaction**: click a column to cross-filter by its category (and breakdown value for a breakdown change); totals and "Other" select the category only; tooltips.
 
+### `ribbonChart` — Full
+
+- **Roles**: `Category`, `Series` (optional), `Y`.
+- **Honoured**: `ribbon` (`transparency`, `showBorder`, `borderColor`, `matchSeriesColor`, `fill`), `legend`, `categoryAxis`, `valueAxis`, `labels` (inside/outside data labels), `dataPoint` (`fill` per series).
+- **Service behaviour reproduced**: categories along the X axis stack series segments by descending value so the highest-ranked series sits on top in each category; smooth cubic Bézier ribbons connect matching series blocks across adjacent categories; cross-filter highlights draw full-height dimmed stacks behind highlighted parts and fade non-matching ribbons.
+- **Differences / Ignored**: negative values stack downward from zero; Analytics pane lines and small multiples are ignored.
+- **Interaction**: click a stacked segment or ribbon to cross-filter by category and series (Ctrl/⌘ adds); source dims unselected items; tooltips.
+
+### `map`, `filledMap`, `shapeMap`, `azureMap` — Partial
+
+- **Roles**: `Category`/`Location`/`Details` (location names), `Latitude`/`Y`, `Longitude`/`X`, `Size`, `Legend`/`Series`, `Color` (choropleth saturation).
+- **Honoured**: `mapStyles.mapTheme` (theme palette for ocean/land/borders), `dataPoint` (`defaultColor`, `fill` per category/series, and gradient/rules/field conditional fills via `FillRule`), `bubbles` (bubble size scale), `categoryLabels` (collision-checked location labels), `legend`.
+- **Offline vectors (`crates/pbi-render/assets/geo/`)**: bundled public-domain Natural Earth datasets (`countries.tsv`: 177 countries, `us_states.tsv`: 50 US states + DC, `places.tsv`: 7,341 worldwide populated places) compiled offline with zero network calls and a subtle `Natural Earth` attribution. Supports city/state/country scope disambiguation, country/state aliases, comma-qualified location names, Mercator/Equirectangular projections, and composite Albers USA with Alaska/Hawaii insets for `shapeMap` / US-state choropleths.
+- **Differences / Ignored**: offline vector basemap only (no live web map tiles, 3D extruded buildings, heatmaps, or non-US admin-1/postal boundaries); unknown location names without coordinates are omitted cleanly.
+- **Interaction**: click a bubble or filled polygon to cross-filter by its category (and series when a legend is bound); source dims unselected points; tooltips.
+
 ### `image` — Partial
 
 - **Honoured**: `general.imageUrl` (a `RegisteredResources` item or a `data:` URI), else `image.sourceFile`; `imageScaling.imageScalingType` (`Normal`: natural size, centred and clipped; `Fit`: contained, the default; `Fill`: covers the area, clipped; `Tile`: repeated from the top left, at most 400 tiles, else `Normal`).
@@ -270,7 +286,7 @@ Types: `lineChart`, `areaChart`, `stackedAreaChart`, `lineClusteredColumnComboCh
 
 ### Placeholders
 
-Every other type renders as a placeholder box with the type and bound fields: `map`, `filledMap`, `shapeMap`, `azureMap`, `ribbonChart`, `decompositionTreeVisual`, `keyDriversVisual`, `qnaVisual`, R and Python visuals, Power Apps and Power Automate visuals, and custom visuals (`.pbiviz` packages are never executed). The query still runs, so a broken field reference in a placeholder visual is still reported.
+Every other type renders as a placeholder box with the type and bound fields: `decompositionTreeVisual`, `keyDriversVisual`, `qnaVisual`, R and Python visuals, Power Apps and Power Automate visuals, and custom visuals (`.pbiviz` packages are never executed). The query still runs, so a broken field reference in a placeholder visual is still reported.
 
 ## Interaction summary
 
@@ -279,7 +295,7 @@ The interactive canvas is in the app ([app/README.md](../app/README.md#the-inter
 | Visual | Select | Cross-filter source | Scroll | Other |
 |---|---|---|---|---|
 | Slicers (list, dropdown, tiles) | items (single, multi, Ctrl/⌘, Select all), search | filters other visuals per `visualInteractions` | list, popup | eraser clears; Reset to default restores the saved selection |
-| Pie, donut, bar, column, line, area, combo, scatter, funnel, treemap, waterfall | data points (Ctrl/⌘ for several) | yes | no | tooltips; source dims unselected points |
+| Pie, donut, bar, column, line, area, combo, ribbon, scatter, funnel, treemap, waterfall, maps | data points (Ctrl/⌘ for several) | yes | no | tooltips; source dims unselected points |
 | Gauge | — | no (no category) | no | tooltip |
 | Table | rows | yes (group columns) | both axes | row tooltips |
 | Matrix | rows | yes (row path) | both axes | expand/collapse, tooltips |
@@ -323,7 +339,7 @@ Every visual region and the whole page must reach the default threshold, SSIM �
 - A bookmark's changed Top N filters and cross-highlights, Q&A, and the visual header's and right-click menu's Analyze, Include and Exclude items are not available; focus mode, show as a table, spotlight, sort, copy and export data (CSV) are; drill works on chart axes and matrix rows, not on matrix columns. A bookmark's spotlight fades the other visuals to 20 % opacity (Desktop's exact fade is not documented).
 - Range slicers have no date-picker calendar popup.
 - Conditional formatting: web URLs and image icons, conditional colors of charts with a legend field and of line, area, combo, waterfall and gauge charts, conditional formats of headers, titles and cards ([details](#conditional-formatting)); Analytics pane lines, small multiples.
-- Scatter play axes are not animated (the first frame is drawn); `ribbonChart` and maps are placeholders.
+- Scatter play axes are not animated (the first frame is drawn). Maps use bundled offline Natural Earth vectors (`countries.tsv`, `us_states.tsv`, `places.tsv`) rather than live map tiles or sub-country divisions outside US states.
 - Button hover/press states are not drawn. Images from web URLs and data-bound images are not drawn; image scaling is not checked against Desktop.
 - Report-level measures (`reportExtensions.json`) evaluate in visuals but not in `dax.query`.
 - Data reduction is a plain cap, not Power BI's sampling algorithms.

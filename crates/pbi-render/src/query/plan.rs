@@ -49,7 +49,9 @@ pub(crate) fn shape_of(visual: &Visual) -> Shape {
         _ if super::interaction::is_slicer_type(t) => Shape::Slicer,
         "pivotTable" | "matrix" => Shape::Matrix,
         "tableEx" | "table" | "multiRowCard" => Shape::Table,
-        "funnel" | "treemap" | "gauge" | "kpi" | "map" | "filledMap" => Shape::Chart,
+        "funnel" | "treemap" | "gauge" | "kpi" | "map" | "filledMap" | "shapeMap" | "azureMap" => {
+            Shape::Chart
+        }
         _ if t.ends_with("Chart") => Shape::Chart,
         _ => Shape::Table,
     }
@@ -622,6 +624,11 @@ mod tests {
             "gauge",
             "treemap",
             "waterfallChart",
+            "ribbonChart",
+            "map",
+            "filledMap",
+            "shapeMap",
+            "azureMap",
         ] {
             assert_eq!(shape(t), Shape::Chart, "{t}");
         }
