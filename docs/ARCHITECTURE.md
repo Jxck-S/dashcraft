@@ -69,7 +69,8 @@ graph TD
   render --> session
   render --> dax
   render --> engine
-  render --> pbir[pbi-pbir]
+  render --> pbir
+  render --> locale[pbi-locale]
   session --> core
   session --> m
   session --> dax
@@ -82,6 +83,8 @@ graph TD
   core --> dax
   core --> m
   dax --> engine
+  dax --> locale
+  m --> locale
   engine --> model[pbi-model]
   tmdl --> model
   tmsl --> model
@@ -89,12 +92,13 @@ graph TD
   vertipaq --> model
 ```
 
-Taken from the crates' `Cargo.toml` files (normal dependencies). Every crate except `pbi-m` also depends on `pbi-model` directly (edges omitted for readability). `pbi-core` uses `pbi-dax` and `pbi-m` to parse DAX and M (linter, mashup readers) and `pbi-vertipaq` to read model schemas from ABF backups; `pbi-render` uses `pbi-core` only in tests. Since the app runs every domain operation through the registry, it depends on `pbi-ops` for documents, data, DAX, measures and the canvas, and directly only on `pbi-core` and `pbi-model` (the app-only views), `pbi-session` (`SessionOptions` for the workspace's open hook), `pbi-m` (the swappable `BlobResolver`), `pbi-tmdl` (the TMDL view) and `pbi-ai` (its registry is `pbi_ai::catalog()`, the core commands plus the opt-in `ai.*` commands, and it installs the AI host with the app's `ai.json` and the OS keychain); it no longer uses `pbi-render` or `pbi-engine` directly. `pbi-ai` registers the `ai.*` commands into the registry (an allowed same-layer edge); its HTTP/TLS and keychain crates reach only `pbi-ai` and the two front ends that depend on it.
+Taken from the crates' `Cargo.toml` files (normal dependencies). Every crate except `pbi-m` and `pbi-locale` also depends on `pbi-model` directly (edges omitted for readability). `pbi-core` uses `pbi-dax` and `pbi-m` to parse DAX and M (linter, mashup readers) and `pbi-vertipaq` to read model schemas from ABF backups; `pbi-render` uses `pbi-core` only in tests. Since the app runs every domain operation through the registry, it depends on `pbi-ops` for documents, data, DAX, measures and the canvas, and directly only on `pbi-core` and `pbi-model` (the app-only views), `pbi-session` (`SessionOptions` for the workspace's open hook), `pbi-m` (the swappable `BlobResolver`), `pbi-tmdl` (the TMDL view) and `pbi-ai` (its registry is `pbi_ai::catalog()`, the core commands plus the opt-in `ai.*` commands, and it installs the AI host with the app's `ai.json` and the OS keychain); it no longer uses `pbi-render` or `pbi-engine` directly. `pbi-ai` registers the `ai.*` commands into the registry (an allowed same-layer edge); its HTTP/TLS and keychain crates reach only `pbi-ai` and the two front ends that depend on it.
 
 ## Crate responsibilities
 
 | Crate | Owns | Key entry points |
 |---|---|---|
+| `pbi-locale` | Clean-room cultures (39 bundled locales + invariant + language fallback), locale-aware number/currency/percent formatting, localized parsing, Unicode case mapping and collation (zero external workspace/crate dependencies) | `Culture`, `Culture::find`, `Culture::get`, `Culture::for_dax` |
 | `pbi-model` | TOM-like model (tables, columns, measures, partitions, relationships, expressions, hierarchies, roles, cultures, perspectives, query groups, annotations), format-agnostic report AST with typed filters and field references, `ObjectId`s, `Document`, `Command`/`History`, case-insensitive names | `Document`, `Model`, `Report`, `Command`, `History` |
 | `pbi-tmdl` | Lossless TMDL CST, model mapping, Desktop-style writer | `parse_file`, `load_model`, `write_model` |
 | `pbi-tmsl` | TMSL JSON (`model.bim`, PBIT `DataModelSchema`) ↔ model, layout-preserving | `read_bim`, `read_data_model_schema`, `write_bim`, `write_data_model_schema` |

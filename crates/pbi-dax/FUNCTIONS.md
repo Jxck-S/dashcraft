@@ -43,7 +43,7 @@ Any other function name fails with `DaxError::UnsupportedFunction` (shown as
 | `IF.EAGER` | supported | Evaluates both branches (an error in either is raised), then chooses like `IF`. |
 | `ERROR` | supported | Raises an evaluation error with the text (caught by `IFERROR`). |
 | `EVALUATEANDLOG` | supported | Returns the value; the label goes to the `tracing` debug log instead of a trace event. |
-| `USERCULTURE` | supported | Always `en-US` (the culture `FORMAT` implements). |
+| `USERCULTURE` | supported | Returns the evaluation context's culture (`EvalContext::culture`, falling back to `model.culture`, else `en-US`). |
 | `ISAFTER` | supported | Scalar form: `(value, start[, ASC\|DESC], …)` compared pair by pair. |
 | `ISONORAFTER` | supported | As `ISAFTER`; equal tuples count. |
 | `BITAND` | supported | 64-bit integers (arguments truncated). |
@@ -209,7 +209,7 @@ intermediate growth overflow, and `NPER` preserves small positive growth ratios.
 | `CONTAINSSTRINGEXACT` | supported | |
 | `EXACT` | supported | |
 | `VALUE` | supported | |
-| `FORMAT` | partial | Full format-string support (`pbi_dax::format_value`); cultures other than `en-US` fall back to `en-US`. |
+| `FORMAT` | partial | Full format-string support (`pbi_dax::format_value`) across 39 bundled cultures (`pbi-locale`) plus language fallback (`en-US` on unknown tags). |
 | `FIXED` | supported | |
 | `UNICHAR` | supported | |
 | `UNICODE` | supported | |
@@ -475,7 +475,8 @@ return infinities or `NaN`.
 - **Context transition** filters a stored row by row number: duplicate rows of
   a table without a key count once.
 - `DEFINE COLUMN`, `EXPR` (lazy) parameters of user-defined functions,
-  `FORMAT` cultures other than `en-US`.
+  regional `FORMAT` cultures beyond the 39 bundled in `pbi-locale` (fall
+  back by language or to `en-US`).
 - **Auto-exist** in `SUMMARIZECOLUMNS` is only approximated (cross product
   of the visible values per table, empty rows removed by the measures).
 

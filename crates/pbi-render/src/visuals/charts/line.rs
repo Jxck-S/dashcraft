@@ -15,7 +15,7 @@ use crate::scene::{
 use super::bar::{series_legend, split_series};
 use super::cartesian::{self, Layout, Spec};
 use super::colors::series_colors;
-use super::format::{NumberStyle, data_label};
+use super::format::{NumberStyle, data_label_in};
 use super::labels::{DataLabels, baseline_centered, width};
 use super::scale::{self, LinearScale};
 use super::{ChartCtx, ChartKind};
@@ -50,11 +50,13 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     let fill = cc.kind != ChartKind::Line;
     let domain = line_domain(cc, &primary, stacked, fill);
     let domain2 = (!secondary.is_empty()).then(|| line_domain(cc, &secondary, false, false));
+    let culture = cc.culture();
     let fmt = |idx: &[usize]| {
-        NumberStyle::from_format(
+        NumberStyle::from_format_in(
             idx.first()
                 .and_then(|s| data.series.get(*s))
                 .and_then(|s| s.format_string.as_deref()),
+            culture,
         )
     };
     let spec = Spec {
@@ -269,13 +271,14 @@ pub fn draw_series(
             if labels.show
                 && let Some(v) = series.value(*i)
             {
-                let text = data_label(
+                let text = data_label_in(
                     v,
                     series.formatted(*i),
                     max_abs,
-                    &NumberStyle::from_format(series.format_at(*i)),
+                    &NumberStyle::from_format_in(series.format_at(*i), cc.culture()),
                     labels.unit,
                     labels.precision,
+                    cc.culture(),
                 );
                 let w = width(cc.fonts(), &text, &labels.style);
                 let lh = labels.style.line_height();

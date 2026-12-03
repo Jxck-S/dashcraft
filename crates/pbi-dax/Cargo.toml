@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+pbi-locale = { workspace = true }
 pbi-model = { workspace = true }
 pbi-engine = { workspace = true }
 arrow = { workspace = true }

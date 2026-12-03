@@ -86,6 +86,7 @@ impl Fingerprint {
             slicer,
             truncated,
             warnings,
+            culture,
         } = dv;
         self.add(kind).add(metadata);
         let h = &mut self.hasher;
@@ -130,7 +131,7 @@ impl Fingerprint {
             None => 0u8.hash(h),
         }
         truncated.hash(h);
-        self.add(warnings)
+        self.add(warnings).add(culture)
     }
 
     /// The fingerprint, or `None` if a value could not be hashed.

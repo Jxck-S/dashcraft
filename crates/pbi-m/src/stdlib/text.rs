@@ -7,15 +7,17 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
+use pbi_locale::Culture;
+
 use super::Builder;
 use super::args::{
-    arg, count_arg, func_arg, int_arg, items, list_arg, req_list, req_text, text_arg,
+    arg, count_arg, culture_arg, func_arg, int_arg, items, list_arg, req_list, req_text, text_arg,
 };
 use super::csv::{decode_bytes, encode_text};
 use super::table::is_ignore_case;
 use crate::eval::interp::{Interp, convert_error};
 use crate::merror::MError;
-use crate::value::format::value_to_text;
+use crate::value::format::{value_to_text, value_to_text_in};
 use crate::value::ops::equals;
 use crate::value::{BinaryValue, FunctionValue, ListValue, NativeImpl, Value};
 
@@ -262,27 +264,18 @@ fn trim_end(it: &Interp, args: &[Value]) -> Result<Value, MError> {
 }
 
 fn upper(_: &Interp, args: &[Value]) -> Result<Value, MError> {
-    with_text(args, |t| text(t.to_uppercase()))
+    let culture = culture_arg(args, 1)?;
+    with_text(args, |t| text(culture.to_uppercase(t)))
 }
 
 fn lower(_: &Interp, args: &[Value]) -> Result<Value, MError> {
-    with_text(args, |t| text(t.to_lowercase()))
+    let culture = culture_arg(args, 1)?;
+    with_text(args, |t| text(culture.to_lowercase(t)))
 }
 
 fn proper(_: &Interp, args: &[Value]) -> Result<Value, MError> {
-    with_text(args, |t| {
-        let mut out = String::with_capacity(t.len());
-        let mut prev_letter = false;
-        for c in t.chars() {
-            if prev_letter {
-                out.extend(c.to_lowercase());
-            } else {
-                out.extend(c.to_uppercase());
-            }
-            prev_letter = c.is_alphabetic();
-        }
-        text(out)
-    })
+    let culture = culture_arg(args, 1)?;
+    with_text(args, |t| text(culture.to_proper(t)))
 }
 
 fn length(_: &Interp, args: &[Value]) -> Result<Value, MError> {
@@ -526,7 +519,7 @@ fn combine(it: &Interp, args: &[Value]) -> Result<Value, MError> {
 }
 
 fn from(_: &Interp, args: &[Value]) -> Result<Value, MError> {
-    super::convert::to_text(arg(args, 0))
+    super::convert::to_text_in(arg(args, 0), culture_arg(args, 1)?)
 }
 
 fn pad(it: &Interp, args: &[Value], at_start: bool) -> Result<Value, MError> {
@@ -620,6 +613,7 @@ fn clean(_: &Interp, args: &[Value]) -> Result<Value, MError> {
 fn format(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     let fmt = req_text(args, 0)?;
     let arguments = arg(args, 1);
+    let culture = culture_arg(args, 2)?;
     let lookup = |key: &str| -> Result<Value, MError> {
         match arguments.plain() {
             Value::List(l) => {
@@ -658,7 +652,7 @@ fn format(it: &Interp, args: &[Value]) -> Result<Value, MError> {
             continue;
         };
         let v = lookup(&tail[1..j])?;
-        out.push_str(&value_to_text(&v).unwrap_or_default());
+        out.push_str(&value_to_text_in(&v, culture).unwrap_or_default());
         rest = &tail[j + 1..];
     }
     out.push_str(rest);
@@ -1407,16 +1401,19 @@ fn comparer_ordinal_ignore_case(_: &Interp, args: &[Value]) -> Result<Value, MEr
 }
 
 fn comparer_from_culture(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let culture = Culture::get(req_text(args, 0)?);
     let ignore_case = super::args::bool_arg(args, 1)?.unwrap_or(false);
-    let name = if ignore_case {
-        "Comparer.OrdinalIgnoreCase"
-    } else {
-        "Comparer.Ordinal"
-    };
-    super::library()
-        .get(name)
-        .cloned()
-        .ok_or_else(|| MError::Internal(format!("{name} missing")))
+    Ok(Value::Function(FunctionValue::native(
+        "Comparer.FromCulture",
+        &[("x", false), ("y", false)],
+        NativeImpl::Dyn(Arc::new(move |_, pair| {
+            let ord = match (arg(pair, 0), arg(pair, 1)) {
+                (Value::Text(a), Value::Text(b)) => culture.compare_str(a, b, ignore_case),
+                (a, b) => crate::value::ops::sort_compare(a, b),
+            };
+            Ok(ordering_value(ord))
+        })),
+    )))
 }
 
 fn comparer_equals(it: &Interp, args: &[Value]) -> Result<Value, MError> {

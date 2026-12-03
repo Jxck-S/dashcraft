@@ -147,6 +147,7 @@ pub(crate) struct EvalOptions {
     pub cancel: Option<Cancel>,
     pub allselected: Option<FilterContext>,
     pub group_by: Vec<pbi_model::ColumnRef>,
+    pub culture: String,
     /// Skip the fast paths (tests compare them with the general path).
     pub general_only: bool,
 }
@@ -155,6 +156,7 @@ impl EvalOptions {
     fn with_filter(filter: &FilterContext) -> Self {
         Self {
             filter: filter.clone(),
+            culture: "en-US".to_owned(),
             ..Self::default()
         }
     }
@@ -167,6 +169,9 @@ impl EvalOptions {
             env.shadow = Some(context::Shadow::fixed(std::sync::Arc::new(shadow.clone())));
         }
         env.scope = self.group_by.clone().into();
+        if !self.culture.trim().is_empty() {
+            env.culture = std::sync::Arc::from(self.culture.as_str());
+        }
         env
     }
 }

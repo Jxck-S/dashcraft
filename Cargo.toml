@@ -25,6 +25,7 @@ todo = "warn"
 
 [workspace.dependencies]
 # internal
+pbi-locale = { path = "crates/pbi-locale" }
 pbi-model = { path = "crates/pbi-model" }
 pbi-tmdl = { path = "crates/pbi-tmdl" }
 pbi-tmsl = { path = "crates/pbi-tmsl" }

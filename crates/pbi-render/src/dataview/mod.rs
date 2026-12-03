@@ -434,12 +434,23 @@ pub struct DataView {
     /// Filters / interactions not applied (or applied approximately).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<QueryWarning>,
+    /// Model culture tag used for formatting (`None` serializes compactly and defaults to `en-US`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub culture: Option<String>,
 }
 
 impl DataView {
     /// A DataView without data (visuals that do not query).
     pub fn empty() -> Self {
         Self::default()
+    }
+
+    /// Model culture tag for visual formatting (`en-US` when unset).
+    pub fn culture(&self) -> &str {
+        self.culture
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("en-US")
     }
 
     /// Metadata of column `idx`.

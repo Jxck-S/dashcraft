@@ -1,36 +1,12 @@
 //! Custom date/time format strings (VB / OLE Automation dialect, letters
-//! case-insensitive) for the `en-US` culture.
+//! case-insensitive) with culture-aware separators and calendar names.
 
 use chrono::{Datelike, NaiveDateTime, Timelike};
 use pbi_engine::Value;
 use pbi_engine::value::MICROS_PER_DAY;
+use pbi_locale::{Culture, DateOrder};
 
 use super::number::{bare_chars, split_sections};
-
-const DAYS: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
-
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
 
 /// `true` if the format has date/time placeholders (`d m y h n s q w c t`).
 #[must_use]
@@ -45,14 +21,18 @@ pub fn is_date_format(fmt: &str) -> bool {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AmPm {
-    /// `AM/PM`, `AMPM`, `tt`.
+    /// `AM/PM`, `AMPM`.
     Upper,
     /// `am/pm`.
     Lower,
-    /// `A/P`, `t`.
+    /// `A/P`.
     UpperShort,
     /// `a/p`.
     LowerShort,
+    /// `.NET` `tt` (uses `culture.date.am`/`pm`).
+    CultureFull,
+    /// `.NET` `t` (first char of `culture.date.am`/`pm`).
+    CultureShort,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +57,10 @@ enum Tok {
     General,
     /// `ttttt`.
     LongTime,
+    /// Date separator `/` or localized equivalent.
+    DateSep,
+    /// Time separator `:` or localized equivalent.
+    TimeSep,
     Lit(String),
 }
 
@@ -123,8 +107,8 @@ fn tokenize(section: &str) -> Vec<Tok> {
                 consumed = 5;
                 Tok::LongTime
             }
-            't' if run == 1 => Tok::AmPm(AmPm::UpperShort),
-            't' => Tok::AmPm(AmPm::Upper),
+            't' if run == 1 => Tok::AmPm(AmPm::CultureShort),
+            't' => Tok::AmPm(AmPm::CultureFull),
             'a' if starts_with_ci(&chars, i, "am/pm") => {
                 consumed = 5;
                 Tok::AmPm(if c == 'A' { AmPm::Upper } else { AmPm::Lower })
@@ -145,13 +129,22 @@ fn tokenize(section: &str) -> Vec<Tok> {
                 consumed = 2;
                 Tok::Lit(chars.get(i + 1).map(char::to_string).unwrap_or_default())
             }
-            '"' => {
+            '"' | '\'' => {
+                let quote = c;
                 let lit: String = chars
                     .get(i + 1..)
-                    .map(|r| r.iter().take_while(|&&x| x != '"').collect())
+                    .map(|r| r.iter().take_while(|&&x| x != quote).collect())
                     .unwrap_or_default();
                 consumed = lit.chars().count() + 2;
                 Tok::Lit(lit)
+            }
+            '/' => {
+                consumed = 1;
+                Tok::DateSep
+            }
+            ':' => {
+                consumed = 1;
+                Tok::TimeSep
             }
             _ => {
                 consumed = 1;
@@ -168,17 +161,17 @@ fn tokenize(section: &str) -> Vec<Tok> {
 /// `m`/`mm` right after an hour or right before a second (ignoring literal
 /// separators) is a minute; otherwise a month.
 fn resolve_minutes(toks: &mut [Tok]) {
-    let is_lit = |t: &Tok| matches!(t, Tok::Lit(_));
+    let is_sep = |t: &Tok| matches!(t, Tok::Lit(_) | Tok::DateSep | Tok::TimeSep);
     for i in 0..toks.len() {
         let Some(Tok::MonthOrMinute(n)) = toks.get(i).cloned() else {
             continue;
         };
         let prev = toks
             .get(..i)
-            .and_then(|p| p.iter().rev().find(|t| !is_lit(t)));
+            .and_then(|p| p.iter().rev().find(|t| !is_sep(t)));
         let next = toks
             .get(i + 1..)
-            .and_then(|r| r.iter().find(|t| !is_lit(t)));
+            .and_then(|r| r.iter().find(|t| !is_sep(t)));
         let minute = matches!(prev, Some(Tok::Hour(_))) || matches!(next, Some(Tok::Second(_)));
         if let Some(t) = toks.get_mut(i) {
             *t = if minute {
@@ -197,26 +190,51 @@ fn naive(us: i64) -> Option<NaiveDateTime> {
 /// Microseconds of 1899-12-30T00:00 (DAX serial date 0).
 const SERIAL_ZERO_MICROS: i64 = -25_569 * MICROS_PER_DAY;
 
-fn render(dt: &NaiveDateTime, us: i64, toks: &[Tok]) -> String {
+fn render(
+    dt: &NaiveDateTime,
+    us: i64,
+    toks: &[Tok],
+    culture: &Culture,
+    localized_names: bool,
+) -> String {
+    let names = if localized_names || !culture.date.vb_english_custom_names {
+        culture
+    } else {
+        Culture::en_us()
+    };
     let twelve_hour = toks.iter().any(|t| matches!(t, Tok::AmPm(_)));
     let pm = dt.hour() >= 12;
+    let first_day_pos = toks.iter().position(|t| matches!(t, Tok::Day(1 | 2)));
+    let first_month_pos = toks.iter().position(|t| matches!(t, Tok::Month(_)));
+    let genitive_month = matches!((first_day_pos, first_month_pos), (Some(d), Some(m)) if d < m);
+
     let mut out = String::new();
     for t in toks {
         match t {
             Tok::Day(1) => out.push_str(&dt.day().to_string()),
             Tok::Day(2) => out.push_str(&format!("{:02}", dt.day())),
-            Tok::Day(3) => out.push_str(day_name(dt).get(..3).unwrap_or_default()),
-            Tok::Day(4) => out.push_str(day_name(dt)),
-            Tok::Day(5) => out.push_str(&short_date(dt)),
-            Tok::Day(_) => out.push_str(&long_date(dt)),
-            Tok::WeekDay => out.push_str(&(dt.weekday().num_days_from_sunday() + 1).to_string()),
-            Tok::WeekOfYear => out.push_str(&week_of_year(dt).to_string()),
+            Tok::Day(3) => out.push_str(names.day_abbr(dt.weekday().num_days_from_sunday())),
+            Tok::Day(4) => out.push_str(names.day_name(dt.weekday().num_days_from_sunday())),
+            Tok::Day(5) => out.push_str(&short_date(dt, culture)),
+            Tok::Day(_) => out.push_str(&format_datetime_in(
+                us,
+                culture.date.long_date,
+                culture,
+                true,
+            )),
+            Tok::WeekDay => out.push_str(
+                &(((dt.weekday().num_days_from_sunday() + 7 - u32::from(culture.date.first_day))
+                    % 7)
+                    + 1)
+                .to_string(),
+            ),
+            Tok::WeekOfYear => out.push_str(&week_of_year(dt, culture.date.first_day).to_string()),
             Tok::Month(1) | Tok::MonthOrMinute(1) => out.push_str(&dt.month().to_string()),
             Tok::Month(2) | Tok::MonthOrMinute(_) => {
                 out.push_str(&format!("{:02}", dt.month()));
             }
-            Tok::Month(3) => out.push_str(month_name(dt).get(..3).unwrap_or_default()),
-            Tok::Month(_) => out.push_str(month_name(dt)),
+            Tok::Month(3) => out.push_str(names.month_abbr(dt.month())),
+            Tok::Month(_) => out.push_str(names.month_name(dt.month(), genitive_month)),
             Tok::Minute(1) => out.push_str(&dt.minute().to_string()),
             Tok::Minute(_) => out.push_str(&format!("{:02}", dt.minute())),
             Tok::Quarter => out.push_str(&(dt.month0() / 3 + 1).to_string()),
@@ -249,99 +267,116 @@ fn render(dt: &NaiveDateTime, us: i64, toks: &[Tok]) -> String {
                     .collect();
                 out.push_str(&digits);
             }
-            Tok::AmPm(style) => out.push_str(match (style, pm) {
-                (AmPm::Upper, false) => "AM",
-                (AmPm::Upper, true) => "PM",
-                (AmPm::Lower, false) => "am",
-                (AmPm::Lower, true) => "pm",
-                (AmPm::UpperShort, false) => "A",
-                (AmPm::UpperShort, true) => "P",
-                (AmPm::LowerShort, false) => "a",
-                (AmPm::LowerShort, true) => "p",
-            }),
+            Tok::AmPm(style) => match (style, pm) {
+                (AmPm::Upper, false) => out.push_str("AM"),
+                (AmPm::Upper, true) => out.push_str("PM"),
+                (AmPm::Lower, false) => out.push_str("am"),
+                (AmPm::Lower, true) => out.push_str("pm"),
+                (AmPm::UpperShort, false) => out.push('A'),
+                (AmPm::UpperShort, true) => out.push('P'),
+                (AmPm::LowerShort, false) => out.push('a'),
+                (AmPm::LowerShort, true) => out.push('p'),
+                (AmPm::CultureFull, false) => out.push_str(culture.date.am),
+                (AmPm::CultureFull, true) => out.push_str(culture.date.pm),
+                (AmPm::CultureShort, false) => {
+                    if let Some(c) = culture.date.am.chars().next() {
+                        out.push(c);
+                    }
+                }
+                (AmPm::CultureShort, true) => {
+                    if let Some(c) = culture.date.pm.chars().next() {
+                        out.push(c);
+                    }
+                }
+            },
             Tok::General => {
                 let time = us.rem_euclid(MICROS_PER_DAY) != 0;
                 let date = us.div_euclid(MICROS_PER_DAY) != SERIAL_ZERO_MICROS / MICROS_PER_DAY;
                 let mut parts = Vec::new();
                 if date || !time {
-                    parts.push(short_date(dt));
+                    parts.push(short_date(dt, culture));
                 }
                 if time {
-                    parts.push(long_time(dt));
+                    parts.push(long_time(dt, culture));
                 }
                 out.push_str(&parts.join(" "));
             }
-            Tok::LongTime => out.push_str(&long_time(dt)),
+            Tok::LongTime => out.push_str(&long_time(dt, culture)),
+            Tok::DateSep => out.push_str(culture.date.sep),
+            Tok::TimeSep => out.push_str(culture.date.time_sep),
             Tok::Lit(s) => out.push_str(s),
         }
     }
     out
 }
 
-fn day_name(dt: &NaiveDateTime) -> &'static str {
-    DAYS.get(dt.weekday().num_days_from_sunday() as usize)
-        .copied()
-        .unwrap_or_default()
-}
-
-fn month_name(dt: &NaiveDateTime) -> &'static str {
-    MONTHS
-        .get(dt.month0() as usize)
-        .copied()
-        .unwrap_or_default()
-}
-
-/// Week number with weeks starting on Sunday and January 1 in week 1.
-fn week_of_year(dt: &NaiveDateTime) -> u32 {
-    let jan1 = (dt.weekday().num_days_from_sunday() + 7 - dt.ordinal0() % 7) % 7;
+/// Week number with weeks starting on `first_day` (0 = Sunday) and Jan 1 in week 1.
+fn week_of_year(dt: &NaiveDateTime, first_day: u8) -> u32 {
+    let f = u32::from(first_day);
+    let jan1_dow = (dt.weekday().num_days_from_sunday() + 7 - f) % 7;
+    let jan1 = (jan1_dow + 7 - dt.ordinal0() % 7) % 7;
     (dt.ordinal0() + jan1) / 7 + 1
 }
 
-/// `ddddd`: `MM/dd/yyyy`.
-fn short_date(dt: &NaiveDateTime) -> String {
-    format!("{:02}/{:02}/{:04}", dt.month(), dt.day(), dt.year())
+/// Zero-padded numeric short date matching `culture.date.order` (`ddddd`).
+fn short_date(dt: &NaiveDateTime, culture: &Culture) -> String {
+    let sep = culture.date.sep;
+    match culture.date.order {
+        DateOrder::Mdy => format!("{:02}{sep}{:02}{sep}{:04}", dt.month(), dt.day(), dt.year()),
+        DateOrder::Dmy => format!("{:02}{sep}{:02}{sep}{:04}", dt.day(), dt.month(), dt.year()),
+        DateOrder::Ymd => format!("{:04}{sep}{:02}{sep}{:02}", dt.year(), dt.month(), dt.day()),
+    }
 }
 
-/// `dddddd`: `dddd, mmmm d, yyyy`.
-fn long_date(dt: &NaiveDateTime) -> String {
+/// `ttttt`: 24-hour time with `culture.date.time_sep`.
+fn long_time(dt: &NaiveDateTime, culture: &Culture) -> String {
+    let sep = culture.date.time_sep;
     format!(
-        "{}, {} {}, {:04}",
-        day_name(dt),
-        month_name(dt),
-        dt.day(),
-        dt.year()
+        "{:02}{sep}{:02}{sep}{:02}",
+        dt.hour(),
+        dt.minute(),
+        dt.second()
     )
 }
 
-/// `ttttt`: `hh:nn:ss` (24-hour).
-fn long_time(dt: &NaiveDateTime) -> String {
-    format!("{:02}:{:02}:{:02}", dt.hour(), dt.minute(), dt.second())
-}
-
 /// Formats a date/time (microseconds since 1970-01-01, no time zone) with a
-/// custom date/time format. Only the first `;` section is used.
+/// custom date/time format in `en-US`. Only the first `;` section is used.
 #[must_use]
 pub fn format_datetime(us: i64, fmt: &str) -> String {
+    format_datetime_in(us, fmt, Culture::en_us(), false)
+}
+
+/// Formats a date/time with a custom pattern in `culture`.
+#[must_use]
+pub fn format_datetime_in(us: i64, fmt: &str, culture: &Culture, localized_names: bool) -> String {
     let Some(dt) = naive(us) else {
         return Value::DateTime(us).to_string();
     };
     let section = split_sections(fmt).first().copied().unwrap_or_default();
-    render(&dt, us, &tokenize(section))
+    render(&dt, us, &tokenize(section), culture, localized_names)
 }
 
-/// `General Date`: `M/d/yyyy h:nn:ss AM/PM`, without the time at midnight
-/// and without the date on serial day 0 (1899-12-30, which alone is
-/// `12:00:00 AM`).
+/// `General Date` in `en-US`.
 #[must_use]
 pub fn general_date(us: i64) -> String {
+    general_date_in(us, Culture::en_us())
+}
+
+/// `General Date` in `culture`: `short_date long_time`, omitting the time at
+/// midnight and omitting the date on serial day 0 (1899-12-30).
+#[must_use]
+pub fn general_date_in(us: i64, culture: &Culture) -> String {
     let time = us.rem_euclid(MICROS_PER_DAY) != 0;
     let date = us.div_euclid(MICROS_PER_DAY) != SERIAL_ZERO_MICROS / MICROS_PER_DAY;
-    let pattern = match (date, time) {
-        (true, false) => "m/d/yyyy",
-        (false, _) => "h:nn:ss AM/PM",
-        (true, true) => "m/d/yyyy h:nn:ss AM/PM",
-    };
-    format_datetime(us, pattern)
+    match (date, time) {
+        (true, false) => format_datetime_in(us, culture.date.short_date, culture, true),
+        (false, _) => format_datetime_in(us, culture.date.long_time, culture, true),
+        (true, true) => format!(
+            "{} {}",
+            format_datetime_in(us, culture.date.short_date, culture, true),
+            format_datetime_in(us, culture.date.long_time, culture, true)
+        ),
+    }
 }
 
 #[cfg(test)]

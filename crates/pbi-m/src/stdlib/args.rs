@@ -27,6 +27,17 @@ pub(crate) fn text_arg<'a>(
     }
 }
 
+/// Optional `?culture` argument (`null`/omitted resolves to `en-US`, empty `""` to invariant).
+pub(crate) fn culture_arg(
+    args: &[Value],
+    i: usize,
+) -> Result<&'static pbi_locale::Culture, MError> {
+    Ok(match text_arg(args, i, "")? {
+        Some(tag) => pbi_locale::Culture::get(tag),
+        None => pbi_locale::Culture::en_us(),
+    })
+}
+
 /// A required (non-null) text argument.
 pub(crate) fn req_text(args: &[Value], i: usize) -> Result<&str, MError> {
     match arg(args, i) {

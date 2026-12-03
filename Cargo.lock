@@ -4582,6 +4582,7 @@ dependencies = [
  "chrono",
  "indexmap 2.14.2",
  "pbi-engine",
+ "pbi-locale",
  "pbi-model",
  "pbi-tmdl",
  "pretty_assertions",
@@ -4606,6 +4607,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "pbi-locale"
+version = "0.3.0"
+
+[[package]]
 name = "pbi-m"
 version = "0.3.0"
 dependencies = [
@@ -4614,6 +4619,7 @@ dependencies = [
  "csv",
  "encoding_rs",
  "indexmap 2.14.2",
+ "pbi-locale",
  "pretty_assertions",
  "regex",
  "serde_json",
@@ -4685,6 +4691,7 @@ dependencies = [
  "pbi-core",
  "pbi-dax",
  "pbi-engine",
+ "pbi-locale",
  "pbi-model",
  "pbi-pbir",
  "pbi-session",

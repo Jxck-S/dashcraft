@@ -5,6 +5,7 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 ## [Unreleased]
 
 ### Added
+- Clean-room L0 `pbi-locale` crate (std-only; 39 bundled cultures, invariant culture, and language-tag fallback) with culture-aware formatting, parsing, Unicode/Turkish case mapping, and collation wired through `pbi-dax` (`FORMAT`, `FIXED`, `VALUE`, `USERCULTURE()`, `EvalContext::with_culture`), `pbi-m` (`Number.*`, `Int*.From`, `Currency.From`, `Date*/Time.*`, `Text.*`, `Comparer.FromCulture`, `Table.TransformColumnTypes`), `pbi-session`, and `pbi-render` (`DataView.culture`, render cache fingerprinting, compact display units, axis/date ticks, currency styles, and KPI percentages).
 - Linter rule `LINT019` (`CIRCULAR_SORT_BY`): flags self-referencing (`col.sortByColumn == col.name`) and circular `sortByColumn` chains (`A → B → A`) on model columns with Power BI Desktop-aligned error diagnostics (M10.11).
 - Linter rule `LINT020` (`MULTIPLE_ACTIVE_RELATIONSHIPS`): flags multiple active relationships between the same pair of tables with Power BI Desktop-aligned error diagnostics (M10.11).
 

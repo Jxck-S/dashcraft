@@ -43,8 +43,8 @@ pub struct Edge {
 pub const LAYERS: &[Layer] = &[
     Layer {
         level: 0,
-        name: "model",
-        crates: &["pbi-model"],
+        name: "model, locale",
+        crates: &["pbi-model", "pbi-locale"],
     },
     Layer {
         level: 1,
@@ -125,8 +125,8 @@ pub const UI_TOOLKIT: &[&str] = &[
     "gtk",
 ];
 
-/// Crates without any workspace dependency (`pbi-m` is fuzzed on its own).
-pub const ISOLATED: &[&str] = &["pbi-model", "pbi-m"];
+/// Crates without any workspace dependency (`L0` foundations).
+pub const ISOLATED: &[&str] = &["pbi-model", "pbi-locale"];
 
 /// The only crates that may use an HTTP/TLS client or the OS keychain; crates that depend on
 /// them (the front ends that opt in) may too.

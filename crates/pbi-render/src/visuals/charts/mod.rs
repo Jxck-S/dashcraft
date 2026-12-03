@@ -611,6 +611,11 @@ impl<'a> ChartCtx<'a> {
         }
     }
 
+    /// Model culture for number, currency, unit, and date-tick formatting.
+    pub fn culture(&self) -> &'static pbi_locale::Culture {
+        pbi_locale::Culture::for_dax(self.dataview().map_or("en-US", DataView::culture))
+    }
+
     pub fn hit(&self, series: usize, index: usize) -> HitId {
         HitId::data_point(self.visual.visual.name.clone(), series, index)
     }
