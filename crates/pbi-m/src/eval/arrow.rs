@@ -25,11 +25,12 @@ use arrow::array::{
 use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
 use arrow::record_batch::{RecordBatch, RecordBatchOptions};
 use chrono::{Offset, Timelike, Utc};
+use pbi_locale::Culture;
 
 use crate::ast::PrimitiveType;
 use crate::merror::MError;
 use crate::stdlib::convert::{
-    self, date_to_epoch_days, datetime_to_epoch_micros, parse_number, round_half_even,
+    self, date_to_epoch_days, datetime_to_epoch_micros, parse_number_in, round_half_even,
 };
 use crate::value::{Lazy, TableValue, TypeValue, Value};
 
@@ -203,25 +204,24 @@ fn build_array(column: &str, cells: &[Lazy], dt: &DataType) -> Result<ArrayRef, 
             };
             fill!(builder, "datetime", |v| match &v {
                 Value::DateTimeZone(d) => Some(d.timestamp_micros()),
-                _ => match convert::to_datetime(&v, utc) {
+                _ => match convert::to_datetime_in(&v, utc, Culture::en_us()) {
                     Ok(Value::DateTime(d)) => Some(datetime_to_epoch_micros(d)),
                     _ => None,
                 },
             })
         }
-        DataType::Date32 => fill!(
-            Date32Builder::new(),
-            "date",
-            |v| match convert::to_date(&v) {
-                Ok(Value::Date(d)) => Some(date_to_epoch_days(d)),
-                _ => None,
-            }
-        ),
+        DataType::Date32 => fill!(Date32Builder::new(), "date", |v| match convert::to_date_in(
+            &v,
+            Culture::en_us()
+        ) {
+            Ok(Value::Date(d)) => Some(date_to_epoch_days(d)),
+            _ => None,
+        }),
         DataType::Time64(TimeUnit::Microsecond) => {
             fill!(
                 Time64MicrosecondBuilder::new(),
                 "time",
-                |v| match convert::to_time(&v) {
+                |v| match convert::to_time_in(&v, Culture::en_us()) {
                     Ok(Value::Time(t)) => Some(
                         i64::from(t.num_seconds_from_midnight()) * 1_000_000
                             + i64::from(t.nanosecond() % 1_000_000_000) / 1_000,
@@ -256,7 +256,7 @@ fn number_of(v: &Value) -> Option<f64> {
     match v {
         Value::Number(n) => Some(*n),
         Value::Logical(b) => Some(if *b { 1.0 } else { 0.0 }),
-        Value::Text(t) => parse_number(t),
+        Value::Text(t) => parse_number_in(t, Culture::en_us()),
         _ => None,
     }
 }

@@ -42,7 +42,7 @@ reimplementation of Power BI Desktop ([ADR-0004](docs/adr/0004-desktop-ready-arc
 ## 2. Layer map and where things live
 
 Dependencies point **down** only. `cargo xtask layers` (`xtask/src/layers.rs`) enforces it in CI:
-no upward edge, no unlisted same-layer edge, every crate in a layer, `pbi-model` and `pbi-m` free
+no upward edge, no unlisted same-layer edge, every crate in a layer, `pbi-model` and `pbi-locale` free
 of workspace dependencies, UI-toolkit crates (`tauri*`, `wry`, `tao`, `specta*`, `egui*`, …) only
 in `dashcraft-app`, HTTP/TLS and keychain crates (`ureq`, `rustls`, `keyring`, …) only in `pbi-ai`
 and the crates that depend on it (`dashcraft-cli`, `dashcraft-app`).
@@ -55,13 +55,13 @@ and the crates that depend on it (`dashcraft-cli`, `dashcraft-app`).
 | L3 session | `pbi-session` | Open → refresh (M / VertiPaq / `.pbi/cache.abf` → calculated columns → calculated tables → derived columns), CSV loading, query façade, exports. Breaks the dax ↔ engine cycle |
 | L2 DAX, readers | `pbi-dax`, `pbi-core` (allowed: `pbi-core` → `pbi-dax`) | DAX lexer, parser, evaluator (filter and row context, context transition, BLANK); content detection, safe containers (dir/ZIP caps, zip-slip guard), readers → `Document` (incl. VPAX, Power Pivot, RDL, mashups, extensions), PBIP/PBIT writers, linter |
 | L1 formats, M, storage | `pbi-tmdl`, `pbi-tmsl`, `pbi-pbir`, `pbi-m`, `pbi-vertipaq`, `pbi-engine` | Lossless TMDL (lexer → CST → model, writer), TMSL (`model.bim`, PBIT `DataModelSchema` UTF-16LE), PBIR/PBIR-Legacy/PBIX `Layout` types, semantic-query expressions, themes; M lexer, parser, lazy evaluator (`BlobResolver`, `Clock` traits); XPress9, ABF, `metadata.sqlitedb`, VertiPaq IDF/dictionary/HIDX → Arrow; Arrow store, relationships, filter propagation, DataFusion, async + cancellation |
-| L0 model | `pbi-model` | TOM-like model, report AST, `ObjectId`s, `Document` + `Command`/undo |
+| L0 model, locale | `pbi-model`, `pbi-locale` | TOM-like model, report AST, `ObjectId`s, `Document` + `Command`/undo; clean-room cultures, localized formatting, parsing, casing and collation |
 | tooling | `xtask` (`cargo xtask layers`, `cargo xtask perf`) | No crate may depend on it |
 
 Current edges: `cli → ops, ai, core, session, render, model`; `app → ops, ai, core, session, m,
-tmdl, model`; `ai → ops, session, dax, engine, model`; `ops → core, session, render, engine, model`; `render → session, dax, engine, pbir,
+tmdl, model`; `ai → ops, session, dax, engine, model`; `ops → core, session, render, engine, model`; `render → session, dax, engine, pbir, locale,
 model`; `session → core, m, dax, engine, vertipaq, model`; `core → tmdl, tmsl, pbir, vertipaq, dax,
-m, model`; `dax → engine, model`; `engine, tmdl, tmsl, pbir, vertipaq → model`; `m, model → none`.
+m, model`; `dax → engine, locale, model`; `engine, tmdl, tmsl, pbir, vertipaq → model`; `m → locale`; `model, locale → none`.
 Never add an upward or cyclic edge: put orchestration in `pbi-session` or `pbi-ops`. When an edge is
 intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` together.
 

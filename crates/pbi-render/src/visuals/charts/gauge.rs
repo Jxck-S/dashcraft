@@ -34,7 +34,7 @@ use crate::scene::{Color, Group, Paint, PathBuilder, PathData, PathNode, Stroke,
 use crate::text::TextStyle;
 
 use super::ChartCtx;
-use super::format::{DisplayUnit, NumberStyle, data_label, percent};
+use super::format::{DisplayUnit, NumberStyle, data_label_in, percent_in};
 use super::labels::{baseline_centered, tailor, width};
 
 /// Inner radius as a share of the outer radius.
@@ -219,6 +219,7 @@ struct Formatter {
     style: NumberStyle,
     decimals: Option<usize>,
     max_abs: f64,
+    culture: &'static pbi_locale::Culture,
 }
 
 impl Formatter {
@@ -226,19 +227,20 @@ impl Formatter {
         let precision = precision.or(self.decimals);
         if self.style.percent {
             return if n.formatted.is_empty() {
-                percent(n.value, precision.unwrap_or(0))
+                percent_in(n.value, precision.unwrap_or(0), self.culture)
             } else {
                 n.formatted.clone()
             };
         }
         let unit = unit.unwrap_or_else(|| DisplayUnit::auto(self.max_abs));
-        data_label(
+        data_label_in(
             n.value,
             &n.formatted,
             self.max_abs,
             &self.style,
             Some(unit),
             precision,
+            self.culture,
         )
     }
 }
@@ -286,10 +288,12 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     .flatten()
     .map(f64::abs)
     .fold(0.0, f64::max);
+    let culture = cc.culture();
     let fmt = Formatter {
-        style: NumberStyle::from_format(gd.format_string.as_deref()),
+        style: NumberStyle::from_format_in(gd.format_string.as_deref(), culture),
         decimals: format_decimals(gd.format_string.as_deref()),
         max_abs,
+        culture,
     };
     let show_bounds = o.bool("labels", "show").unwrap_or(true);
     let bounds_style = label_style(cc, "labels");

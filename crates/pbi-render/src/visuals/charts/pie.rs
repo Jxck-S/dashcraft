@@ -27,7 +27,7 @@ use crate::scene::{
 use crate::text::{FontBook, TextStyle};
 
 use super::colors::{category_colors, series_colors};
-use super::format::{NumberStyle, data_label, percent, shown_value};
+use super::format::{NumberStyle, data_label_in, percent_in, shown_value};
 use super::labels::{
     DataLabels, baseline_centered, prefers_white_text, tailor, tailor_parenthesized, width,
 };
@@ -272,9 +272,10 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     if labels.show {
         let total: f64 = sizes.iter().filter(|v| v.is_finite() && **v > 0.0).sum();
         let max_abs = slices.iter().map(|s| s.size).fold(0.0, f64::max);
+        let culture = cc.culture();
         let texts: Vec<Vec<String>> = slices
             .iter()
-            .map(|s| label_parts(s, &labels, total, max_abs))
+            .map(|s| label_parts(s, &labels, total, max_abs, culture))
             .collect();
         let geo = PieGeometry {
             cx,
@@ -296,12 +297,18 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
 }
 
 /// The parts of a slice's detail label (category, value, `(percent)`).
-fn label_parts(s: &Slice, labels: &DataLabels, total: f64, max_abs: f64) -> Vec<String> {
+fn label_parts(
+    s: &Slice,
+    labels: &DataLabels,
+    total: f64,
+    max_abs: f64,
+    culture: &pbi_locale::Culture,
+) -> Vec<String> {
     let mut parts = Vec::new();
     if labels.parts.category {
         parts.push(s.label.clone());
     }
-    let style = NumberStyle::from_format(s.format_string.as_deref());
+    let style = NumberStyle::from_format_in(s.format_string.as_deref(), culture);
     if labels.parts.value
         && let Some((value, text)) = shown_value(
             s.value,
@@ -310,17 +317,18 @@ fn label_parts(s: &Slice, labels: &DataLabels, total: f64, max_abs: f64) -> Vec<
             s.highlight_formatted.as_deref(),
         )
     {
-        parts.push(data_label(
+        parts.push(data_label_in(
             value,
             text,
             max_abs,
             &style,
             labels.unit,
             labels.precision,
+            culture,
         ));
     }
     if labels.parts.percent && total > 0.0 {
-        let p = percent(s.size / total, labels.percent_decimals);
+        let p = percent_in(s.size / total, labels.percent_decimals, culture);
         parts.push(if labels.parts.value {
             format!("({p})")
         } else {

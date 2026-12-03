@@ -922,11 +922,12 @@ fn kpi(ctx: &VisualCtx<'_>) -> Option<Group> {
         if let (Some(v), Some(goal)) = (v, gl)
             && goal != 0.0
         {
-            let pct = (v - goal) / goal.abs() * 100.0;
+            let delta = (v - goal) / goal.abs();
+            let culture = pbi_locale::Culture::for_dax(dv.culture());
             text.push_str(&format!(
-                " ({}{:.2}%)",
-                if pct >= 0.0 { "+" } else { "" },
-                pct
+                " ({}{})",
+                if delta >= 0.0 { "+" } else { "" },
+                super::charts::format::percent_in(delta, 2, culture)
             ));
         }
         line_at(

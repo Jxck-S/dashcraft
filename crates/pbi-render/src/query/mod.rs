@@ -530,6 +530,7 @@ impl QueryEnv {
     pub fn eval_context(&self, filter: &FilterContext, limits: &QueryLimits) -> EvalContext {
         EvalContext::new(Arc::clone(&self.snapshot), Arc::clone(&self.model))
             .with_filter(filter.clone())
+            .with_culture(self.culture.clone())
             .with_cancellation_token(limits.cancel.clone())
     }
 

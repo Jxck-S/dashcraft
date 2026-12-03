@@ -32,8 +32,8 @@
 //! significant digits (as Excel and Power BI display numbers), so `0.125`
 //! with `0.00` is `0.13`.
 //!
-//! Only the `en-US` culture is implemented; the `culture` argument is
-//! accepted for forward compatibility and currently ignored.
+//! Cultures are resolved through [`pbi_locale::Culture`] (with `en-US` as
+//! the fallback for blank or unrecognized tags).
 //!
 //! ```
 //! use pbi_dax::format::format_value;
@@ -49,6 +49,7 @@ pub mod datetime;
 pub mod number;
 
 use pbi_engine::Value;
+use pbi_locale::Culture;
 
 use self::number::Digits;
 
@@ -67,16 +68,15 @@ pub enum FormatError {
 }
 
 /// Formats `value` with a Power BI format string (`None` or empty means
-/// `General`) for display (model format strings in visuals). `culture` is
-/// reserved (only `en-US` is implemented). Never fails or panics: a number
-/// out of the date range shows as `General`, and characters of an unknown
-/// custom format that are not placeholders are shown literally around the
-/// value, as in Power BI. Thousands-scaling commas after the decimal
+/// `General`) for display (model format strings in visuals). Never fails or
+/// panics: a number out of the date range shows as `General`, and characters
+/// of an unknown custom format that are not placeholders are shown literally
+/// around the value, as in Power BI. Thousands-scaling commas after the decimal
 /// placeholders (`#,0.0,,"M"`) scale, as in Excel.
 #[must_use]
 pub fn format_value(value: &Value, format_string: Option<&str>, culture: &str) -> String {
-    let _ = culture;
-    render(value, format_string, Dialect::Display).unwrap_or_else(|_| general(value))
+    let cult = Culture::for_dax(culture);
+    render(value, format_string, Dialect::Display, cult).unwrap_or_else(|_| general(value, cult))
 }
 
 /// Formats `value` like the DAX `FORMAT` function in Power BI Desktop's
@@ -93,8 +93,8 @@ pub fn try_format_value(
     format_string: Option<&str>,
     culture: &str,
 ) -> Result<String, FormatError> {
-    let _ = culture;
-    render(value, format_string, Dialect::Engine)
+    let cult = Culture::for_dax(culture);
+    render(value, format_string, Dialect::Engine, cult)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +112,7 @@ fn render(
     value: &Value,
     format_string: Option<&str>,
     dialect: Dialect,
+    culture: &Culture,
 ) -> Result<String, FormatError> {
     match value {
         Value::Blank => return Ok(String::new()),
@@ -119,17 +120,17 @@ fn render(
         _ => {}
     }
     let Some(fmt) = format_string.map(str::trim).filter(|f| !f.is_empty()) else {
-        return Ok(general(value));
+        return Ok(general(value, culture));
     };
     if fmt
         .chars()
         .all(|c| matches!(c, '@' | '&' | '<' | '>' | '!'))
     {
-        let text = general(value);
+        let text = general(value, culture);
         return Ok(if fmt.contains('>') {
-            text.to_uppercase()
+            culture.to_uppercase(&text)
         } else if fmt.contains('<') {
-            text.to_lowercase()
+            culture.to_lowercase(&text)
         } else {
             text
         });
@@ -138,11 +139,11 @@ fn render(
     if let Value::Boolean(b) = value {
         match named {
             Some(Named::General | Named::YesNo | Named::TrueFalse | Named::OnOff) => {}
-            _ => return render(&Value::Integer(-i64::from(*b)), Some(fmt), dialect),
+            _ => return render(&Value::Integer(-i64::from(*b)), Some(fmt), dialect, culture),
         }
     }
     if let Some(named) = named {
-        return named.apply(value, fmt);
+        return named.apply(value, fmt, culture);
     }
     let engine_pattern;
     let pattern = if dialect == Dialect::Engine {
@@ -154,19 +155,19 @@ fn render(
     Ok(match value {
         Value::DateTime(us) => {
             if number::is_numeric_format(pattern) {
-                number::format_number(&serial_digits(value), pattern)
+                number::format_number_in(&serial_digits(value), pattern, culture)
             } else {
-                datetime::format_datetime(*us, pattern)
+                datetime::format_datetime_in(*us, pattern, culture, false)
             }
         }
         Value::Integer(_) | Value::Double(_) | Value::Decimal(_) => {
             if !number::is_numeric_format(pattern) && datetime::is_date_format(pattern) {
-                as_date(value, pattern, fmt)?
+                as_date(value, pattern, fmt, culture)?
             } else {
-                as_number(value, pattern)
+                as_number(value, pattern, culture)
             }
         }
-        other => general(other),
+        other => general(other, culture),
     })
 }
 
@@ -175,20 +176,25 @@ fn bool_text(b: bool) -> &'static str {
 }
 
 /// A number formatted with a numeric pattern (non-finite values as text).
-fn as_number(value: &Value, pattern: &str) -> String {
+fn as_number(value: &Value, pattern: &str, culture: &Culture) -> String {
     match Digits::from_value(value) {
-        Some(d) => number::format_number(&d, pattern),
-        None => general(value),
+        Some(d) => number::format_number_in(&d, pattern, culture),
+        None => general(value, culture),
     }
 }
 
 /// A number read as a serial date and formatted with a date pattern
 /// (`fmt` is the format string as written, for the error).
-fn as_date(value: &Value, pattern: &str, fmt: &str) -> Result<String, FormatError> {
+fn as_date(
+    value: &Value,
+    pattern: &str,
+    fmt: &str,
+    culture: &Culture,
+) -> Result<String, FormatError> {
     serial_micros(value)
-        .map(|us| datetime::format_datetime(us, pattern))
+        .map(|us| datetime::format_datetime_in(us, pattern, culture, false))
         .ok_or_else(|| FormatError::OutOfDateRange {
-            number: general(value),
+            number: general(value, culture),
             format: fmt.to_owned(),
         })
 }
@@ -227,15 +233,22 @@ fn serial_digits(value: &Value) -> Digits {
 
 /// The `General` format: numbers with up to 15 significant digits and no
 /// grouping, dates as `General Date`, booleans `True`/`False`.
-fn general(value: &Value) -> String {
+fn general(value: &Value, culture: &Culture) -> String {
     match value {
         Value::Blank => String::new(),
         Value::Boolean(b) => bool_text(*b).to_owned(),
         Value::Integer(i) => i.to_string(),
-        Value::Decimal(_) => value.to_string(),
-        Value::Double(d) => number::general_double(*d),
+        Value::Decimal(_) => {
+            let s = value.to_string();
+            if culture.decimal == '.' {
+                s
+            } else {
+                s.replace('.', &culture.decimal.to_string())
+            }
+        }
+        Value::Double(d) => number::general_double_in(*d, culture),
         Value::String(s) => s.to_string(),
-        Value::DateTime(us) => datetime::general_date(*us),
+        Value::DateTime(us) => datetime::general_date_in(*us, culture),
     }
 }
 
@@ -288,34 +301,32 @@ impl Named {
             .map(|(_, n)| *n)
     }
 
-    /// Custom equivalent of a numeric named format (en-US).
+    /// Custom equivalent of a numeric named format.
     fn numeric_pattern(self) -> Option<&'static str> {
         Some(match self {
-            Named::Currency => "\\$#,0.00;(\\$#,0.00)",
             Named::Fixed => "0.00",
             Named::Standard => "#,0.00",
-            Named::Percent => "0.00%",
             Named::Scientific => "0.00E+00",
             _ => return None,
         })
     }
 
-    /// Custom equivalent of a date/time named format (en-US).
-    fn date_pattern(self) -> Option<&'static str> {
+    /// Custom equivalent of a date/time named format in `culture`.
+    fn date_pattern(self, culture: &Culture) -> Option<&'static str> {
         Some(match self {
-            Named::LongDate => "dddd, mmmm d, yyyy",
-            Named::MediumDate => "dd-mmm-yy",
-            Named::ShortDate => "m/d/yyyy",
-            Named::LongTime => "h:nn:ss AM/PM",
-            Named::MediumTime => "hh:nn AM/PM",
-            Named::ShortTime => "hh:nn",
+            Named::LongDate => culture.date.long_date,
+            Named::MediumDate => culture.date.medium_date,
+            Named::ShortDate => culture.date.short_date,
+            Named::LongTime => culture.date.long_time,
+            Named::MediumTime => culture.date.medium_time,
+            Named::ShortTime => culture.date.short_time,
             _ => return None,
         })
     }
 
     /// Text and BLANK never get here; booleans only for `General` and the
     /// Yes/No-style formats.
-    fn apply(self, value: &Value, fmt: &str) -> Result<String, FormatError> {
+    fn apply(self, value: &Value, fmt: &str, culture: &Culture) -> Result<String, FormatError> {
         let truthy = |yes: &str, no: &str| -> String {
             let is_true = match value {
                 Value::Boolean(b) => *b,
@@ -328,35 +339,81 @@ impl Named {
             Value::Integer(_) | Value::Double(_) | Value::Decimal(_)
         );
         Ok(match self {
-            Named::General => general(value),
+            Named::General => general(value, culture),
             Named::GeneralNumber => match value {
-                Value::DateTime(_) => number::general_double(value.as_f64().unwrap_or(0.0)),
-                other => general(other),
+                Value::DateTime(_) => {
+                    number::general_double_in(value.as_f64().unwrap_or(0.0), culture)
+                }
+                other => general(other, culture),
             },
             Named::YesNo => truthy("Yes", "No"),
             Named::TrueFalse => truthy("True", "False"),
             Named::OnOff => truthy("On", "Off"),
+            Named::Currency => {
+                let d = match value {
+                    Value::DateTime(_) => Some(serial_digits(value)),
+                    _ if is_number => Digits::from_value(value),
+                    _ => None,
+                };
+                match d {
+                    Some(digits) => {
+                        let pat = match culture.currency.digits {
+                            0 => "#,0".to_owned(),
+                            n => format!("#,0.{}", "0".repeat(usize::from(n))),
+                        };
+                        let mag = number::format_number_in(&digits.abs_digits(), &pat, culture);
+                        let is_neg = digits.is_negative()
+                            && !digits.rounded_is_zero(i64::from(culture.currency.digits));
+                        culture.format_currency(&mag, is_neg, false)
+                    }
+                    None => general(value, culture),
+                }
+            }
+            Named::Percent => {
+                let d = match value {
+                    Value::DateTime(_) => Some(serial_digits(value)),
+                    _ if is_number => Digits::from_value(value),
+                    _ => None,
+                };
+                match d {
+                    Some(mut digits) => {
+                        digits.scale_pow10(2);
+                        let rendered = number::format_number_in(&digits, "0.00", culture);
+                        culture.format_percent(&rendered)
+                    }
+                    None => general(value, culture),
+                }
+            }
             Named::GeneralDate => match value {
-                Value::DateTime(us) => datetime::general_date(*us),
+                Value::DateTime(us) => datetime::general_date_in(*us, culture),
                 _ if is_number => match serial_micros(value) {
-                    Some(us) => datetime::general_date(us),
-                    None => as_date(value, "c", fmt)?,
+                    Some(us) => datetime::general_date_in(us, culture),
+                    None => as_date(value, "c", fmt, culture)?,
                 },
-                other => general(other),
+                other => general(other, culture),
             },
             _ => {
                 if let Some(pattern) = self.numeric_pattern() {
                     return Ok(match value {
-                        Value::DateTime(_) => number::format_number(&serial_digits(value), pattern),
-                        _ if is_number => as_number(value, pattern),
-                        other => general(other),
+                        Value::DateTime(_) => {
+                            number::format_number_in(&serial_digits(value), pattern, culture)
+                        }
+                        _ if is_number => as_number(value, pattern, culture),
+                        other => general(other, culture),
                     });
                 }
-                let pattern = self.date_pattern().unwrap_or("c");
+                let pattern = self.date_pattern(culture).unwrap_or("c");
                 match value {
-                    Value::DateTime(us) => datetime::format_datetime(*us, pattern),
-                    _ if is_number => as_date(value, pattern, fmt)?,
-                    other => general(other),
+                    Value::DateTime(us) => {
+                        datetime::format_datetime_in(*us, pattern, culture, true)
+                    }
+                    _ if is_number => serial_micros(value)
+                        .map(|us| datetime::format_datetime_in(us, pattern, culture, true))
+                        .ok_or_else(|| FormatError::OutOfDateRange {
+                            number: general(value, culture),
+                            format: fmt.to_owned(),
+                        })?,
+                    other => general(other, culture),
                 }
             }
         })
@@ -512,5 +569,58 @@ mod tests {
                 let _ = format_value(&v, Some(fmt), "en-US");
             }
         }
+    }
+
+    #[test]
+    fn formats_across_cultures() {
+        assert_eq!(format_value(&Value::Double(0.5), None, "de-DE"), "0,5");
+        assert_eq!(
+            format_value(&Value::Double(12345.67), Some("Standard"), "de-DE"),
+            "12.345,67"
+        );
+        assert_eq!(
+            format_value(&Value::Double(12345.67), Some("Currency"), "de-DE"),
+            "12.345,67 €"
+        );
+        assert_eq!(
+            format_value(&Value::Double(-12345.67), Some("Currency"), "de-DE"),
+            "-12.345,67 €"
+        );
+        assert_eq!(
+            format_value(&Value::Double(12345.67), Some("Currency"), "en-GB"),
+            "£12,345.67"
+        );
+        assert_eq!(
+            format_value(&Value::Double(12345.67), Some("Currency"), "ja-JP"),
+            "¥12,346"
+        );
+        assert_eq!(
+            format_value(&Value::Double(1_234_567.89), Some("#,0.00"), "en-IN"),
+            "12,34,567.89"
+        );
+        assert_eq!(
+            format_value(&Value::Double(0.25), Some("Percent"), "fr-FR"),
+            "25,00 %"
+        );
+        let t = dt(2020, 6, 25, 13, 23, 45);
+        assert_eq!(
+            format_value(&t, Some("Long Date"), "fr-FR"),
+            "jeudi 25 juin 2020"
+        );
+        assert_eq!(format_value(&t, Some("Short Date"), "de-DE"), "25.06.2020");
+        assert_eq!(
+            format_value(&t, Some("Long Date"), "ja-JP"),
+            "2020年6月25日"
+        );
+        assert_eq!(format_value(&t, Some("dd-mmm-yy"), "ja-JP"), "25-Jun-20");
+        assert_eq!(
+            format_value(&t, Some("d mmmm yyyy"), "ru-RU"),
+            "25 июня 2020"
+        );
+        // Multi-byte UTF-8 abbreviations (`Mär`, `Do`) never slice inside a code point.
+        assert_eq!(
+            format_value(&dt(2020, 3, 12, 0, 0, 0), Some("ddd mmm"), "de-DE"),
+            "Do Mär"
+        );
     }
 }

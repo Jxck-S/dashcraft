@@ -1366,3 +1366,138 @@ fn visual_cache_reuses_unchanged_new_visuals() {
         );
     }
 }
+
+#[test]
+fn charts_respect_dataview_culture_and_invalidate_cache() {
+    use pbi_render::visuals::{
+        PageData, PageRenderOptions, PageViewState, VisualCache, render_interactive_page_cached,
+    };
+
+    let mut dv = Dv::new()
+        .category("Cat", "Category", &["A", "B"])
+        .measure("Sales", "Y", Some("Currency"))
+        .values("Sales", None, &[Some(1_500_000.0), Some(1_200.0)])
+        .build();
+    dv.culture = Some("de-DE".into());
+
+    let objs = objects(&[
+        ("labels", "show", "true"),
+        ("valueAxis", "show", "true"),
+        ("categoryAxis", "show", "true"),
+    ]);
+    let scene = render_with("clusteredColumnChart", &dv, objs.clone(), 420.0, 260.0);
+    let rendered = texts(&scene);
+    assert!(
+        rendered.iter().any(|t| t == "1,5 Mio. €"),
+        "expected German compact currency label in {rendered:?}"
+    );
+    assert!(
+        rendered
+            .iter()
+            .any(|t| t.contains("Mio. €") || t.contains(',')),
+        "expected German value-axis ticks in {rendered:?}"
+    );
+
+    // Continuous date axis uses DataView culture for month names (Mar -> Mär in de-DE, Mai -> May).
+    let d1 = Value::date(2024, 3, 1).unwrap();
+    let d2 = Value::date(2024, 10, 1).unwrap();
+    let mut date_dv = Dv::new()
+        .category("Date", "Category", &["2024-03-01", "2024-10-01"])
+        .measure("Revenue", "Y", None)
+        .values("Revenue", None, &[Some(10.0), Some(20.0)])
+        .build();
+    date_dv.categorical.as_mut().unwrap().categories[0].values = vec![
+        CellValue::new(d1, "01.03.2024"),
+        CellValue::new(d2, "01.10.2024"),
+    ];
+    date_dv.culture = Some("de-DE".into());
+    let line_scene = render_with("lineChart", &date_dv, objs.clone(), 480.0, 260.0);
+    let line_texts = texts(&line_scene);
+    assert!(
+        line_texts
+            .iter()
+            .any(|t| t.contains("Mär") || t.contains("Okt")),
+        "expected localized German month ticks in {line_texts:?}"
+    );
+
+    // Changing only `dv.culture` invalidates the per-visual render cache.
+    let page = Page {
+        name: "p".into(),
+        display_name: "p".into(),
+        width: 500.0,
+        height: 300.0,
+        visuals: vec![Visual {
+            name: "c1".into(),
+            visual_type: "clusteredColumnChart".into(),
+            position: Position {
+                x: 0.0,
+                y: 0.0,
+                width: 420.0,
+                height: 260.0,
+                ..Position::default()
+            },
+            objects: objs,
+            ..Visual::default()
+        }],
+        ..Page::default()
+    };
+    let report = Report::default();
+    let opts = PageRenderOptions::default();
+    let theme = ThemeResolver::default();
+    let view = PageViewState::new();
+    let state = InteractionState::new();
+    let cache = VisualCache::new();
+    let mut dv_us = dv.clone();
+    dv_us.culture = Some("en-US".into());
+
+    let p_de = PageData {
+        data: vec![("c1".into(), Ok(dv))],
+        ..PageData::default()
+    };
+    let p_us = PageData {
+        data: vec![("c1".into(), Ok(dv_us))],
+        ..PageData::default()
+    };
+    assert!(
+        render_interactive_page_cached(
+            &report,
+            &page,
+            &theme,
+            &state,
+            &opts,
+            &view,
+            &p_de,
+            Some(&cache)
+        )
+        .reused
+        .is_empty()
+    );
+    assert_eq!(
+        render_interactive_page_cached(
+            &report,
+            &page,
+            &theme,
+            &state,
+            &opts,
+            &view,
+            &p_de,
+            Some(&cache)
+        )
+        .reused,
+        vec!["c1"]
+    );
+    let switched = render_interactive_page_cached(
+        &report,
+        &page,
+        &theme,
+        &state,
+        &opts,
+        &view,
+        &p_us,
+        Some(&cache),
+    );
+    assert!(
+        switched.reused.is_empty(),
+        "culture change must miss visual cache"
+    );
+}

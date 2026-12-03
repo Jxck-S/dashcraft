@@ -9,7 +9,6 @@ use super::args::{
     arg, catch, count_arg, func_arg, items, names_arg, option, record_arg, req_func, req_list,
     req_table, req_text,
 };
-use super::convert::convert_to_type;
 use super::{Builder, MissingField, missing_column};
 use crate::ast::PrimitiveType;
 use crate::eval::interp::{Interp, convert_error};
@@ -519,7 +518,12 @@ fn transform_columns(it: &Interp, args: &[Value]) -> Result<Value, MError> {
 
 fn transform_column_types(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     let t = req_table(args, 0)?;
+    let mut culture = pbi_locale::Culture::en_us();
     let missing = match arg(args, 2).plain() {
+        Value::Text(tag) => {
+            culture = pbi_locale::Culture::get(tag);
+            MissingField::Error
+        }
         Value::Record(r) => {
             MissingField::from_arg(&option(it, Some(r), "MissingField")?.unwrap_or(Value::Null))?
         }
@@ -551,7 +555,9 @@ fn transform_column_types(it: &Interp, args: &[Value]) -> Result<Value, MError> 
                 _ => continue,
             }
         };
-        let cells = map_cells(it, &cols[i].2.clone(), |v| convert_to_type(it, &v, ty))?;
+        let cells = map_cells(it, &cols[i].2.clone(), |v| {
+            super::convert::convert_to_type_in(it, &v, ty, culture)
+        })?;
         if let Some(c) = cols.get_mut(i) {
             c.1 = ty.clone();
             c.2 = cells;

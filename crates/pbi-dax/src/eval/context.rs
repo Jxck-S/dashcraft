@@ -217,6 +217,9 @@ pub struct EvalContext {
     pub allselected: Option<FilterContext>,
     /// Columns grouped at the current level (`ISINSCOPE`).
     pub group_by: Vec<ColumnRef>,
+    /// Culture tag for `USERCULTURE()`, `FORMAT`, `FIXED` and `VALUE`
+    /// (`None` uses `model.culture`, defaulting to `"en-US"`).
+    pub culture: Option<String>,
 }
 
 impl EvalContext {
@@ -231,7 +234,25 @@ impl EvalContext {
             cancel: None,
             allselected: None,
             group_by: Vec::new(),
+            culture: None,
         }
+    }
+
+    pub fn with_culture(mut self, culture: impl Into<String>) -> Self {
+        let c = culture.into();
+        self.culture = (!c.trim().is_empty()).then_some(c);
+        self
+    }
+
+    /// Effective culture tag (`self.culture`, else `model.culture`, else `"en-US"`).
+    #[must_use]
+    pub fn culture(&self) -> &str {
+        self.culture
+            .as_deref()
+            .or(self.model.culture.as_deref())
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .unwrap_or("en-US")
     }
 
     pub fn with_filter(mut self, filter: FilterContext) -> Self {
@@ -303,6 +324,7 @@ impl EvalContext {
             cancel: self.cancel.clone(),
             allselected: self.allselected.clone(),
             group_by: self.group_by.clone(),
+            culture: self.culture().into(),
             general_only: false,
         }
     }
@@ -448,6 +470,8 @@ pub(crate) struct Env {
     /// The measure `SELECTEDMEASURE()` stands for (in calculation item and
     /// format string expressions).
     pub selected: Option<Arc<MeasureRef>>,
+    /// Active culture tag for `USERCULTURE()`, `FORMAT`, `FIXED`, `VALUE`.
+    pub culture: Arc<str>,
 }
 
 impl Env {
@@ -463,6 +487,7 @@ impl Env {
             scope: Arc::from(Vec::new()),
             applied: Applied::default(),
             selected: None,
+            culture: Arc::from("en-US"),
         }
     }
 

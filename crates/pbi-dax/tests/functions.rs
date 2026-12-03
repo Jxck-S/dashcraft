@@ -277,6 +277,11 @@ fn text_cases() -> Vec<(&'static str, Value)> {
         ),
         ("FORMAT(MAX(Sales[Date]), \"Short Date\")", s("3/15/2024")),
         ("FORMAT(3, BLANK())", s("3")),
+        ("FORMAT(1234.5, \"#,0.00\", \"de-DE\")", s("1.234,50")),
+        (
+            "FORMAT(DATE(2024, 3, 15), \"dddd d mmmm yyyy\", \"fr-FR\")",
+            s("vendredi 15 mars 2024"),
+        ),
         ("\"a\" & BLANK() & 1", s("a1")),
     ]
 }
@@ -1988,4 +1993,33 @@ fn every_supported_function_is_tested() {
         .filter(|f| !elsewhere.contains(f) && !corpus.contains(&format!("{f}(")))
         .collect();
     assert!(missing.is_empty(), "functions without a test: {missing:?}");
+}
+
+#[test]
+fn culture_eval_context_honours_userculture_value_fixed_and_format() {
+    let f = fx();
+    let de = EvalContext::new(f.engine.snapshot(), Arc::new(f.model.clone())).with_culture("de-DE");
+    assert_eq!(de.evaluate_scalar("USERCULTURE()").unwrap(), s("de-DE"));
+    assert_eq!(
+        de.evaluate_scalar("FORMAT(1234.5, \"#,0.00\")").unwrap(),
+        s("1.234,50")
+    );
+    assert_eq!(
+        de.evaluate_scalar("FIXED(1234.5, 1)").unwrap(),
+        s("1.234,5")
+    );
+    assert_eq!(
+        de.evaluate_scalar("VALUE(\"1.234,50 €\")").unwrap(),
+        d(1234.5)
+    );
+    assert_eq!(
+        de.evaluate_scalar("VALUE(\"15.03.2024\")").unwrap(),
+        d(45366.0)
+    );
+    // Explicit 3rd argument still overrides the evaluation culture.
+    assert_eq!(
+        de.evaluate_scalar("FORMAT(1234.5, \"#,0.00\", \"en-US\")")
+            .unwrap(),
+        s("1,234.50")
+    );
 }

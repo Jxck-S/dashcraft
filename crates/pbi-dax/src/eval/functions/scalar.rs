@@ -697,22 +697,58 @@ fn exact(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     ok(Value::Boolean(a == b))
 }
 
+fn parse_localized_datetime(s: &str, cult: &pbi_locale::Culture) -> Option<Value> {
+    let t = s.trim();
+    if let Some((y, m, d)) = cult.parse_date(t) {
+        return Value::datetime(i64::from(y), m, d, 0, 0, 0);
+    }
+    if let Some((hh, mm, ss, _)) = cult.parse_time(t) {
+        return Value::datetime(1899, 12, 30, hh, mm, ss);
+    }
+    let split = t
+        .find('T')
+        .or_else(|| t.find(' ').filter(|&i| t[i..].contains(':')));
+    if let Some(idx) = split {
+        let (date_part, time_part) = (t[..idx].trim(), t[idx + 1..].trim());
+        if let (Some((y, m, d)), Some((hh, mm, ss, _))) =
+            (cult.parse_date(date_part), cult.parse_time(time_part))
+        {
+            return Value::datetime(i64::from(y), m, d, hh, mm, ss);
+        }
+    }
+    None
+}
+
 fn value(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("VALUE", args, 1, 1)?;
     let v = sarg(i, env, "VALUE", args, 0)?;
+    let cult = pbi_locale::Culture::for_dax(&env.culture);
     ok(match &v {
         Value::Blank => Value::Blank,
-        Value::String(s) => match ops::parse_number(s) {
-            Some(n) => Value::Double(ops::to_f64(&n)?.unwrap_or(0.0)),
-            None => match ops::parse_datetime(s) {
-                Some(d) => Value::Double(ops::to_f64(&d)?.unwrap_or(0.0)),
-                None => {
-                    return Err(DaxError::type_error(format!(
-                        "Cannot convert value '{s}' of type Text to type Number."
-                    )));
+        Value::String(s) => {
+            let parsed_num = if cult.tag == "en-US" {
+                ops::parse_number(s).or_else(|| cult.parse_number(s, false).map(Value::Double))
+            } else {
+                cult.parse_number(s, false).map(Value::Double)
+            };
+            if let Some(n) = parsed_num {
+                Value::Double(ops::to_f64(&n)?.unwrap_or(0.0))
+            } else {
+                let parsed_dt = parse_localized_datetime(s, cult).or_else(|| {
+                    (cult.tag == "en-US")
+                        .then(|| ops::parse_datetime(s))
+                        .flatten()
+                });
+                match parsed_dt {
+                    Some(d) => Value::Double(ops::to_f64(&d)?.unwrap_or(0.0)),
+                    None => {
+                        return Err(DaxError::type_error(format!(
+                            "Cannot convert value '{s}' of type Text to type Number."
+                        )));
+                    }
                 }
-            },
-        },
+            }
+        }
         Value::Boolean(_) => return Err(ops::wrong_type("VALUE", &v)),
         Value::DateTime(_) => Value::Double(ops::to_f64(&v)?.unwrap_or(0.0)),
         other => other.clone(),
@@ -728,7 +764,7 @@ fn format(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     let f = sarg(i, env, "FORMAT", args, 1)?;
     let locale = match opt_arg(args, 2) {
         Some(e) => ops::to_text(&i.scalar(env, e)?),
-        None => "en-US".to_owned(),
+        None => env.culture.to_string(),
     };
     let fmt = (!f.is_blank()).then(|| ops::to_text(&f));
     match crate::format::try_format_value(&v, fmt.as_deref(), &locale) {
@@ -762,7 +798,7 @@ fn fixed(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     ok(text(crate::format::format_value(
         &Value::Double(ops::to_f64(&rounded)?.unwrap_or(0.0)),
         Some(&pattern),
-        "en-US",
+        &env.culture,
     )))
 }
 

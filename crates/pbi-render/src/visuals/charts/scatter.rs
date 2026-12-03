@@ -44,7 +44,7 @@ use crate::scene::{
 use super::ChartCtx;
 use super::axis::AxisSettings;
 use super::colors::series_colors;
-use super::format::{NumberStyle, data_label, tick_label};
+use super::format::{NumberStyle, data_label_in, tick_label_in};
 use super::labels::{DataLabels, baseline_centered, rotated_text, tailor, width};
 use super::legend::{Legend, LegendItem};
 use super::scale::{self, LinearScale};
@@ -346,7 +346,12 @@ struct NumAxis {
     labels: Vec<String>,
 }
 
-fn tick_labels(ticks: &[f64], style: &NumberStyle, settings: &AxisSettings) -> Vec<String> {
+fn tick_labels(
+    ticks: &[f64],
+    style: &NumberStyle,
+    settings: &AxisSettings,
+    culture: &pbi_locale::Culture,
+) -> Vec<String> {
     let step = match (ticks.first(), ticks.get(1)) {
         (Some(a), Some(b)) => b - a,
         _ => 1.0,
@@ -354,7 +359,7 @@ fn tick_labels(ticks: &[f64], style: &NumberStyle, settings: &AxisSettings) -> V
     let max_abs = ticks.iter().map(|t| t.abs()).fold(0.0, f64::max);
     ticks
         .iter()
-        .map(|t| tick_label(*t, step, max_abs, style, settings.unit))
+        .map(|t| tick_label_in(*t, step, max_abs, style, settings.unit, culture))
         .collect()
 }
 
@@ -378,8 +383,9 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     let name = |m: &Option<ColumnMeta>| m.as_ref().map(|m| m.display_name.clone());
     let xs = AxisSettings::read(&cc.props, resolver, "categoryAxis", name(&sd.x_meta), true);
     let ys = AxisSettings::read(&cc.props, resolver, "valueAxis", name(&sd.y_meta), true);
+    let culture = cc.culture();
     let style = |m: &Option<ColumnMeta>| {
-        NumberStyle::from_format(m.as_ref().and_then(|m| m.format_string.as_deref()))
+        NumberStyle::from_format_in(m.as_ref().and_then(|m| m.format_string.as_deref()), culture)
     };
     let (x_style, y_style) = (style(&sd.x_meta), style(&sd.y_meta));
     let x_raw = extent(sd.points.iter().map(|p| p.x));
@@ -400,7 +406,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     let est_h = (area.height - top - bottom).max(1.0);
     let y_est = ys.apply_range(y_raw);
     let y_ticks_est = scale::ticks(y_est.0, y_est.1, scale::tick_count(est_h, false));
-    let y_labels_est = tick_labels(&y_ticks_est, &y_style, &ys);
+    let y_labels_est = tick_labels(&y_ticks_est, &y_style, &ys, culture);
     let left = title_h(&ys)
         + if ys.show {
             y_labels_est
@@ -415,7 +421,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     let x_est = xs.apply_range(x_raw);
     let x_ticks_est = scale::ticks(x_est.0, x_est.1, scale::tick_count(est_w, true));
     let right = if xs.show {
-        tick_labels(&x_ticks_est, &x_style, &xs)
+        tick_labels(&x_ticks_est, &x_style, &xs, culture)
             .last()
             .map_or(4.0, |l| (width(fonts, l, &xs.label_style) / 2.0).max(4.0))
     } else {
@@ -449,7 +455,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
                      range: (f64, f64)| {
         let domain = settings.apply_range(pad_domain(raw, pad, len));
         let ticks = scale::ticks(domain.0, domain.1, scale::tick_count(len, horizontal));
-        let labels = tick_labels(&ticks, style, &settings);
+        let labels = tick_labels(&ticks, style, &settings, culture);
         NumAxis {
             scale: LinearScale::new(domain, range),
             ticks,
@@ -590,13 +596,14 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
                 try_place(p.label.clone(), &cat_style, true);
             }
             if labels.show {
-                let text = data_label(
+                let text = data_label_in(
                     p.y,
                     &p.y_formatted,
                     max_abs,
                     &style(&sd.y_meta),
                     labels.unit,
                     labels.precision,
+                    culture,
                 );
                 try_place(text, &labels.style, false);
             }

@@ -1469,3 +1469,60 @@ async fn concurrent_queries_never_mix_revisions() {
         assert!(seen.len() > 5, "{} revisions observed", seen.len());
     }
 }
+
+#[tokio::test]
+async fn model_culture_flows_through_session_measures_and_dax_queries() {
+    let bim = r##"{
+        "compatibilityLevel": 1567,
+        "model": {
+            "culture": "de-DE",
+            "tables": [{
+                "name": "Sales",
+                "measures": [
+                    {"name": "Formatted", "expression": "FORMAT(1234.5, \"#,0.00\")"},
+                    {"name": "Parsed", "expression": "VALUE(\"1.234,50\")"},
+                    {"name": "Tag", "expression": "USERCULTURE()"}
+                ]
+            }]
+        }
+    }"##;
+    let opened = pbi_core::open_bytes(
+        "model.bim",
+        bim.as_bytes().to_vec(),
+        &pbi_core::OpenOptions::default(),
+    )
+    .unwrap();
+    let session = Session::from_opened(opened, options()).unwrap();
+    let cancel = CancellationToken::new();
+    let f = FilterSpec::new();
+
+    let formatted = session
+        .evaluate_measure("Formatted", &f, cancel.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        formatted.value.as_ref().and_then(|v| v.as_str()),
+        Some("1.234,50")
+    );
+    let parsed = session
+        .evaluate_measure("Parsed", &f, cancel.clone())
+        .await
+        .unwrap();
+    assert_eq!(parsed.value.as_ref().and_then(|v| v.as_f64()), Some(1234.5));
+    let tag = session
+        .evaluate_measure("Tag", &f, cancel.clone())
+        .await
+        .unwrap();
+    assert_eq!(tag.value.as_ref().and_then(|v| v.as_str()), Some("de-DE"));
+
+    let tables = session
+        .dax_query_tables(
+            "EVALUATE ROW(\"u\", USERCULTURE(), \"f\", FIXED(1234.5, 1))",
+            &f,
+            cancel,
+        )
+        .await
+        .unwrap();
+    assert_eq!(tables[0].rows()[0][0], Value::string("de-DE"));
+    assert_eq!(tables[0].rows()[0][1], Value::string("1.234,5"));
+}

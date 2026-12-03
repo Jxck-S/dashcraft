@@ -130,7 +130,7 @@ runs on a fresh clone, so those files are never present there.
 | L3 session | `pbi-session` |
 | L2 DAX, readers | `pbi-dax`, `pbi-core` (allowed: `pbi-core` → `pbi-dax`) |
 | L1 formats, M, storage | `pbi-tmdl`, `pbi-tmsl`, `pbi-pbir`, `pbi-m`, `pbi-vertipaq`, `pbi-engine` |
-| L0 model | `pbi-model` |
+| L0 model, locale | `pbi-model`, `pbi-locale` |
 | tooling | `xtask` |
 
 A crate listed in `LAYERS` but missing from the workspace is reported, not an error. When an
