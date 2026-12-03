@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Stores / Store Performance (FitToPage, 1280×720, 14 visuals)
-page svg: 50820 bytes, fnv1a 1307ba0f02854d05
+page svg: 106093 bytes, fnv1a 859b109eef5310e1
 
 9b2792b8239b52dc5cbc shape 1280×64 at (0, 0): svg db72110097218115, 0 data points
 
@@ -149,8 +149,6 @@ d4431298c2010cc0f494 tableEx 560×236 at (24, 228): svg 07a7aa52fa4b1f04, 20 dat
   | Salt Lake Ci...
   | Boise Outlet
 
-a7199dc503d24da7b45e map 284×224 at (972, 480): svg ff6e2516311e9bb6, 0 data points
+a7199dc503d24da7b45e map 284×224 at (972, 480): svg 1fafa26a7bbd018c, 4 data points
   | Store map (not rendered offline)
-  | map
-  | Category: City
-  | Size: Total Sales
+  | Natural Earth
