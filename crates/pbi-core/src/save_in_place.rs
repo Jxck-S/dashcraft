@@ -655,6 +655,14 @@ fn relative(root: &Path, abs: &Path) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("/"))
 }
 
+fn utf8_prefix(s: &str, max_bytes: usize) -> &str {
+    let mut end = max_bytes.min(s.len());
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
 /// Writes `bytes` to a temporary file next to `path`, then renames it
 /// into place.
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -663,10 +671,12 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .ok_or_else(|| io::Error::other("the path has no folder"))?;
     fs::create_dir_all(dir)?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let prefix = utf8_prefix(name, 48);
+    let prefix = if prefix.is_empty() { "file" } else { prefix };
     let mut attempt = 0u32;
     let (temp, mut file) = loop {
         let temp = dir.join(format!(
-            ".{name}.dashcraft-{}-{attempt}.tmp",
+            ".{prefix}.dashcraft-{}-{attempt}.tmp",
             std::process::id()
         ));
         match fs::OpenOptions::new()

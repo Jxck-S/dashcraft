@@ -14,6 +14,7 @@ mod date_names;
 mod datetime;
 mod list;
 mod number;
+pub mod parquet;
 mod record;
 pub(crate) mod table;
 mod table_ops;
@@ -103,6 +104,7 @@ pub(crate) fn library() -> &'static Library {
         number::register(&mut b);
         datetime::register(&mut b);
         csv::register(&mut b);
+        parquet::register(&mut b);
         value_fns::register(&mut b);
         binary::register(&mut b);
         b.func(

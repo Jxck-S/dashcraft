@@ -324,6 +324,7 @@ is where real bugs show up.
 | `detect` | `pbi_core::detect::detect_bytes` | |
 | `open_bytes` | `pbi_core::open_bytes` (strict limits), `inspect_json`, `pbip_files`, `pbit_bytes` | a PBIT written from an opened document opens again |
 | `people` | `pbi_session::transforms::people` | unparsed text is the trimmed input; names trimmed and non-empty |
+| `parquet` | `pbi_m::validate_parquet` + `Parquet.Document` under tight limits | no panic or `MError::Internal` |
 
 ### Running locally
 

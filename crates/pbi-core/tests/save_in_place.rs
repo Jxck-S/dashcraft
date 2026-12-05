@@ -906,3 +906,123 @@ fn legacy_layout_report_changes_are_refused() {
     );
     assert!(!out.exists());
 }
+
+#[test]
+fn save_handles_reserved_leading_dot_and_overlong_names() {
+    let (_dir, root) = project();
+    let mut baseline = open(&root.join("AcmeOutfitters.pbip"));
+    let mut fp = ProjectFingerprint::scan(&baseline).unwrap();
+
+    // Rename existing tables via `rename(...)` and add reserved/leading-dot/overlong tables.
+    let mut edited = baseline.document.clone();
+    let long_name = "Sales_Metric_Long_".repeat(14);
+    let long_b = format!("{long_name}beta");
+    let first_name = edited.model.as_ref().unwrap().tables[0].name.clone();
+    let second_name = edited.model.as_ref().unwrap().tables[1].name.clone();
+    rename(
+        &mut edited,
+        &Rename::Table {
+            old: first_name,
+            new: "CON".into(),
+        },
+    );
+    rename(
+        &mut edited,
+        &Rename::Table {
+            old: second_name,
+            new: "..".into(),
+        },
+    );
+    {
+        let model = edited.model.as_mut().unwrap();
+        for extra_name in ["_CON", "LPT²", long_name.as_str(), long_b.as_str()] {
+            let mut extra = pbi_model::Table::new(extra_name);
+            extra
+                .columns
+                .push(pbi_model::Column::data("Value", pbi_model::DataType::Int64));
+            model.tables.push(extra);
+        }
+    }
+
+    let outcome = save_in_place(&baseline, &mut fp, &edited, false).unwrap();
+    let model_dir = root.join(MODEL).join("definition/tables");
+    assert!(
+        model_dir.join("_CON.tmdl").is_file(),
+        "reserved table CON must write _CON.tmdl"
+    );
+    assert!(
+        model_dir.join("_CON~2.tmdl").is_file(),
+        "colliding _CON must disambiguate to _CON~2.tmdl"
+    );
+    assert!(
+        model_dir.join("_LPT².tmdl").is_file(),
+        "reserved table LPT² must escape"
+    );
+    assert!(
+        model_dir.join("%2E%2E.tmdl").is_file(),
+        "table '..' must escape leading dot"
+    );
+    for entry in std::fs::read_dir(&model_dir).unwrap() {
+        let name = entry.unwrap().file_name();
+        let s = name.to_string_lossy();
+        assert!(s.len() <= 200, "file component too long: {s}");
+        assert!(!s.starts_with('.'), "unexpected leading dot file: {s}");
+    }
+
+    let reopened = open(&root.join("AcmeOutfitters.pbip"));
+    let table_names: Vec<&str> = reopened
+        .document
+        .model
+        .as_ref()
+        .unwrap()
+        .tables
+        .iter()
+        .map(|t| t.name.as_str())
+        .collect();
+    assert!(table_names.contains(&"CON"));
+    assert!(table_names.contains(&"_CON"));
+    assert!(table_names.contains(&"LPT²"));
+    assert!(table_names.contains(&".."));
+    assert!(table_names.contains(&long_name.as_str()));
+    assert!(table_names.contains(&long_b.as_str()));
+
+    // No-op re-save stays clean and preserves `_CON.tmdl`.
+    baseline = outcome.saved;
+    let noop = save_in_place(&baseline, &mut fp, &baseline.document, false).unwrap();
+    assert!(noop.written.is_empty());
+
+    // `save_as_project` also escapes reserved report/project folder names like `CON`.
+    let out_dir = tempfile::Builder::new()
+        .prefix("pbi-core-reserved-saveas-")
+        .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
+        .unwrap();
+    let mut reserved_doc = baseline.document.clone();
+    reserved_doc.source = pbi_model::SourceInfo {
+        format: SourceFormat::Bim,
+        path: "CON.bim".into(),
+        entries: Vec::new(),
+    };
+    if let Some(r) = reserved_doc.reports.first_mut() {
+        r.name = "LPT²".into();
+    }
+    let save_as_out = out_dir.path().join("proj");
+    let mut synthetic_opened = baseline.clone();
+    synthetic_opened.document = reserved_doc.clone();
+    synthetic_opened.detection.parts.pbip_file = None;
+    synthetic_opened.model_source = None;
+    let as_res = save_as_project(
+        &synthetic_opened,
+        &reserved_doc,
+        &save_as_out,
+        false,
+        &OpenOptions::default(),
+    )
+    .unwrap();
+    assert!(
+        as_res.pbip_file.starts_with('_'),
+        "reserved project name should escape: {}",
+        as_res.pbip_file
+    );
+    let reopened_as = open(&save_as_out.join(&as_res.pbip_file));
+    assert!(reopened_as.document.model.is_some());
+}

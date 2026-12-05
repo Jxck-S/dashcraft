@@ -477,31 +477,9 @@ impl FileNames {
     }
 }
 
-/// Object name → file stem: characters invalid in file names (and a
-/// trailing dot or space) are percent-encoded.
+/// Object name → cross-platform safe file stem.
 fn file_stem(name: &str) -> String {
-    let mut out = String::new();
-    let count = name.chars().count();
-    for (i, c) in name.chars().enumerate() {
-        let last = i + 1 == count;
-        if matches!(
-            c,
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '%'
-        ) || c.is_control()
-            || (last && matches!(c, '.' | ' '))
-        {
-            let mut buf = [0u8; 4];
-            for b in c.encode_utf8(&mut buf).bytes() {
-                out.push_str(&format!("%{b:02X}"));
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    if out.is_empty() {
-        out.push('_');
-    }
-    out
+    crate::filename::tmdl_file_stem(name)
 }
 
 /// A TMDL keyword for an `extra` key: valid keys pass through, `ref <type>`
@@ -1459,6 +1437,45 @@ mod tests {
         assert_eq!(names.path("tables", "Sales"), "tables/Sales.tmdl");
         assert_eq!(names.path("tables", "SALES"), "tables/SALES~2.tmdl");
         assert_eq!(names.path("roles", "Sales"), "roles/Sales.tmdl");
+    }
+
+    #[test]
+    fn file_stems_escape_reserved_leading_dots_and_bound_length() {
+        for reserved in [
+            "CON",
+            "con",
+            "PRN",
+            "AUX",
+            "nul",
+            "COM0",
+            "COM9",
+            "LPT0",
+            "LPT9",
+            "COM¹",
+            "LPT²",
+            "CON.backup",
+            "nul   .bak",
+        ] {
+            let escaped = file_stem(reserved);
+            assert!(
+                escaped.starts_with('_'),
+                "{reserved:?} should be escaped to avoid Windows device names, got {escaped:?}"
+            );
+        }
+        assert_eq!(file_stem("."), "%2E");
+        assert_eq!(file_stem(".."), "%2E%2E");
+        assert_eq!(file_stem(" .foo"), "%20.foo");
+
+        let long_a = format!("{}alpha", "x".repeat(220));
+        let long_b = format!("{}beta", "x".repeat(220));
+        let stem_a = file_stem(&long_a);
+        let stem_b = file_stem(&long_b);
+        assert!(stem_a.len() <= 160, "stem_a too long: {}", stem_a.len());
+        assert!(stem_b.len() <= 160, "stem_b too long: {}", stem_b.len());
+        assert_ne!(
+            stem_a, stem_b,
+            "truncated stems sharing a long prefix must not collide"
+        );
     }
 
     #[test]

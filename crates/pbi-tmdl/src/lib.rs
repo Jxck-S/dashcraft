@@ -66,6 +66,7 @@
 pub mod cst;
 mod error;
 pub mod expr;
+pub mod filename;
 pub mod lexer;
 mod load;
 pub mod service;

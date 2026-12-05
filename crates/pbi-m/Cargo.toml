@@ -12,6 +12,8 @@ workspace = true
 
 [dependencies]
 arrow = { workspace = true }
+parquet = { workspace = true }
+bytes = { workspace = true }
 thiserror = { workspace = true }
 indexmap = { workspace = true }
 csv = { workspace = true }
