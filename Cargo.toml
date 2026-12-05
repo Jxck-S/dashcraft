@@ -64,6 +64,8 @@ rusqlite = { version = "0.43.0", features = ["bundled"] }
 # data
 arrow = { version = "59.2", default-features = false, features = ["prettyprint", "csv", "json"] }
 parquet = { version = "59.2", default-features = false, features = ["arrow", "snap", "zstd"] }
+# in-memory ChunkReader buffers for Parquet decoding; already in the tree via arrow/parquet/tokio
+bytes = "1.12"
 datafusion = { version = "55.2", default-features = false, features = ["sql", "nested_expressions", "unicode_expressions", "regex_expressions", "datetime_expressions", "string_expressions"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time"] }
 tokio-util = "0.7.20"

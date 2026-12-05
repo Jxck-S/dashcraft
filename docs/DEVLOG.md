@@ -5,6 +5,26 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-05
+
+### Hostile Parquet pre-validation (`Parquet.Document`) and OS-safe PBIP/TMDL filenames
+
+- **What**: `pbi-m` adds `Parquet.Document(binary, [options])` guarded by a bounded Thrift Compact
+  Protocol pre-validator (`crates/pbi-m/src/stdlib/parquet/{thrift.rs,mod.rs}`), catching
+  truncated footers, deep nesting (`MAX_THRIFT_DEPTH = 32`), container length bombs, bad schema
+  trees, out-of-range chunk offsets, missing dictionary pages, V2 level-length mismatches, and
+  oversized page buffers (`256 MiB`/page, `1 GiB` cumulative) before `parquet`/`arrow` decode,
+  wrapped in `catch_unwind`; adds fuzz target `fuzz/fuzz_targets/parquet.rs`. `pbi-tmdl` and
+  `pbi-core` (`filename.rs`, `writer.rs`, `save.rs`, `save_in_place.rs`) escape Windows reserved
+  device names (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, `COM¹..³`, `LPT¹..³`),
+  leading dots/spaces, and overlong components with deterministic SHA-256 stem truncation, and keep
+  atomic `.tmp` filenames bounded.
+- **Why**: malicious Parquet footers/page headers must fail cleanly as `DataFormat.Error` instead of
+  OOMing or panicking third-party decoders, and table/project names such as `CON`, `..`, `LPT²`, or
+  >200-byte names must save cleanly on Windows, macOS, and Linux (`os error 36`).
+- **Numbers**: `Parquet.Document` passes `m-library`/`m-arity` Desktop parity checks and 4 Parquet
+  integration tests; `pbi-tmdl`, `pbi-core`, and `pbi-session` save/export suites pass cleanly.
+
 ## 2026-12-01
 
 ### Restricted output overwrite safety
