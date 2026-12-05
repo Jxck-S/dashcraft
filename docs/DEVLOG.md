@@ -7,6 +7,24 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-08
 
+### Hostile Parquet pre-validation (`Parquet.Document`) and OS-safe PBIP/TMDL filenames
+
+- **What**: `pbi-m` adds `Parquet.Document(binary, [options])` guarded by a bounded Thrift Compact
+  Protocol pre-validator (`crates/pbi-m/src/stdlib/parquet/{thrift.rs,mod.rs}`), catching
+  truncated footers, deep nesting (`MAX_THRIFT_DEPTH = 32`), container length bombs, bad schema
+  trees, out-of-range chunk offsets, missing dictionary pages, V2 level-length mismatches, and
+  oversized page buffers (`256 MiB`/page, `1 GiB` cumulative) before `parquet`/`arrow` decode,
+  wrapped in `catch_unwind`; adds fuzz target `fuzz/fuzz_targets/parquet.rs`. `pbi-tmdl` and
+  `pbi-core` (`filename.rs`, `writer.rs`, `save.rs`, `save_in_place.rs`) escape Windows reserved
+  device names (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, `COM¹..³`, `LPT¹..³`),
+  leading dots/spaces, and overlong components with deterministic SHA-256 stem truncation, and keep
+  atomic `.tmp` filenames bounded.
+- **Why**: malicious Parquet footers/page headers must fail cleanly as `DataFormat.Error` instead of
+  OOMing or panicking third-party decoders, and table/project names such as `CON`, `..`, `LPT²`, or
+  >200-byte names must save cleanly on Windows, macOS, and Linux (`os error 36`).
+- **Numbers**: `Parquet.Document` passes `m-library`/`m-arity` Desktop parity checks and 4 Parquet
+  integration tests; `pbi-tmdl`, `pbi-core`, and `pbi-session` save/export suites pass cleanly.
+
 ### Clean-room culture engine (`pbi-locale`) across DAX, M, Session, and Render
 
 - **What**: added the std-only L0 crate [`crates/pbi-locale`](../crates/pbi-locale) (39 bundled
