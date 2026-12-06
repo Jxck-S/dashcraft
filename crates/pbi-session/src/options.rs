@@ -24,6 +24,8 @@ pub struct SessionLimits {
     pub max_csv_bytes: u64,
     /// Largest number of M partitions evaluated concurrently.
     pub max_parallel_queries: usize,
+    /// Soft cap on distinct loaded + undo buffer bytes before shedding oldest undo steps.
+    pub max_memory_bytes: usize,
 }
 
 impl Default for SessionLimits {
@@ -35,6 +37,7 @@ impl Default for SessionLimits {
             max_parallel_queries: std::thread::available_parallelism()
                 .map_or(2, std::num::NonZeroUsize::get)
                 .clamp(1, 8),
+            max_memory_bytes: pbi_engine::default_memory_cap(),
         }
     }
 }

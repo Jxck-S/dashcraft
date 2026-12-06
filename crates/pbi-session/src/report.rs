@@ -240,6 +240,13 @@ pub struct RefreshReport {
     /// do not count in [`is_ok`](Self::is_ok).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub derived: Vec<DerivedColumnInfo>,
+    /// Oldest undo steps shed to fit the loaded data within `SessionLimits::max_memory_bytes`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub undo_dropped: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl RefreshReport {

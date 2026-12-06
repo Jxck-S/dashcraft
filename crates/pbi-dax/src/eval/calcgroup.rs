@@ -180,7 +180,7 @@ impl Interp<'_> {
         let Ok(data) = self.snapshot.table(&g.table) else {
             return Ok(Selection::MultipleOrEmpty);
         };
-        let visible = self.snapshot.visible(filter, data.name())?;
+        let visible = self.snapshot.visible_shared(filter, data.name())?;
         let values = self
             .snapshot
             .distinct(data.name(), &g.column, &visible.rows)?;

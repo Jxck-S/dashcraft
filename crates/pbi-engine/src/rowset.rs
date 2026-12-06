@@ -72,6 +72,11 @@ impl RowSet {
         self.universe
     }
 
+    /// Heap bytes occupied by this bitset's backing words.
+    pub fn memory_bytes(&self) -> usize {
+        self.words.len().saturating_mul(std::mem::size_of::<u64>())
+    }
+
     /// Number of rows in the set.
     pub fn count(&self) -> usize {
         self.words.iter().map(|w| w.count_ones() as usize).sum()

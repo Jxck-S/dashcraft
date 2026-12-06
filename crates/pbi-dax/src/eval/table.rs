@@ -177,6 +177,38 @@ impl VirtualTable {
         self.row_count() == 0
     }
 
+    /// Estimated heap bytes held directly by this virtual table (excluding shared
+    /// persistent column storage).
+    #[must_use]
+    pub fn memory_bytes(&self) -> usize {
+        let base = std::mem::size_of::<Self>().saturating_add(
+            self.columns
+                .len()
+                .saturating_mul(std::mem::size_of::<VColumn>()),
+        );
+        match &self.rows {
+            Rows::Set { rows, .. } => base.saturating_add(rows.memory_bytes()),
+            Rows::List(list) => base.saturating_add(
+                list.iter()
+                    .map(|row| {
+                        std::mem::size_of::<VRow>()
+                            .saturating_add(
+                                row.values
+                                    .len()
+                                    .saturating_mul(std::mem::size_of::<Value>()),
+                            )
+                            .saturating_add(
+                                row.values
+                                    .iter()
+                                    .map(super::budget::value_heap_bytes)
+                                    .sum::<usize>(),
+                            )
+                    })
+                    .sum::<usize>(),
+            ),
+        }
+    }
+
     /// Name of the stored table the rows belong to, for base-backed tables.
     pub fn base_table(&self) -> Option<&str> {
         self.base.as_deref().map(TableData::name)
@@ -463,6 +495,18 @@ fn base_columns(data: &TableData) -> Arc<[VColumn]> {
 pub fn to_record_batch(table: &VirtualTable) -> RecordBatch {
     let names: Vec<String> = table.columns.iter().map(VColumn::qualified_name).collect();
     record_batch_with_names(table, &names, &[])
+}
+
+/// Converts a virtual table to an Arrow record batch, failing with
+/// [`DaxError::MemoryLimit`] before allocation if the table exceeds `memory_cap`.
+pub fn try_to_record_batch(
+    table: &VirtualTable,
+    memory_cap: usize,
+) -> super::error::Result<RecordBatch> {
+    if table.memory_bytes() > memory_cap {
+        return Err(super::error::DaxError::MemoryLimit { limit: memory_cap });
+    }
+    Ok(to_record_batch(table))
 }
 
 /// Builds a record batch with explicit column names and optional target

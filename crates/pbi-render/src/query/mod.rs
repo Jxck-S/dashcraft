@@ -476,6 +476,18 @@ impl QueryEnv {
         state: &InteractionState,
         limits: &QueryLimits,
     ) -> Result<DataView, VisualQueryError> {
+        self.query_visual_with_base(report, page, visual, state, limits, None)
+    }
+
+    fn query_visual_with_base(
+        &self,
+        report: &Report,
+        page: &Page,
+        visual: &Visual,
+        state: &InteractionState,
+        limits: &QueryLimits,
+        page_base: Option<&context::PageFilterBase>,
+    ) -> Result<DataView, VisualQueryError> {
         let sorted = match state.sort.get(&visual.name) {
             Some(sort) if *sort != visual.sort => {
                 let mut sorted = visual.clone();
@@ -485,7 +497,7 @@ impl QueryEnv {
             _ => std::borrow::Cow::Borrowed(visual),
         };
         let drilled = drill::drilled_visual(&sorted, state);
-        exec::run_visual(self, report, page, &drilled, state, limits)
+        exec::run_visual_with_base(self, report, page, &drilled, state, limits, page_base)
     }
 
     /// See [`query_page`].
@@ -496,12 +508,13 @@ impl QueryEnv {
         state: &InteractionState,
         limits: &QueryLimits,
     ) -> Vec<(String, Result<DataView, VisualQueryError>)> {
+        let page_base = context::page_filter_base(self, report, page, state);
         page.visuals
             .iter()
             .map(|v| {
                 (
                     v.name.clone(),
-                    self.query_visual(report, page, v, state, limits),
+                    self.query_visual_with_base(report, page, v, state, limits, Some(&page_base)),
                 )
             })
             .collect()

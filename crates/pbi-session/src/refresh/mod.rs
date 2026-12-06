@@ -748,7 +748,14 @@ impl Run {
     }
 
     /// Builds the report and commits the new data to the session.
-    pub fn finish(mut self, session: &Session) -> RefreshReport {
+    /// Applies the results cleanly: publishes the engine and derived columns if
+    /// within [`SessionLimits::max_memory_bytes`](crate::SessionLimits::max_memory_bytes),
+    /// shedding oldest undo steps only when necessary to fit, then emits `Finished`.
+    ///
+    /// # Errors
+    /// Returns [`SessionError::MemoryLimit`] leaving live state and undo
+    /// history untouched when the refreshed data cannot fit under the cap.
+    pub fn finish(mut self, session: &Session) -> Result<RefreshReport, SessionError> {
         let scope = self.scope();
         self.reorder_columns(&scope);
         let mut entries = Vec::with_capacity(scope.len());
@@ -783,13 +790,8 @@ impl Run {
             model: session.model(),
             entries: session.derived_entries(),
         });
-        let report = RefreshReport {
-            duration_ms: millis(self.start.elapsed()),
-            tables: entries,
-            diagnostics,
-            derived: derived.entries.iter().map(|e| e.info.clone()).collect(),
-        };
-        let (ok, failed, skipped) = report.tables.iter().fold((0, 0, 0), |(o, f, s), t| {
+        let derived_info = derived.entries.iter().map(|e| e.info.clone()).collect();
+        let (ok, failed, skipped) = entries.iter().fold((0, 0, 0), |(o, f, s), t| {
             if t.status.is_skipped() {
                 (o, f, s + 1)
             } else if t.is_ok() {
@@ -799,7 +801,14 @@ impl Run {
             }
         });
         let progress = self.progress.take();
-        session.commit(self.engine, &report.tables, derived);
+        let undo_dropped = session.try_commit(self.engine, &entries, derived)?;
+        let report = RefreshReport {
+            duration_ms: millis(self.start.elapsed()),
+            tables: entries,
+            diagnostics,
+            derived: derived_info,
+            undo_dropped,
+        };
         if let Some(p) = progress {
             p(RefreshEvent::Finished {
                 duration_ms: report.duration_ms,
@@ -808,7 +817,7 @@ impl Run {
                 skipped,
             });
         }
-        report
+        Ok(report)
     }
 }
 
@@ -963,7 +972,7 @@ impl Session {
         run.load_sources(self).await?;
         run.calculate().await?;
         run.apply_derived(self).await?;
-        Ok(run.finish(self))
+        run.finish(self)
     }
 }
 

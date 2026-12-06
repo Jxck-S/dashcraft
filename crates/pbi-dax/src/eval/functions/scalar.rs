@@ -597,6 +597,10 @@ fn concatenate(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("CONCATENATE", args, 2, 2)?;
     let a = sarg(i, env, "CONCATENATE", args, 0)?;
     let b = sarg(i, env, "CONCATENATE", args, 1)?;
+    let bytes = ops::to_text(&a)
+        .len()
+        .saturating_add(ops::to_text(&b).len());
+    i.charge_bytes(bytes)?;
     ok(ops::concat(&a, &b))
 }
 
@@ -837,6 +841,7 @@ fn rept(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     if t.chars().count().saturating_mul(n) > MAX_REPT_CHARS {
         return Err(DaxError::argument("REPT", "the result is too long"));
     }
+    i.charge_bytes(t.len().saturating_mul(n))?;
     if n == 0 {
         return ok(text(String::new()));
     }
@@ -970,6 +975,13 @@ fn combinevalues(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         .iter()
         .map(|a| Ok(ops::to_text(&i.scalar(env, a)?)))
         .collect::<Result<Vec<_>>>()?;
+    let joined_len: usize = parts.iter().map(String::len).sum::<usize>().saturating_add(
+        parts
+            .len()
+            .saturating_sub(1)
+            .saturating_mul(delimiter.len()),
+    );
+    i.charge_bytes(joined_len)?;
     ok(text(parts.join(&delimiter)))
 }
 

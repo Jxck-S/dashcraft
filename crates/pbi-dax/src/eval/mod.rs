@@ -101,6 +101,7 @@
 //! columns of several tables are applied per table (correlation across
 //! tables is lost).
 
+mod budget;
 mod calc;
 mod calcgroup;
 mod context;
@@ -129,7 +130,7 @@ pub use error::{DaxError, MAX_EVAL_DEPTH, Result};
 pub(crate) use functions::returns_table;
 pub use functions::{is_supported_function, supported_functions};
 pub use query::evaluate_query;
-pub use table::{VColumn, VirtualTable, to_record_batch};
+pub use table::{VColumn, VirtualTable, to_record_batch, try_to_record_batch};
 
 use context::Env;
 use interp::{Interp, parse};
@@ -150,6 +151,8 @@ pub(crate) struct EvalOptions {
     pub culture: String,
     /// Skip the fast paths (tests compare them with the general path).
     pub general_only: bool,
+    /// Optional cap in bytes on live intermediate allocations.
+    pub memory_cap: Option<usize>,
 }
 
 impl EvalOptions {

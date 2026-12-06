@@ -316,12 +316,53 @@ impl Deref for Engine {
     }
 }
 
-type CacheEntries = HashMap<(u64, String), Vec<(FilterContext, VisibleRows)>>;
+type CacheEntries = HashMap<(u64, String), Vec<(FilterContext, Arc<VisibleRows>)>>;
 
 #[derive(Default)]
 struct VisibleCache {
+    unfiltered: HashMap<String, Arc<VisibleRows>>,
     entries: CacheEntries,
-    len: usize,
+    order: std::collections::VecDeque<((u64, String), FilterContext)>,
+}
+
+impl VisibleCache {
+    fn get_unfiltered(&self, table_key: &str) -> Option<Arc<VisibleRows>> {
+        self.unfiltered.get(table_key).map(Arc::clone)
+    }
+
+    fn insert_unfiltered(&mut self, table_key: String, visible: Arc<VisibleRows>) {
+        self.unfiltered.insert(table_key, visible);
+    }
+
+    fn get(&self, key: &(u64, String), ctx: &FilterContext) -> Option<Arc<VisibleRows>> {
+        let bucket = self.entries.get(key)?;
+        bucket
+            .iter()
+            .find(|(c, _)| c == ctx)
+            .map(|(_, hit)| Arc::clone(hit))
+    }
+
+    fn insert(&mut self, key: (u64, String), ctx: FilterContext, visible: Arc<VisibleRows>) {
+        if let Some(bucket) = self.entries.get_mut(&key)
+            && let Some((_, slot)) = bucket.iter_mut().find(|(c, _)| c == &ctx)
+        {
+            *slot = visible;
+            return;
+        }
+        while self.order.len() >= CACHE_CAPACITY {
+            let Some((old_key, old_ctx)) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(bucket) = self.entries.get_mut(&old_key) {
+                bucket.retain(|(c, _)| c != &old_ctx);
+                if bucket.is_empty() {
+                    self.entries.remove(&old_key);
+                }
+            }
+        }
+        self.order.push_back((key.clone(), ctx.clone()));
+        self.entries.entry(key).or_default().push((ctx, visible));
+    }
 }
 
 /// An immutable, consistent view of the engine's data and relationships.
@@ -437,32 +478,44 @@ impl EngineSnapshot {
     }
 
     /// Visible rows (and blank-row visibility) of `table` in `ctx`, cached
-    /// per (context, table). See [`crate::filter`] for the rules.
+    /// per `(context, table)`. See [`crate::filter`] for the rules.
     pub fn visible(&self, ctx: &FilterContext, table: &str) -> Result<VisibleRows> {
+        self.visible_shared(ctx, table).map(|v| (*v).clone())
+    }
+
+    /// Distinct buffer and dictionary bytes currently held by this snapshot.
+    pub fn memory_bytes(&self) -> usize {
+        self.storage.memory_bytes()
+    }
+
+    /// Shared visible rows of `table` in `ctx`, caching both empty and
+    /// filtered contexts so multi-visual queries reuse bitsets without cloning.
+    pub fn visible_shared(&self, ctx: &FilterContext, table: &str) -> Result<Arc<VisibleRows>> {
+        let tkey = name_key(table);
         if ctx.is_empty() && !ctx.has_relationship_overrides() {
-            return self.graph.visible_on_graph(&self.storage, ctx, table);
-        }
-        let key = (ctx.fingerprint(), name_key(table));
-        if let Ok(cache) = self.cache.lock()
-            && let Some(bucket) = cache.entries.get(&key)
-            && let Some((_, hit)) = bucket.iter().find(|(c, _)| c == ctx)
-        {
-            return Ok(hit.clone());
-        }
-        let visible = self
-            .graph_for(ctx)
-            .visible_on_graph(&self.storage, ctx, table)?;
-        if let Ok(mut cache) = self.cache.lock() {
-            if cache.len >= CACHE_CAPACITY {
-                cache.entries.clear();
-                cache.len = 0;
+            if let Ok(cache) = self.cache.lock()
+                && let Some(hit) = cache.get_unfiltered(&tkey)
+            {
+                return Ok(hit);
             }
-            cache
-                .entries
-                .entry(key)
-                .or_default()
-                .push((ctx.clone(), visible.clone()));
-            cache.len += 1;
+            let visible = Arc::new(self.graph.visible_on_graph(&self.storage, ctx, table)?);
+            if let Ok(mut cache) = self.cache.lock() {
+                cache.insert_unfiltered(tkey, Arc::clone(&visible));
+            }
+            return Ok(visible);
+        }
+        let key = (ctx.fingerprint(), tkey);
+        if let Ok(cache) = self.cache.lock()
+            && let Some(hit) = cache.get(&key, ctx)
+        {
+            return Ok(hit);
+        }
+        let visible = Arc::new(
+            self.graph_for(ctx)
+                .visible_on_graph(&self.storage, ctx, table)?,
+        );
+        if let Ok(mut cache) = self.cache.lock() {
+            cache.insert(key, ctx.clone(), Arc::clone(&visible));
         }
         Ok(visible)
     }

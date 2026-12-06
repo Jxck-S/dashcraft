@@ -1240,11 +1240,59 @@ impl Session {
     }
 
     /// Publishes a refreshed engine, the step results and the re-applied
-    /// derived columns.
-    pub(crate) fn commit(&self, engine: Engine, results: &[TableRefresh], derived: Applied) {
+    /// derived columns, shedding oldest undo steps if needed to stay within
+    /// [`SessionLimits::max_memory_bytes`](crate::SessionLimits::max_memory_bytes).
+    ///
+    /// # Errors
+    /// Returns [`SessionError::MemoryLimit`] without mutating live data or
+    /// undo history if even evicting all reclaimable undo data cannot fit the
+    /// refreshed engine under the memory cap.
+    pub(crate) fn try_commit(
+        &self,
+        engine: Engine,
+        results: &[TableRefresh],
+        derived: Applied,
+    ) -> Result<usize, SessionError> {
         let view = self.active_view_settings();
         let rebuilt = view.map(|v| ActiveView::build_or_deny(&engine, &derived.model, v));
+        let limit = self.inner.limits.max_memory_bytes;
+        // Lock history before state to preserve the canonical lock order of `edit_locked`.
+        let mut history = self
+            .inner
+            .history
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let mut state = self.write();
+
+        let undo_dropped = {
+            let per_step = history.undo_retained_ids();
+            let redo_ids = history.redo_retained_ids();
+            let eviction = plan_undo_eviction(
+                engine.snapshot().storage(),
+                &state.removed,
+                &per_step,
+                &redo_ids,
+                limit,
+            )
+            .map_err(|needed| SessionError::MemoryLimit {
+                table: limit_table_name(results),
+                needed,
+                limit,
+            })?;
+            match eviction {
+                Some((drop_count, keep_ids)) => {
+                    let dropped = if drop_count > 0 {
+                        history.drop_oldest_undo(drop_count)
+                    } else {
+                        0
+                    };
+                    state.removed.retain_ids(&keep_ids);
+                    dropped
+                }
+                None => 0,
+            }
+        };
+
         state.engine = engine;
         state.model = derived.model;
         state.derived = derived.entries;
@@ -1256,6 +1304,7 @@ impl Session {
         {
             state.view = Some(rebuilt);
         }
+        Ok(undo_dropped)
     }
 
     /// Decodes one table of the embedded VertiPaq data (blocking).
@@ -1282,6 +1331,95 @@ impl Session {
         };
         (result, diagnostics)
     }
+}
+
+fn limit_table_name(results: &[TableRefresh]) -> String {
+    results
+        .iter()
+        .rfind(|t| t.is_ok() && !t.status.is_skipped())
+        .or_else(|| results.first())
+        .map_or_else(|| "model".to_owned(), |t| t.name.clone())
+}
+
+fn held_bytes_for(
+    storage: &pbi_engine::Storage,
+    removed: &RemovedData,
+    keep_ids: Option<&std::collections::HashSet<pbi_model::ids::ObjectId>>,
+) -> usize {
+    let mut held = pbi_engine::HeldBuffers::new();
+    storage.add_to_held(&mut held);
+    match keep_ids {
+        Some(ids) => removed.add_ids_to_held(ids, &mut held),
+        None => removed.add_all_to_held(&mut held),
+    }
+    held.bytes()
+}
+
+fn keep_ids_after(
+    drop_count: usize,
+    removed: &RemovedData,
+    last_use: &HashMap<pbi_model::ids::ObjectId, usize>,
+) -> std::collections::HashSet<pbi_model::ids::ObjectId> {
+    removed
+        .keys()
+        .filter(|id| last_use.get(id).is_some_and(|&idx| idx >= drop_count))
+        .collect()
+}
+
+fn plan_undo_eviction(
+    storage: &pbi_engine::Storage,
+    removed: &RemovedData,
+    per_step: &[Vec<pbi_model::ids::ObjectId>],
+    redo_ids: &std::collections::HashSet<pbi_model::ids::ObjectId>,
+    limit: usize,
+) -> Result<Option<(usize, std::collections::HashSet<pbi_model::ids::ObjectId>)>, usize> {
+    let total_all = held_bytes_for(storage, removed, None);
+    if total_all <= limit {
+        return Ok(None);
+    }
+    let live_only = storage.memory_bytes();
+    if live_only > limit {
+        return Err(live_only);
+    }
+    if removed.len() == 0 {
+        return Err(total_all);
+    }
+
+    let mut last_use: HashMap<pbi_model::ids::ObjectId, usize> = HashMap::new();
+    for (step_idx, ids) in per_step.iter().enumerate() {
+        for &id in ids {
+            last_use.insert(id, step_idx);
+        }
+    }
+    for &id in redo_ids {
+        last_use.insert(id, usize::MAX);
+    }
+
+    let mut best_total = total_all;
+    // Prune any orphaned `RemovedData` entries before discarding undo steps.
+    let keep_0 = keep_ids_after(0, removed, &last_use);
+    if keep_0.len() < removed.len() {
+        best_total = held_bytes_for(storage, removed, Some(&keep_0));
+        if best_total <= limit {
+            return Ok(Some((0, keep_0)));
+        }
+    }
+
+    for k in 1..=per_step.len() {
+        let step_orphans_any = per_step[k - 1]
+            .iter()
+            .any(|id| last_use.get(id) == Some(&(k - 1)) && removed.contains(*id));
+        if !step_orphans_any {
+            continue;
+        }
+        let keep = keep_ids_after(k, removed, &last_use);
+        best_total = held_bytes_for(storage, removed, Some(&keep));
+        if best_total <= limit {
+            return Ok(Some((k, keep)));
+        }
+    }
+
+    Err(best_total)
 }
 
 #[cfg(test)]

@@ -80,11 +80,48 @@ fn filters_by_default(report: &Report) -> bool {
         == Some(true)
 }
 
+#[derive(Clone)]
 struct Pending {
     scope: WarningScope,
     name: String,
     field: Option<String>,
     spec: TopNSpec,
+}
+
+/// Shared report-, page-, and drillthrough-level filter state evaluated once
+/// per page and cloned cheaply across all visuals on that page.
+#[derive(Clone)]
+pub(crate) struct PageFilterBase {
+    filters: VisualFilters,
+    top_n: Vec<Pending>,
+}
+
+/// Plans report, page, and drillthrough filters once for reuse across a page.
+pub(crate) fn page_filter_base(
+    env: &QueryEnv,
+    report: &Report,
+    page: &Page,
+    state: &InteractionState,
+) -> PageFilterBase {
+    let builder = env.builder();
+    let mut filters = VisualFilters::default();
+    let mut top_n = Vec::new();
+    for (scope, level, list) in [
+        (WarningScope::Report, FilterLevel::Report, &report.filters),
+        (WarningScope::Page, FilterLevel::Page, &page.filters),
+    ] {
+        for f in list {
+            let f = state.filters.apply(level, f);
+            let plan = builder.plan(&f);
+            apply_plan(&mut filters, &mut top_n, scope, &f, plan);
+        }
+        if level == FilterLevel::Page
+            && let Some(drill) = &state.drillthrough
+        {
+            apply_drillthrough(&builder, &mut filters, drill);
+        }
+    }
+    PageFilterBase { filters, top_n }
 }
 
 pub(crate) fn visual_filters(
@@ -95,30 +132,28 @@ pub(crate) fn visual_filters(
     state: &InteractionState,
     limits: &QueryLimits,
 ) -> VisualFilters {
+    let base = page_filter_base(env, report, page, state);
+    visual_filters_with_base(env, report, page, visual, state, limits, &base)
+}
+
+pub(crate) fn visual_filters_with_base(
+    env: &QueryEnv,
+    report: &Report,
+    page: &Page,
+    visual: &Visual,
+    state: &InteractionState,
+    limits: &QueryLimits,
+    base: &PageFilterBase,
+) -> VisualFilters {
     let builder = env.builder();
-    let mut out = VisualFilters::default();
-    let mut top_n = Vec::new();
+    let mut out = base.filters.clone();
+    let mut top_n = base.top_n.clone();
     // A data table (focus mode's "Show as a table") filters as its visual.
     let name = super::export::source_name(&visual.name);
-    for (scope, level, filters) in [
-        (WarningScope::Report, FilterLevel::Report, &report.filters),
-        (WarningScope::Page, FilterLevel::Page, &page.filters),
-        (
-            WarningScope::Visual,
-            FilterLevel::Visual(name),
-            &visual.filters,
-        ),
-    ] {
-        for f in filters {
-            let f = state.filters.apply(level, f);
-            let plan = builder.plan(&f);
-            apply_plan(&mut out, &mut top_n, scope, &f, plan);
-        }
-        if level == FilterLevel::Page
-            && let Some(drill) = &state.drillthrough
-        {
-            apply_drillthrough(&builder, &mut out, drill);
-        }
+    for f in &visual.filters {
+        let f = state.filters.apply(FilterLevel::Visual(name), f);
+        let plan = builder.plan(&f);
+        apply_plan(&mut out, &mut top_n, WarningScope::Visual, &f, plan);
     }
     apply_self_filter(&builder, &mut out, visual);
     for path in super::drill::drill_paths(report, page, visual, state) {

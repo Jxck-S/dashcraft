@@ -114,7 +114,7 @@ Update **2026-12-08** (`pbi-locale`, [ADR-0017](adr/0017-cultures-and-regional-s
 | 5 | [Visuals](#5-visuals) | 2.5 | 17 / 7 / 5 | No visual checked against a Power BI render yet; conditional formats of headers/titles/cards and per-legend chart colors, Analytics pane, small multiples; maps' custom shapes, zoom and unresolved-location list |
 | 6 | [Interactions](#6-interactions) | 2.2 | 7 / 6 / 6 | Range and relative-date slicers |
 | 7 | [Rendering fidelity](#7-rendering-fidelity) | 3.2 | 4 / 0 / 2 | No golden images (Power BI exports of the Acme Outfitters pages); DIN font |
-| 8 | [Performance](#8-performance) | 4.8 | 12 / 0 / 1 | No app-open or webview canvas-latency scenarios; P09–P12 not in the baseline yet |
+| 8 | [Performance](#8-performance) | 4.8 | 13 / 0 / 1 | No app-open or webview canvas-latency scenarios; P09–P14 not in the baseline yet |
 | 9 | [Command registry, MCP, AI](#9-command-registry-mcp-ai) | 3.4 | 8 / 3 / 1 | Broader editing commands |
 | 10 | [App UX vs Power BI Desktop](#10-app-ux-vs-power-bi-desktop) | 2.0 | 6 / 11 / 6 | Report editing, modeling editors (new objects, relationships), Power Query editing |
 | 11 | [Platform and packaging](#11-platform-and-packaging) | 2.7 | 7 / 2 / 4 | Signing and notarization, auto-update, ARM64 Windows/Linux |
@@ -231,7 +231,7 @@ Source: `crates/pbi-engine`, `crates/pbi-session`, `crates/pbi-model`.
 | Row-level security ("View as" roles and user) | ✅ | 4 | `Session::set_view_as` / `set_effective_roles` restrict every query (DAX row filters, security-direction propagation, union over roles, on a restricted engine copy so `ALL` cannot escape; fails closed); `USERPRINCIPALNAME`/`USERNAME`/`USEROBJECTID`/`CUSTOMDATA`; `crates/pbi-session/tests/security.rs`, `crates/pbi-engine/tests/m2m_security.rs`; `security.roles` / `security.viewAs` commands (`crates/pbi-ops/tests/security.rs`) and the app's Modeling → View as | Role filters that read another secured table see all of its rows (evaluated against the unrestricted data) |
 | Object-level security | ❌ | 0 | kept in `extra` | — |
 | Translations, perspectives | 🟡 | 1 | read into the model, not applied | — |
-| Refresh pipeline (M → calculated columns → calculated tables; transactional, cancellable) | ✅ | 5 | `crates/pbi-session/tests/acceptance.rs` | — |
+| Refresh pipeline (M → calculated columns → calculated tables; transactional, cancellable) | ✅ | 5 | `crates/pbi-session/tests/{acceptance,memory_cap}.rs`; `SessionLimits::max_memory_bytes` sheds oldest undo steps before hitting cap (`RefreshReport::undo_dropped`) and aborts cleanly over cap | — |
 | Async, cancellable engine APIs and snapshots | ✅ | 5 | `CancellationToken` throughout; app cancels superseded renders | — |
 | Incremental refresh policies (`policyRange` partitions) | ❌ | ? | read as an unknown partition kind; behaviour unknown | Check with a fixture |
 | User hierarchies | 🟡 | 3 | read into the model; matrix expand works on row groups; drill down and up on hierarchy levels (`canvas.drill`), also restored by bookmarks | Matrix column drill |
@@ -337,6 +337,7 @@ scenarios recorded 2026-10-23 on an idle machine). Score: 5 ≤ half the target 
 | P10 `save-pbip-acme` (100 / 300; one edit, `doc.save` of a copy of the example) | ✅ | 4 | 55 on the same desktop | Record on the baseline machine |
 | P11 `refresh-acme-end-to-end` (1000 / 3000; open, refresh 11 tables from the CSVs, first page, fresh process) | ✅ | 5 | 184 on the same desktop | Record on the baseline machine |
 | P12 `dax-complete` (p95; 20 / 50; DAX completion over 20 tables × 20 columns and 2,000 measures) | ✅ | 5 | 3.0 on the same desktop | Record on the baseline machine |
+| P14 `dax-measures-10m` (1000 / 5000; 5 measures over 10M fact rows × 1k dim rows) | ✅ | 5 | 471 on a Linux x86-64 laptop (`cargo xtask perf --quick --scenario P14`, no baseline entry yet); shared `Arc<VisibleRows>` memoization avoids bitset clones | Record on the baseline machine |
 | Scenarios for app open and canvas latency in the webview | ❌ | ? | none (P22 and P21 in [DESKTOP-PLAN.md](DESKTOP-PLAN.md)) | Add with the app milestones |
 
 ## 9. Command registry, MCP, AI

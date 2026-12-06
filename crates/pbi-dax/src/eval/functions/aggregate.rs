@@ -57,7 +57,7 @@ fn column_agg(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str, agg: Agg) -> R 
     arity(f, args, 1, 1)?;
     let (t, c) = i.column_arg(env, arg(f, args, 0)?, f)?;
     reject_partial_composite_key(i, &t, &c)?;
-    let vis = i.snapshot.visible(&env.filter, &t)?;
+    let vis = i.snapshot.visible_shared(&env.filter, &t)?;
     // Desktop leaves the relationship blank row out of DISTINCTCOUNT and
     // COUNTBLANK (ground truth: 3 colours plus the blank row count 3; the
     // Regional Sales Campaigns blank row is not a COUNTBLANK), unlike VALUES/ALL.
@@ -162,7 +162,7 @@ fn countrows(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         let home = env.home.as_deref().ok_or_else(|| {
             DaxError::argument("COUNTROWS", "expects a table when used outside a table")
         })?;
-        let vis = i.snapshot.visible(&env.filter, home)?;
+        let vis = i.snapshot.visible_shared(&env.filter, home)?;
         return ok(count_value(vis.rows.count()));
     };
     if let ExprKind::TableRef { name } = &a.unparen().kind
@@ -171,7 +171,7 @@ fn countrows(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
             .contains_key(&pbi_model::names::name_key(name))
         && let Ok(data) = i.snapshot.table(name)
     {
-        let vis = i.snapshot.visible(&env.filter, data.name())?;
+        let vis = i.snapshot.visible_shared(&env.filter, data.name())?;
         return ok(count_value(vis.rows.count()));
     }
     ok(count_value(i.table(env, a)?.row_count()))
@@ -187,13 +187,22 @@ fn iterate_values(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str) -> Result<V
     let mut out = Vec::with_capacity(table.row_count());
     if let Some(columnar) = Columnar::compile(i, &table, expr) {
         columnar.for_each(i, |v| {
-            out.push(v.into_owned());
+            let v = v.into_owned();
+            i.retain_bytes(
+                std::mem::size_of::<Value>()
+                    .saturating_add(super::super::budget::value_heap_bytes(&v)),
+            )?;
+            out.push(v);
             Ok(())
         })?;
         return Ok(out);
     }
     i.iterate(env, &table, |row_env, _| {
-        out.push(i.scalar(row_env, expr)?);
+        let v = i.scalar(row_env, expr)?;
+        i.retain_bytes(
+            std::mem::size_of::<Value>().saturating_add(super::super::budget::value_heap_bytes(&v)),
+        )?;
+        out.push(v);
         Ok(true)
     })?;
     Ok(out)
@@ -222,9 +231,11 @@ fn accumulate(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str) -> Result<NumAc
             None => Ok(acc),
         };
     }
-    for v in iterate_values(i, env, args, f)? {
+    i.iterate(env, &table, |row_env, _| {
+        let v = i.scalar(row_env, expr)?;
         acc.add(f, &v)?;
-    }
+        Ok(true)
+    })?;
     Ok(acc)
 }
 
@@ -402,6 +413,15 @@ fn concatenatex(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
             .iter()
             .map(|(e, _)| i.scalar(row_env, e))
             .collect::<Result<Vec<_>>>()?;
+        let row_bytes = text
+            .len()
+            .saturating_add(keys.len().saturating_mul(std::mem::size_of::<Value>()))
+            .saturating_add(
+                keys.iter()
+                    .map(super::super::budget::value_heap_bytes)
+                    .sum::<usize>(),
+            );
+        i.retain_bytes(row_bytes)?;
         rows.push((keys, text));
         Ok(true)
     })?;
@@ -410,6 +430,13 @@ fn concatenatex(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     }
     rows.sort_by(|a, b| cmp_keys(&a.0, &b.0, &desc));
     let parts: Vec<String> = rows.into_iter().map(|(_, t)| t).collect();
+    let final_len: usize = parts.iter().map(String::len).sum::<usize>().saturating_add(
+        parts
+            .len()
+            .saturating_sub(1)
+            .saturating_mul(delimiter.len()),
+    );
+    i.set_scope_retained(final_len)?;
     ok(Value::String(Arc::from(parts.join(&delimiter))))
 }
 

@@ -106,6 +106,13 @@ pub enum SessionError {
     /// The operation was cancelled through its `CancellationToken`.
     #[error("the operation was cancelled")]
     Cancelled,
+    /// Loading the refreshed or manual data exceeds `SessionLimits::max_memory_bytes`.
+    #[error("loading '{table}' exceeds the memory budget ({needed} bytes > {limit} bytes)")]
+    MemoryLimit {
+        table: String,
+        needed: usize,
+        limit: usize,
+    },
     /// A background task failed unexpectedly.
     #[error("internal error: {0}")]
     Internal(String),

@@ -7,6 +7,38 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-08
 
+### Live memory caps, oldest-undo eviction, shared page-filter memoization, and 10M-row DAX tier
+
+- **What**:
+  - `pbi-engine` (`memory.rs`, `storage.rs`, `rowset.rs`, `engine.rs`): added distinct allocation
+    byte accounting (`HeldBuffers`, `EngineSnapshot::memory_bytes`, `Detached::memory_bytes`,
+    `RowSet::memory_bytes`, `default_memory_cap` from `/proc/meminfo` `MemTotal / 2` on Linux with
+    a 1 GiB fallback), and switched `VisibleCache` to return `Arc<VisibleRows>` from
+    `visible_shared` across both empty and filtered contexts with bounded FIFO eviction and
+    `Arc::ptr_eq` short-circuits in `FilterKind` and `TableFilter` equality.
+  - `pbi-dax` (`budget.rs`, `context.rs`, `error.rs`, `interp.rs`, `fast.rs`, `functions/`): added
+    live intermediate allocation tracking (`EvalContext::with_memory_cap`, fatal
+    `DaxError::MemoryLimit`, `try_to_record_batch`), lexical temporary refunds per iterator row
+    and call/variable scope, streaming scalar accumulation in `SUMX`/`AVERAGEX`, and `visible_shared`
+    adoption in hot callers.
+  - `pbi-model` + `pbi-session` + `pbi-ops`: added `Command::retained_ids`, `History` inspection/drop
+    helpers (`undo_retained_ids`, `redo_retained_ids`, `drop_oldest_undo`),
+    `SessionLimits::max_memory_bytes`, `RefreshReport::undo_dropped`, `SessionError::MemoryLimit`,
+    and atomic oldest-undo eviction inside `Session::try_commit` (preserving live state and undo
+    history if shedding cannot fit the candidate refresh).
+  - `pbi-render` (`query/{context,exec,mod}.rs`): extracted `PageFilterBase` once per
+    `QueryEnv::query_page` call and propagated fatal `DaxError::MemoryLimit` errors.
+  - `perf/` + `crates/pbi-dax/examples/perf_dax.rs`: added scenario `P14` (`dax-measures-10m`).
+- **Why**: cap intermediate DAX memory without breaking row-by-row iterators, evict oldest
+  detached undo buffers automatically under session memory pressure instead of failing on stale
+  history, and eliminate 1.25 MB bitset clones and redundant report/page filter planning at 10M rows.
+- **Numbers**: new tests (`memory_and_memo` 2, `pbi-dax/memory_cap` 2, `pbi-session/memory_cap` 2,
+  `query_visuals::page_query_matches_individual_visuals_with_shared_page_filter_base` 1, plus
+  `memory::tests` and `budget::tests` unit tests) and full suites (`pbi-model`, `pbi-engine`,
+  `pbi-dax`, `pbi-session`, `pbi-render`, `pbi-ops`, `pbi-ai`, `xtask`, `dashcraft-cli --test ops`)
+  pass offline `--locked` with zero warnings under `clippy --all-targets -- -D warnings`,
+  `xtask layers`, and `cargo deny`. Quick release perf (`xtask perf --quick --scenario P04 --scenario P14`
+  on Linux x86-64 Ryzen 5 7535HS): `P04` 51.0 ms median (target 100), `P14` 471 ms median (target 1000).
 ### Hostile Parquet pre-validation (`Parquet.Document`) and OS-safe PBIP/TMDL filenames
 
 - **What**: `pbi-m` adds `Parquet.Document(binary, [options])` guarded by a bounded Thrift Compact

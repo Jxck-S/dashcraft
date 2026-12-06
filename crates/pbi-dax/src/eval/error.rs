@@ -59,6 +59,9 @@ pub enum DaxError {
     #[error("The evaluation was cancelled.")]
     Cancelled,
 
+    #[error("Evaluation exceeded the DAX memory budget ({limit} bytes).")]
+    MemoryLimit { limit: usize },
+
     /// Storage-engine failure (boxed to keep results small).
     #[error("Storage engine error: {0}")]
     Engine(Box<EngineError>),
@@ -113,7 +116,10 @@ impl DaxError {
     pub(crate) fn is_fatal(&self) -> bool {
         matches!(
             self,
-            DaxError::Cancelled | DaxError::DepthExceeded | DaxError::CircularDependency { .. }
+            DaxError::Cancelled
+                | DaxError::DepthExceeded
+                | DaxError::CircularDependency { .. }
+                | DaxError::MemoryLimit { .. }
         )
     }
 }

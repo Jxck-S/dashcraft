@@ -301,9 +301,10 @@ impl From<SessionError> for OpError {
                     "table": table,
                 }))
             }
-            SessionError::Csv { .. } | SessionError::Engine(_) | SessionError::Dax(_) => {
-                OpError::query(message)
-            }
+            SessionError::Csv { .. }
+            | SessionError::Engine(_)
+            | SessionError::Dax(_)
+            | SessionError::MemoryLimit { .. } => OpError::query(message),
             SessionError::Cancelled => OpError::cancelled(),
             _ => OpError::internal(message),
         }

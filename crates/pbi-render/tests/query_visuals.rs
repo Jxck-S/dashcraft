@@ -1271,3 +1271,43 @@ fn export_summarized_and_underlying_data() {
     assert_eq!(rows.rows.len(), 2);
     assert!(rows.truncated);
 }
+
+#[test]
+fn page_query_matches_individual_visuals_with_shared_page_filter_base() {
+    let env = env();
+    let mut page = page();
+    page.filters.push(Filter {
+        name: "CentralOnly".into(),
+        kind: FilterKind::Categorical,
+        field: Some(col("Stores", "Region")),
+        condition: Some(Condition::In {
+            exprs: vec![col("Stores", "Region")],
+            values: vec![vec![Literal::text("Central")]],
+        }),
+        ..Filter::default()
+    });
+    let report = Report {
+        filters: vec![Filter {
+            name: "FlagshipReport".into(),
+            kind: FilterKind::Categorical,
+            field: Some(col("Stores", "Format")),
+            condition: Some(Condition::In {
+                exprs: vec![col("Stores", "Format")],
+                values: vec![vec![Literal::text("Flagship")]],
+            }),
+            ..Filter::default()
+        }],
+        pages: vec![page.clone()],
+        ..Report::default()
+    };
+    let state = InteractionState::new();
+    let limits = QueryLimits::default();
+
+    let page_results = env.query_page(&report, &page, &state, &limits);
+    assert_eq!(page_results.len(), page.visuals.len());
+    for ((name, res), visual) in page_results.iter().zip(&page.visuals) {
+        assert_eq!(name, &visual.name);
+        let single = env.query_visual(&report, &page, visual, &state, &limits);
+        assert_eq!(res, &single, "mismatch for visual {name}");
+    }
+}

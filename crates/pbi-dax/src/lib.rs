@@ -34,7 +34,7 @@ pub use eval::{
     RowFrame, VColumn, VarScope, VarValue, VirtualTable, compute_calculated_column,
     compute_calculated_table, dependencies, dependencies_in, evaluate_measure, evaluate_query,
     evaluate_scalar, evaluate_table, is_supported_function, refers_to_table, supported_functions,
-    to_record_batch, transitive_dependencies,
+    to_record_batch, transitive_dependencies, try_to_record_batch,
 };
 pub use format::format_value;
 pub use rename::{NameChange, rename_references};

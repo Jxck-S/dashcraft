@@ -97,6 +97,7 @@ without it.
 | P11 | `refresh-acme-end-to-end` | in a fresh process, through `Registry::execute`: `doc.open` of the example, `data.refresh` of its 11 tables from the CSVs (M, calculated columns and tables), `canvas.render` of the first page | committed | median | 1000 / 3000 |
 | P12 | `dax-complete` | `complete` (the language service behind `dax.complete`) at the end of one of six texts (a measure in brackets, a table argument, a variable in scope, a qualified column, a column argument, a query-defined measure), with the schema built from a model of 20 tables × 20 columns and 2 000 measures, at most 100 items | synthetic | p95 | 20 / 50 |
 | P13 | `tooltip-page-render` | through `Registry::execute`: `canvas.tooltipPage` on the next segment of the Store Performance stacked column chart of the example (refreshed offline from its CSVs): the Store Tooltip page (320 × 240, one card) filtered by the point and the page's slicers, queried and rendered | committed | p95 | 16 / 33 |
+| P14 | `dax-measures-10m` | 5 measures over a 10 000 000-row fact table related to a 1 000-row dimension, each once in an empty filter context (`COUNTROWS`, `SUM`, `CALCULATE` with dimension filter, `CALCULATE` with two fact filters, `SUMX`), exercising shared `Arc<VisibleRows>` memoization | synthetic | median | 1000 / 5000 |
 
 Reproduce one scenario by hand (prints its JSON line; progress on stderr):
 
@@ -104,6 +105,7 @@ Reproduce one scenario by hand (prints its JSON line; progress on stderr):
 cargo run --release -p pbi-render   --example perf_render   -- --scenario P01 --iterations 60
 cargo run --release -p pbi-render   --example perf_render   -- --scenario P02 --iterations 1
 cargo run --release -p pbi-dax      --example perf_dax      -- --scenario P04
+cargo run --release -p pbi-dax      --example perf_dax      -- --scenario P14
 cargo run --release -p pbi-dax      --example perf_dax      -- --scenario P12 --iterations 60
 cargo run --release -p pbi-m        --example perf_m        -- --scenario P05
 cargo run --release -p pbi-vertipaq --example perf_vertipaq -- --scenario P06

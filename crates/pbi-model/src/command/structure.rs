@@ -695,6 +695,10 @@ impl Command for RestoreColumn {
     fn label(&self) -> String {
         format!("Restore column '{}'", self.column.name)
     }
+
+    fn retained_ids(&self) -> Vec<ObjectId> {
+        vec![self.column.id]
+    }
 }
 
 /// Removes a table with its columns, measures and hierarchies, the
@@ -829,6 +833,10 @@ impl Command for RestoreTable {
 
     fn label(&self) -> String {
         format!("Restore table '{}'", self.table.name)
+    }
+
+    fn retained_ids(&self) -> Vec<ObjectId> {
+        vec![self.table.id]
     }
 }
 
@@ -1088,6 +1096,12 @@ impl Command for SetTableDefinition {
 
     fn label(&self) -> String {
         format!("Change table '{}'", self.table.name)
+    }
+
+    fn retained_ids(&self) -> Vec<ObjectId> {
+        std::iter::once(self.table.id)
+            .chain(self.table.columns.iter().map(|c| c.id))
+            .collect()
     }
 }
 

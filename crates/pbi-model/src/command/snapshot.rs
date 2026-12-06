@@ -118,6 +118,17 @@ impl Command for ReplaceObjects {
     fn label(&self) -> String {
         self.label.clone()
     }
+
+    fn retained_ids(&self) -> Vec<ObjectId> {
+        self.items
+            .iter()
+            .filter_map(|item| match item {
+                Snapshot::Table(t) => Some(t.id),
+                Snapshot::Column(c) => Some(c.id),
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 /// Swaps `value` with the document object it targets; afterwards `value`
