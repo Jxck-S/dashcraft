@@ -11,6 +11,7 @@ mod binary;
 pub(crate) mod convert;
 mod csv;
 pub(crate) mod datetime;
+mod excel;
 mod list;
 mod number;
 pub mod parquet;
@@ -104,6 +105,7 @@ pub(crate) fn library() -> &'static Library {
         datetime::register(&mut b);
         csv::register(&mut b);
         parquet::register(&mut b);
+        excel::register(&mut b);
         value_fns::register(&mut b);
         binary::register(&mut b);
         b.func(

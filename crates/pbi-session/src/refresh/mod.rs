@@ -65,13 +65,13 @@ pub(crate) fn millis(d: Duration) -> u64 {
 /// Sets the M evaluator's cancellation flag when the token is cancelled,
 /// and when dropped (all evaluations have finished by then, unless the
 /// refresh future itself was dropped: then they stop too).
-struct CancelBridge {
+pub(crate) struct CancelBridge {
     flag: Arc<AtomicBool>,
     watcher: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl CancelBridge {
-    fn new(handle: &Handle, token: &CancellationToken, flag: &Arc<AtomicBool>) -> Self {
+    pub(crate) fn new(handle: &Handle, token: &CancellationToken, flag: &Arc<AtomicBool>) -> Self {
         let (token, watch) = (token.clone(), Arc::clone(flag));
         Self {
             flag: Arc::clone(flag),

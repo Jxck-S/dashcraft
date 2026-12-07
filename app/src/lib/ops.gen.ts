@@ -1294,6 +1294,15 @@ export interface DataAddDerivedColumnParams {
  */
 export type DataExposure = 'metadata' | 'sample' | 'full'
 
+export interface DataInspectXlsxOut {
+  items: WorkbookItemOut[]
+}
+
+export interface DataInspectXlsxParams {
+  /** Path to the `.xlsx` workbook. */
+  path: string
+}
+
 export interface DataLoadCsvParams {
   /** The document id from `doc.open` (`d1`, …). */
   docId: string
@@ -1302,6 +1311,16 @@ export interface DataLoadCsvParams {
   /** The CSV file. */
   path: string
   options?: CsvParams
+}
+
+export interface DataLoadXlsxParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** Model table name (case-insensitive). */
+  table: string
+  /** The `.xlsx` workbook file. */
+  path: string
+  options?: XlsxParams
 }
 
 export interface DataPageOut {
@@ -3295,6 +3314,58 @@ export interface MParameterOut {
   labelStart: number
   /** End (exclusive), in UTF-16 code units. */
   labelEnd: number
+}
+
+export interface MPreviewCellErrorOut {
+  row: number
+  column: string
+  reason: string
+  message: string
+}
+
+export interface MPreviewColumnOut {
+  name: string
+  mType: string
+}
+
+export interface MPreviewFieldOut {
+  name: string
+  value: string
+}
+
+export interface MPreviewOut {
+  stepIndex: number
+  stepName: string
+  formula: string
+  steps: MQueryStepOut[]
+  /** `table`, `scalar`, `record`, `list`, `function`, `binary`, or `other`. */
+  resultKind: string
+  columns?: MPreviewColumnOut[]
+  rows?: JsonValue[][]
+  totalRows?: number | null
+  truncated: boolean
+  cellErrors?: MPreviewCellErrorOut[]
+  scalar?: JsonValue
+  fields?: MPreviewFieldOut[] | null
+  items?: string[] | null
+  summary?: string | null
+}
+
+export interface MPreviewParams {
+  /** Optional open document (`d1`, …) supplying shared queries, parameters, and blob resolver. */
+  docId?: string | null
+  /** Power Query M text to inspect and preview. */
+  text: string
+  /** Zero-based step index to evaluate (defaults to the final step). */
+  stepIndex?: number | null
+  /** Maximum rows or list items to materialize (default 100, maximum 1000). */
+  maxRows?: number | null
+}
+
+export interface MQueryStepOut {
+  index: number
+  name: string
+  formula: string
 }
 
 /** One M expression a query rename rewrites. */
@@ -5463,6 +5534,24 @@ export interface VpaxTableOut {
   columns: VpaxColumnOut[]
 }
 
+export interface WorkbookItemOut {
+  name: string
+  item: string
+  /** `sheet` or `table`. */
+  kind: string
+  hidden: boolean
+  columnNames: string[]
+  rowCountHint?: number | null
+}
+
+/** XLSX reading options. */
+export interface XlsxParams {
+  /** Worksheet or named Excel table to load (default: first visible item). */
+  item?: string | null
+  /** Whether worksheet row 1 holds column headers (default `true`). */
+  useHeaders?: boolean | null
+}
+
 /** Every command: its parameters and result. */
 export interface OpsCommands {
   /** Lists every command with its metadata (and JSON Schemas with `schemas`). */
@@ -5579,6 +5668,10 @@ export interface OpsCommands {
   'data.columnStats': { params: ColumnParams; output: ColumnStatsOut }
   /** Replaces a table's data with a CSV ("Load CSV manually…") and recomputes what depends on it. */
   'data.loadCsv': { params: DataLoadCsvParams; output: RefreshOut }
+  /** Lists worksheets, defined Excel tables, columns and row estimates inside an .xlsx workbook. */
+  'data.inspectXlsx': { params: DataInspectXlsxParams; output: DataInspectXlsxOut }
+  /** Replaces a table's data with a sheet or table from an .xlsx workbook and recomputes what depends on it. */
+  'data.loadXlsx': { params: DataLoadXlsxParams; output: RefreshOut }
   /** Adds a session-only column (people parsing or a DAX expression), re-applied after every refresh; never saved to the model. */
   'data.addDerivedColumn': { params: DataAddDerivedColumnParams; output: DerivedColumnOut }
   /** Removes a session derived column from the table data and the session model. */
@@ -5615,6 +5708,8 @@ export interface OpsCommands {
   'm.complete': { params: MCompleteParams; output: MCompleteOut }
   /** Lays out an M query or section within a line width, one let step per line, keeping comments and meaning (only whitespace changes); idempotent, nothing is evaluated. */
   'm.format': { params: MFormatParams; output: MFormatOut }
+  /** Extracts ordered let steps from an M query and evaluates the selected step to a bounded table or value preview. */
+  'm.preview': { params: MPreviewParams; output: MPreviewOut }
   /** What Microsoft's TMDL reader rejects in TMDL files: unknown keywords, wrong forms and values, levels, duplicates and unresolved references, with the closest name. */
   'tmdl.diagnostics': { params: TmdlDiagnosticsParams; output: TmdlDiagnosticsOut }
   /** The TMDL keywords, values and object names that fit at a cursor, as Microsoft's TMDL reader accepts them there, best match first, with the text to insert. */
@@ -5774,6 +5869,8 @@ export const OPS_META = {
   'data.page': { category: 'data', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'data.columnStats': { category: 'data', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'data.loadCsv': { category: 'data', mutatesDocument: true, longRunning: true, agentSafe: true, writesFiles: false },
+  'data.inspectXlsx': { category: 'data', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'data.loadXlsx': { category: 'data', mutatesDocument: true, longRunning: true, agentSafe: true, writesFiles: false },
   'data.addDerivedColumn': { category: 'data', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'data.removeDerivedColumn': { category: 'data', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'security.viewAs': { category: 'data', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -5792,6 +5889,7 @@ export const OPS_META = {
   'm.signatureHelp': { category: 'm', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'm.complete': { category: 'm', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'm.format': { category: 'm', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'm.preview': { category: 'm', mutatesDocument: false, longRunning: true, agentSafe: true, writesFiles: false },
   'tmdl.diagnostics': { category: 'tmdl', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'tmdl.complete': { category: 'tmdl', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'tmdl.hover': { category: 'tmdl', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
@@ -5964,6 +6062,10 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     dataColumnStats: (params: ColumnParams, options?: O) => run('data.columnStats', params, options),
     /** Replaces a table's data with a CSV ("Load CSV manually…") and recomputes what depends on it. */
     dataLoadCsv: (params: DataLoadCsvParams, options?: O) => run('data.loadCsv', params, options),
+    /** Lists worksheets, defined Excel tables, columns and row estimates inside an .xlsx workbook. */
+    dataInspectXlsx: (params: DataInspectXlsxParams, options?: O) => run('data.inspectXlsx', params, options),
+    /** Replaces a table's data with a sheet or table from an .xlsx workbook and recomputes what depends on it. */
+    dataLoadXlsx: (params: DataLoadXlsxParams, options?: O) => run('data.loadXlsx', params, options),
     /** Adds a session-only column (people parsing or a DAX expression), re-applied after every refresh; never saved to the model. */
     dataAddDerivedColumn: (params: DataAddDerivedColumnParams, options?: O) => run('data.addDerivedColumn', params, options),
     /** Removes a session derived column from the table data and the session model. */
@@ -6000,6 +6102,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     mComplete: (params: MCompleteParams, options?: O) => run('m.complete', params, options),
     /** Lays out an M query or section within a line width, one let step per line, keeping comments and meaning (only whitespace changes); idempotent, nothing is evaluated. */
     mFormat: (params: MFormatParams, options?: O) => run('m.format', params, options),
+    /** Extracts ordered let steps from an M query and evaluates the selected step to a bounded table or value preview. */
+    mPreview: (params: MPreviewParams, options?: O) => run('m.preview', params, options),
     /** What Microsoft's TMDL reader rejects in TMDL files: unknown keywords, wrong forms and values, levels, duplicates and unresolved references, with the closest name. */
     tmdlDiagnostics: (params: TmdlDiagnosticsParams, options?: O) => run('tmdl.diagnostics', params, options),
     /** The TMDL keywords, values and object names that fit at a cursor, as Microsoft's TMDL reader accepts them there, best match first, with the text to insert. */

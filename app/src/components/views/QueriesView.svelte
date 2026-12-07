@@ -1,5 +1,6 @@
 <script lang="ts">
   import CodeView from '../CodeView.svelte'
+  import MPreviewPanel from './MPreviewPanel.svelte'
   import Icon, { type IconName } from '../Icon.svelte'
   import type { ModelTreeDto } from '../../lib/bindings'
   import { QUERY_SECTIONS, queryItems, type QueryItem, type SelectedId } from '../../lib/model'
@@ -7,9 +8,10 @@
   // Read-only M queries, parameters and DAX expressions. M evaluation (pbi-m) arrives in M2.
   let {
     tree,
+    docId = null,
     selected,
     onselect,
-  }: { tree: ModelTreeDto | null; selected: SelectedId; onselect: (id: number) => void } = $props()
+  }: { tree: ModelTreeDto | null; docId?: string | null; selected: SelectedId; onselect: (id: number) => void } = $props()
 
   const items = $derived(tree ? queryItems(tree) : [])
   const sections = $derived(
@@ -62,7 +64,11 @@
       </header>
       <div class="code">
         {#key current.id}
-          <CodeView text={current.code} language={current.language} />
+          {#if current.language === 'm'}
+            <MPreviewPanel code={current.code} {docId} />
+          {:else}
+            <CodeView text={current.code} language={current.language} />
+          {/if}
         {/key}
       </div>
     {:else}

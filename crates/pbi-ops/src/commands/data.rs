@@ -8,7 +8,10 @@ use arrow::record_batch::RecordBatch;
 use arrow::util::display::{ArrayFormatter, FormatOptions};
 use pbi_engine::PageRequest;
 use pbi_model::{Model, TableKind};
-use pbi_session::{CsvOptions, CsvSource, DerivedColumn, Session, value_to_json};
+use pbi_session::{
+    CsvOptions, CsvSource, DerivedColumn, Session, SessionLimits, WorkbookItemInfo,
+    WorkbookItemKind, XlsxOptions, XlsxSource, inspect_xlsx, value_to_json,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -579,6 +582,150 @@ impl Command for DataLoadCsv {
         let report = entry
             .session()
             .load_csv(&table, CsvSource::Path(path), options)
+            .await?;
+        entry.mark_loaded().await;
+        Ok(RefreshOut::of(&report, "manual", entry.generation()))
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+/// `data.inspectXlsx`.
+#[derive(Debug)]
+pub struct DataInspectXlsx;
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DataInspectXlsxParams {
+    /// Path to the `.xlsx` workbook.
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbookItemOut {
+    pub name: String,
+    pub item: String,
+    /// `sheet` or `table`.
+    pub kind: String,
+    pub hidden: bool,
+    pub column_names: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_count_hint: Option<usize>,
+}
+
+impl WorkbookItemOut {
+    fn of(info: WorkbookItemInfo) -> Self {
+        let kind = match info.kind {
+            WorkbookItemKind::Sheet => "sheet",
+            WorkbookItemKind::Table => "table",
+        };
+        Self {
+            name: info.name,
+            item: info.item,
+            kind: kind.to_owned(),
+            hidden: info.hidden,
+            column_names: info.column_names,
+            row_count_hint: info.row_count_hint,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DataInspectXlsxOut {
+    pub items: Vec<WorkbookItemOut>,
+}
+
+impl Command for DataInspectXlsx {
+    type Params = DataInspectXlsxParams;
+    type Output = DataInspectXlsxOut;
+
+    fn meta() -> CommandMeta {
+        CommandMeta {
+            id: "data.inspectXlsx",
+            title: "Inspect XLSX workbook",
+            summary: "Lists worksheets, defined Excel tables, columns and row estimates inside an .xlsx workbook.",
+            category: Category::Data,
+            examples: &[("Inspect a workbook", r#"{"path": "data/sales.xlsx"}"#)],
+            ..BASE
+        }
+    }
+
+    async fn run(ws: &Workspace, p: Self::Params, _ctx: &Ctx) -> Result<Self::Output, OpError> {
+        let path = ws.policy().check_read(&p.path)?;
+        let items = inspect_xlsx(XlsxSource::Path(path), SessionLimits::default()).await?;
+        Ok(DataInspectXlsxOut {
+            items: items.into_iter().map(WorkbookItemOut::of).collect(),
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+/// `data.loadXlsx`.
+#[derive(Debug)]
+pub struct DataLoadXlsx;
+
+/// XLSX reading options.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct XlsxParams {
+    /// Worksheet or named Excel table to load (default: first visible item).
+    #[serde(default)]
+    pub item: Option<String>,
+    /// Whether worksheet row 1 holds column headers (default `true`).
+    #[serde(default)]
+    pub use_headers: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DataLoadXlsxParams {
+    /// The document id from `doc.open` (`d1`, …).
+    pub doc_id: String,
+    /// Model table name (case-insensitive).
+    pub table: String,
+    /// The `.xlsx` workbook file.
+    pub path: PathBuf,
+    #[serde(default)]
+    pub options: XlsxParams,
+}
+
+impl Command for DataLoadXlsx {
+    type Params = DataLoadXlsxParams;
+    type Output = RefreshOut;
+
+    fn meta() -> CommandMeta {
+        CommandMeta {
+            id: "data.loadXlsx",
+            title: "Load an XLSX table",
+            summary: "Replaces a table's data with a sheet or table from an .xlsx workbook and recomputes what depends on it.",
+            category: Category::Data,
+            mutates_document: true,
+            long_running: true,
+            examples: &[(
+                "Load Orders sheet",
+                r#"{"docId": "d1", "table": "Orders", "path": "data/sales.xlsx", "options": {"item": "Orders"}}"#,
+            )],
+            ..BASE
+        }
+    }
+
+    async fn run(ws: &Workspace, p: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
+        let _ = ctx;
+        let entry = doc(ws, &p.doc_id)?;
+        resolve::require_model(&entry)?;
+        let path = ws.policy().check_read(&p.path)?;
+        let table = resolve::table_name(&entry.session().base_model(), &p.table)?;
+        let defaults = XlsxOptions::default();
+        let options = XlsxOptions {
+            item: p.options.item,
+            use_headers: p.options.use_headers.unwrap_or(defaults.use_headers),
+        };
+        let report = entry
+            .session()
+            .load_xlsx(&table, XlsxSource::Path(path), options)
             .await?;
         entry.mark_loaded().await;
         Ok(RefreshOut::of(&report, "manual", entry.generation()))

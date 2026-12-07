@@ -82,12 +82,14 @@ pub mod eval;
 pub mod lexer;
 pub mod merror;
 pub mod parser;
+pub mod preview;
 pub mod printer;
 pub mod refs;
 pub mod service;
 pub mod span;
 pub mod stdlib;
 pub mod value;
+pub mod xlsx;
 
 pub use ast::{Document, Expr, ExprKind, Name, TypeExpr, TypeKind};
 pub use error::ParseError;

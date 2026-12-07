@@ -204,9 +204,22 @@ pub(crate) fn syntax_error(query: Option<&str>, src: &str, e: &crate::ParseError
     }
 }
 
-fn eval_source(it: &Interp, src: &str, shared: &IndexMap<String, String>) -> Result<Value, MError> {
+pub(crate) fn eval_source(
+    it: &Interp,
+    src: &str,
+    shared: &IndexMap<String, String>,
+) -> Result<Value, MError> {
     let doc = crate::parse_document(src).map_err(|e| syntax_error(None, src, &e))?;
-    let free = match &doc {
+    eval_doc(it, src, &doc, shared)
+}
+
+pub(crate) fn eval_doc(
+    it: &Interp,
+    src: &str,
+    doc: &Document,
+    shared: &IndexMap<String, String>,
+) -> Result<Value, MError> {
+    let free = match doc {
         Document::Expression(e) => crate::refs::free_names(e),
         Document::Section(s) => crate::refs::section_free_names(s),
     };
@@ -220,10 +233,10 @@ fn eval_source(it: &Interp, src: &str, shared: &IndexMap<String, String>) -> Res
     });
     match doc {
         Document::Expression(e) => {
-            let node = Compiler::new(text).expr(&e);
+            let node = Compiler::new(text).expr(e);
             it.eval(&node, &root)
         }
-        Document::Section(s) => it.eval_section(&s, text),
+        Document::Section(s) => it.eval_section(s, text),
     }
 }
 
@@ -237,7 +250,7 @@ impl Engine {
     }
 
     /// Runs `f` on a fresh interpreter on the evaluator thread.
-    fn run<T: Send>(
+    pub(crate) fn run<T: Send>(
         &self,
         f: impl FnOnce(&Interp) -> Result<T, MError> + Send,
     ) -> Result<T, MError> {

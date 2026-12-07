@@ -160,7 +160,10 @@ fn model_schema(columns: &[ColumnSpec]) -> Schema {
 }
 
 /// Projects an M table onto the model's source columns and converts it.
-fn to_model_batch(table: &TableValue, columns: &[ColumnSpec]) -> Result<RecordBatch, MError> {
+pub(crate) fn to_model_batch(
+    table: &TableValue,
+    columns: &[ColumnSpec],
+) -> Result<RecordBatch, MError> {
     let missing: Vec<&str> = columns
         .iter()
         .filter(|c| table.column_index(&c.source).is_none())

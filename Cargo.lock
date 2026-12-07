@@ -4624,10 +4624,12 @@ dependencies = [
  "parquet",
  "pbi-locale",
  "pretty_assertions",
+ "quick-xml",
  "regex",
  "serde_json",
  "thiserror 2.0.21",
  "tracing",
+ "zip",
 ]
 
 [[package]]

@@ -227,3 +227,56 @@ impl From<&str> for CsvSource {
         CsvSource::Bytes(text.as_bytes().to_vec())
     }
 }
+
+/// Options of [`Session::load_xlsx`](crate::Session::load_xlsx).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct XlsxOptions {
+    /// Worksheet or Excel table name to load (`None` picks the first visible item).
+    pub item: Option<String>,
+    /// Whether worksheet row 1 holds column headers (default `true`). Ignored for defined Excel tables.
+    pub use_headers: bool,
+}
+
+impl Default for XlsxOptions {
+    fn default() -> Self {
+        Self {
+            item: None,
+            use_headers: true,
+        }
+    }
+}
+
+/// Workbook input of [`Session::inspect_xlsx`](crate::Session::inspect_xlsx) and
+/// [`Session::load_xlsx`](crate::Session::load_xlsx).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum XlsxSource {
+    /// An `.xlsx` file on disk.
+    Path(PathBuf),
+    /// In-memory `.xlsx` workbook bytes.
+    Bytes(Vec<u8>),
+}
+
+impl From<PathBuf> for XlsxSource {
+    fn from(p: PathBuf) -> Self {
+        XlsxSource::Path(p)
+    }
+}
+
+impl From<&std::path::Path> for XlsxSource {
+    fn from(p: &std::path::Path) -> Self {
+        XlsxSource::Path(p.to_path_buf())
+    }
+}
+
+impl From<Vec<u8>> for XlsxSource {
+    fn from(b: Vec<u8>) -> Self {
+        XlsxSource::Bytes(b)
+    }
+}
+
+impl From<&[u8]> for XlsxSource {
+    fn from(b: &[u8]) -> Self {
+        XlsxSource::Bytes(b.to_vec())
+    }
+}

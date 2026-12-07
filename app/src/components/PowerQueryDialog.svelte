@@ -10,10 +10,12 @@
   // M queries, parameters and DAX expressions of the model with their code.
   let {
     tree,
+    docId = null,
     initial,
     onclose,
   }: {
     tree: ModelTreeDto
+    docId?: string | null
     /** Object to show first (a parameter for Edit parameters). */
     initial: number | null
     onclose: () => void
@@ -37,7 +39,7 @@
     <button class="close" onclick={onclose} title="Close (Esc)" aria-label="Close"><Icon name="close" size={16} /></button>
   </header>
   <div class="body">
-    <QueriesView {tree} {selected} onselect={(id) => (selected = id)} />
+    <QueriesView {tree} {docId} {selected} onselect={(id) => (selected = id)} />
   </div>
 </div>
 

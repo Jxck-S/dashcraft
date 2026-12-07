@@ -241,6 +241,80 @@ pub(crate) fn parse_csv(
     Ok((batch, diagnostics))
 }
 
+pub(crate) fn check_manual_table(
+    session: &Session,
+    table: &str,
+    err_fn: impl FnOnce(String) -> SessionError,
+) -> Result<(usize, Table), SessionError> {
+    let model = session.base_model();
+    let index = model
+        .tables
+        .iter()
+        .position(|t| names_eq(&t.name, table))
+        .ok_or_else(|| SessionError::UnknownTable(table.to_owned()))?;
+    let target = model
+        .tables
+        .get(index)
+        .cloned()
+        .ok_or_else(|| SessionError::UnknownTable(table.to_owned()))?;
+    if !session.is_pbix()
+        && matches!(
+            crate::refresh::plan::table_source(&target, false),
+            Source::Calculated
+        )
+    {
+        return Err(err_fn(
+            "calculated tables are computed from their DAX expression".into(),
+        ));
+    }
+    Ok((index, target))
+}
+
+pub(crate) fn read_bounded_bytes(
+    path: &std::path::Path,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Result<Vec<u8>, String>, SessionError> {
+    let len = std::fs::metadata(path)
+        .map_err(|e| SessionError::Io {
+            path: path.to_path_buf(),
+            source: e,
+        })?
+        .len();
+    if len > max_bytes {
+        return Ok(Err(format!(
+            "the {label} file is larger than {max_bytes} bytes"
+        )));
+    }
+    let bytes = std::fs::read(path).map_err(|e| SessionError::Io {
+        path: path.to_path_buf(),
+        source: e,
+    })?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > max_bytes {
+        return Ok(Err(format!("the {label} is larger than {max_bytes} bytes")));
+    }
+    Ok(Ok(bytes))
+}
+
+pub(crate) async fn commit_manual_batch(
+    session: &Session,
+    index: usize,
+    batch: RecordBatch,
+    diagnostics: Vec<Diagnostic>,
+    elapsed: std::time::Duration,
+) -> Result<RefreshReport, SessionError> {
+    let model = session.base_model();
+    let _guard = session.refresh_lock().lock().await;
+    let plan = Plan::build(&model, session.is_pbix());
+    let seeds: Vec<usize> = plan.index(Node::Table(index)).into_iter().collect();
+    let mut run = Run::new(session, plan, &seeds, CancellationToken::new(), None)?;
+    run.add_diagnostics(diagnostics);
+    run.set_manual(index, batch, elapsed);
+    run.calculate().await?;
+    run.apply_derived(session).await?;
+    run.finish(session)
+}
+
 impl Session {
     /// "Load CSV manually…": replaces the data of `table` with a CSV and
     /// recomputes the calculated columns and tables that depend on it (and
@@ -265,60 +339,36 @@ impl Session {
     ) -> Result<RefreshReport, SessionError> {
         let handle = runtime()?;
         let start = Instant::now();
-        let model = self.base_model();
-        let index = model
-            .tables
-            .iter()
-            .position(|t| names_eq(&t.name, table))
-            .ok_or_else(|| SessionError::UnknownTable(table.to_owned()))?;
-        let target = model
-            .tables
-            .get(index)
-            .cloned()
-            .ok_or_else(|| SessionError::UnknownTable(table.to_owned()))?;
+        let (index, target) = check_manual_table(self, table, |reason| SessionError::Csv {
+            table: table.to_owned(),
+            reason,
+        })?;
         let target_name = target.name.clone();
         let csv_error = |reason: String| SessionError::Csv {
             table: target_name.clone(),
             reason,
         };
-        if !self.is_pbix()
-            && matches!(
-                crate::refresh::plan::table_source(&target, false),
-                Source::Calculated
-            )
-        {
-            return Err(csv_error(
-                "calculated tables are computed from their DAX expression".into(),
-            ));
-        }
         let limits = self.limits();
         let source = source.into();
         let parsed = handle
             .spawn_blocking(move || -> Result<_, SessionError> {
                 let bytes = match source {
-                    CsvSource::Bytes(b) => b,
-                    CsvSource::Path(path) => {
-                        let len = std::fs::metadata(&path)
-                            .map_err(|e| SessionError::Io {
-                                path: path.clone(),
-                                source: e,
-                            })?
-                            .len();
-                        if len > limits.max_csv_bytes {
+                    CsvSource::Bytes(b) => {
+                        if u64::try_from(b.len()).unwrap_or(u64::MAX) > limits.max_csv_bytes {
                             return Ok(Err(format!(
-                                "the file is larger than {} bytes",
+                                "the CSV is larger than {} bytes",
                                 limits.max_csv_bytes
                             )));
                         }
-                        std::fs::read(&path).map_err(|e| SessionError::Io { path, source: e })?
+                        b
+                    }
+                    CsvSource::Path(path) => {
+                        match read_bounded_bytes(&path, limits.max_csv_bytes, "CSV")? {
+                            Ok(b) => b,
+                            Err(msg) => return Ok(Err(msg)),
+                        }
                     }
                 };
-                if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limits.max_csv_bytes {
-                    return Ok(Err(format!(
-                        "the CSV is larger than {} bytes",
-                        limits.max_csv_bytes
-                    )));
-                }
                 let text = match decode(&bytes, options.encoding.as_deref()) {
                     Ok(t) => t,
                     Err(e) => return Ok(Err(e)),
@@ -327,15 +377,7 @@ impl Session {
             })
             .await??;
         let (batch, diagnostics) = parsed.map_err(csv_error)?;
-        let _guard = self.refresh_lock().lock().await;
-        let plan = Plan::build(&model, self.is_pbix());
-        let seeds: Vec<usize> = plan.index(Node::Table(index)).into_iter().collect();
-        let mut run = Run::new(self, plan, &seeds, CancellationToken::new(), None)?;
-        run.add_diagnostics(diagnostics);
-        run.set_manual(index, batch, start.elapsed());
-        run.calculate().await?;
-        run.apply_derived(self).await?;
-        run.finish(self)
+        commit_manual_batch(self, index, batch, diagnostics, start.elapsed()).await
     }
 }
 

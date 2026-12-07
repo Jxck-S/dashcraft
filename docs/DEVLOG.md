@@ -7,6 +7,12 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-09
 
+### Hardened `.xlsx` workbook ingestion & Power Query Applied Steps preview
+
+- **What**: Added a pure-Rust streaming OOXML reader (`pbi-m::xlsx`) and `Excel.Workbook` standard-library function alongside `Session::inspect_xlsx` / `Session::load_xlsx` (`data.inspectXlsx`, `data.loadXlsx`), plus AST-prefix `let` step extraction and bounded preview evaluation (`pbi-m::preview`, `m.preview`) and an Applied Steps / Data Preview workbench in `app/`.
+- **Why**: Support unencrypted `.xlsx` workbooks without external C/unsafe dependencies while hardening against zip bombs, XML event bombs, `sharedStrings` allocation bombs, inverted/out-of-bounds `tableN.xml` definitions, and relationship traversal; enable step-by-step M debugging over arbitrary `let` lengths with per-cell error reporting.
+- **Numbers**: `515` M library names (`385` functions); `pbi-m` (`xlsx` + `preview`), `pbi-session`, `pbi-ops`, `pbi-ai` registry and `app/` unit test suites pass cleanly.
+
 ### Dependabot PR #134: resvg and usvg 0.50.0
 
 - **What:** The `resvg` and `usvg` requirements in the root `Cargo.toml` go from 0.49.0 to 0.50.0;
