@@ -10,7 +10,7 @@ use crate::scene::{
 use crate::text::{BundledFace, FontBook};
 
 use super::PdfError;
-use super::ttf_subset::FaceMetrics;
+use super::ttf_subset::{FaceMetrics, face_metrics};
 
 /// Points per CSS pixel (`72 / 96`).
 pub const PT_PER_PX: f64 = 0.75;
@@ -37,7 +37,7 @@ pub(crate) trait ResourceHost {
         &mut self,
         face: BundledFace,
         gids_and_text: &[(u16, Option<&str>)],
-    ) -> Result<(String, FaceMetrics, Vec<u16>), PdfError>;
+    ) -> Result<(String, Vec<u16>), PdfError>;
     fn register_gstate(&mut self, fill_alpha: f64, stroke_alpha: f64) -> String;
     fn register_image(&mut self, href: &str) -> Option<(String, u32, u32)>;
     fn register_form(
@@ -341,14 +341,39 @@ impl<'a, H: ResourceHost> StreamEmitter<'a, H> {
         if shaped.glyphs.is_empty() {
             return Ok(());
         }
-        let face = t.style.face();
-        let pairs: Vec<(u16, Option<&str>)> = shaped
-            .glyphs
-            .iter()
-            .map(|g| (g.gid, g.text.as_deref()))
-            .collect();
-        let (font_name, metrics, widths_1000) = self.host.register_font_run(face, &pairs)?;
-        self.used.fonts.insert(face);
+        // Register each face the shaped glyphs come from (the style's face and
+        // any bundled fallback face), in first-use order.
+        let mut fonts: Vec<String> = Vec::new();
+        let mut glyph_font = vec![0usize; shaped.glyphs.len()];
+        let mut widths_1000 = vec![0u16; shaped.glyphs.len()];
+        let mut faces: Vec<BundledFace> = Vec::new();
+        for g in &shaped.glyphs {
+            if !faces.contains(&g.face) {
+                faces.push(g.face);
+            }
+        }
+        for face in faces {
+            let indices: Vec<usize> = (0..shaped.glyphs.len())
+                .filter(|&i| shaped.glyphs.get(i).is_some_and(|g| g.face == face))
+                .collect();
+            let pairs: Vec<(u16, Option<&str>)> = indices
+                .iter()
+                .filter_map(|&i| shaped.glyphs.get(i))
+                .map(|g| (g.gid, g.text.as_deref()))
+                .collect();
+            let (font_name, widths) = self.host.register_font_run(face, &pairs)?;
+            self.used.fonts.insert(face);
+            for (k, &i) in indices.iter().enumerate() {
+                if let Some(slot) = widths_1000.get_mut(i) {
+                    *slot = widths.get(k).copied().unwrap_or(0);
+                }
+                if let Some(slot) = glyph_font.get_mut(i) {
+                    *slot = fonts.len();
+                }
+            }
+            fonts.push(font_name);
+        }
+        let font_names: Vec<&str> = fonts.iter().map(String::as_str).collect();
 
         let start_x = match t.anchor {
             TextAnchor::Start => t.x,
@@ -366,17 +391,20 @@ impl<'a, H: ResourceHost> StreamEmitter<'a, H> {
         let c = t.style.color;
         let _ = writeln!(
             self.out,
-            "{} {} {} rg\nBT\n/{font_name} {} Tf",
+            "{} {} {} rg\nBT",
             fmt_num(f64::from(c.r) / 255.0),
             fmt_num(f64::from(c.g) / 255.0),
             fmt_num(f64::from(c.b) / 255.0),
-            fmt_num(px)
         );
 
         emit_glyph_run(
             &mut self.out,
             &shaped.glyphs,
-            &widths_1000,
+            &GlyphFonts {
+                names: &font_names,
+                per_glyph: &glyph_font,
+                widths_1000: &widths_1000,
+            },
             start_x,
             t.y,
             px,
@@ -384,6 +412,10 @@ impl<'a, H: ResourceHost> StreamEmitter<'a, H> {
         self.out.push_str("ET\n");
 
         if t.style.underline && shaped.width_px > 0.0 {
+            let metrics = face_metrics(t.style.face().data()).unwrap_or(FaceMetrics {
+                underline_pos_em: -0.12,
+                underline_thickness_em: 0.06,
+            });
             let line_y = t.y - metrics.underline_pos_em * px;
             let thick = (metrics.underline_thickness_em * px).max(0.5);
             let _ = writeln!(
@@ -523,18 +555,36 @@ pub(crate) fn alpha_key(fill_alpha: f64, stroke_alpha: f64) -> (u16, u16) {
     (q(fill_alpha), q(stroke_alpha))
 }
 
+/// The font resource of each glyph of a run and its advance width.
+struct GlyphFonts<'a> {
+    /// Font resource names (`F0`, …).
+    names: &'a [&'a str],
+    /// Index into `names` per glyph.
+    per_glyph: &'a [usize],
+    /// Advance width per glyph, in 1000-unit text space.
+    widths_1000: &'a [u16],
+}
+
 fn emit_glyph_run(
     out: &mut String,
     glyphs: &[crate::text::PdfGlyph],
-    widths_1000: &[u16],
+    fonts: &GlyphFonts<'_>,
     start_x: f64,
     baseline_y: f64,
     px: f64,
 ) {
+    let font_of = |i: usize| fonts.per_glyph.get(i).copied().unwrap_or(0);
+    let mut current_font: Option<usize> = None;
     let mut i = 0;
-    while i < glyphs.len() {
-        let base_y = glyphs[i].y_offset_px;
-        let run_start_x = start_x + glyphs[i].x_px;
+    while let Some(first) = glyphs.get(i) {
+        let base_y = first.y_offset_px;
+        let font = font_of(i);
+        if current_font != Some(font) {
+            let name = fonts.names.get(font).copied().unwrap_or("F0");
+            let _ = writeln!(out, "/{name} {} Tf", fmt_num(px));
+            current_font = Some(font);
+        }
+        let run_start_x = start_x + first.x_px;
         // Under flipped page CTM, `1 0 0 -1 x y Tm` flips Y back upright for glyph space.
         let _ = writeln!(
             out,
@@ -542,10 +592,12 @@ fn emit_glyph_run(
             fmt_num(run_start_x),
             fmt_num(baseline_y - base_y),
         );
-        let mut cursor_px = glyphs[i].x_px;
+        let mut cursor_px = first.x_px;
         out.push('[');
-        while i < glyphs.len() && (glyphs[i].y_offset_px - base_y).abs() < 1e-4 {
-            let g = &glyphs[i];
+        while let Some(g) = glyphs.get(i)
+            && (g.y_offset_px - base_y).abs() < 1e-4
+            && font_of(i) == font
+        {
             let delta_px = g.x_px - cursor_px;
             let adj_1000 = -delta_px / px * 1000.0;
             if adj_1000.abs() >= 0.5 && adj_1000.is_finite() {
@@ -554,7 +606,7 @@ fn emit_glyph_run(
                 cursor_px -= (adj_rounded / 1000.0) * px;
             }
             let _ = write!(out, "<{:04X}>", g.gid);
-            let w_1000 = widths_1000.get(i).copied().unwrap_or(0);
+            let w_1000 = fonts.widths_1000.get(i).copied().unwrap_or(0);
             cursor_px += (f64::from(w_1000) / 1000.0) * px;
             i += 1;
         }

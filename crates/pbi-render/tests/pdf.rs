@@ -397,6 +397,56 @@ fn multipage_acme_reports_are_deterministic_and_searchable() {
 }
 
 #[test]
+fn fallback_glyphs_embed_the_face_they_were_shaped_with() {
+    // Selawik lacks `→` and Cyrillic, so shaping falls back to Carlito for them;
+    // those glyph ids must be shown with the Carlito font, not Selawik's.
+    let mut scene = Scene::new(200.0, 40.0);
+    scene.root.push(TextNode::new(
+        4.0,
+        20.0,
+        "Up → Привет",
+        TextStyle::new("Segoe UI", 10.0, Color::BLACK),
+    ));
+    let parsed = inspect_pdf(&render_page_pdf(&scene, &PdfOptions::default()).unwrap());
+    let dicts: Vec<String> = parsed
+        .objects
+        .values()
+        .map(|v| String::from_utf8_lossy(v).into_owned())
+        .collect();
+    let base_fonts: BTreeSet<&str> = dicts
+        .iter()
+        .filter(|d| d.contains("/Subtype /Type0"))
+        .filter_map(|d| d.split("/BaseFont /").nth(1))
+        .filter_map(|rest| rest.split_whitespace().next())
+        .filter_map(|name| name.split('+').nth(1))
+        .collect();
+    assert_eq!(
+        base_fonts,
+        BTreeSet::from(["Carlito-Regular", "Selawik-Regular"]),
+        "{dicts:?}"
+    );
+    let mut mapped = BTreeSet::new();
+    let mut font_switches = 0usize;
+    for stm in parsed.streams.values() {
+        let text = String::from_utf8_lossy(stm);
+        if text.contains("begincmap") {
+            mapped.extend(decode_tounicode_chars(&text));
+        }
+        font_switches += text.lines().filter(|l| l.ends_with(" Tf")).count();
+    }
+    for s in ["U", "→", "П"] {
+        assert!(
+            mapped.contains(s),
+            "ToUnicode missing {s:?}; got {mapped:?}"
+        );
+    }
+    assert!(
+        font_switches >= 3,
+        "Selawik, Carlito, Selawik, Carlito runs"
+    );
+}
+
+#[test]
 fn rejects_empty_invalid_size_and_deep_nesting() {
     assert!(matches!(
         render_pdf(&[], &PdfOptions::default()),

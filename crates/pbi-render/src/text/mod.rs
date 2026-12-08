@@ -220,6 +220,9 @@ pub struct FontBook {
     /// row), and its result depends only on the key, so cached and fresh
     /// results are identical. Cleared when it reaches [`SHAPE_CACHE_MAX`].
     shaped: Mutex<ShapeCache>,
+    /// The bundled face behind each loaded font id: shaping falls back to
+    /// another bundled face for characters the requested one lacks.
+    faces_by_id: HashMap<cosmic_text::fontdb::ID, BundledFace>,
 }
 
 /// Shaped lines (text, advance width) by [`ShapeKey`].
@@ -260,9 +263,26 @@ impl FontBook {
     pub fn new() -> Self {
         let system =
             FontSystem::new_with_locale_and_db("en-US".to_owned(), fonts::cosmic_database());
+        let faces_by_id = system
+            .db()
+            .faces()
+            .filter_map(|info| {
+                let family = info.families.first().map(|(name, _)| name.as_str())?;
+                let italic = info.style != cosmic_text::fontdb::Style::Normal;
+                BundledFace::ALL
+                    .into_iter()
+                    .find(|f| {
+                        f.family() == family
+                            && f.weight() == info.weight.0
+                            && f.is_italic() == italic
+                    })
+                    .map(|f| (info.id, f))
+            })
+            .collect();
         Self {
             system: Mutex::new(system),
             shaped: Mutex::new(HashMap::new()),
+            faces_by_id,
         }
     }
 
@@ -510,6 +530,9 @@ pub(crate) struct PdfTextLine {
 /// One positioned glyph in PDF emission order.
 #[derive(Debug, Clone)]
 pub(crate) struct PdfGlyph {
+    /// The face `gid` belongs to: the style's face, or the bundled face
+    /// shaping fell back to for a character the style's face lacks.
+    pub face: BundledFace,
     pub gid: u16,
     /// X offset from line start, in CSS px.
     pub x_px: f64,
@@ -530,6 +553,7 @@ impl FontBook {
             Some((i, _)) => text.get(..i).unwrap_or(text),
             None => text,
         };
+        let primary = style.face();
         self.with_shaped_buffer(text, style, px, None, |b| {
             let mut glyphs = Vec::new();
             let mut width_px = 0.0f64;
@@ -544,6 +568,7 @@ impl FontBook {
                         run.text.get(g.start..g.end).map(str::to_owned)
                     };
                     glyphs.push(PdfGlyph {
+                        face: self.faces_by_id.get(&g.font_id).copied().unwrap_or(primary),
                         gid: g.glyph_id,
                         x_px: f64::from(g.x) + px * f64::from(g.x_offset),
                         y_offset_px: px * f64::from(g.y_offset),

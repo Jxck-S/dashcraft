@@ -34,7 +34,7 @@ use crate::scene::{Color, Scene};
 use crate::text::{BundledFace, FontBook};
 
 use emit::{PT_PER_PX, ResourceHost, StreamEmitter, StreamResources, alpha_key, fmt_num};
-use ttf_subset::{FaceMetrics, FontSubset, face_metrics, glyph_width_1000, subset_ttf};
+use ttf_subset::{FontSubset, glyph_width_1000, subset_ttf};
 
 /// Options for [`render_pdf`] and [`render_page_pdf`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -118,7 +118,6 @@ struct FaceState {
     res_name: String,
     hmtx: Hmtx<'static>,
     upem: u16,
-    metrics: FaceMetrics,
     gids: BTreeSet<u16>,
     unicode: BTreeMap<u16, String>,
 }
@@ -271,7 +270,7 @@ impl ResourceHost for PdfDoc<'_> {
         &mut self,
         face: BundledFace,
         gids_and_text: &[(u16, Option<&str>)],
-    ) -> Result<(String, FaceMetrics, Vec<u16>), PdfError> {
+    ) -> Result<(String, Vec<u16>), PdfError> {
         let next_idx = self.faces.len();
         let state = match self.faces.entry(face) {
             std::collections::btree_map::Entry::Vacant(slot) => {
@@ -285,13 +284,10 @@ impl ResourceHost for PdfDoc<'_> {
                     .map_err(|_| PdfError::Font(face.full_name()))?
                     .units_per_em()
                     .max(1);
-                let metrics =
-                    face_metrics(face.data()).ok_or_else(|| PdfError::Font(face.full_name()))?;
                 slot.insert(FaceState {
                     res_name: format!("F{next_idx}"),
                     hmtx,
                     upem,
-                    metrics,
                     gids: BTreeSet::from([0]),
                     unicode: BTreeMap::new(),
                 })
@@ -308,7 +304,7 @@ impl ResourceHost for PdfDoc<'_> {
             }
             widths.push(glyph_width_1000(&state.hmtx, state.upem, gid));
         }
-        Ok((state.res_name.clone(), state.metrics, widths))
+        Ok((state.res_name.clone(), widths))
     }
 
     fn register_gstate(&mut self, fill_alpha: f64, stroke_alpha: f64) -> String {
@@ -327,7 +323,10 @@ impl ResourceHost for PdfDoc<'_> {
             let entry = self.images.get(name)?;
             return Some((entry.name.clone(), entry.data.width, entry.data.height));
         }
-        let data = decode_image_for_pdf(href, self.image_scale)?;
+        let Some(data) = decode_image_for_pdf(href, self.image_scale) else {
+            self.images_by_href.insert(href.to_owned(), None);
+            return None;
+        };
         let (width, height) = (data.width, data.height);
         let name = format!("Im{}", self.images.len());
         self.images.insert(
