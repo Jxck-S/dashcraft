@@ -129,3 +129,24 @@ export function buildWellRows<F extends { role: string }>(fields: F[], specs: We
   }
   return rows
 }
+
+/** Roving tabindex target index for a grid toolbar of `count` items and `cols` columns. */
+export function rovingGridIndex(key: string, current: number, count: number, cols: number): number | null {
+  if (count <= 0) return null
+  switch (key) {
+    case 'ArrowRight':
+      return (current + 1) % count
+    case 'ArrowLeft':
+      return (current - 1 + count) % count
+    case 'ArrowDown':
+      return current + cols < count ? current + cols : current
+    case 'ArrowUp':
+      return current - cols >= 0 ? current - cols : current
+    case 'Home':
+      return 0
+    case 'End':
+      return count - 1
+    default:
+      return null
+  }
+}

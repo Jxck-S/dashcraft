@@ -6,6 +6,7 @@ import {
   buildWellRows,
   nextVisualPlacement,
   nudgeDeltaForKey,
+  rovingGridIndex,
 } from '../src/lib/canvasEdit.ts'
 
 test('applyMoveDelta clamps to page bounds and rounds coordinates', () => {
@@ -66,4 +67,16 @@ test('buildWellRows indexes role items for remove and move actions', () => {
       ['Y', 'Values', [0, 1]],
     ],
   )
+})
+
+test('rovingGridIndex handles 2D gallery arrow and boundary navigation', () => {
+  assert.equal(rovingGridIndex('ArrowRight', 5, 14, 6), 6)
+  assert.equal(rovingGridIndex('ArrowRight', 13, 14, 6), 0)
+  assert.equal(rovingGridIndex('ArrowLeft', 0, 14, 6), 13)
+  assert.equal(rovingGridIndex('ArrowDown', 2, 14, 6), 8)
+  assert.equal(rovingGridIndex('ArrowDown', 10, 14, 6), 10)
+  assert.equal(rovingGridIndex('ArrowUp', 8, 14, 6), 2)
+  assert.equal(rovingGridIndex('Home', 9, 14, 6), 0)
+  assert.equal(rovingGridIndex('End', 2, 14, 6), 13)
+  assert.equal(rovingGridIndex('Enter', 2, 14, 6), null)
 })

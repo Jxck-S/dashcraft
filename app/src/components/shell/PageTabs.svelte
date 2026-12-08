@@ -75,41 +75,31 @@
           }}
         />
       {:else}
-        <button
-          role="tab"
-          class="page-tab"
-          class:active={p.id === activeId}
-          class:hidden-page={p.hidden}
-          aria-selected={p.id === activeId}
-          onclick={() => onselect(p.id)}
-          ondblclick={() => startRename(p)}
-          title={`${p.displayName}${p.hidden ? ' (hidden in reading view)' : ''}\n${Math.round(p.width)} × ${Math.round(p.height)} · ${p.visuals.length} visual${p.visuals.length === 1 ? '' : 's'}${canEdit ? '\nDouble-click to rename' : ''}`}
-        >
-          {#if p.hidden}<Icon name="hidden" size={14} />{/if}
-          <span>{p.displayName}</span>
+        <div class="tab-item" class:active={p.id === activeId}>
+          <button
+            role="tab"
+            class="page-tab"
+            class:active={p.id === activeId}
+            class:hidden-page={p.hidden}
+            aria-selected={p.id === activeId}
+            onclick={() => onselect(p.id)}
+            ondblclick={() => startRename(p)}
+            title={`${p.displayName}${p.hidden ? ' (hidden in reading view)' : ''}\n${Math.round(p.width)} × ${Math.round(p.height)} · ${p.visuals.length} visual${p.visuals.length === 1 ? '' : 's'}${canEdit ? '\nDouble-click to rename' : ''}`}
+          >
+            {#if p.hidden}<Icon name="hidden" size={14} />{/if}
+            <span>{p.displayName}</span>
+          </button>
           {#if canEdit && p.id === activeId && pages.length > 1}
-            <span
-              role="button"
-              tabindex="0"
+            <button
               class="close-tab"
               title="Delete page"
               aria-label={`Delete page ${p.displayName}`}
-              onclick={(e) => {
-                e.stopPropagation()
-                ondeletepage?.(p.name)
-              }}
-              onkeydown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  ondeletepage?.(p.name)
-                }
-              }}
+              onclick={() => ondeletepage?.(p.name)}
             >
               <Icon name="close" size={11} />
-            </span>
+            </button>
           {/if}
-        </button>
+        </div>
       {/if}
     {/each}
     <button
@@ -175,16 +165,37 @@
     scrollbar-width: none;
   }
 
-  .page-tab {
+  .tab-item {
     position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    border-right: 1px solid var(--color-border);
+  }
+
+  .tab-item.active {
+    background: var(--color-pane);
+  }
+
+  .tab-item.active::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 3px;
+    background: var(--color-brand);
+  }
+
+  .page-tab {
     display: inline-flex;
     flex: none;
     align-items: center;
     gap: 6px;
     max-width: 240px;
-    padding: 0 18px;
+    height: 100%;
+    padding: 0 14px;
     border: none;
-    border-right: 1px solid var(--color-border);
     background: transparent;
     color: var(--color-text);
     font-size: 13px;
@@ -202,18 +213,7 @@
   }
 
   .page-tab.active {
-    background: var(--color-pane);
     font-weight: 600;
-  }
-
-  .page-tab.active::after {
-    content: '';
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    height: 3px;
-    background: var(--color-brand);
   }
 
   .hidden-page {
@@ -224,11 +224,15 @@
   .close-tab {
     display: inline-grid;
     place-items: center;
-    width: 16px;
-    height: 16px;
-    margin-left: 2px;
+    width: 18px;
+    height: 18px;
+    margin-right: 6px;
+    padding: 0;
+    border: none;
     border-radius: 3px;
+    background: transparent;
     color: var(--color-text-muted);
+    cursor: pointer;
   }
 
   .close-tab:hover {

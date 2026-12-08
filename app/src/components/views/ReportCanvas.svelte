@@ -1011,8 +1011,10 @@
         >
           {#if canEdit}
             {#each MOVE_EDGES as edge (edge)}
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
               <span
                 class={`move-edge ${edge}`}
+                aria-hidden="true"
                 onpointerdown={(e) => beginDrag(e, 'move')}
                 onpointermove={moveDrag}
                 onpointerup={endDrag}
@@ -1020,8 +1022,10 @@
               ></span>
             {/each}
             {#each RESIZE_HANDLES as h (h)}
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
               <span
                 class={`handle ${h}`}
+                aria-hidden="true"
                 onpointerdown={(e) => beginDrag(e, h)}
                 onpointermove={moveDrag}
                 onpointerup={endDrag}

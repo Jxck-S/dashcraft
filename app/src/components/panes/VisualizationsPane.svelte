@@ -2,9 +2,9 @@
   import Icon from '../Icon.svelte'
   import * as backend from '../../lib/backend'
   import type { FormatCardDto, PageDto, VisualDto, VisualFormatDto } from '../../lib/bindings'
-  import { buildWellRows, nextVisualPlacement } from '../../lib/canvasEdit'
+  import { buildWellRows, nextVisualPlacement, rovingGridIndex } from '../../lib/canvasEdit'
   import { fieldTooltip } from '../../lib/model'
-  import { ops, type VisualWellOut } from '../../lib/ops'
+  import { ops, type OpsOutcome, type VisualWellOut } from '../../lib/ops'
   import { NOT_AVAILABLE } from '../../lib/shell'
   import { GALLERY, galleryEntry, visualKind } from '../../lib/visuals'
 
@@ -55,10 +55,25 @@
   let busy = $state(false)
   let insertMode = $state(false)
   let wellSeq = 0
+  let galleryEl = $state<HTMLDivElement | null>(null)
+  let galleryFocus = $state(0)
 
   const entry = $derived(visual ? galleryEntry(visual.visualType) : null)
   const kind = $derived(visual ? visualKind(visual.visualType) : null)
   const wellRows = $derived(visual ? buildWellRows(visual.fields, wellSpecs) : [])
+
+  $effect(() => {
+    const idx = entry ? GALLERY.indexOf(entry) : -1
+    if (idx >= 0) galleryFocus = idx
+  })
+
+  function galleryKey(event: KeyboardEvent, index: number) {
+    const next = rovingGridIndex(event.key, index, GALLERY.length, 6)
+    if (next == null) return
+    event.preventDefault()
+    galleryFocus = next
+    galleryEl?.querySelector<HTMLElement>(`[data-tile="${next}"]`)?.focus()
+  }
 
   $effect(() => {
     const vType = visual?.visualType ?? null
@@ -89,7 +104,7 @@
     })
   })
 
-  async function runOp<T>(fn: () => Promise<backend.OpsOutcome<T>>, label: string, selectFrom?: (v: T) => string | undefined) {
+  async function runOp<T>(fn: () => Promise<OpsOutcome<T>>, label: string, selectFrom?: (v: T) => string | undefined) {
     if (!canEdit || !docId || busy) return
     busy = true
     editError = null
@@ -243,17 +258,20 @@
         {/if}
       </div>
     {/if}
-    <div class="gallery" role="list" aria-label="Visual types">
-      {#each GALLERY as g (g.label)}
+    <div class="gallery" role={canEdit && page ? 'toolbar' : 'list'} aria-label="Visual types" bind:this={galleryEl}>
+      {#each GALLERY as g, i (g.label)}
         {#if canEdit && page}
           <button
-            role="listitem"
+            data-tile={i}
+            tabindex={i === galleryFocus ? 0 : -1}
             class="tile"
             class:current={!insertMode && entry === g}
             disabled={busy}
             aria-label={`${visual && !insertMode && !visual.isGroup ? 'Switch to' : 'Add'} ${g.label}`}
             aria-pressed={!insertMode && entry === g}
             title={visual && !insertMode && !visual.isGroup ? (entry === g ? `${g.label} (selected visual)` : `Switch visual to ${g.label}`) : `Add ${g.label}`}
+            onfocus={() => (galleryFocus = i)}
+            onkeydown={(e) => galleryKey(e, i)}
             onclick={() => clickGalleryType(g.types[0], g.label)}
           >
             <Icon name={g.icon} size={20} />
@@ -264,7 +282,7 @@
           </span>
         {/if}
       {/each}
-      <span role="listitem" class="tile" title={`Get more visuals — ${NOT_AVAILABLE}`}><Icon name="more" size={20} /></span>
+      <span class="tile" aria-hidden={canEdit && page ? true : undefined} role={canEdit && page ? undefined : 'listitem'} title={`Get more visuals — ${NOT_AVAILABLE}`}><Icon name="more" size={20} /></span>
     </div>
     {#if visual && !entry && kind}
       <p class="other"><Icon name={kind.icon} size={16} /> <span>{kind.label}{kind.label !== visual.visualType ? ` (${visual.visualType})` : ' (custom or element)'}</span></p>
