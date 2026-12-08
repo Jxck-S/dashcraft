@@ -16,6 +16,7 @@
 mod edit;
 mod history;
 mod rename;
+mod report;
 mod snapshot;
 mod structure;
 
@@ -33,6 +34,10 @@ pub use edit::{
 };
 pub use history::{History, HistoryResult};
 pub use rename::{RenameColumn, RenameExpression, RenameMeasure, RenameTable};
+pub use report::{
+    AddPage, AddVisual, AddVisualField, ChangeVisualType, DeletePage, DeleteVisual,
+    MoveVisualField, RemoveVisualField, RenamePage,
+};
 pub use snapshot::{ReplaceObjects, Snapshot};
 pub use structure::{
     CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship, CreateTable, DeleteColumn,

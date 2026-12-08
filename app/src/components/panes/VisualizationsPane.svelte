@@ -2,22 +2,43 @@
   import Icon from '../Icon.svelte'
   import * as backend from '../../lib/backend'
   import type { FormatCardDto, PageDto, VisualDto, VisualFormatDto } from '../../lib/bindings'
+  import { buildWellRows, nextVisualPlacement } from '../../lib/canvasEdit'
   import { fieldTooltip } from '../../lib/model'
+  import { ops, type VisualWellOut } from '../../lib/ops'
   import { NOT_AVAILABLE } from '../../lib/shell'
   import { GALLERY, galleryEntry, visualKind } from '../../lib/visuals'
 
-  // Visualizations pane (read-only): "Build visual" shows the gallery with the selected visual's
-  // type highlighted and its field wells (role → fields); "Format visual" shows its formatting
-  // objects as cards (Visual / General); with no visual selected, the page's settings.
+  const wellCache = new Map<string, VisualWellOut[]>()
+
+  export interface SelectedModelField {
+    label: string
+    ref: string
+    isMeasure: boolean
+  }
+
+  // Visualizations pane: "Build visual" edits visual types and field wells through `report.visual.*`;
+  // "Format visual" shows its formatting objects (Visual / General); with no visual selected, page settings.
   let {
     visual,
     page,
+    canEdit = false,
+    docId = null,
+    reportName = null,
+    selectedField = null,
     onselectfield,
+    onedited,
+    onstatus,
   }: {
     visual: VisualDto | null
     page: PageDto | null
+    canEdit?: boolean
+    docId?: string | null
+    reportName?: string | null
+    selectedField?: SelectedModelField | null
     /** A field chip was clicked: select the model object (by `Table[Field]`). */
     onselectfield?: (table: string | null, field: string | null) => void
+    onedited?: (opts?: { selectVisual?: string }) => Promise<void> | void
+    onstatus?: (message: string, isError?: boolean) => void
   } = $props()
 
   let tab = $state<'build' | 'format'>('build')
@@ -28,14 +49,130 @@
   let openCards = $state<Record<string, boolean>>({})
   let seq = 0
 
+  let wellSpecs = $state.raw<VisualWellOut[]>([])
+  let wellsLoading = $state(false)
+  let editError = $state<string | null>(null)
+  let busy = $state(false)
+  let insertMode = $state(false)
+  let wellSeq = 0
+
   const entry = $derived(visual ? galleryEntry(visual.visualType) : null)
   const kind = $derived(visual ? visualKind(visual.visualType) : null)
-  const roles = $derived.by(() => {
-    if (!visual) return []
-    const byRole = new Map<string, VisualDto['fields']>()
-    for (const f of visual.fields) byRole.set(f.role, [...(byRole.get(f.role) ?? []), f])
-    return [...byRole.entries()]
+  const wellRows = $derived(visual ? buildWellRows(visual.fields, wellSpecs) : [])
+
+  $effect(() => {
+    const vType = visual?.visualType ?? null
+    const mine = ++wellSeq
+    editError = null
+    if (!visual) insertMode = false
+    if (!vType || !backend.hasBackend) {
+      wellSpecs = []
+      wellsLoading = false
+      return
+    }
+    const cached = wellCache.get(vType)
+    if (cached) {
+      wellSpecs = cached
+      wellsLoading = false
+      return
+    }
+    wellsLoading = true
+    void ops.reportVisualWells({ visualType: vType }).then((r) => {
+      if (mine !== wellSeq) return
+      wellsLoading = false
+      if (r.ok) {
+        wellCache.set(vType, r.value.wells)
+        wellSpecs = r.value.wells
+      } else {
+        wellSpecs = []
+      }
+    })
   })
+
+  async function runOp<T>(fn: () => Promise<backend.OpsOutcome<T>>, label: string, selectFrom?: (v: T) => string | undefined) {
+    if (!canEdit || !docId || busy) return
+    busy = true
+    editError = null
+    try {
+      const r = await fn()
+      if (!r.ok) {
+        editError = r.error
+        onstatus?.(r.error, true)
+        return
+      }
+      onstatus?.(label, false)
+      await onedited?.(selectFrom ? { selectVisual: selectFrom(r.value) } : undefined)
+    } finally {
+      busy = false
+    }
+  }
+
+  function clickGalleryType(visualType: string, label: string) {
+    if (!canEdit || !docId || !page) return
+    if (visual && !insertMode && !visual.isGroup) {
+      void runOp(
+        () => ops.reportVisualChangeType({ docId, report: reportName ?? undefined, page: page.name, visual: visual.name, visualType }),
+        `Changed visual to ${label}`,
+      )
+    } else {
+      const rect = nextVisualPlacement({ width: page.width, height: page.height, count: page.visuals.length })
+      insertMode = false
+      void runOp(
+        () => ops.reportVisualAdd({ docId, report: reportName ?? undefined, page: page.name, visualType, ...rect }),
+        `Added ${label}`,
+        (out) => out.visual,
+      )
+    }
+  }
+
+  function deleteSelected() {
+    if (!visual || !page || !docId) return
+    void runOp(
+      () => ops.reportVisualDelete({ docId, report: reportName ?? undefined, page: page.name, visual: visual.name }),
+      'Deleted visual',
+    )
+  }
+
+  function bindSelected(role: string, displayName: string) {
+    if (!visual || !page || !docId || !selectedField) return
+    void runOp(
+      () =>
+        ops.reportVisualAddField({
+          docId,
+          report: reportName ?? undefined,
+          page: page.name,
+          visual: visual.name,
+          role,
+          field: selectedField.ref,
+        }),
+      `Added ${selectedField.label} to ${displayName}`,
+    )
+  }
+
+  function removeBound(role: string, index: number, label: string) {
+    if (!visual || !page || !docId) return
+    void runOp(
+      () => ops.reportVisualRemoveField({ docId, report: reportName ?? undefined, page: page.name, visual: visual.name, role, index }),
+      `Removed ${label}`,
+    )
+  }
+
+  function moveBound(role: string, index: number, delta: -1 | 1, label: string) {
+    if (!visual || !page || !docId) return
+    void runOp(
+      () =>
+        ops.reportVisualMoveField({
+          docId,
+          report: reportName ?? undefined,
+          page: page.name,
+          visual: visual.name,
+          role,
+          index,
+          toIndex: index + delta,
+        }),
+      `Moved ${label}`,
+    )
+  }
 
   $effect(() => {
     const id = visual?.id ?? null
@@ -85,11 +222,47 @@
   </div>
 
   {#if tab === 'build'}
+    {#if canEdit && page}
+      <div class="build-mode">
+        {#if visual && !visual.isGroup}
+          <button
+            class="mode-btn"
+            class:active={insertMode}
+            onclick={() => (insertMode = !insertMode)}
+            title={insertMode ? 'Click a tile to add a new visual (click again to edit selected)' : 'Insert another visual instead of changing the selected visual type'}
+          >
+            <Icon name="add" size={13} />
+            <span>{insertMode ? 'Adding new visual' : 'New visual'}</span>
+          </button>
+          <button class="mode-btn danger" disabled={busy} onclick={deleteSelected} title="Delete selected visual (Del)" aria-label="Delete selected visual">
+            <Icon name="close" size={13} />
+            <span>Delete</span>
+          </button>
+        {:else}
+          <span class="mode-hint">Click a visual below to add it to {page.displayName}</span>
+        {/if}
+      </div>
+    {/if}
     <div class="gallery" role="list" aria-label="Visual types">
       {#each GALLERY as g (g.label)}
-        <span role="listitem" class="tile" class:current={entry === g} title={entry === g ? `${g.label} (selected visual)` : `${g.label} — changing the visual type is ${NOT_AVAILABLE.toLowerCase()}`}>
-          <Icon name={g.icon} size={20} />
-        </span>
+        {#if canEdit && page}
+          <button
+            role="listitem"
+            class="tile"
+            class:current={!insertMode && entry === g}
+            disabled={busy}
+            aria-label={`${visual && !insertMode && !visual.isGroup ? 'Switch to' : 'Add'} ${g.label}`}
+            aria-pressed={!insertMode && entry === g}
+            title={visual && !insertMode && !visual.isGroup ? (entry === g ? `${g.label} (selected visual)` : `Switch visual to ${g.label}`) : `Add ${g.label}`}
+            onclick={() => clickGalleryType(g.types[0], g.label)}
+          >
+            <Icon name={g.icon} size={20} />
+          </button>
+        {:else}
+          <span role="listitem" class="tile" class:current={entry === g} title={entry === g ? `${g.label} (selected visual)` : `${g.label} — editing requires a local PBIP model`}>
+            <Icon name={g.icon} size={20} />
+          </span>
+        {/if}
       {/each}
       <span role="listitem" class="tile" title={`Get more visuals — ${NOT_AVAILABLE}`}><Icon name="more" size={20} /></span>
     </div>
@@ -98,20 +271,77 @@
     {/if}
 
     <div class="wells">
+      {#if editError}
+        <p class="error" role="alert">{editError}</p>
+      {/if}
       {#if !visual}
-        <p class="hint">Select a visual on the canvas to see its fields.</p>
-      {:else if roles.length === 0}
+        <p class="hint">Select a visual on the canvas{canEdit ? ' or pick a visual type above' : ' to see its fields'}.</p>
+      {:else if visual.isGroup}
+        <p class="hint">Visual groups do not hold data fields.</p>
+      {:else if wellsLoading && wellRows.length === 0}
+        <p class="hint">Loading field wells…</p>
+      {:else if wellRows.length === 0}
         <p class="hint">This visual has no data fields.</p>
       {:else}
-        {#each roles as [role, fields] (role)}
-          <h4>{role}</h4>
-          <div class="well">
-            {#each fields as f, i (i)}
-              <button class="chip" class:measure={f.kind === 'measure'} title={fieldTooltip(f)} onclick={() => onselectfield?.(f.table, f.field)}>
-                <span class="chip-name" class:renamed={f.renamed}>{f.displayName}</span>
-                {#if f.aggregation}<span class="agg">{f.aggregation}</span>{/if}
+        {#each wellRows as w (w.role)}
+          <div class="well-head">
+            <h4>{w.displayName}</h4>
+            {#if canEdit}
+              {@const blocked = !selectedField || (selectedField.isMeasure && !w.acceptsMeasures)}
+              <button
+                class="bind-btn"
+                disabled={busy || blocked}
+                title={!selectedField
+                  ? 'Select a column or measure in the Data pane first'
+                  : selectedField.isMeasure && !w.acceptsMeasures
+                    ? `${w.displayName} only accepts columns`
+                    : `Bind ${selectedField.label} to ${w.displayName}`}
+                onclick={() => bindSelected(w.role, w.displayName)}
+              >
+                + {selectedField ? selectedField.label : 'Bind field'}
               </button>
-            {/each}
+            {/if}
+          </div>
+          <div class="well" class:empty={w.items.length === 0}>
+            {#if w.items.length === 0}
+              <span class="well-empty">{w.acceptsMeasures ? 'Columns or measures' : 'Columns only'}</span>
+            {:else}
+              {#each w.items as item (item.roleIndex)}
+                <div class="chip-row">
+                  <button class="chip" class:measure={item.dto.kind === 'measure'} title={fieldTooltip(item.dto)} onclick={() => onselectfield?.(item.dto.table, item.dto.field)}>
+                    <span class="chip-name" class:renamed={item.dto.renamed}>{item.dto.displayName}</span>
+                    {#if item.dto.aggregation}<span class="agg">{item.dto.aggregation}</span>{/if}
+                  </button>
+                  {#if canEdit}
+                    {#if w.items.length > 1}
+                      <button
+                        class="chip-act"
+                        disabled={busy || item.roleIndex === 0}
+                        aria-label={`Move ${item.dto.displayName} up`}
+                        title="Move up"
+                        onclick={() => moveBound(w.role, item.roleIndex, -1, item.dto.displayName)}
+                      >↑</button>
+                      <button
+                        class="chip-act"
+                        disabled={busy || item.roleIndex === w.items.length - 1}
+                        aria-label={`Move ${item.dto.displayName} down`}
+                        title="Move down"
+                        onclick={() => moveBound(w.role, item.roleIndex, 1, item.dto.displayName)}
+                      >↓</button>
+                    {/if}
+                    <button
+                      class="chip-act remove"
+                      disabled={busy}
+                      aria-label={`Remove ${item.dto.displayName} from ${w.displayName}`}
+                      title="Remove field"
+                      onclick={() => removeBound(w.role, item.roleIndex, item.dto.displayName)}
+                    >
+                      <Icon name="close" size={11} />
+                    </button>
+                  {/if}
+                </div>
+              {/each}
+            {/if}
           </div>
         {/each}
       {/if}
@@ -251,18 +481,165 @@
     border-bottom: 1px solid var(--color-border);
   }
 
+  .build-mode {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 6px 10px 0;
+  }
+
+  .mode-hint {
+    color: var(--color-text-muted);
+    font-size: 11px;
+  }
+
+  .mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border: 1px solid var(--color-border);
+    border-radius: 3px;
+    background: var(--color-chrome);
+    color: var(--color-text);
+    font-size: 11px;
+    cursor: pointer;
+    transition: border-color 150ms ease-out, background-color 150ms ease-out;
+  }
+
+  .mode-btn:hover:not(:disabled) {
+    border-color: var(--color-brand);
+  }
+
+  .mode-btn.active {
+    background: var(--color-brand-soft);
+    border-color: var(--color-brand);
+    color: var(--color-brand);
+  }
+
+  .mode-btn.danger:hover:not(:disabled) {
+    border-color: var(--color-danger);
+    color: var(--color-danger);
+  }
+
+  .mode-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
   .tile {
     display: grid;
     place-items: center;
     height: 30px;
+    border: none;
     border-radius: 3px;
+    background: transparent;
     color: var(--color-text-muted);
+    cursor: pointer;
+    transition: background-color 150ms ease-out, color 150ms ease-out;
+  }
+
+  span.tile {
+    cursor: default;
+  }
+
+  button.tile:hover:not(:disabled) {
+    background: var(--color-hover);
+    color: var(--color-text);
   }
 
   .tile.current {
     background: var(--color-brand-soft);
     box-shadow: inset 0 0 0 1px var(--color-brand);
     color: var(--color-brand);
+  }
+
+  .well-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin: 10px 0 4px;
+  }
+
+  .well-head h4 {
+    margin: 0;
+  }
+
+  .bind-btn {
+    max-width: 120px;
+    overflow: hidden;
+    padding: 1px 6px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--color-text);
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .bind-btn:hover:not(:disabled) {
+    border-color: var(--color-brand);
+    color: var(--color-brand);
+  }
+
+  .bind-btn:disabled {
+    color: var(--color-text-disabled);
+    cursor: default;
+  }
+
+  .well.empty {
+    border-style: dashed;
+  }
+
+  .well-empty {
+    padding: 3px 6px;
+    color: var(--color-text-subtle);
+    font-size: 11px;
+  }
+
+  .chip-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .chip-row .chip {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .chip-act {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--color-text-muted);
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .chip-act:hover:not(:disabled) {
+    border-color: var(--color-border-strong);
+    background: var(--color-hover);
+    color: var(--color-text);
+  }
+
+  .chip-act.remove:hover:not(:disabled) {
+    color: var(--color-danger);
+  }
+
+  .chip-act:disabled {
+    opacity: 0.35;
+    cursor: default;
   }
 
   .other {

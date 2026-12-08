@@ -7,6 +7,42 @@
 /** Any JSON value (`serde_json::Value`). */
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }
 
+export interface AddPageParams {
+  docId: string
+  report?: string | null
+  displayName?: string | null
+  name?: string | null
+  index?: number | null
+  width?: number | null
+  height?: number | null
+}
+
+export interface AddVisualFieldParams {
+  docId: string
+  report?: string | null
+  page?: string | null
+  visual: string
+  /** Well role (`Category`, `Series`, `Y`, `Values`, `Rows`, `Columns`, …). */
+  role: string
+  /** Field reference: `Table[Column]`, `[Measure]`, `Table[Measure]`, or `Table.Column`. */
+  field: string
+  index?: number | null
+}
+
+export interface AddVisualParams {
+  docId: string
+  report?: string | null
+  page?: string | null
+  /** PBIR visual type (e.g. `clusteredColumnChart`, `card`, `tableEx`). */
+  visualType: string
+  x?: number | null
+  y?: number | null
+  width?: number | null
+  height?: number | null
+  /** Optional explicit folder ID; defaults to a fresh 20-hex identifier. */
+  name?: string | null
+}
+
 export interface AiPreviewOut {
   capability: Capability
   /** What the request contains. */
@@ -178,6 +214,15 @@ export interface BookmarkOut {
   display: boolean
   /** Visuals it applies to ("Selected visuals"); empty: all visuals. */
   targetVisuals: string[]
+}
+
+/** One bound projection returned by visual authoring commands. */
+export interface BoundFieldOut {
+  role: string
+  label: string
+  table?: string | null
+  field?: string | null
+  isMeasure: boolean
 }
 
 /** Schema summary of a PBIP local data cache (`.pbi/cache.abf`). */
@@ -765,6 +810,14 @@ export type CardinalityParam = 'one' | 'many'
 
 /** What a command is about; groups the catalog. */
 export type Category = 'meta' | 'workspace' | 'inspect' | 'lint' | 'data' | 'dax' | 'm' | 'tmdl' | 'render' | 'canvas' | 'export' | 'convert' | 'transform' | 'edit' | 'ai'
+
+export interface ChangeVisualTypeParams {
+  docId: string
+  report?: string | null
+  page?: string | null
+  visual: string
+  visualType: string
+}
 
 /** One chat message. */
 export interface ChatMessage {
@@ -1911,6 +1964,12 @@ export interface DeleteMeasureParams {
   dryRun?: boolean
 }
 
+export interface DeletePageParams {
+  docId: string
+  report?: string | null
+  page: string
+}
+
 export interface DeleteRelationshipParams {
   /** The document id from `doc.open` (`d1`, …). */
   docId: string
@@ -1934,6 +1993,13 @@ export interface DeleteTableParams {
    * document is unchanged.
    */
   dryRun?: boolean
+}
+
+export interface DeleteVisualParams {
+  docId: string
+  report?: string | null
+  page?: string | null
+  visual: string
 }
 
 /** Result of `model.dependencies`. */
@@ -3695,6 +3761,17 @@ export interface ModelTablesOut {
   tables: ModelTableOut[]
 }
 
+export interface MoveVisualFieldParams {
+  docId: string
+  report?: string | null
+  page?: string | null
+  visual: string
+  role: string
+  index: number
+  toRole?: string | null
+  toIndex?: number | null
+}
+
 export interface MoveVisualParams {
   /** The document id from `doc.open` (`d1`, …). */
   docId: string
@@ -3814,6 +3891,16 @@ export interface OriginOut {
 export interface OtherItemOut {
   path: string
   itemType: string
+}
+
+/** Result of page creation and rename commands (`page.add`, `page.rename`). */
+export interface PageEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  page: string
+  displayName: string
 }
 
 /** A page of a report. */
@@ -4360,6 +4447,15 @@ export interface RelativeOut {
 /** The period of a relative date slicer. */
 export type RelativePeriodArg = 'minutes' | 'hours' | 'days' | 'weeks' | 'calendarWeeks' | 'months' | 'calendarMonths' | 'years' | 'calendarYears'
 
+export interface RemoveVisualFieldParams {
+  docId: string
+  report?: string | null
+  page?: string | null
+  visual: string
+  role: string
+  index: number
+}
+
 /** Result of `model.object.rename`. */
 export interface RenameObjectOut {
   changed: boolean
@@ -4419,6 +4515,13 @@ export interface RenameObjectParams {
   newName: string
   /** Only report what the rename would rewrite; the document is unchanged. */
   dryRun?: boolean
+}
+
+export interface RenamePageParams {
+  docId: string
+  report?: string | null
+  page: string
+  displayName: string
 }
 
 /** Output format. */
@@ -5423,6 +5526,18 @@ export interface VisualDataRoleOut {
   kind?: string | null
 }
 
+/** Result of visual authoring commands (`visual.add`, `changeType`, field edits). */
+export interface VisualEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  page: string
+  visual: string
+  visualType: string
+  fields: BoundFieldOut[]
+}
+
 export interface VisualOut {
   /** Internal name (PBIR folder name / ID). */
   name: string
@@ -5485,6 +5600,26 @@ export interface VisualStatusOut {
   truncated: boolean
   queryMicros: number
   renderMicros: number
+}
+
+/** Capability metadata for one data role on a visual type. */
+export interface VisualWellOut {
+  role: string
+  displayName: string
+  maxFields: number
+  acceptsMeasures: boolean
+}
+
+/** Result of `report.visual.wells`. */
+export interface VisualWellsOut {
+  visualType: string
+  hasSeriesYExclusion: boolean
+  wells: VisualWellOut[]
+}
+
+export interface VisualWellsParams {
+  /** PBIR `visualType` (e.g. `clusteredColumnChart`, `card`, `slicer`). */
+  visualType: string
 }
 
 export interface VpaxColumnOut {
@@ -5642,6 +5777,26 @@ export interface OpsCommands {
   'report.visual.move': { params: MoveVisualParams; output: VisualPositionOut }
   /** Resizes a visual or a visual group (top-left corner fixed; the visuals in a group scale with it unless it scrolls) as one undoable edit. */
   'report.visual.resize': { params: ResizeVisualParams; output: VisualPositionOut }
+  /** Returns the data roles, limits and measure support of a visual type. */
+  'report.visual.wells': { params: VisualWellsParams; output: VisualWellsOut }
+  /** Adds a new visual container to a report page as one undoable edit. */
+  'report.visual.add': { params: AddVisualParams; output: VisualEditOut }
+  /** Removes a visual from a report page as one undoable edit. */
+  'report.visual.delete': { params: DeleteVisualParams; output: DocumentEditOut }
+  /** Switches a visual's visualType and prunes incompatible wells as one undoable edit. */
+  'report.visual.changeType': { params: ChangeVisualTypeParams; output: VisualEditOut }
+  /** Adds a model column or measure to a visual's data well as one undoable edit. */
+  'report.visual.addField': { params: AddVisualFieldParams; output: VisualEditOut }
+  /** Unbinds a field from a visual's data well as one undoable edit. */
+  'report.visual.removeField': { params: RemoveVisualFieldParams; output: VisualEditOut }
+  /** Reorders a bound field within its well or moves it across wells as one undoable edit. */
+  'report.visual.moveField': { params: MoveVisualFieldParams; output: VisualEditOut }
+  /** Adds a new blank page to a report as one undoable edit. */
+  'report.page.add': { params: AddPageParams; output: PageEditOut }
+  /** Changes a report page's display name as one undoable edit. */
+  'report.page.rename': { params: RenamePageParams; output: PageEditOut }
+  /** Removes a page from a report as one undoable edit. */
+  'report.page.delete': { params: DeletePageParams; output: DocumentEditOut }
   /** Writes the applied slicer selections and changed filters into the report as one undoable edit, so a save keeps them; refused when persistent filters are off. */
   'report.state.persist': { params: PersistStateParams; output: PersistStateOut }
   /** Applies a group of document edits atomically as one undoable history step. */
@@ -5856,6 +6011,16 @@ export const OPS_META = {
   'model.dependencies': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'report.visual.move': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'report.visual.resize': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'report.visual.wells': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'report.visual.add': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'report.visual.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'report.visual.changeType': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'report.visual.addField': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'report.visual.removeField': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'report.visual.moveField': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'report.page.add': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'report.page.rename': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'report.page.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'report.state.persist': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'doc.applyEdits': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'doc.undo': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -6036,6 +6201,26 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     reportVisualMove: (params: MoveVisualParams, options?: O) => run('report.visual.move', params, options),
     /** Resizes a visual or a visual group (top-left corner fixed; the visuals in a group scale with it unless it scrolls) as one undoable edit. */
     reportVisualResize: (params: ResizeVisualParams, options?: O) => run('report.visual.resize', params, options),
+    /** Returns the data roles, limits and measure support of a visual type. */
+    reportVisualWells: (params: VisualWellsParams, options?: O) => run('report.visual.wells', params, options),
+    /** Adds a new visual container to a report page as one undoable edit. */
+    reportVisualAdd: (params: AddVisualParams, options?: O) => run('report.visual.add', params, options),
+    /** Removes a visual from a report page as one undoable edit. */
+    reportVisualDelete: (params: DeleteVisualParams, options?: O) => run('report.visual.delete', params, options),
+    /** Switches a visual's visualType and prunes incompatible wells as one undoable edit. */
+    reportVisualChangeType: (params: ChangeVisualTypeParams, options?: O) => run('report.visual.changeType', params, options),
+    /** Adds a model column or measure to a visual's data well as one undoable edit. */
+    reportVisualAddField: (params: AddVisualFieldParams, options?: O) => run('report.visual.addField', params, options),
+    /** Unbinds a field from a visual's data well as one undoable edit. */
+    reportVisualRemoveField: (params: RemoveVisualFieldParams, options?: O) => run('report.visual.removeField', params, options),
+    /** Reorders a bound field within its well or moves it across wells as one undoable edit. */
+    reportVisualMoveField: (params: MoveVisualFieldParams, options?: O) => run('report.visual.moveField', params, options),
+    /** Adds a new blank page to a report as one undoable edit. */
+    reportPageAdd: (params: AddPageParams, options?: O) => run('report.page.add', params, options),
+    /** Changes a report page's display name as one undoable edit. */
+    reportPageRename: (params: RenamePageParams, options?: O) => run('report.page.rename', params, options),
+    /** Removes a page from a report as one undoable edit. */
+    reportPageDelete: (params: DeletePageParams, options?: O) => run('report.page.delete', params, options),
     /** Writes the applied slicer selections and changed filters into the report as one undoable edit, so a save keeps them; refused when persistent filters are off. */
     reportStatePersist: (params: PersistStateParams, options?: O) => run('report.state.persist', params, options),
     /** Applies a group of document edits atomically as one undoable history step. */

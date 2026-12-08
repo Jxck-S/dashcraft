@@ -32,6 +32,10 @@
     oncanvasrendered,
     oncanvasaction,
     oncanvaserror,
+    canEdit = false,
+    onmovevisual,
+    onresizevisual,
+    ondeletevisual,
   }: {
     report: ReportDto | null
     page: PageDto | null
@@ -59,6 +63,10 @@
     oncanvasrendered?: (page: RenderedPage) => void
     oncanvasaction?: (action: CanvasAction) => void
     oncanvaserror?: (message: string) => void
+    canEdit?: boolean
+    onmovevisual?: (visualId: number, x: number, y: number) => void
+    onresizevisual?: (visualId: number, x: number, y: number, width: number, height: number) => void
+    ondeletevisual?: (visualId: number) => void
   } = $props()
 
   const PAD = 24
@@ -127,6 +135,10 @@
           onrendered={oncanvasrendered}
           onaction={oncanvasaction}
           onerror={oncanvaserror}
+          {canEdit}
+          {onmovevisual}
+          {onresizevisual}
+          {ondeletevisual}
         />
       </div>
     </div>

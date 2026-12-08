@@ -437,6 +437,32 @@ impl Session {
         name
     }
 
+    /// A 20-character lowercase hex PBIR folder ID (head + tail hex digits of
+    /// an injected GUID) distinct under `taken`.
+    #[must_use]
+    pub fn new_pbir_id(&self, taken: impl Fn(&str) -> bool) -> String {
+        let make = || {
+            let hex: String = self
+                .inner
+                .identifiers
+                .lineage_tag()
+                .chars()
+                .filter(|c| *c != '-')
+                .collect();
+            let head: String = hex.chars().take(8).collect();
+            let tail: String = hex.chars().skip(hex.len().saturating_sub(12)).collect();
+            format!("{head}{tail}")
+        };
+        let mut id = make();
+        for _ in 0..8 {
+            if !taken(&id) {
+                break;
+            }
+            id = make();
+        }
+        id
+    }
+
     /// `true` if the document has a semantic model.
     #[must_use]
     pub fn has_model(&self) -> bool {

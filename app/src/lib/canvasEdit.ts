@@ -1,0 +1,131 @@
+export interface VisualRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
+
+export interface PageBounds {
+  width: number
+  height: number
+}
+
+export interface WellMetadata {
+  role: string
+  displayName: string
+  maxFields: number
+  acceptsMeasures: boolean
+}
+
+export interface WellRow<F extends { role: string }> {
+  role: string
+  displayName: string
+  maxFields: number
+  acceptsMeasures: boolean
+  items: Array<{ dto: F; roleIndex: number }>
+}
+
+export const MIN_VISUAL_SIZE = 24
+
+const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
+
+/** Moves `rect` by `(dx, dy)`, rounded and clamped inside `page`. */
+export function applyMoveDelta(rect: VisualRect, dx: number, dy: number, page?: PageBounds): VisualRect {
+  const maxX = page ? Math.max(0, page.width - rect.width) : Number.POSITIVE_INFINITY
+  const maxY = page ? Math.max(0, page.height - rect.height) : Number.POSITIVE_INFINITY
+  return {
+    x: Math.round(clamp(rect.x + dx, 0, maxX)),
+    y: Math.round(clamp(rect.y + dy, 0, maxY)),
+    width: Math.round(rect.width),
+    height: Math.round(rect.height),
+  }
+}
+
+/** Resizes `rect` from any of 8 handles while enforcing `MIN_VISUAL_SIZE` and `page` bounds. */
+export function applyResizeDelta(rect: VisualRect, handle: ResizeHandle, dx: number, dy: number, page?: PageBounds): VisualRect {
+  let left = rect.x
+  let top = rect.y
+  let right = rect.x + rect.width
+  let bottom = rect.y + rect.height
+
+  if (handle.includes('w')) left = clamp(rect.x + dx, 0, right - MIN_VISUAL_SIZE)
+  if (handle.includes('e')) {
+    const maxRight = page ? Math.max(left + MIN_VISUAL_SIZE, page.width) : Number.POSITIVE_INFINITY
+    right = clamp(rect.x + rect.width + dx, left + MIN_VISUAL_SIZE, maxRight)
+  }
+  if (handle.includes('n')) top = clamp(rect.y + dy, 0, bottom - MIN_VISUAL_SIZE)
+  if (handle.includes('s')) {
+    const maxBottom = page ? Math.max(top + MIN_VISUAL_SIZE, page.height) : Number.POSITIVE_INFINITY
+    bottom = clamp(rect.y + rect.height + dy, top + MIN_VISUAL_SIZE, maxBottom)
+  }
+
+  return {
+    x: Math.round(left),
+    y: Math.round(top),
+    width: Math.round(right - left),
+    height: Math.round(bottom - top),
+  }
+}
+
+/** Keyboard nudge delta in page units (`1` px default, `10` px with Shift). */
+export function nudgeDeltaForKey(key: string, shiftKey: boolean): { dx: number; dy: number } | null {
+  const step = shiftKey ? 10 : 1
+  switch (key) {
+    case 'ArrowLeft':
+      return { dx: -step, dy: 0 }
+    case 'ArrowRight':
+      return { dx: step, dy: 0 }
+    case 'ArrowUp':
+      return { dx: 0, dy: -step }
+    case 'ArrowDown':
+      return { dx: 0, dy: step }
+    default:
+      return null
+  }
+}
+
+/** Staggered default placement for a newly inserted visual inside page bounds. */
+export function nextVisualPlacement(page: { width: number; height: number; count: number }): VisualRect {
+  const width = Math.min(360, Math.max(MIN_VISUAL_SIZE, Math.round(page.width)))
+  const height = Math.min(240, Math.max(MIN_VISUAL_SIZE, Math.round(page.height)))
+  const step = page.count % 6
+  const x = Math.round(clamp(24 + step * 24, 0, Math.max(0, page.width - width)))
+  const y = Math.round(clamp(24 + step * 24, 0, Math.max(0, page.height - height)))
+  return { x, y, width, height }
+}
+
+/** Merges backend `WellMetadata` specs with bound visual fields and 0-based per-role indices. */
+export function buildWellRows<F extends { role: string }>(fields: F[], specs: WellMetadata[]): WellRow<F>[] {
+  const grouped = new Map<string, Array<{ dto: F; roleIndex: number }>>()
+  for (const dto of fields) {
+    const bucket = grouped.get(dto.role) ?? []
+    bucket.push({ dto, roleIndex: bucket.length })
+    grouped.set(dto.role, bucket)
+  }
+
+  const rows: WellRow<F>[] = []
+  const seen = new Set<string>()
+  for (const s of specs) {
+    seen.add(s.role)
+    rows.push({
+      role: s.role,
+      displayName: s.displayName,
+      maxFields: s.maxFields,
+      acceptsMeasures: s.acceptsMeasures,
+      items: grouped.get(s.role) ?? [],
+    })
+  }
+  for (const [role, items] of grouped) {
+    if (seen.has(role)) continue
+    rows.push({
+      role,
+      displayName: role,
+      maxFields: 64,
+      acceptsMeasures: true,
+      items,
+    })
+  }
+  return rows
+}

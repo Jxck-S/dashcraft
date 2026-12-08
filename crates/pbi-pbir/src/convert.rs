@@ -1,6 +1,7 @@
 //! Conversion of PBIR (and, via shared helpers, legacy layouts) into the
 //! format-agnostic report AST of `pbi-model`.
 
+use indexmap::IndexMap;
 use pbi_model::{
     AggregationFunction, Annotation, ComparisonKind, Condition, DatasetReference, Diagnostic,
     DisplayOption, FieldExpr, Filter, FilterKind, InteractionKind, Literal, MeasureReference,
@@ -9,15 +10,20 @@ use pbi_model::{
     Visual, VisualInteraction, VisualKind,
 };
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Number, Value};
 
 use crate::error::codes;
 use crate::json::{JsonMap, num_f64, num_i64};
 use crate::pbir::{
-    AnnotationJson, DefinitionPbir, FilterJson, ReportExtensionsJson, ResourcePackageJson,
-    ThemeCollectionJson, ThemeMetadataJson, schema_kind_version,
+    AnnotationJson, DefinitionPbir, FilterJson, PageJson, PositionJson, ProjectionJson,
+    ProjectionStateJson, ReportExtensionsJson, ResourcePackageJson, SortDefinitionJson, SortJson,
+    ThemeCollectionJson, ThemeMetadataJson, VisualContainerJson, VisualInteractionJson, VisualJson,
+    VisualQueryJson, schema_kind_version,
 };
-use crate::query::{ExprKind, QueryExpr, SourceAliases};
+use crate::query::{
+    AggregationExpr, ExprKind, FieldExprJson, HierarchyExpr, HierarchyLevelExpr,
+    PropertyVariationSourceExpr, QueryExpr, SourceAliases,
+};
 use crate::reader::{DEFINITION_PBIR, PbirPage, PbirReport, PbirVisual, REPORT_JSON, VERSION_JSON};
 
 /// Collects conversion diagnostics.
@@ -741,6 +747,190 @@ fn visual(page: &PbirPage, v: &PbirVisual, ctx: &mut Ctx) -> Visual {
     }
     put_extra(&mut out.extra, "", &vc.extra);
     out
+}
+
+/// Shortest JSON number for finite floats (`100`, not `100.0`).
+pub fn pbir_number(v: f64) -> Number {
+    if !v.is_finite() {
+        return Number::from(0);
+    }
+    serde_json::from_str::<Number>(&v.to_string()).unwrap_or_else(|_| Number::from(0))
+}
+
+/// Converts a semantic model [`FieldExpr`] into PBIR query JSON.
+pub fn field_expr_to_pbir(expr: &FieldExpr) -> FieldExprJson {
+    match expr {
+        FieldExpr::Column { entity, property } => QueryExpr::column(entity, property),
+        FieldExpr::Measure { entity, property } => QueryExpr::measure(entity, property),
+        FieldExpr::Aggregation { expr, function } => QueryExpr {
+            aggregation: Some(AggregationExpr {
+                expression: Some(Box::new(field_expr_to_pbir(expr))),
+                function: Some(Number::from(function.code())),
+                ..AggregationExpr::default()
+            }),
+            ..QueryExpr::default()
+        },
+        FieldExpr::HierarchyLevel {
+            entity,
+            hierarchy,
+            level,
+            variation,
+        } => {
+            let source = match variation {
+                Some(v) => QueryExpr {
+                    property_variation_source: Some(PropertyVariationSourceExpr {
+                        expression: Some(Box::new(QueryExpr::entity_ref(entity))),
+                        name: Some(v.name.clone()),
+                        property: Some(v.property.clone()),
+                        ..PropertyVariationSourceExpr::default()
+                    }),
+                    ..QueryExpr::default()
+                },
+                None => QueryExpr::entity_ref(entity),
+            };
+            let h = QueryExpr {
+                hierarchy: Some(HierarchyExpr {
+                    expression: Some(Box::new(source)),
+                    hierarchy: Some(hierarchy.clone()),
+                    ..HierarchyExpr::default()
+                }),
+                ..QueryExpr::default()
+            };
+            QueryExpr {
+                hierarchy_level: Some(HierarchyLevelExpr {
+                    expression: Some(Box::new(h)),
+                    level: Some(level.clone()),
+                    ..HierarchyLevelExpr::default()
+                }),
+                ..QueryExpr::default()
+            }
+        }
+        FieldExpr::Literal(lit) => QueryExpr::literal(&lit.raw),
+        FieldExpr::Unknown(val) => serde_json::from_value(val.clone()).unwrap_or_default(),
+    }
+}
+
+/// Converts model [`Projection`]s into role-keyed `queryState` entries.
+pub fn query_state_from_projections(
+    projections: &[Projection],
+) -> IndexMap<String, ProjectionStateJson> {
+    let mut state: IndexMap<String, ProjectionStateJson> = IndexMap::new();
+    for p in projections {
+        let pj = ProjectionJson {
+            field: Some(field_expr_to_pbir(&p.field)),
+            query_ref: Some(p.query_ref.clone()),
+            native_query_ref: p.native_query_ref.clone(),
+            display_name: p.display_name.clone(),
+            active: p.active,
+            ..ProjectionJson::default()
+        };
+        let entry = state
+            .entry(p.role.clone())
+            .or_insert_with(|| ProjectionStateJson {
+                projections: Some(Vec::new()),
+                ..ProjectionStateJson::default()
+            });
+        entry.projections.get_or_insert_with(Vec::new).push(pj);
+    }
+    state
+}
+
+/// Converts [`SortItem`]s into `query.sortDefinition`, or `None` when empty.
+pub fn sort_definition_from_items(sort: &[SortItem]) -> Option<SortDefinitionJson> {
+    if sort.is_empty() {
+        return None;
+    }
+    let items = sort
+        .iter()
+        .map(|s| SortJson {
+            field: Some(field_expr_to_pbir(&s.field)),
+            direction: Some(match s.direction {
+                SortDirection::Ascending => "Ascending".to_owned(),
+                SortDirection::Descending => "Descending".to_owned(),
+            }),
+            ..SortJson::default()
+        })
+        .collect();
+    Some(SortDefinitionJson {
+        sort: Some(items),
+        ..SortDefinitionJson::default()
+    })
+}
+
+/// Converts model [`VisualInteraction`]s into PBIR JSON items.
+pub fn visual_interactions_to_pbir(
+    interactions: &[VisualInteraction],
+) -> Vec<VisualInteractionJson> {
+    interactions
+        .iter()
+        .map(|vi| VisualInteractionJson {
+            source: Some(vi.source.clone()),
+            target: Some(vi.target.clone()),
+            interaction_type: Some(vi.kind.as_str().to_owned()),
+            ..VisualInteractionJson::default()
+        })
+        .collect()
+}
+
+/// Converts an AST [`Visual`] into a new [`PbirVisual`].
+pub fn pbir_visual_from_model(v: &Visual) -> PbirVisual {
+    let query = (!v.projections.is_empty() || !v.sort.is_empty()).then(|| VisualQueryJson {
+        query_state: (!v.projections.is_empty())
+            .then(|| query_state_from_projections(&v.projections)),
+        sort_definition: sort_definition_from_items(&v.sort),
+        ..VisualQueryJson::default()
+    });
+    let objects = (!v.objects.is_null()).then(|| v.objects.clone());
+    let visual = (v.kind == VisualKind::Visual).then(|| VisualJson {
+        visual_type: Some(v.visual_type.clone()),
+        query,
+        objects,
+        visual_container_objects: (!v.container_objects.is_null())
+            .then(|| v.container_objects.clone()),
+        ..VisualJson::default()
+    });
+    PbirVisual {
+        dir: v.name.clone(),
+        visual: VisualContainerJson {
+            schema: v.schema.clone(),
+            name: Some(v.name.clone()),
+            position: Some(PositionJson {
+                x: Some(pbir_number(v.position.x)),
+                y: Some(pbir_number(v.position.y)),
+                z: Some(pbir_number(v.position.z)),
+                height: Some(pbir_number(v.position.height)),
+                width: Some(pbir_number(v.position.width)),
+                tab_order: v.position.tab_order.map(Number::from),
+                angle: v.position.angle.map(pbir_number),
+                ..PositionJson::default()
+            }),
+            visual,
+            is_hidden: v.is_hidden.then_some(true),
+            parent_group_name: v.parent_group_name.clone(),
+            ..VisualContainerJson::default()
+        },
+    }
+}
+
+/// Converts an AST [`Page`] (and its visuals) into a new [`PbirPage`].
+pub fn pbir_page_from_model(p: &Page) -> PbirPage {
+    let interactions = visual_interactions_to_pbir(&p.visual_interactions);
+    PbirPage {
+        dir: p.name.clone(),
+        page: PageJson {
+            schema: p.schema.clone(),
+            name: Some(p.name.clone()),
+            display_name: Some(p.display_name.clone()),
+            display_option: Some(p.display_option.as_str().to_owned()),
+            height: Some(pbir_number(p.height)),
+            width: Some(pbir_number(p.width)),
+            objects: (!p.objects.is_null()).then(|| p.objects.clone()),
+            visibility: p.is_hidden.then(|| "HiddenInViewMode".to_owned()),
+            visual_interactions: (!interactions.is_empty()).then_some(interactions),
+            ..PageJson::default()
+        },
+        visuals: p.visuals.iter().map(pbir_visual_from_model).collect(),
+    }
 }
 
 #[cfg(test)]

@@ -7,6 +7,12 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-09
 
+### Report canvas authoring and visual field wells
+
+- **What**: Added `pbi-model::report_wells` and reversible page/visual/well commands (`AddPage`, `RenamePage`, `DeletePage`, `AddVisual`, `DeleteVisual`, `ChangeVisualType`, `AddVisualField`, `RemoveVisualField`, `MoveVisualField`); added AST-to-PBIR conversion in `pbi-pbir` and lossless `save_in_place` persistence for page and visual creation, deletion, renames, `visualType`, `queryState`, `sortDefinition`, and `visualInteractions`; registered 10 typed commands in `pbi-ops` (`report.visual.{wells,add,delete,changeType,addField,removeField,moveField}`, `report.page.{add,rename,delete}`) and updated `docs/COMMANDS.md` and `app/src/lib/ops.gen.ts`; wired canvas pointer drag/resize/nudge, backend-driven field wells, and page tabs in `app/`.
+- **Why**: Close the report authoring gap (`docs/GAPS.md` §10 row `Report editing`, score 1 → 3) while keeping `pbi-ops` as the single source of truth for both CLI/MCP callers and the UI.
+- **Numbers**: `pbi-model` 95 passed, `pbi-pbir` 44 passed, `pbi-core` 169 passed (`save_in_place` 15 passed), `pbi-session` 105 passed, `pbi-ops` 175 passed (`registry` 9, `report_authoring` 1), `pbi-ai` 51 passed (`ops_typescript_is_up_to_date` passed), `xtask` 29 passed, `app` 64 Node tests passed (`canvasEdit.test.ts` 5 passed). `svelte-check` / native `dashcraft-app` build not run in this container (`glib-2.0` and `app/node_modules` absent).
+
 ### Hardened `.xlsx` workbook ingestion & Power Query Applied Steps preview
 
 - **What**: Added a pure-Rust streaming OOXML reader (`pbi-m::xlsx`) and `Excel.Workbook` standard-library function alongside `Session::inspect_xlsx` / `Session::load_xlsx` (`data.inspectXlsx`, `data.loadXlsx`), plus AST-prefix `let` step extraction and bounded preview evaluation (`pbi-m::preview`, `m.preview`) and an Applied Steps / Data Preview workbench in `app/`.

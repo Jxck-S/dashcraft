@@ -70,7 +70,7 @@ impl DocumentEditOut {
     /// The outcome of `result` on `entry`'s document; reports the change to
     /// `ctx` when the edit committed one (ADR-0012: failed and no-op edits
     /// report nothing).
-    fn committed(ctx: &Ctx, entry: &DocEntry, result: &HistoryResult) -> Self {
+    pub(super) fn committed(ctx: &Ctx, entry: &DocEntry, result: &HistoryResult) -> Self {
         let session = entry.session();
         let recalculated = if result.changed {
             session.recalculated(result.revision)
@@ -531,7 +531,7 @@ impl Command for ModelObjectSetDescription {
 ///
 /// # Errors
 /// `notFound`, `noDocument`, `invalidParams`.
-fn visual_target(
+pub(super) fn visual_target(
     session: &Session,
     report: Option<&str>,
     page: Option<&str>,

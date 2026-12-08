@@ -6,10 +6,40 @@
   // Page navigator under the report canvas: layout switch (desktop / mobile), previous / next
   // page, one tab per page in report order (hidden pages greyed with the hidden icon, as in
   // Desktop's editing view) and the disabled "New page" button.
-  let { pages, activeId, onselect }: { pages: PageDto[]; activeId: number | null; onselect: (id: number) => void } = $props()
+  let {
+    pages,
+    activeId,
+    canEdit = false,
+    onselect,
+    onaddpage,
+    onrenamepage,
+    ondeletepage,
+  }: {
+    pages: PageDto[]
+    activeId: number | null
+    canEdit?: boolean
+    onselect: (id: number) => void
+    onaddpage?: () => void
+    onrenamepage?: (pageName: string, displayName: string) => void
+    ondeletepage?: (pageName: string) => void
+  } = $props()
 
   const index = $derived(pages.findIndex((p) => p.id === activeId))
   let strip = $state<HTMLDivElement | null>(null)
+  let renaming = $state<string | null>(null)
+  let renameDraft = $state('')
+
+  function startRename(p: PageDto) {
+    if (!canEdit) return
+    renaming = p.name
+    renameDraft = p.displayName
+  }
+
+  function commitRename(p: PageDto) {
+    const next = renameDraft.trim()
+    renaming = null
+    if (next && next !== p.displayName) onrenamepage?.(p.name, next)
+  }
 
   function go(delta: number) {
     const next = pages[index + delta]
@@ -33,20 +63,62 @@
   </div>
   <div class="strip" bind:this={strip} role="tablist">
     {#each pages as p (p.id)}
-      <button
-        role="tab"
-        class="page-tab"
-        class:active={p.id === activeId}
-        class:hidden-page={p.hidden}
-        aria-selected={p.id === activeId}
-        onclick={() => onselect(p.id)}
-        title={`${p.displayName}${p.hidden ? ' (hidden in reading view)' : ''}\n${Math.round(p.width)} × ${Math.round(p.height)} · ${p.visuals.length} visual${p.visuals.length === 1 ? '' : 's'}`}
-      >
-        {#if p.hidden}<Icon name="hidden" size={14} />{/if}
-        <span>{p.displayName}</span>
-      </button>
+      {#if renaming === p.name}
+        <input
+          class="page-rename"
+          aria-label="Rename page"
+          bind:value={renameDraft}
+          onblur={() => commitRename(p)}
+          onkeydown={(e) => {
+            if (e.key === 'Enter') commitRename(p)
+            else if (e.key === 'Escape') renaming = null
+          }}
+        />
+      {:else}
+        <button
+          role="tab"
+          class="page-tab"
+          class:active={p.id === activeId}
+          class:hidden-page={p.hidden}
+          aria-selected={p.id === activeId}
+          onclick={() => onselect(p.id)}
+          ondblclick={() => startRename(p)}
+          title={`${p.displayName}${p.hidden ? ' (hidden in reading view)' : ''}\n${Math.round(p.width)} × ${Math.round(p.height)} · ${p.visuals.length} visual${p.visuals.length === 1 ? '' : 's'}${canEdit ? '\nDouble-click to rename' : ''}`}
+        >
+          {#if p.hidden}<Icon name="hidden" size={14} />{/if}
+          <span>{p.displayName}</span>
+          {#if canEdit && p.id === activeId && pages.length > 1}
+            <span
+              role="button"
+              tabindex="0"
+              class="close-tab"
+              title="Delete page"
+              aria-label={`Delete page ${p.displayName}`}
+              onclick={(e) => {
+                e.stopPropagation()
+                ondeletepage?.(p.name)
+              }}
+              onkeydown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  ondeletepage?.(p.name)
+                }
+              }}
+            >
+              <Icon name="close" size={11} />
+            </span>
+          {/if}
+        </button>
+      {/if}
     {/each}
-    <button class="new-page" disabled title={`New page — ${NOT_AVAILABLE}`} aria-label="New page"><Icon name="add" size={16} /></button>
+    <button
+      class="new-page"
+      disabled={!canEdit}
+      title={canEdit ? 'New page' : `New page — ${NOT_AVAILABLE}`}
+      aria-label="New page"
+      onclick={() => onaddpage?.()}
+    ><Icon name="add" size={16} /></button>
   </div>
 </nav>
 
@@ -149,6 +221,33 @@
     font-style: italic;
   }
 
+  .close-tab {
+    display: inline-grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    margin-left: 2px;
+    border-radius: 3px;
+    color: var(--color-text-muted);
+  }
+
+  .close-tab:hover {
+    background: var(--color-hover);
+    color: var(--color-danger);
+  }
+
+  .page-rename {
+    width: 120px;
+    margin: 3px 4px;
+    padding: 0 8px;
+    border: 1px solid var(--color-brand);
+    border-radius: 3px;
+    background: var(--color-pane);
+    color: var(--color-text);
+    font-size: 13px;
+    outline: none;
+  }
+
   .new-page {
     display: grid;
     flex: none;
@@ -156,6 +255,16 @@
     width: 40px;
     border: none;
     background: transparent;
+    color: var(--color-text);
+    cursor: pointer;
+  }
+
+  .new-page:hover:not(:disabled) {
+    background: var(--color-hover);
+  }
+
+  .new-page:disabled {
     color: var(--color-text-disabled);
+    cursor: default;
   }
 </style>

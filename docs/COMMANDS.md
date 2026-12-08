@@ -129,6 +129,16 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.dependencies`](#modeldependencies) | Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. | A |
 | [`report.visual.move`](#reportvisualmove) | Moves a visual or a visual group (with the visuals in it) on its page as one undoable edit. | M A |
 | [`report.visual.resize`](#reportvisualresize) | Resizes a visual or a visual group (top-left corner fixed; the visuals in a group scale with it unless it scrolls) as one undoable edit. | M A |
+| [`report.visual.wells`](#reportvisualwells) | Returns the data roles, limits and measure support of a visual type. | A |
+| [`report.visual.add`](#reportvisualadd) | Adds a new visual container to a report page as one undoable edit. | M A |
+| [`report.visual.delete`](#reportvisualdelete) | Removes a visual from a report page as one undoable edit. | M A |
+| [`report.visual.changeType`](#reportvisualchangetype) | Switches a visual's visualType and prunes incompatible wells as one undoable edit. | M A |
+| [`report.visual.addField`](#reportvisualaddfield) | Adds a model column or measure to a visual's data well as one undoable edit. | M A |
+| [`report.visual.removeField`](#reportvisualremovefield) | Unbinds a field from a visual's data well as one undoable edit. | M A |
+| [`report.visual.moveField`](#reportvisualmovefield) | Reorders a bound field within its well or moves it across wells as one undoable edit. | M A |
+| [`report.page.add`](#reportpageadd) | Adds a new blank page to a report as one undoable edit. | M A |
+| [`report.page.rename`](#reportpagerename) | Changes a report page's display name as one undoable edit. | M A |
+| [`report.page.delete`](#reportpagedelete) | Removes a page from a report as one undoable edit. | M A |
 | [`report.state.persist`](#reportstatepersist) | Writes the applied slicer selections and changed filters into the report as one undoable edit, so a save keeps them; refused when persistent filters are off. | M A |
 | [`doc.applyEdits`](#docapplyedits) | Applies a group of document edits atomically as one undoable history step. | M A |
 | [`doc.undo`](#docundo) | Undoes the latest document edit. | M A |
@@ -887,6 +897,30 @@ Examples:
 
 - What uses a measure: `{"docId":"d1","table":"Orders","measure":"Total Sales"}`
 - What uses a column: `{"docId":"d1","table":"Orders","column":"Line Amount"}`
+
+### `report.visual.wells`
+
+**List visual field wells.** Returns the data roles, limits and measure support of a visual type.
+
+_agent-safe; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `visualType` | string | PBIR `visualType` (e.g. `clusteredColumnChart`, `card`, `slicer`). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `visualType` | string |  |
+| `hasSeriesYExclusion` | boolean |  |
+| `wells` | VisualWellOut[] |  |
+
+Examples:
+
+- Clustered column chart wells: `{"visualType":"clusteredColumnChart"}`
 
 ## Lint
 
@@ -3820,6 +3854,303 @@ Result:
 Examples:
 
 - Resize a visual: `{"docId":"d1","page":"1","visual":"f7a9c9413fef68532313","width":320,"height":180}`
+
+### `report.visual.add`
+
+**Add a visual.** Adds a new visual container to a report page as one undoable edit.
+
+_mutates the document, agent-safe; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string |  |
+| `report` (optional) | string \| null |  |
+| `page` (optional) | string \| null |  |
+| `visualType` | string | PBIR visual type (e.g. `clusteredColumnChart`, `card`, `tableEx`). |
+| `x` (optional) | number \| null |  |
+| `y` (optional) | number \| null |  |
+| `width` (optional) | number \| null |  |
+| `height` (optional) | number \| null |  |
+| `name` (optional) | string \| null | Optional explicit folder ID; defaults to a fresh 20-hex identifier. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `page` | string |  |
+| `visual` | string |  |
+| `visualType` | string |  |
+| `fields` | BoundFieldOut[] |  |
+
+Examples:
+
+- Add a column chart: `{"docId":"d1","page":"1","visualType":"clusteredColumnChart","x":40,"y":40,"width":400,"height":280}`
+
+### `report.visual.delete`
+
+**Delete a visual.** Removes a visual from a report page as one undoable edit.
+
+_mutates the document, agent-safe; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string |  |
+| `report` (optional) | string \| null |  |
+| `page` (optional) | string \| null |  |
+| `visual` | string |  |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
+| `warnings`? | string[] | `doc.applyEdits`: problems that did not stop the edits (a measure's DAX that does not parse); absent when none. |
+
+Examples:
+
+- Delete a visual: `{"docId":"d1","page":"1","visual":"f7a9c9413fef68532313"}`
+
+### `report.visual.changeType`
+
+**Change visual type.** Switches a visual's visualType and prunes incompatible wells as one undoable edit.
+
+_mutates the document, agent-safe; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string |  |
+| `report` (optional) | string \| null |  |
+| `page` (optional) | string \| null |  |
+| `visual` | string |  |
+| `visualType` | string |  |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `page` | string |  |
+| `visual` | string |  |
+| `visualType` | string |  |
+| `fields` | BoundFieldOut[] |  |
+
+Examples:
+
+- Switch to pie chart: `{"docId":"d1","page":"1","visual":"v1","visualType":"pieChart"}`
+
+### `report.visual.addField`
+
+**Bind field to visual well.** Adds a model column or measure to a visual's data well as one undoable edit.
+
+_mutates the document, agent-safe; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string |  |
+| `report` (optional) | string \| null |  |
+| `page` (optional) | string \| null |  |
+| `visual` | string |  |
+| `role` | string | Well role (`Category`, `Series`, `Y`, `Values`, `Rows`, `Columns`, …). |
+| `field` | string | Field reference: `Table[Column]`, `[Measure]`, `Table[Measure]`, or `Table.Column`. |
+| `index` (optional) | integer \| null |  |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `page` | string |  |
+| `visual` | string |  |
+| `visualType` | string |  |
+| `fields` | BoundFieldOut[] |  |
+
+Examples:
+
+- Add column to axis: `{"docId":"d1","page":"1","visual":"v1","role":"Category","field":"Sales[Region]"}`
+
+### `report.visual.removeField`
+
+**Remove field from visual well.** Unbinds a field from a visual's data well as one undoable edit.
+
+_mutates the document, agent-safe; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string |  |
+| `report` (optional) | string \| null |  |
+| `page` (optional) | string \| null |  |
+| `visual` | string |  |
+| `role` | string |  |
+| `index` | integer |  |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `page` | string |  |
+| `visual` | string |  |
+| `visualType` | string |  |
+| `fields` | BoundFieldOut[] |  |
+
+Examples:
+
+- Remove first Category field: `{"docId":"d1","page":"1","visual":"v1","role":"Category","index":0}`
+
+### `report.visual.moveField`
+
+**Move or reorder visual field.** Reorders a bound field within its well or moves it across wells as one undoable edit.
+
+_mutates the document, agent-safe; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string |  |
+| `report` (optional) | string \| null |  |
+| `page` (optional) | string \| null |  |
+| `visual` | string |  |
+| `role` | string |  |
+| `index` | integer |  |
+| `toRole` (optional) | string \| null |  |
+| `toIndex` (optional) | integer \| null |  |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `page` | string |  |
+| `visual` | string |  |
+| `visualType` | string |  |
+| `fields` | BoundFieldOut[] |  |
+
+Examples:
+
+- Move first Y field to index 1: `{"docId":"d1","page":"1","visual":"v1","role":"Y","index":0,"toIndex":1}`
+
+### `report.page.add`
+
+**Add report page.** Adds a new blank page to a report as one undoable edit.
+
+_mutates the document, agent-safe; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string |  |
+| `report` (optional) | string \| null |  |
+| `displayName` (optional) | string \| null |  |
+| `name` (optional) | string \| null |  |
+| `index` (optional) | integer \| null |  |
+| `width` (optional) | number \| null |  |
+| `height` (optional) | number \| null |  |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `page` | string |  |
+| `displayName` | string |  |
+
+Examples:
+
+- Add a page: `{"docId":"d1","displayName":"Details"}`
+
+### `report.page.rename`
+
+**Rename report page.** Changes a report page's display name as one undoable edit.
+
+_mutates the document, agent-safe; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string |  |
+| `report` (optional) | string \| null |  |
+| `page` | string |  |
+| `displayName` | string |  |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `page` | string |  |
+| `displayName` | string |  |
+
+Examples:
+
+- Rename first page: `{"docId":"d1","page":"1","displayName":"Summary"}`
+
+### `report.page.delete`
+
+**Delete report page.** Removes a page from a report as one undoable edit.
+
+_mutates the document, agent-safe; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string |  |
+| `report` (optional) | string \| null |  |
+| `page` | string |  |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
+| `warnings`? | string[] | `doc.applyEdits`: problems that did not stop the edits (a measure's DAX that does not parse); absent when none. |
+
+Examples:
+
+- Delete page 2: `{"docId":"d1","page":"2"}`
 
 ### `report.state.persist`
 

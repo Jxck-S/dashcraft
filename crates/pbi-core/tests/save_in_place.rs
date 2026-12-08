@@ -10,7 +10,11 @@ use pbi_core::{
     ChangeKind, CoreError, FileChange, OpenOptions, OpenedDocument, ProjectFingerprint, open_path,
     save_as_project, save_in_place,
 };
-use pbi_model::{Condition, Document, FieldExpr, Literal, Rename, SourceFormat};
+use pbi_model::{
+    AddPage, AddVisual, AddVisualField, ChangeVisualType, Command, Condition, DeleteVisual,
+    Document, FieldExpr, Literal, Page, Position, RemoveVisualField, Rename, RenamePage,
+    SourceFormat, Visual,
+};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
@@ -657,7 +661,7 @@ fn report_changes_it_cannot_write_are_refused() {
         .iter_mut()
         .find(|r| r.name.contains("Online"))
         .unwrap();
-    report.pages[0].display_name = "Renamed page".into();
+    report.pages[0].width = 999.0;
     let err = save_in_place(&opened, &mut fingerprint, &edited, false).unwrap_err();
     assert!(
         matches!(&err, CoreError::Save(m) if m.contains("cannot write yet")),
@@ -1066,4 +1070,146 @@ fn save_handles_reserved_leading_dot_and_overlong_names() {
     );
     let reopened_as = open(&save_as_out.join(&as_res.pbip_file));
     assert!(reopened_as.document.model.is_some());
+}
+
+#[test]
+fn report_authoring_edits_save_in_place_and_reopen() {
+    let (_dir, root) = project();
+    let opened = open(&root);
+    let mut fingerprint = ProjectFingerprint::scan(&opened).unwrap();
+    let mut edited = opened.document.clone();
+    let online_idx = edited
+        .reports
+        .iter()
+        .position(|r| r.name.contains("Online"))
+        .unwrap();
+    let report_id = edited.reports[online_idx].id;
+    let first_page_id = edited.reports[online_idx].pages[0].id;
+    let deleted_visual_name = edited.reports[online_idx].pages[0].visuals[0].name.clone();
+    let deleted_visual_id = edited.reports[online_idx].pages[0].visuals[0].id;
+
+    RenamePage {
+        page: first_page_id,
+        display_name: "Online Summary".into(),
+    }
+    .apply(&mut edited)
+    .unwrap();
+    DeleteVisual {
+        visual: deleted_visual_id,
+    }
+    .apply(&mut edited)
+    .unwrap();
+    AddVisual {
+        page: first_page_id,
+        visual: Visual {
+            name: "addedchart01".into(),
+            visual_type: "clusteredColumnChart".into(),
+            position: Position {
+                x: 40.0,
+                y: 50.0,
+                z: 9999.0,
+                width: 480.0,
+                height: 320.0,
+                ..Position::default()
+            },
+            ..Visual::default()
+        },
+        index: None,
+    }
+    .apply(&mut edited)
+    .unwrap();
+    let added_visual_id = edited.reports[online_idx].pages[0]
+        .visual("addedchart01")
+        .unwrap()
+        .id;
+    AddVisualField {
+        visual: added_visual_id,
+        role: "Category".into(),
+        field: FieldExpr::column("Stores", "Region"),
+        index: None,
+    }
+    .apply(&mut edited)
+    .unwrap();
+    AddVisualField {
+        visual: added_visual_id,
+        role: "Y".into(),
+        field: FieldExpr::measure("Orders", "Total Cost"),
+        index: None,
+    }
+    .apply(&mut edited)
+    .unwrap();
+    AddVisualField {
+        visual: added_visual_id,
+        role: "Series".into(),
+        field: FieldExpr::column("Stores", "Channel"),
+        index: None,
+    }
+    .apply(&mut edited)
+    .unwrap();
+    ChangeVisualType {
+        visual: added_visual_id,
+        visual_type: "pieChart".into(),
+    }
+    .apply(&mut edited)
+    .unwrap();
+    RemoveVisualField {
+        visual: added_visual_id,
+        role: "Category".into(),
+        index: 0,
+    }
+    .apply(&mut edited)
+    .unwrap();
+    AddPage {
+        report: report_id,
+        page: Page {
+            name: "addedpage01".into(),
+            display_name: "New Tab".into(),
+            ..Page::default()
+        },
+        index: None,
+    }
+    .apply(&mut edited)
+    .unwrap();
+
+    let first = save_in_place(&opened, &mut fingerprint, &edited, false).unwrap();
+    assert!(
+        first
+            .written
+            .iter()
+            .any(|p| p.ends_with("/addedchart01/visual.json")),
+        "{:?}",
+        first.written
+    );
+    assert!(
+        first
+            .written
+            .iter()
+            .any(|p| p.ends_with("/addedpage01/page.json")),
+        "{:?}",
+        first.written
+    );
+    assert!(
+        first
+            .deleted
+            .iter()
+            .any(|p| p.contains(&format!("/visuals/{deleted_visual_name}/"))),
+        "{:?}",
+        first.deleted
+    );
+
+    // Second save with no further changes must be a byte-identical no-op.
+    let second = save_in_place(&first.saved, &mut fingerprint, &edited, false).unwrap();
+    assert!(second.written.is_empty(), "{:?}", second.written);
+    assert!(second.deleted.is_empty(), "{:?}", second.deleted);
+
+    let mut expected_report = edited.reports[online_idx].clone();
+    for p in &mut expected_report.pages {
+        p.visuals.sort_by(|a, b| a.name.cmp(&b.name));
+    }
+    let reopened = open(&root);
+    let mut reopened_report = reopened.document.reports[online_idx].clone();
+    for p in &mut reopened_report.pages {
+        p.visuals.sort_by(|a, b| a.name.cmp(&b.name));
+    }
+    assert_eq!(normalized(&reopened_report), normalized(&expected_report));
 }
