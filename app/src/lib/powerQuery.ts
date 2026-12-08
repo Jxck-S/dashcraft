@@ -1,4 +1,4 @@
-import type { MPreviewCellErrorOut, MPreviewOut } from './ops.gen'
+import type { MPreviewCellErrorOut, MPreviewOut } from './ops.gen.ts'
 
 /** Converts an `m.preview` cell JSON value to a display string. */
 export function formatPreviewCell(value: unknown): string {
