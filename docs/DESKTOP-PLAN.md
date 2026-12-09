@@ -292,7 +292,7 @@ say.
 | ADR-0018 | Columnar storage, compression and the local data cache | In-memory encodings (dictionary, value, bit-packing, run-length, segments) under the Arrow-facing API; threading model; memory budgets; a DashCraft-owned cache for PBIP data (format, location, invalidation), never written as `.pbi/cache.abf` | M17.1 |
 | ADR-0019 | DirectQuery, Direct Lake, composite models and automatic page refresh | Confirm that live execution stays out of scope; how such models open (read-only with a notice, imported partitions usable); automatic page refresh unavailable as a consequence; what would change the decision | M17.8 |
 | ADR-0020 | Report editing model and visual property descriptors | PBIR as the edit target (legacy layouts upgraded on save or kept), per-visual descriptors (roles, objects, properties, defaults) authored clean-room as data, pane-based versus on-object formatting, clipboard format | M18.1 |
-| ADR-0021 | Offline maps and geodata | Bundled public-domain boundaries and basemap, an offline gazetteer and its licence, binary-size limits, the optional geodata crate, behaviour for unknown locations; online tiles only through ADR-0025 | M22.1 |
+| [ADR-0021](adr/0021-offline-geodata.md) (accepted) | Offline maps and geodata | Bundled public-domain boundaries and basemap, an offline gazetteer and its licence, binary-size limits, the optional geodata crate, behaviour for unknown locations; online tiles only through ADR-0025 | M22.1 |
 | ADR-0022 | UI localization | Message catalogs for the app, codes and arguments for Rust messages, the pilot locale, translation workflow, right-to-left readiness | M25.4 |
 | ADR-0023 | PBIX writing | Whether DashCraft writes PBIX at all (XPress9, ABF, `metadata.sqlitedb` and VertiPaq encoders), drafted from the M27.1 research; outside the default build; enabling and shipping only after affirmative written legal clearance of the ADR-0003 UNVERIFIED rows and of encoding; would supersede ADR-0003 decision 2 for encoders | M27.2 |
 | ADR-0024 | Custom visuals sandbox | Whether `.pbiviz` code may run: an out-of-process host with OS sandboxing, a minimal message protocol, no inherited file or network handles, memory and CPU limits, kill on timeout, approvals pinned by package hash, headless behaviour; R and Python visuals stay out; amends golden rule 6 for this one opt-in | M29.1 |
@@ -2141,7 +2141,7 @@ states look as in Desktop.
 
 **Scope**
 
-- [ ] **M21.1 `ribbonChart`.** Stacked columns joined by ribbons with rank changes.
+- [x] **M21.1 `ribbonChart`.** Stacked columns joined by ribbons with rank changes.
 - [ ] **M21.2 Analytics pane.** Constant, minimum, maximum, average, median and percentile lines;
   trend line; forecast (an original exponential-smoothing implementation with documented
   deviations); error bars; symmetry shading and ratio lines on scatter. Anomaly detection is
@@ -2206,11 +2206,11 @@ work from region names or latitude and longitude; unknown locations are listed, 
 
 **Scope**
 
-- [ ] **M22.1 Decision and data (ADR-0021).** Public-domain boundaries and basemap with verified
+- [x] **M22.1 Decision and data (ADR-0021).** Public-domain boundaries and basemap with verified
   licences, the gazetteer source, size budget, the optional geodata crate.
 - [ ] **M22.2 Shape map** with bundled boundaries and custom TopoJSON from the report's resources
   (parsed with caps).
-- [ ] **M22.3 Filled and bubble maps and the newer map visual** over the offline basemap.
+- [x] **M22.3 Filled and bubble maps and the newer map visual** over the offline basemap.
 - [ ] **M22.4 Offline geocoding** from the gazetteer and from latitude and longitude; data
   category hints from M10.3; a list of unresolved locations.
 - [ ] **M22.5 Map interactions and descriptors.** Selection, cross-filter, tooltips, zoom and pan

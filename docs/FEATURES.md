@@ -88,7 +88,7 @@ Levels: **Supported** (called Full in VISUALS.md): the common formatting objects
 | `gauge` | Supported | 180° arc, minimum/maximum (default maximum = 2 × value), target needle, callout value | Tooltip |
 | `treemap` | Supported | Squarified groups and details, theme colors, labels | Tile click cross-filters; tooltips |
 | `waterfallChart` | Supported | Increase/decrease/total colors, connectors, total column, breakdown top N + Other | Column click cross-filters; tooltips |
-| `ribbonChart` | Supported | Value-ranked stacked columns per category connected by smooth cubic Bézier ribbons, series legend, highlights, data labels | Ribbon/segment click cross-filters; tooltips |
+| `ribbonChart` | Supported | Value-ranked stacked columns per category connected by smooth cubic Bézier ribbons, series legend, highlights, data labels | Segment click cross-filters; tooltips |
 | `map`, `filledMap`, `shapeMap`, `azureMap` | Partial | Offline Natural Earth countries, US states (including Albers USA AK/HI insets), 7,341 populated places, lat/lon coordinates, bubble sizing, gradient & conditional fills | Point/region click cross-filters; tooltips |
 | Anything else (AI visuals, R/Python, custom `.pbiviz`, …) | Placeholder | Visual type and bound fields | None |
 

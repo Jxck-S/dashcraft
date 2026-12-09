@@ -264,17 +264,17 @@ Types: `lineChart`, `areaChart`, `stackedAreaChart`, `lineClusteredColumnComboCh
 ### `ribbonChart` — Full
 
 - **Roles**: `Category`, `Series` (optional), `Y`.
-- **Honoured**: `ribbon` (`transparency`, `showBorder`, `borderColor`, `matchSeriesColor`, `fill`), `legend`, `categoryAxis`, `valueAxis`, `labels` (inside/outside data labels), `dataPoint` (`fill` per series).
+- **Honoured**: `ribbon` (`transparency`, `showBorder`, `borderColor`, `matchSeriesColor`, `fill`), `legend`, `categoryAxis`, `valueAxis`, `labels` (data labels inside the segments), `dataPoint` (`fill` per series).
 - **Service behaviour reproduced**: categories along the X axis stack series segments by descending value so the highest-ranked series sits on top in each category; smooth cubic Bézier ribbons connect matching series blocks across adjacent categories; cross-filter highlights draw full-height dimmed stacks behind highlighted parts and fade non-matching ribbons.
-- **Differences / Ignored**: negative values stack downward from zero; Analytics pane lines and small multiples are ignored.
-- **Interaction**: click a stacked segment or ribbon to cross-filter by category and series (Ctrl/⌘ adds); source dims unselected items; tooltips.
+- **Differences / Ignored**: negative values stack downward from zero; labels that do not fit inside a segment are dropped (no outside labels); Analytics pane lines and small multiples are ignored.
+- **Interaction**: click a stacked segment to cross-filter by category and series (Ctrl/⌘ adds; ribbons are not click targets); source dims unselected items; tooltips.
 
 ### `map`, `filledMap`, `shapeMap`, `azureMap` — Partial
 
 - **Roles**: `Category`/`Location`/`Details` (location names), `Latitude`/`Y`, `Longitude`/`X`, `Size`, `Legend`/`Series`, `Color` (choropleth saturation).
 - **Honoured**: `mapStyles.mapTheme` (theme palette for ocean/land/borders), `dataPoint` (`defaultColor`, `fill` per category/series, and gradient/rules/field conditional fills via `FillRule`), `bubbles` (bubble size scale), `categoryLabels` (collision-checked location labels), `legend`.
 - **Offline vectors (`crates/pbi-render/assets/geo/`)**: bundled public-domain Natural Earth datasets (`countries.tsv`: 177 countries, `us_states.tsv`: 50 US states + DC, `places.tsv`: 7,341 worldwide populated places) compiled offline with zero network calls and a subtle `Natural Earth` attribution. Supports city/state/country scope disambiguation, country/state aliases, comma-qualified location names, Mercator/Equirectangular projections, and composite Albers USA with Alaska/Hawaii insets for `shapeMap` / US-state choropleths.
-- **Differences / Ignored**: offline vector basemap only (no live web map tiles, 3D extruded buildings, heatmaps, or non-US admin-1/postal boundaries); unknown location names without coordinates are omitted cleanly.
+- **Differences / Ignored**: offline vector basemap only (no live web map tiles, 3D extruded buildings, heatmaps, or non-US admin-1/postal boundaries); custom TopoJSON shape maps draw the bundled US states or countries instead; no zoom or pan; unknown location names without coordinates are omitted (not yet listed as warnings). Decision: [ADR-0021](adr/0021-offline-geodata.md).
 - **Interaction**: click a bubble or filled polygon to cross-filter by its category (and series when a legend is bound); source dims unselected points; tooltips.
 
 ### `image` — Partial
