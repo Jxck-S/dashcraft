@@ -116,13 +116,14 @@
           {#if preview.resultKind === 'table'}
             {@const cols = preview.columns ?? []}
             {@const tableRows = preview.rows ?? []}
-            <div class="grid-scroll">
-              <table class="preview-table">
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+            <div class="grid-scroll" role="region" aria-label="Step data preview" tabindex="0">
+              <table class="preview-table" aria-label={`Data of step ${steps.find((s) => s.index === activeStepIndex)?.name ?? 'result'}`}>
                 <thead>
                   <tr>
-                    <th class="row-num" aria-label="Row number">#</th>
+                    <th class="row-num" scope="col" aria-label="Row number">#</th>
                     {#each cols as col}
-                      <th>
+                      <th scope="col">
                         <div class="col-head">
                           <span class="col-name">{col.name}</span>
                           <span class="col-type">{col.mType}</span>
@@ -139,7 +140,8 @@
                         {@const cellErr = cellErrorAt(errorLookup, rIdx, col.name)}
                         {#if cellErr}
                           <td class="cell-error" title={`${cellErr.reason}: ${cellErr.message}`}>
-                            <span class="error-pill">Error</span>
+                            <span class="error-pill" aria-hidden="true">Error</span>
+                            <span class="visually-hidden">Error. {cellErr.reason}: {cellErr.message}</span>
                           </td>
                         {:else}
                           {@const val = row[cIdx]}
@@ -361,6 +363,14 @@
     font-size: 11px;
     color: var(--color-danger);
     border: 1px solid var(--color-danger);
+  }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .status-msg,
   .empty-rows,
