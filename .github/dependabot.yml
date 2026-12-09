@@ -24,7 +24,7 @@ updates:
         update-types: [minor, patch]
     ignore:
       # DataFusion pins one arrow major; bump arrow/parquet majors by hand together with the
-      # DataFusion release that adopts them (DataFusion 55.2 is on arrow 59).
+      # DataFusion release that adopts them (DataFusion 55.3 is on arrow 59).
       - dependency-name: 'arrow'
         update-types: ['version-update:semver-major']
       - dependency-name: 'arrow-*'
