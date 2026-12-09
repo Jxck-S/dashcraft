@@ -11,7 +11,8 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 - **What**: Added a pure-Rust streaming OOXML reader (`pbi-m::xlsx`) and `Excel.Workbook` standard-library function alongside `Session::inspect_xlsx` / `Session::load_xlsx` (`data.inspectXlsx`, `data.loadXlsx`), plus AST-prefix `let` step extraction and bounded preview evaluation (`pbi-m::preview`, `m.preview`) and an Applied Steps / Data Preview workbench in `app/`.
 - **Why**: Support unencrypted `.xlsx` workbooks without external C/unsafe dependencies while hardening against zip bombs, XML event bombs, `sharedStrings` allocation bombs, inverted/out-of-bounds `tableN.xml` definitions, and relationship traversal; enable step-by-step M debugging over arbitrary `let` lengths with per-cell error reporting.
-- **Numbers**: `515` M library names (`385` functions); `pbi-m` (`xlsx` + `preview`), `pbi-session`, `pbi-ops`, `pbi-ai` registry and `app/` unit test suites pass cleanly.
+- **Review fixes**: XML character and entity references decoded in cell text, date-formatted serials returned as dates (1900 leap-year bug kept), `quick-xml` from the workspace dependencies, a `fuzz_xlsx` target (20 targets), the ZIP entry-count (10,000) and compression-ratio (1000:1 above 1 MiB) caps, a test that XLSX loads hit the session memory cap, accessible names for the step preview grid, and `FORMATS.md` / `docs/CLI.md` entries.
+- **Numbers**: `517` M library names (`387` functions, `50` types, `80` constants); the earlier docs count of 515 was one short. `pbi-m` (`xlsx` + `preview`), `pbi-session`, `pbi-ops`, `pbi-ai` registry and `app/` unit test suites pass.
 
 ### Dependabot PR #134: resvg and usvg 0.50.0
 
