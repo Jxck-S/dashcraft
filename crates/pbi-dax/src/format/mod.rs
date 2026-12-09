@@ -319,7 +319,8 @@ impl Named {
             Named::ShortDate => culture.date.short_date,
             Named::LongTime => culture.date.long_time,
             Named::MediumTime => culture.date.medium_time,
-            Named::ShortTime => culture.date.short_time,
+            // VBA `Short Time` is 24-hour in every culture; only the separator is localized.
+            Named::ShortTime => "HH:mm",
             _ => return None,
         })
     }
@@ -622,5 +623,9 @@ mod tests {
             format_value(&dt(2020, 3, 12, 0, 0, 0), Some("ddd mmm"), "de-DE"),
             "Do Mär"
         );
+        // `Short Time` stays 24-hour, whatever the culture's 12-hour clock.
+        let pm = dt(2020, 6, 25, 14, 7, 0);
+        assert_eq!(format_value(&pm, Some("Short Time"), "en-US"), "14:07");
+        assert_eq!(format_value(&pm, Some("Short Time"), "ko-KR"), "14:07");
     }
 }

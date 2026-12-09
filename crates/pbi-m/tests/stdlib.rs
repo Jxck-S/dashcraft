@@ -1109,6 +1109,12 @@ fn datetime_functions() {
         r#"DateTime.ToText(#datetime(2024, 5, 6, 7, 8, 9), [Format = "dd/MM HH:mm"])"#,
         r#""06/05 07:08""#,
     );
+    // .NET standard formats `t` and `g` use en-US's 12-hour short time.
+    check(r#"Time.ToText(#time(14, 7, 0), "t")"#, r#""2:07 PM""#);
+    check(
+        r#"DateTime.ToText(#datetime(2024, 5, 6, 14, 7, 0), "g")"#,
+        r#""5/6/2024 2:07 PM""#,
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

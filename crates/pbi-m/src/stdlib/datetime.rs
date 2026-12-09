@@ -937,7 +937,7 @@ fn has_preceding_day_number(chars: &[char], before: usize) -> bool {
     false
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub(crate) fn format_datetime(
     date: Option<NaiveDate>,
     time: Option<NaiveTime>,

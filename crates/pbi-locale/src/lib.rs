@@ -44,6 +44,7 @@ pub struct DateLocale {
     pub short_date: &'static str,
     pub long_date: &'static str,
     pub medium_date: &'static str,
+    /// .NET short time (M's `"t"` and `"g"`); DAX `Short Time` is always 24-hour.
     pub short_time: &'static str,
     pub medium_time: &'static str,
     pub long_time: &'static str,

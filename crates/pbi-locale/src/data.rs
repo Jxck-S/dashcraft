@@ -597,7 +597,7 @@ pub static EN_US: Culture = Culture {
         short_date: "M/d/yyyy",
         long_date: "dddd, MMMM d, yyyy",
         medium_date: "dd-MMM-yy",
-        short_time: "HH:mm",
+        short_time: "h:mm tt",
         medium_time: "hh:mm tt",
         long_time: "h:mm:ss tt",
         month_day: "MMMM d",
