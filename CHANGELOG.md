@@ -23,6 +23,7 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 - Renaming a column of a calculated table no longer rewrites the table's own expression, where `[Date]` names a column of the expression's result; the next recompute of the table failed and left it empty (found by the nightly property test).
 - TMDL formatter: a file whose first indented block is one level deep formats to itself with spaces too; the preserving writer quotes the name of an untyped `ref` object so it does not read back as a `ref` line (nightly fuzz findings).
 - Dependencies: DataFusion 55.3.0 picks up upstream fixes for unsafe integer interval and cast-constraint propagation in filter predicates, sort-merge and outer-join edge cases, and `LEAD`/`LAG IGNORE NULLS` for `Session::sql` and grid filters.
+- Dependencies: resvg and usvg 0.50.0 for PNG rasterization pick up upstream fixes for `currentColor` inheritance, filter primitive subregions, CSS `style` parsing, fractional pattern tiles and recursive-reference and `xlink:href` loop detection, plus a parsing depth limit; bundled-font and offline image-loading policies are unchanged.
 - CodeQL code-scanning alerts: the app-check scripts escape values spliced into evaluated JavaScript, the screen-reader report escapes backslashes in table cells, and two tests no longer print or partially replace the values they check.
 
 ### Security
