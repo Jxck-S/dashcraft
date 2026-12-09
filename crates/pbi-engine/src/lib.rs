@@ -117,7 +117,7 @@ pub use error::{EngineError, Result};
 pub use filter::{
     ColumnFilter, Filter, FilterContext, FilterKind, Predicate, TableFilter, VisibleRows,
 };
-pub use memory::{FALLBACK_MEMORY_CAP_BYTES, HeldBuffers, default_memory_cap};
+pub use memory::{HeldBuffers, default_memory_cap};
 pub use ops::{Agg, ColumnStats, Group, GroupIndex};
 pub use relationships::{
     CrossFilterDirection, Flow, Hop, ManyToManyIndex, PropagationTree, RelationshipDef,

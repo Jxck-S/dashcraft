@@ -12,8 +12,8 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 - **What**:
   - `pbi-engine` (`memory.rs`, `storage.rs`, `rowset.rs`, `engine.rs`): added distinct allocation
     byte accounting (`HeldBuffers`, `EngineSnapshot::memory_bytes`, `Detached::memory_bytes`,
-    `RowSet::memory_bytes`, `default_memory_cap` from `/proc/meminfo` `MemTotal / 2` on Linux with
-    a 1 GiB fallback), and switched `VisibleCache` to return `Arc<VisibleRows>` from
+    `RowSet::memory_bytes`, `default_memory_cap` from `/proc/meminfo` `MemTotal / 2` on Linux and
+    no cap where host RAM is unknown), and switched `VisibleCache` to return `Arc<VisibleRows>` from
     `visible_shared` across both empty and filtered contexts with bounded FIFO eviction and
     `Arc::ptr_eq` short-circuits in `FilterKind` and `TableFilter` equality.
   - `pbi-dax` (`budget.rs`, `context.rs`, `error.rs`, `interp.rs`, `fast.rs`, `functions/`): added

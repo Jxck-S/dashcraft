@@ -24,7 +24,10 @@ pub struct SessionLimits {
     pub max_csv_bytes: u64,
     /// Largest number of M partitions evaluated concurrently.
     pub max_parallel_queries: usize,
-    /// Soft cap on distinct loaded + undo buffer bytes before shedding oldest undo steps.
+    /// Cap on distinct loaded + undo buffer bytes. Over it, a commit sheds the
+    /// oldest undo steps' data; a refresh whose live data alone exceeds it
+    /// fails with [`SessionError::MemoryLimit`](crate::SessionError::MemoryLimit).
+    /// Default: [`pbi_engine::default_memory_cap`] (no cap where host RAM is unknown).
     pub max_memory_bytes: usize,
 }
 

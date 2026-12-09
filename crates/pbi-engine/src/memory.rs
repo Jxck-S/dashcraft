@@ -9,25 +9,25 @@ use arrow::record_batch::RecordBatch;
 
 use crate::storage::{Detached, EncodedColumn, Storage, TableData};
 
-/// Fallback memory cap when host RAM cannot be read (1 GiB).
-pub const FALLBACK_MEMORY_CAP_BYTES: usize = 1024 * 1024 * 1024;
-
 /// Default memory cap for engine storage and retained undo history: half of
-/// host RAM on Linux (from `/proc/meminfo` `MemTotal`), falling back to 1 GiB.
+/// host RAM on Linux (from `/proc/meminfo` `MemTotal`). Where host RAM is
+/// unknown (other platforms, unreadable `/proc/meminfo`) there is no cap
+/// (`usize::MAX`), so loads are never refused against a guessed budget.
 #[must_use]
 pub fn default_memory_cap() -> usize {
     #[cfg(target_os = "linux")]
-    {
-        if let Ok(contents) = std::fs::read_to_string("/proc/meminfo")
-            && let Some(bytes) = parse_meminfo_half_bytes(&contents)
-        {
-            return bytes;
-        }
-    }
-    FALLBACK_MEMORY_CAP_BYTES
+    let meminfo = std::fs::read_to_string("/proc/meminfo").ok();
+    #[cfg(not(target_os = "linux"))]
+    let meminfo: Option<String> = None;
+    cap_from_meminfo(meminfo.as_deref())
 }
 
-#[cfg(any(target_os = "linux", test))]
+fn cap_from_meminfo(meminfo: Option<&str>) -> usize {
+    meminfo
+        .and_then(parse_meminfo_half_bytes)
+        .unwrap_or(usize::MAX)
+}
+
 fn parse_meminfo_half_bytes(contents: &str) -> Option<usize> {
     for line in contents.lines() {
         if let Some(rest) = line.strip_prefix("MemTotal:") {
@@ -136,5 +136,12 @@ mod tests {
         assert_eq!(parse_meminfo_half_bytes("MemFree: 1000 kB\n"), None);
         assert_eq!(parse_meminfo_half_bytes("MemTotal: bogus kB\n"), None);
         assert_eq!(parse_meminfo_half_bytes("MemTotal: 0 kB\n"), None);
+    }
+
+    #[test]
+    fn unknown_host_ram_means_no_cap() {
+        assert_eq!(cap_from_meminfo(None), usize::MAX);
+        assert_eq!(cap_from_meminfo(Some("MemFree: 1000 kB\n")), usize::MAX);
+        assert_eq!(cap_from_meminfo(Some("MemTotal: 2048 kB\n")), 1024 * 1024);
     }
 }
