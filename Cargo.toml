@@ -57,6 +57,8 @@ cap-std = "4.0"
 uuid = { version = "1.26", default-features = false, features = ["std", "v4"] }
 # read-only XML DOM (RDL, ABF backup header/log; no DTDs, node limit)
 roxmltree = "0.21.1"
+# streaming XML reader for XLSX worksheets (pbi-m; no DTD or custom entity expansion)
+quick-xml = "0.42.0"
 sha2 = "0.11.1"
 # containers / formats
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
