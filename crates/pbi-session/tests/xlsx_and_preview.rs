@@ -5,7 +5,7 @@ use std::path::Path;
 
 use pbi_session::{
     CancellationToken, FilterSpec, PreviewCellValue, PreviewContent, Session, SessionError,
-    SessionOptions, WorkbookItemKind, XlsxOptions,
+    SessionLimits, SessionOptions, WorkbookItemKind, XlsxOptions,
 };
 
 struct TempDir(std::path::PathBuf);
@@ -209,6 +209,60 @@ async fn inspect_and_load_xlsx_updates_model_and_dax() {
     let ole = vec![0xD0u8, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0x00];
     let err = session.inspect_xlsx(ole).await.unwrap_err();
     assert!(matches!(err, SessionError::Xlsx { .. }), "got {err:?}");
+}
+
+#[tokio::test]
+async fn xlsx_load_counts_against_the_session_memory_cap() {
+    let dir = TempDir::new("xlsx_mem");
+    let pbip = write_mini_model(dir.path());
+    let options = SessionOptions {
+        limits: SessionLimits {
+            max_memory_bytes: 40 * 1024,
+            ..SessionLimits::default()
+        },
+        ..SessionOptions::default()
+    };
+    let session = Session::open(&pbip, options).unwrap();
+
+    let mut rows = String::from(
+        r#"<row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c><c r="B1" t="inlineStr"><is><t>Qty</t></is></c></row>"#,
+    );
+    for r in 2..=10_001 {
+        rows.push_str(&format!(
+            r#"<row r="{r}"><c r="A{r}" t="inlineStr"><is><t>Item {r}</t></is></c><c r="B{r}"><v>{r}</v></c></row>"#
+        ));
+    }
+    let wb = r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Big" sheetId="1" r:id="rId1"/></sheets></workbook>"#;
+    let rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#;
+    let sheet = format!(
+        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>{rows}</sheetData></worksheet>"#
+    );
+    let bytes = build_stored_zip(&[
+        ("xl/workbook.xml", wb.as_bytes()),
+        ("xl/_rels/workbook.xml.rels", rels.as_bytes()),
+        ("xl/worksheets/sheet1.xml", sheet.as_bytes()),
+    ]);
+
+    let before = session
+        .row_count("Orders", None, Default::default())
+        .await
+        .unwrap();
+    let err = session
+        .load_xlsx("Orders", bytes, XlsxOptions::default())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, SessionError::MemoryLimit { .. }),
+        "got {err:?}"
+    );
+    assert_eq!(
+        session
+            .row_count("Orders", None, Default::default())
+            .await
+            .unwrap(),
+        before,
+        "the live data is untouched"
+    );
 }
 
 #[tokio::test]
