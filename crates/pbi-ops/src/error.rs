@@ -302,6 +302,8 @@ impl From<SessionError> for OpError {
                 }))
             }
             SessionError::Csv { .. }
+            | SessionError::Xlsx { .. }
+            | SessionError::Query { .. }
             | SessionError::Engine(_)
             | SessionError::Dax(_)
             | SessionError::MemoryLimit { .. } => OpError::query(message),

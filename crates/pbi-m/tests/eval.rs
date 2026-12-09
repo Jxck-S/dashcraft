@@ -641,7 +641,7 @@ fn sample_documents_evaluate_lazily() {
         Err(MError::Unsupported {
             function, location, ..
         }) => {
-            assert_eq!(function, "Excel.Workbook");
+            assert_eq!(function, "File.Contents");
             assert_eq!(location.map(|l| l.line), line);
         }
         other => panic!("{other:?}"),

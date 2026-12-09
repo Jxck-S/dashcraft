@@ -326,6 +326,7 @@ is where real bugs show up.
 | `people` | `pbi_session::transforms::people` | unparsed text is the trimmed input; names trimmed and non-empty |
 | `locale_parse` | `pbi_locale` number, date and time parsers, case mapping, comparison and digit grouping; the first byte picks the culture | parsed dates and times valid; numbers finite unless non-finite values are allowed; comparisons reflexive and antisymmetric |
 | `parquet` | `pbi_m::validate_parquet` + `Parquet.Document` under tight limits | no panic or `MError::Internal` |
+| `xlsx` | `pbi_m::xlsx` (`inspect_workbook`, `read_workbook`, `read_workbook_item`; the reader of `Excel.Workbook`) under tight limits: raw packages, or NUL-separated sheet, shared-string, style, table and workbook XML zipped with fixed relationships | no `MError::Internal`, in results or cells; tables within the row limit |
 
 ### Running locally
 

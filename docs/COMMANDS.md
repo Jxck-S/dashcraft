@@ -142,6 +142,8 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`data.page`](#datapage) | One page of a table's rows (sorted, SQL-filtered), raw or formatted; loads the data on first use. | A |
 | [`data.columnStats`](#datacolumnstats) | Rows, blanks, distinct count, min and max of one column; loads the data on first use. | A |
 | [`data.loadCsv`](#dataloadcsv) | Replaces a table's data with a CSV ("Load CSV manually…") and recomputes what depends on it. | M L A |
+| [`data.inspectXlsx`](#datainspectxlsx) | Lists worksheets, defined Excel tables, columns and row estimates inside an .xlsx workbook. | A |
+| [`data.loadXlsx`](#dataloadxlsx) | Replaces a table's data with a sheet or table from an .xlsx workbook and recomputes what depends on it. | M L A |
 | [`data.addDerivedColumn`](#dataaddderivedcolumn) | Adds a session-only column (people parsing or a DAX expression), re-applied after every refresh; never saved to the model. | M A |
 | [`data.removeDerivedColumn`](#dataremovederivedcolumn) | Removes a session derived column from the table data and the session model. | M A |
 | [`security.viewAs`](#securityviewas) | Views the data as security roles and/or a user (row-level security, union of roles); empty roles and no user stop it. Visible rows per table. | M A |
@@ -160,6 +162,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`m.signatureHelp`](#msignaturehelp) | The M function call around a cursor: library function, #date-style constructor, function step or function query, its parameters and the one the cursor is in; works on unparsed text. | A |
 | [`m.complete`](#mcomplete) | The M names that fit at a cursor, best match first, with the text to insert: steps and parameters in scope, the model's queries, keywords, library names, or types after as. | A |
 | [`m.format`](#mformat) | Lays out an M query or section within a line width, one let step per line, keeping comments and meaning (only whitespace changes); idempotent, nothing is evaluated. | A |
+| [`m.preview`](#mpreview) | Extracts ordered let steps from an M query and evaluates the selected step to a bounded table or value preview. | L A |
 | [`tmdl.diagnostics`](#tmdldiagnostics) | What Microsoft's TMDL reader rejects in TMDL files: unknown keywords, wrong forms and values, levels, duplicates and unresolved references, with the closest name. | A |
 | [`tmdl.complete`](#tmdlcomplete) | The TMDL keywords, values and object names that fit at a cursor, as Microsoft's TMDL reader accepts them there, best match first, with the text to insert. | A |
 | [`tmdl.hover`](#tmdlhover) | Describes the TMDL word at a cursor: a keyword's forms, value and level, an enumeration value, or the object a reference names and where it is declared. | A |
@@ -1078,6 +1081,60 @@ Examples:
 
 - Orders from a CSV: `{"docId":"d1","table":"Orders","path":"examples/acme-outfitters/data/orders.csv"}`
 
+### `data.inspectXlsx`
+
+**Inspect XLSX workbook.** Lists worksheets, defined Excel tables, columns and row estimates inside an .xlsx workbook.
+
+_agent-safe; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `path` | string | Path to the `.xlsx` workbook. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `items` | WorkbookItemOut[] |  |
+
+Examples:
+
+- Inspect a workbook: `{"path":"data/sales.xlsx"}`
+
+### `data.loadXlsx`
+
+**Load an XLSX table.** Replaces a table's data with a sheet or table from an .xlsx workbook and recomputes what depends on it.
+
+_mutates the document, long-running, agent-safe; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `table` | string | Model table name (case-insensitive). |
+| `path` | string | The `.xlsx` workbook file. |
+| `options` (optional) | XlsxParams | XLSX reading options. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `ok` | boolean | Every table and calculated column in scope succeeded. |
+| `source` | string | The data source used: `auto`, `query` or `cache` (`manual` for CSV loads). |
+| `durationMs` | integer |  |
+| `summary` | RefreshCounts | Table counts of a refresh (or of the data loaded so far). |
+| `tables` | TableRefreshOut[] | Tables in scope, in model order. |
+| `derived` | DerivedColumnOut[] | Session derived columns after the run, with their status. |
+| `diagnostics` | DiagnosticOut[] | Refresh diagnostics (cycles, decoder notes, CSV conversion warnings). |
+| `generation` | integer | The data generation after the run. |
+
+Examples:
+
+- Load Orders sheet: `{"docId":"d1","table":"Orders","path":"data/sales.xlsx","options":{"item":"Orders"}}`
+
 ### `data.addDerivedColumn`
 
 **Add a derived column.** Adds a session-only column (people parsing or a DAX expression), re-applied after every refresh; never saved to the model.
@@ -1597,6 +1654,44 @@ Examples:
 
 - A query: `{"text":"let Source = Csv.Document(File.Contents(\"orders.csv\"),[Delimiter=\",\"]), Rows = Table.RowCount(Source) in Rows"}`
 - Narrow, two-space indentation: `{"text":"Table.SelectRows(Orders, each [Quantity] > 1 and [Channel] = \"Online\")","maxWidth":40,"indentWidth":2}`
+
+### `m.preview`
+
+**Preview M steps.** Extracts ordered let steps from an M query and evaluates the selected step to a bounded table or value preview.
+
+_long-running, agent-safe; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` (optional) | string \| null | Optional open document (`d1`, …) supplying shared queries, parameters, and blob resolver. |
+| `text` | string | Power Query M text to inspect and preview. |
+| `stepIndex` (optional) | integer \| null | Zero-based step index to evaluate (defaults to the final step). |
+| `maxRows` (optional) | integer \| null | Maximum rows or list items to materialize (default 100, maximum 1000). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `stepIndex` | integer |  |
+| `stepName` | string |  |
+| `formula` | string |  |
+| `steps` | MQueryStepOut[] |  |
+| `resultKind` | string | `table`, `scalar`, `record`, `list`, `function`, `binary`, or `other`. |
+| `columns`? | MPreviewColumnOut[] |  |
+| `rows`? | any[][] |  |
+| `totalRows`? | integer \| null |  |
+| `truncated` | boolean |  |
+| `cellErrors`? | MPreviewCellErrorOut[] |  |
+| `scalar`? | any |  |
+| `fields`? | MPreviewFieldOut[] \| null |  |
+| `items`? | string[] \| null |  |
+| `summary`? | string \| null |  |
+
+Examples:
+
+- Preview steps of a query: `{"text":"let Source = #table({\"A\"}, {{1}, {2}}), Doubled = Table.AddColumn(Source, \"B\", each [A] * 2) in Doubled","stepIndex":0}`
 
 ## TMDL
 

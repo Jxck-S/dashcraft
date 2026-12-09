@@ -1,11 +1,16 @@
 //! The M language service (M7.3): `m.diagnostics`, `m.hover`, `m.signatureHelp`,
-//! `m.complete` and `m.format`.
+//! `m.complete`, `m.format` and `m.preview`.
 
 use pbi_session::m_service::{
     self, Diagnostic, Environment, FormatError, FormatOptions, MAX_INDENT_WIDTH, NameKind,
 };
+use pbi_session::{
+    DEFAULT_PREVIEW_ROWS, MAX_PREVIEW_ROWS, PreviewCellValue, PreviewContent, PreviewTable,
+    StepPreview, preview_m_standalone,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use super::dax::{
     MAX_COMPLETION_ITEMS, MAX_FORMAT_WIDTH, TextPositionIn, TextPositionOut, default_max_items,
@@ -652,5 +657,245 @@ impl Command for MFormat {
             }),
             Err(e @ FormatError::Unstable) => Err(OpError::internal(e.to_string())),
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+/// `m.preview`.
+#[derive(Debug)]
+pub struct MPreview;
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MPreviewParams {
+    /// Optional open document (`d1`, …) supplying shared queries, parameters, and blob resolver.
+    #[serde(default)]
+    pub doc_id: Option<String>,
+    /// Power Query M text to inspect and preview.
+    pub text: String,
+    /// Zero-based step index to evaluate (defaults to the final step).
+    #[serde(default)]
+    pub step_index: Option<usize>,
+    /// Maximum rows or list items to materialize (default 100, maximum 1000).
+    #[serde(default)]
+    pub max_rows: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MQueryStepOut {
+    pub index: usize,
+    pub name: String,
+    pub formula: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MPreviewColumnOut {
+    pub name: String,
+    pub m_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MPreviewCellErrorOut {
+    pub row: usize,
+    pub column: String,
+    pub reason: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MPreviewFieldOut {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MPreviewOut {
+    pub step_index: usize,
+    pub step_name: String,
+    pub formula: String,
+    pub steps: Vec<MQueryStepOut>,
+    /// `table`, `scalar`, `record`, `list`, `function`, `binary`, or `other`.
+    pub result_kind: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<MPreviewColumnOut>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<Vec<Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_rows: Option<usize>,
+    #[serde(default)]
+    pub truncated: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cell_errors: Vec<MPreviewCellErrorOut>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scalar: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fields: Option<Vec<MPreviewFieldOut>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+}
+
+fn preview_cell_to_json(cell: PreviewCellValue) -> Value {
+    match cell {
+        PreviewCellValue::Null | PreviewCellValue::Error => Value::Null,
+        PreviewCellValue::Bool(b) => Value::Bool(b),
+        PreviewCellValue::Int(i) => json!(i),
+        PreviewCellValue::Number(n) => serde_json::Number::from_f64(n)
+            .map(Value::Number)
+            .unwrap_or_else(|| {
+                if n.is_nan() {
+                    json!("#nan")
+                } else if n.is_sign_negative() {
+                    json!("-#infinity")
+                } else {
+                    json!("#infinity")
+                }
+            }),
+        PreviewCellValue::Text(s)
+        | PreviewCellValue::Date(s)
+        | PreviewCellValue::Time(s)
+        | PreviewCellValue::DateTime(s) => Value::String(s),
+    }
+}
+
+impl MPreviewOut {
+    fn of(preview: StepPreview) -> Self {
+        let steps = preview
+            .steps
+            .into_iter()
+            .map(|s| MQueryStepOut {
+                index: s.index,
+                name: s.name,
+                formula: s.formula,
+            })
+            .collect();
+        let mut out = Self {
+            step_index: preview.step_index,
+            step_name: preview.step_name,
+            formula: preview.formula,
+            steps,
+            result_kind: String::new(),
+            columns: Vec::new(),
+            rows: Vec::new(),
+            total_rows: None,
+            truncated: false,
+            cell_errors: Vec::new(),
+            scalar: None,
+            fields: None,
+            items: None,
+            summary: None,
+        };
+        match preview.content {
+            PreviewContent::Table(PreviewTable {
+                columns,
+                rows,
+                total_rows,
+                truncated,
+                cell_errors,
+            }) => {
+                out.result_kind = "table".into();
+                out.columns = columns
+                    .into_iter()
+                    .map(|c| MPreviewColumnOut {
+                        name: c.name,
+                        m_type: c.m_type,
+                    })
+                    .collect();
+                out.rows = rows
+                    .into_iter()
+                    .map(|row| row.into_iter().map(preview_cell_to_json).collect())
+                    .collect();
+                out.total_rows = total_rows;
+                out.truncated = truncated;
+                out.cell_errors = cell_errors
+                    .into_iter()
+                    .map(|e| MPreviewCellErrorOut {
+                        row: e.row,
+                        column: e.column,
+                        reason: e.reason,
+                        message: e.message,
+                    })
+                    .collect();
+            }
+            PreviewContent::Scalar(v) => {
+                out.result_kind = "scalar".into();
+                out.scalar = Some(preview_cell_to_json(v));
+            }
+            PreviewContent::Record(fields) => {
+                out.result_kind = "record".into();
+                out.fields = Some(
+                    fields
+                        .into_iter()
+                        .map(|(name, value)| MPreviewFieldOut { name, value })
+                        .collect(),
+                );
+            }
+            PreviewContent::List { items, truncated } => {
+                out.result_kind = "list".into();
+                out.items = Some(items);
+                out.truncated = truncated;
+            }
+            PreviewContent::Function { name } => {
+                out.result_kind = "function".into();
+                out.summary = Some(name.unwrap_or_else(|| "function".into()));
+            }
+            PreviewContent::Binary { byte_len } => {
+                out.result_kind = "binary".into();
+                out.summary = Some(
+                    byte_len.map_or_else(|| "Binary".into(), |n| format!("Binary ({n} bytes)")),
+                );
+            }
+            PreviewContent::Other { summary } => {
+                out.result_kind = "other".into();
+                out.summary = Some(summary);
+            }
+        }
+        out
+    }
+}
+
+impl Command for MPreview {
+    type Params = MPreviewParams;
+    type Output = MPreviewOut;
+
+    fn meta() -> CommandMeta {
+        CommandMeta {
+            id: "m.preview",
+            title: "Preview M steps",
+            summary: "Extracts ordered let steps from an M query and evaluates the selected step to a bounded table or value preview.",
+            category: Category::M,
+            long_running: true,
+            examples: &[(
+                "Preview steps of a query",
+                r#"{"text": "let Source = #table({\"A\"}, {{1}, {2}}), Doubled = Table.AddColumn(Source, \"B\", each [A] * 2) in Doubled", "stepIndex": 0}"#,
+            )],
+            ..BASE
+        }
+    }
+
+    async fn run(ws: &Workspace, p: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
+        let raw_max = p.max_rows.unwrap_or(DEFAULT_PREVIEW_ROWS);
+        if raw_max == 0 {
+            return Err(OpError::invalid_params("maxRows must be at least 1"));
+        }
+        let max_rows = bounded("maxRows", raw_max, MAX_PREVIEW_ROWS)?;
+        let cancel = ctx.cancel_token().child_token();
+        let preview = if let Some(ref doc_id) = p.doc_id {
+            let entry = doc(ws, doc_id)?;
+            entry
+                .session()
+                .preview_m_steps(&p.text, p.step_index, Some(max_rows), cancel)
+                .await?
+        } else {
+            preview_m_standalone(p.text, p.step_index, Some(max_rows), cancel).await?
+        };
+        Ok(MPreviewOut::of(preview))
     }
 }

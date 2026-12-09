@@ -23,6 +23,7 @@ case "$target" in
   dax_parse | dax_service) dict=dax ;;
   tmdl | tmdl_service) dict=tmdl ;;
   tmsl | pbir_json | pbir_layout) dict=json ;;
+  xlsx) dict=xlsx ;;
   *) dict= ;;
 esac
 

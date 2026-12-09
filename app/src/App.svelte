@@ -2101,7 +2101,7 @@
   {/if}
 
   {#if powerQuery && doc}
-    <PowerQueryDialog tree={doc.tree} initial={powerQuery.initial} onclose={() => (powerQuery = null)} />
+    <PowerQueryDialog tree={doc.tree} docId={doc.summary.docId} initial={powerQuery.initial} onclose={() => (powerQuery = null)} />
   {/if}
 
   {#if viewAsOpen && doc && security}

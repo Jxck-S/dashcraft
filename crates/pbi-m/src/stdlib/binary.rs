@@ -38,7 +38,11 @@ fn binary(it: &Interp, bytes: Vec<u8>) -> Result<Value, MError> {
 }
 
 /// A required binary argument (`null` is an error).
-fn req_binary(it: &Interp, args: &[Value], i: usize) -> Result<std::sync::Arc<[u8]>, MError> {
+pub(crate) fn req_binary(
+    it: &Interp,
+    args: &[Value],
+    i: usize,
+) -> Result<std::sync::Arc<[u8]>, MError> {
     match arg(args, i) {
         Value::Binary(b) => bytes_of(it, b),
         other => Err(convert_error(other, "Binary")),

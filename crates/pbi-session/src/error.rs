@@ -103,6 +103,20 @@ pub enum SessionError {
         /// Why.
         message: String,
     },
+    /// An `.xlsx` workbook or sheet/table could not be read or converted.
+    #[error("cannot read XLSX{}: {reason}", item.as_deref().map_or_else(String::new, |n| format!(" '{n}'")))]
+    Xlsx {
+        /// Sheet, table, or file item involved, if any.
+        item: Option<String>,
+        /// Why.
+        reason: String,
+    },
+    /// A Power Query M expression or step preview failed.
+    #[error("{reason}")]
+    Query {
+        /// Why.
+        reason: String,
+    },
     /// The operation was cancelled through its `CancellationToken`.
     #[error("the operation was cancelled")]
     Cancelled,

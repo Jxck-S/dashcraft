@@ -172,3 +172,10 @@ path = "fuzz_targets/parquet.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "xlsx"
+path = "fuzz_targets/xlsx.rs"
+test = false
+doc = false
+bench = false

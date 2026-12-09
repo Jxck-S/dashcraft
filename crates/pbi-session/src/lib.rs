@@ -136,6 +136,7 @@ pub mod export;
 mod filters;
 mod identifiers;
 mod options;
+mod preview;
 mod query;
 mod recalc;
 pub mod refresh;
@@ -144,6 +145,7 @@ mod report;
 pub mod security;
 mod session;
 pub mod transforms;
+mod xlsx_load;
 
 pub use cache::{CACHE_ENTRY, CacheInfo};
 pub use created::InferredColumn;
@@ -167,12 +169,20 @@ pub use filters::{
 };
 pub use identifiers::{IdentifierGenerator, RandomIdentifiers, SequentialIdentifiers};
 pub use options::{
-    CsvOptions, CsvSource, ProgressFn, RefreshOptions, RefreshSource, SessionLimits, SessionOptions,
+    CsvOptions, CsvSource, ProgressFn, RefreshOptions, RefreshSource, SessionLimits,
+    SessionOptions, XlsxOptions, XlsxSource,
 };
 pub use pbi_dax::service as dax_service;
 pub use pbi_engine::{CancellationToken, ColumnStats, PageRequest, SortSpec, Value};
+pub use pbi_m::preview::{
+    DEFAULT_PREVIEW_ROWS, MAX_PREVIEW_ROWS, PreviewCellError, PreviewCellValue, PreviewColumn,
+    PreviewContent, PreviewOptions, PreviewTable, QueryStepInfo, StepPreview,
+    parse_steps as parse_m_steps,
+};
 pub use pbi_m::service as m_service;
+pub use pbi_m::xlsx::{WorkbookItemInfo, WorkbookItemKind};
 pub use pbi_m::{Clock, FixedClock, SystemClock};
+pub use preview::{preview_m_query, preview_m_standalone};
 pub use query::{MeasureValue, value_to_json};
 pub use refresh::mquery::m_environment;
 pub use report::{
@@ -183,3 +193,4 @@ pub use security::{VIEW_AS_FAILED, ViewAs};
 pub use session::{
     DocumentHistory, RevisionSnapshot, SaveAsReport, SaveReport, Session, TableInfo,
 };
+pub use xlsx_load::inspect_xlsx;
