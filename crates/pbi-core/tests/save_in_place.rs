@@ -1213,3 +1213,39 @@ fn report_authoring_edits_save_in_place_and_reopen() {
     }
     assert_eq!(normalized(&reopened_report), normalized(&expected_report));
 }
+
+#[test]
+fn saves_without_page_changes_keep_pages_json_as_it_is() {
+    let (_dir, root) = project();
+    let pages_json = root.join("Acme Outfitters - Online.Report/definition/pages/pages.json");
+    let original = r#"{
+  "activePageName": "a60af4d6244c3a6206a5"
+}
+"#;
+    std::fs::write(&pages_json, original).unwrap();
+    let opened = open(&root);
+    let mut fingerprint = ProjectFingerprint::scan(&opened).unwrap();
+    let mut edited = opened.document.clone();
+    let online = edited
+        .reports
+        .iter_mut()
+        .find(|r| r.name.contains("Online"))
+        .unwrap();
+    let page = online.pages[0].id;
+    RenamePage {
+        page,
+        display_name: "Online Summary".into(),
+    }
+    .apply(&mut edited)
+    .unwrap();
+    let outcome = save_in_place(&opened, &mut fingerprint, &edited, false).unwrap();
+    assert!(
+        !outcome
+            .written
+            .iter()
+            .any(|p| p.ends_with("pages/pages.json")),
+        "{:?}",
+        outcome.written
+    );
+    assert_eq!(std::fs::read_to_string(&pages_json).unwrap(), original);
+}

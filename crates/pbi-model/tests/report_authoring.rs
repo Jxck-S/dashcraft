@@ -6,7 +6,7 @@ use pbi_model::{
     AddPage, AddVisual, AddVisualField, ChangeVisualType, Column, CommandError, DeletePage,
     DeleteVisual, Document, FieldExpr, History, InteractionKind, Measure, Model, MoveVisualField,
     Page, Position, RemoveVisualField, RenamePage, Report, SortDirection, SortItem, Table, Visual,
-    VisualInteraction, wells_for_visual_type,
+    VisualInteraction, is_valid_pbir_name, wells_for_visual_type,
 };
 
 fn fixture_doc() -> Document {
@@ -437,4 +437,70 @@ fn page_and_visual_lifecycle_commands_undo_and_redo_losslessly() {
         history.redo(&mut doc).unwrap();
     }
     assert_eq!(doc, after_edits);
+}
+
+#[test]
+fn added_pages_and_visuals_get_fresh_distinct_ids_and_safe_names() {
+    let mut doc = fixture_doc();
+    let mut history = History::new();
+    let report = doc.reports[0].id;
+    let p1 = doc.reports[0].pages[0].id;
+    // A copied page still carries the IDs of the objects it was copied from.
+    let mut copy = doc.reports[0].pages[0].clone();
+    copy.name = "copy".into();
+    copy.display_name = "Copy".into();
+    copy.filters.push(pbi_model::Filter::default());
+    history
+        .execute(
+            &mut doc,
+            AddPage {
+                report,
+                page: copy,
+                index: None,
+            },
+        )
+        .unwrap();
+    let mut ids = Vec::new();
+    for page in &doc.reports[0].pages {
+        ids.push(page.id);
+        ids.extend(page.filters.iter().map(|f| f.id));
+        for v in &page.visuals {
+            ids.push(v.id);
+            ids.extend(v.filters.iter().map(|f| f.id));
+        }
+    }
+    let unique: std::collections::HashSet<_> = ids.iter().collect();
+    assert_eq!(unique.len(), ids.len(), "duplicate object IDs: {ids:?}");
+    assert!(ids.iter().all(|id| id.is_assigned()));
+
+    for bad in [
+        "",
+        "../x",
+        "a/b",
+        "a b",
+        "CON",
+        "lpt1",
+        "é",
+        &"x".repeat(51),
+    ] {
+        assert!(!is_valid_pbir_name(bad), "{bad:?} accepted");
+        let added = history.execute(
+            &mut doc,
+            AddVisual {
+                page: p1,
+                visual: Visual {
+                    name: bad.to_owned(),
+                    visual_type: "card".into(),
+                    ..Visual::default()
+                },
+                index: None,
+            },
+        );
+        assert!(
+            matches!(added, Err(CommandError::InvalidName(_))),
+            "{bad:?}"
+        );
+    }
+    assert!(is_valid_pbir_name("ReportSection_1-a"));
+    assert!(is_valid_pbir_name("f7a9c9413fef68532313"));
 }

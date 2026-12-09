@@ -44,12 +44,10 @@ impl Command for AddPage {
         check_page_names(report, &self.page.name, &self.page.display_name, None)?;
 
         let mut page = self.page.clone();
-        page.id = doc.ids.peek();
+        doc.assign_fresh_page_ids(&mut page);
         let id = page.id;
         let at = self.index.map_or(page_count, |i| i.min(page_count));
-        doc.assign_missing_report_ids(&mut page.visuals, &mut page.filters);
         doc.reports[r].pages.insert(at, page);
-        doc.ids.reserve_through(id);
         Ok(Applied::new(
             DeletePage { page: id },
             vec![ChangeEvent::ObjectAdded { id }],
@@ -231,7 +229,7 @@ impl Command for AddVisual {
                 "a page has at most {MAX_VISUALS} visuals"
             )));
         }
-        if self.visual.name.trim().is_empty() {
+        if !is_valid_pbir_name(&self.visual.name) {
             return Err(CommandError::InvalidName(self.visual.name.clone()));
         }
         if page.visual(&self.visual.name).is_some() {
@@ -243,14 +241,13 @@ impl Command for AddVisual {
                 ),
             });
         }
-        let mut visual = self.visual.clone();
-        visual.id = doc.ids.peek();
-        let id = visual.id;
         let at = self
             .index
             .map_or(page.visuals.len(), |i| i.min(page.visuals.len()));
+        let mut visual = self.visual.clone();
+        doc.assign_fresh_visual_ids(&mut visual);
+        let id = visual.id;
         doc.reports[r].pages[p].visuals.insert(at, visual);
-        doc.ids.reserve_through(id);
         Ok(Applied::new(
             DeleteVisual { visual: id },
             vec![ChangeEvent::ObjectAdded { id }],
@@ -480,13 +477,31 @@ fn edit_visual(
     .apply(doc)
 }
 
+/// Whether `name` can name a new PBIR page or visual: it becomes a folder name
+/// on save, so 1 to 50 ASCII letters, digits, `_` or `-` (the PBIR schema's
+/// `^[\w-]+$`, kept to ASCII), and not a reserved Windows device name.
+pub fn is_valid_pbir_name(name: &str) -> bool {
+    const RESERVED: &[&str] = &["CON", "PRN", "AUX", "NUL"];
+    let reserved = RESERVED.iter().any(|r| r.eq_ignore_ascii_case(name))
+        || (name.len() == 4
+            && ["COM", "LPT"]
+                .iter()
+                .any(|p| name.get(..3).is_some_and(|h| h.eq_ignore_ascii_case(p)))
+            && name.as_bytes().get(3).is_some_and(u8::is_ascii_digit));
+    (1..=50).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        && !reserved
+}
+
 fn check_page_names(
     report: &crate::report::Report,
     name: &str,
     display_name: &str,
     skip: Option<ObjectId>,
 ) -> Result<(), CommandError> {
-    if name.trim().is_empty() {
+    if !is_valid_pbir_name(name) {
         return Err(CommandError::InvalidName(name.to_owned()));
     }
     let display_trimmed = display_name.trim();
@@ -513,26 +528,23 @@ fn check_page_names(
     Ok(())
 }
 
+// Inserted pages and visuals always get fresh IDs, also for nested objects, so a
+// copied page or visual can never collide with an existing object.
 impl Document {
-    fn assign_missing_report_ids(
-        &mut self,
-        visuals: &mut [Visual],
-        filters: &mut [crate::query::Filter],
-    ) {
-        for v in visuals {
-            if !v.id.is_assigned() {
-                v.id = self.ids.next_id();
-            }
-            for f in &mut v.filters {
-                if !f.id.is_assigned() {
-                    f.id = self.ids.next_id();
-                }
-            }
+    fn assign_fresh_page_ids(&mut self, page: &mut Page) {
+        page.id = self.ids.next_id();
+        for f in &mut page.filters {
+            f.id = self.ids.next_id();
         }
-        for f in filters {
-            if !f.id.is_assigned() {
-                f.id = self.ids.next_id();
-            }
+        for v in &mut page.visuals {
+            self.assign_fresh_visual_ids(v);
+        }
+    }
+
+    fn assign_fresh_visual_ids(&mut self, visual: &mut Visual) {
+        visual.id = self.ids.next_id();
+        for f in &mut visual.filters {
+            f.id = self.ids.next_id();
         }
     }
 }

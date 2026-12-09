@@ -1330,9 +1330,16 @@ fn sync_pbir_report(
             .map_err(|f| missing(format!("report filter `{f}`")))?;
     }
     if let Some(meta) = &mut report.pages_meta {
-        let order: Vec<String> = after.pages.iter().map(|p| p.name.clone()).collect();
-        if meta.page_order.as_ref() != Some(&order) {
-            meta.page_order = Some(order);
+        // Only an edit that changed the pages writes `pageOrder`, so files that
+        // leave it out (or list it differently) stay as they are otherwise.
+        let order: Vec<&str> = after.pages.iter().map(|p| p.name.as_str()).collect();
+        if before
+            .pages
+            .iter()
+            .map(|p| p.name.as_str())
+            .ne(order.iter().copied())
+        {
+            meta.page_order = Some(order.into_iter().map(str::to_owned).collect());
         }
         if before.active_page != after.active_page {
             meta.active_page_name = after.active_page.clone();

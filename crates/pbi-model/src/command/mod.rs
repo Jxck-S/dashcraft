@@ -36,7 +36,7 @@ pub use history::{History, HistoryResult};
 pub use rename::{RenameColumn, RenameExpression, RenameMeasure, RenameTable};
 pub use report::{
     AddPage, AddVisual, AddVisualField, ChangeVisualType, DeletePage, DeleteVisual,
-    MoveVisualField, RemoveVisualField, RenamePage,
+    MoveVisualField, RemoveVisualField, RenamePage, is_valid_pbir_name,
 };
 pub use snapshot::{ReplaceObjects, Snapshot};
 pub use structure::{

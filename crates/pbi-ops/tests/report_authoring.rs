@@ -194,4 +194,16 @@ async fn report_authoring_commands_execute_undo_redo_and_save() {
     runner.run("doc.undo", json!({ "docId": doc_id })).await;
     let pages = runner.run("report.pages", json!({ "docId": doc_id })).await;
     assert_eq!(pages["pages"].as_array().unwrap().len(), 3);
+
+    // Page and visual names become folder names on save: unsafe ones are refused.
+    for (id, params) in [
+        (
+            "report.visual.add",
+            json!({ "docId": doc_id, "page": "Overview", "visualType": "card", "name": "../evil" }),
+        ),
+        ("report.page.add", json!({ "docId": doc_id, "name": "a/b" })),
+    ] {
+        let err = runner.try_run(id, params).await.unwrap_err();
+        assert_eq!(err.code, OpErrorCode::InvalidParams, "{id}");
+    }
 }
