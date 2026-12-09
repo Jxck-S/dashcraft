@@ -488,7 +488,10 @@ impl Command for ReportVisualChangeType {
             p.page.as_deref(),
             &p.visual,
         )?;
-        let visual = &pg.visuals[idx];
+        let visual = pg
+            .visuals
+            .get(idx)
+            .ok_or_else(|| OpError::not_found("no such visual"))?;
         let name = visual.name.clone();
         let id = visual.id;
         apply_visual_edit(
@@ -552,7 +555,10 @@ impl Command for ReportVisualAddField {
         let session = entry.session();
         let ri = resolve::report_index(session, p.report.as_deref())?;
         let (pg, idx) = visual_target(session, p.report.as_deref(), p.page.as_deref(), &p.visual)?;
-        let visual = &pg.visuals[idx];
+        let visual = pg
+            .visuals
+            .get(idx)
+            .ok_or_else(|| OpError::not_found("no such visual"))?;
         let name = visual.name.clone();
         let id = visual.id;
         let field = parse_field_ref(session, ri, &p.field)?;
@@ -618,7 +624,10 @@ impl Command for ReportVisualRemoveField {
             p.page.as_deref(),
             &p.visual,
         )?;
-        let visual = &pg.visuals[idx];
+        let visual = pg
+            .visuals
+            .get(idx)
+            .ok_or_else(|| OpError::not_found("no such visual"))?;
         let name = visual.name.clone();
         let id = visual.id;
         apply_visual_edit(
@@ -686,7 +695,10 @@ impl Command for ReportVisualMoveField {
             p.page.as_deref(),
             &p.visual,
         )?;
-        let visual = &pg.visuals[idx];
+        let visual = pg
+            .visuals
+            .get(idx)
+            .ok_or_else(|| OpError::not_found("no such visual"))?;
         let name = visual.name.clone();
         let id = visual.id;
         apply_visual_edit(

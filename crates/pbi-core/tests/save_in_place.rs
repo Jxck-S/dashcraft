@@ -11,9 +11,9 @@ use pbi_core::{
     save_as_project, save_in_place,
 };
 use pbi_model::{
-    AddPage, AddVisual, AddVisualField, ChangeVisualType, Command, Condition, DeleteVisual,
-    Document, FieldExpr, Literal, Page, Position, RemoveVisualField, Rename, RenamePage,
-    SourceFormat, Visual,
+    AddPage, AddVisual, AddVisualField, ChangeVisualType, Command, Condition, DeletePage,
+    DeleteVisual, Document, FieldExpr, Literal, Page, Position, RemoveVisualField, Rename,
+    RenamePage, SourceFormat, Visual,
 };
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
@@ -1248,4 +1248,59 @@ fn saves_without_page_changes_keep_pages_json_as_it_is() {
         outcome.written
     );
     assert_eq!(std::fs::read_to_string(&pages_json).unwrap(), original);
+}
+
+/// JSON with every number as an `f64` (a page written again may spell
+/// numbers differently).
+fn numbers_as_f64(v: &Value) -> Value {
+    match v {
+        Value::Number(n) => json!(n.as_f64().unwrap()),
+        Value::Array(a) => Value::Array(a.iter().map(numbers_as_f64).collect()),
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .map(|(k, v)| (k.clone(), numbers_as_f64(v)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+#[test]
+fn a_deleted_page_restored_after_a_save_keeps_its_filters_and_properties() {
+    let (_dir, root) = project();
+    let page_dir =
+        root.join("Acme Outfitters - Overview.Report/definition/pages/de11804d145ce7e78111");
+    let files: Vec<PathBuf> = walkdir::WalkDir::new(&page_dir)
+        .into_iter()
+        .map(|e| e.unwrap().into_path())
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .collect();
+    let read = |p: &Path| -> Value { serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap() };
+    let before: Vec<Value> = files.iter().map(|p| read(p)).collect();
+    assert!(files.len() > 2);
+
+    let opened = open(&root);
+    let mut fingerprint = ProjectFingerprint::scan(&opened).unwrap();
+    let mut edited = opened.document.clone();
+    let page = edited
+        .reports
+        .iter()
+        .flat_map(|r| &r.pages)
+        .find(|p| p.name == "de11804d145ce7e78111")
+        .unwrap()
+        .id;
+    DeletePage { page }.apply(&mut edited).unwrap();
+    let deleted = save_in_place(&opened, &mut fingerprint, &edited, false).unwrap();
+    assert!(files.iter().all(|p| !p.exists()));
+
+    // Undo: the document as opened, saved over the project without the page.
+    save_in_place(&deleted.saved, &mut fingerprint, &opened.document, false).unwrap();
+    for (path, was) in files.iter().zip(&before) {
+        assert_eq!(
+            numbers_as_f64(&read(path)),
+            numbers_as_f64(was),
+            "{}",
+            path.display()
+        );
+    }
 }

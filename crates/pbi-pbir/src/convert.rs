@@ -15,10 +15,9 @@ use serde_json::{Number, Value};
 use crate::error::codes;
 use crate::json::{JsonMap, num_f64, num_i64};
 use crate::pbir::{
-    AnnotationJson, DefinitionPbir, FilterJson, PageJson, PositionJson, ProjectionJson,
-    ProjectionStateJson, ReportExtensionsJson, ResourcePackageJson, SortDefinitionJson, SortJson,
-    ThemeCollectionJson, ThemeMetadataJson, VisualContainerJson, VisualInteractionJson, VisualJson,
-    VisualQueryJson, schema_kind_version,
+    AnnotationJson, DefinitionPbir, FilterJson, ProjectionJson, ProjectionStateJson,
+    ReportExtensionsJson, ResourcePackageJson, SortDefinitionJson, SortJson, ThemeCollectionJson,
+    ThemeMetadataJson, VisualInteractionJson, schema_kind_version,
 };
 use crate::query::{
     AggregationExpr, ExprKind, FieldExprJson, HierarchyExpr, HierarchyLevelExpr,
@@ -810,19 +809,37 @@ pub fn field_expr_to_pbir(expr: &FieldExpr) -> FieldExprJson {
     }
 }
 
+/// Converts a model [`Projection`] into PBIR JSON, with its extra keys.
+///
+/// # Errors
+/// When an extra key does not fit the projection's typed properties.
+pub fn projection_from_model(p: &Projection) -> Result<ProjectionJson, serde_json::Error> {
+    serde_json::from_value(projection_json(p))
+}
+
 /// Converts model [`Projection`]s into role-keyed `queryState` entries.
+/// `previous` pairs the projections as read with their source JSON: an
+/// unchanged projection keeps it verbatim (what the model does not hold,
+/// such as `SourceRef.Schema`, survives).
+///
+/// # Errors
+/// See [`projection_from_model`].
 pub fn query_state_from_projections(
     projections: &[Projection],
-) -> IndexMap<String, ProjectionStateJson> {
+    previous: &[(&Projection, &ProjectionJson)],
+) -> Result<IndexMap<String, ProjectionStateJson>, serde_json::Error> {
+    let mut unused: Vec<Option<(&Projection, &ProjectionJson)>> =
+        previous.iter().copied().map(Some).collect();
     let mut state: IndexMap<String, ProjectionStateJson> = IndexMap::new();
     for p in projections {
-        let pj = ProjectionJson {
-            field: Some(field_expr_to_pbir(&p.field)),
-            query_ref: Some(p.query_ref.clone()),
-            native_query_ref: p.native_query_ref.clone(),
-            display_name: p.display_name.clone(),
-            active: p.active,
-            ..ProjectionJson::default()
+        let reused = unused
+            .iter_mut()
+            .find(|slot| slot.is_some_and(|(old, _)| old == p))
+            .and_then(Option::take)
+            .map(|(_, json)| json.clone());
+        let pj = match reused {
+            Some(json) => json,
+            None => projection_from_model(p)?,
         };
         let entry = state
             .entry(p.role.clone())
@@ -832,7 +849,7 @@ pub fn query_state_from_projections(
             });
         entry.projections.get_or_insert_with(Vec::new).push(pj);
     }
-    state
+    Ok(state)
 }
 
 /// Converts [`SortItem`]s into `query.sortDefinition`, or `None` when empty.
@@ -872,65 +889,304 @@ pub fn visual_interactions_to_pbir(
         .collect()
 }
 
-/// Converts an AST [`Visual`] into a new [`PbirVisual`].
-pub fn pbir_visual_from_model(v: &Visual) -> PbirVisual {
-    let query = (!v.projections.is_empty() || !v.sort.is_empty()).then(|| VisualQueryJson {
-        query_state: (!v.projections.is_empty())
-            .then(|| query_state_from_projections(&v.projections)),
-        sort_definition: sort_definition_from_items(&v.sort),
-        ..VisualQueryJson::default()
-    });
-    let objects = (!v.objects.is_null()).then(|| v.objects.clone());
-    let visual = (v.kind == VisualKind::Visual).then(|| VisualJson {
-        visual_type: Some(v.visual_type.clone()),
-        query,
-        objects,
-        visual_container_objects: (!v.container_objects.is_null())
-            .then(|| v.container_objects.clone()),
-        ..VisualJson::default()
-    });
-    PbirVisual {
-        dir: v.name.clone(),
-        visual: VisualContainerJson {
-            schema: v.schema.clone(),
-            name: Some(v.name.clone()),
-            position: Some(PositionJson {
-                x: Some(pbir_number(v.position.x)),
-                y: Some(pbir_number(v.position.y)),
-                z: Some(pbir_number(v.position.z)),
-                height: Some(pbir_number(v.position.height)),
-                width: Some(pbir_number(v.position.width)),
-                tab_order: v.position.tab_order.map(Number::from),
-                angle: v.position.angle.map(pbir_number),
-                ..PositionJson::default()
-            }),
-            visual,
-            is_hidden: v.is_hidden.then_some(true),
-            parent_group_name: v.parent_group_name.clone(),
-            ..VisualContainerJson::default()
-        },
+/// JSON of a property-bag value (the PBIR reader stores everything as JSON).
+fn prop_json(v: &PropValue) -> Value {
+    match v {
+        PropValue::Json(j) => j.clone(),
+        other => serde_json::to_value(other).unwrap_or(Value::Null),
     }
 }
 
-/// Converts an AST [`Page`] (and its visuals) into a new [`PbirPage`].
-pub fn pbir_page_from_model(p: &Page) -> PbirPage {
-    let interactions = visual_interactions_to_pbir(&p.visual_interactions);
-    PbirPage {
-        dir: p.name.clone(),
-        page: PageJson {
-            schema: p.schema.clone(),
-            name: Some(p.name.clone()),
-            display_name: Some(p.display_name.clone()),
-            display_option: Some(p.display_option.as_str().to_owned()),
-            height: Some(pbir_number(p.height)),
-            width: Some(pbir_number(p.width)),
-            objects: (!p.objects.is_null()).then(|| p.objects.clone()),
-            visibility: p.is_hidden.then(|| "HiddenInViewMode".to_owned()),
-            visual_interactions: (!interactions.is_empty()).then_some(interactions),
-            ..PageJson::default()
-        },
-        visuals: p.visuals.iter().map(pbir_visual_from_model).collect(),
+/// Copies the entries of `bag` under `prefix` (without it) into `map`.
+fn put_prefixed(map: &mut JsonMap, bag: &PropertyBag, prefix: &str) {
+    for (k, v) in bag {
+        if let Some(rest) = k.strip_prefix(prefix) {
+            map.insert(rest.to_owned(), prop_json(v));
+        }
     }
+}
+
+fn put_bag(map: &mut JsonMap, bag: &PropertyBag, key: &str) {
+    if let Some(v) = bag.get(key) {
+        map.insert(key.to_owned(), prop_json(v));
+    }
+}
+
+/// `filterConfig` from the filters' verbatim JSON and `filterSortOrder`.
+fn filter_config_json(filters: &[Filter], extra: &PropertyBag) -> Option<Value> {
+    let list: Vec<Value> = filters
+        .iter()
+        .filter(|f| !f.raw.is_null())
+        .map(|f| f.raw.clone())
+        .collect();
+    let mut config = JsonMap::new();
+    if !list.is_empty() {
+        config.insert("filters".to_owned(), Value::Array(list));
+    }
+    put_bag(&mut config, extra, "filterSortOrder");
+    (!config.is_empty()).then_some(Value::Object(config))
+}
+
+fn annotations_json(annotations: &[Annotation]) -> Option<Value> {
+    (!annotations.is_empty()).then(|| {
+        Value::Array(
+            annotations
+                .iter()
+                .map(|a| serde_json::json!({"name": a.name, "value": a.value}))
+                .collect(),
+        )
+    })
+}
+
+fn insert_some(map: &mut JsonMap, key: &str, value: Option<Value>) {
+    if let Some(v) = value {
+        map.insert(key.to_owned(), v);
+    }
+}
+
+/// Extra keys a visual's reader stores outside a prefix but writes elsewhere.
+const VISUAL_PLACED_KEYS: [&str; 8] = [
+    "groupMode",
+    "autoSelectVisualType",
+    "expansionStates",
+    "syncGroup",
+    "drillFilterOtherVisuals",
+    "isDefaultSort",
+    "howCreated",
+    "filterSortOrder",
+];
+const VISUAL_PREFIXES: [&str; 6] = [
+    "position.",
+    "visualGroup.",
+    "visual.",
+    "queryState.",
+    "sortDefinition.",
+    "query.",
+];
+
+fn projection_json(p: &Projection) -> Value {
+    let mut map = JsonMap::new();
+    map.insert(
+        "field".to_owned(),
+        serde_json::to_value(field_expr_to_pbir(&p.field)).unwrap_or(Value::Null),
+    );
+    map.insert("queryRef".to_owned(), Value::String(p.query_ref.clone()));
+    insert_some(
+        &mut map,
+        "nativeQueryRef",
+        p.native_query_ref.clone().map(Value::String),
+    );
+    insert_some(
+        &mut map,
+        "displayName",
+        p.display_name.clone().map(Value::String),
+    );
+    insert_some(&mut map, "active", p.active.map(Value::Bool));
+    put_prefixed(&mut map, &p.extra, "");
+    Value::Object(map)
+}
+
+/// The `visual.query` object of a model visual, or `None` when it has none.
+fn visual_query_json(v: &Visual) -> Option<Value> {
+    let mut roles: Vec<String> = Vec::new();
+    for p in &v.projections {
+        if !roles.contains(&p.role) {
+            roles.push(p.role.clone());
+        }
+    }
+    for key in v.extra.keys() {
+        if let Some((role, _)) = key
+            .strip_prefix("queryState.")
+            .and_then(|r| r.rsplit_once('.'))
+            && !roles.iter().any(|r| r == role)
+        {
+            roles.push(role.to_owned());
+        }
+    }
+    let mut query = JsonMap::new();
+    if !roles.is_empty() {
+        let mut state = JsonMap::new();
+        for role in roles {
+            let mut entry = JsonMap::new();
+            let projections: Vec<Value> = v.projections_for(&role).map(projection_json).collect();
+            if !projections.is_empty() {
+                entry.insert("projections".to_owned(), Value::Array(projections));
+            }
+            put_prefixed(&mut entry, &v.extra, &format!("queryState.{role}."));
+            state.insert(role, Value::Object(entry));
+        }
+        query.insert("queryState".to_owned(), Value::Object(state));
+    }
+    let mut sort = JsonMap::new();
+    if let Some(def) = sort_definition_from_items(&v.sort)
+        && let Ok(Value::Object(m)) = serde_json::to_value(def)
+    {
+        sort = m;
+    }
+    put_bag(&mut sort, &v.extra, "isDefaultSort");
+    put_prefixed(&mut sort, &v.extra, "sortDefinition.");
+    if !sort.is_empty() {
+        query.insert("sortDefinition".to_owned(), Value::Object(sort));
+    }
+    put_prefixed(&mut query, &v.extra, "query.");
+    (!query.is_empty()).then_some(Value::Object(query))
+}
+
+/// Converts an AST [`Visual`] into a new [`PbirVisual`] (a visual added, or
+/// one deleted and saved, then restored by undo): every property the reader
+/// keeps (filters, annotations, groups, formatting, unknown keys) is written
+/// back.
+///
+/// # Errors
+/// When the assembled JSON does not fit the PBIR visual schema types.
+pub fn pbir_visual_from_model(v: &Visual) -> Result<PbirVisual, serde_json::Error> {
+    let mut root = JsonMap::new();
+    insert_some(&mut root, "$schema", v.schema.clone().map(Value::String));
+    root.insert("name".to_owned(), Value::String(v.name.clone()));
+    let mut position = JsonMap::new();
+    let p = &v.position;
+    for (key, value) in [
+        ("x", p.x),
+        ("y", p.y),
+        ("z", p.z),
+        ("height", p.height),
+        ("width", p.width),
+    ] {
+        position.insert(key.to_owned(), Value::Number(pbir_number(value)));
+    }
+    insert_some(
+        &mut position,
+        "tabOrder",
+        p.tab_order.map(|t| Value::Number(Number::from(t))),
+    );
+    insert_some(
+        &mut position,
+        "angle",
+        p.angle.map(|a| Value::Number(pbir_number(a))),
+    );
+    put_prefixed(&mut position, &v.extra, "position.");
+    root.insert("position".to_owned(), Value::Object(position));
+    if v.kind == VisualKind::Group {
+        let mut group = JsonMap::new();
+        insert_some(
+            &mut group,
+            "displayName",
+            v.display_name.clone().map(Value::String),
+        );
+        put_bag(&mut group, &v.extra, "groupMode");
+        if !v.objects.is_null() {
+            group.insert("objects".to_owned(), v.objects.clone());
+        }
+        put_prefixed(&mut group, &v.extra, "visualGroup.");
+        root.insert("visualGroup".to_owned(), Value::Object(group));
+    } else {
+        let mut visual = JsonMap::new();
+        visual.insert(
+            "visualType".to_owned(),
+            Value::String(v.visual_type.clone()),
+        );
+        put_bag(&mut visual, &v.extra, "autoSelectVisualType");
+        insert_some(&mut visual, "query", visual_query_json(v));
+        put_bag(&mut visual, &v.extra, "expansionStates");
+        if !v.objects.is_null() {
+            visual.insert("objects".to_owned(), v.objects.clone());
+        }
+        if !v.container_objects.is_null() {
+            visual.insert(
+                "visualContainerObjects".to_owned(),
+                v.container_objects.clone(),
+            );
+        }
+        put_bag(&mut visual, &v.extra, "syncGroup");
+        put_bag(&mut visual, &v.extra, "drillFilterOtherVisuals");
+        put_prefixed(&mut visual, &v.extra, "visual.");
+        root.insert("visual".to_owned(), Value::Object(visual));
+    }
+    insert_some(
+        &mut root,
+        "parentGroupName",
+        v.parent_group_name.clone().map(Value::String),
+    );
+    insert_some(
+        &mut root,
+        "filterConfig",
+        filter_config_json(&v.filters, &v.extra),
+    );
+    if v.is_hidden {
+        root.insert("isHidden".to_owned(), Value::Bool(true));
+    }
+    insert_some(&mut root, "annotations", annotations_json(&v.annotations));
+    put_bag(&mut root, &v.extra, "howCreated");
+    for (k, value) in &v.extra {
+        if !VISUAL_PLACED_KEYS.contains(&k.as_str())
+            && !VISUAL_PREFIXES.iter().any(|p| k.starts_with(p))
+        {
+            root.insert(k.clone(), prop_json(value));
+        }
+    }
+    Ok(PbirVisual {
+        dir: v.name.clone(),
+        visual: serde_json::from_value(Value::Object(root))?,
+    })
+}
+
+/// Converts an AST [`Page`] (and its visuals) into a new [`PbirPage`], with
+/// every property the reader keeps (see [`pbir_visual_from_model`]).
+///
+/// # Errors
+/// When the assembled JSON does not fit the PBIR page or visual types.
+pub fn pbir_page_from_model(p: &Page) -> Result<PbirPage, serde_json::Error> {
+    let mut root = JsonMap::new();
+    insert_some(&mut root, "$schema", p.schema.clone().map(Value::String));
+    root.insert("name".to_owned(), Value::String(p.name.clone()));
+    root.insert(
+        "displayName".to_owned(),
+        Value::String(p.display_name.clone()),
+    );
+    root.insert(
+        "displayOption".to_owned(),
+        Value::String(p.display_option.as_str().to_owned()),
+    );
+    root.insert("height".to_owned(), Value::Number(pbir_number(p.height)));
+    root.insert("width".to_owned(), Value::Number(pbir_number(p.width)));
+    insert_some(
+        &mut root,
+        "filterConfig",
+        filter_config_json(&p.filters, &p.extra),
+    );
+    put_bag(&mut root, &p.extra, "pageBinding");
+    if !p.objects.is_null() {
+        root.insert("objects".to_owned(), p.objects.clone());
+    }
+    put_bag(&mut root, &p.extra, "type");
+    if p.is_hidden {
+        root.insert(
+            "visibility".to_owned(),
+            Value::String("HiddenInViewMode".to_owned()),
+        );
+    }
+    let interactions = visual_interactions_to_pbir(&p.visual_interactions);
+    if !interactions.is_empty() {
+        root.insert(
+            "visualInteractions".to_owned(),
+            serde_json::to_value(interactions)?,
+        );
+    }
+    insert_some(&mut root, "annotations", annotations_json(&p.annotations));
+    for (k, value) in &p.extra {
+        if k != "filterSortOrder" && !root.contains_key(k) {
+            root.insert(k.clone(), prop_json(value));
+        }
+    }
+    Ok(PbirPage {
+        dir: p.name.clone(),
+        page: serde_json::from_value(Value::Object(root))?,
+        visuals: p
+            .visuals
+            .iter()
+            .map(pbir_visual_from_model)
+            .collect::<Result<_, _>>()?,
+    })
 }
 
 #[cfg(test)]
@@ -1025,6 +1281,45 @@ mod tests {
         assert_eq!(
             how_created(Some(&serde_json::json!("Auto"))).as_deref(),
             Some("Auto")
+        );
+    }
+
+    #[test]
+    fn unchanged_projections_keep_their_source_json() {
+        let source: ProjectionJson = serde_json::from_value(serde_json::json!({
+            "field": {"Measure": {"Expression": {"SourceRef": {"Schema": "extension", "Entity": "Orders"}}, "Property": "Margin"}},
+            "queryRef": "Orders.Margin",
+            "nativeQueryRef": "Margin",
+            "hidden": true
+        }))
+        .unwrap();
+        let kept = Projection {
+            role: "Y".into(),
+            field: FieldExpr::measure("Orders", "Margin"),
+            query_ref: "Orders.Margin".into(),
+            native_query_ref: Some("Margin".into()),
+            ..Projection::default()
+        };
+        let mut added = Projection {
+            role: "Category".into(),
+            field: FieldExpr::column("Stores", "Region"),
+            query_ref: "Stores.Region".into(),
+            ..Projection::default()
+        };
+        added
+            .extra
+            .insert("format".into(), PropValue::Json(serde_json::json!("0%")));
+        let state =
+            query_state_from_projections(&[added, kept.clone()], &[(&kept, &source)]).unwrap();
+        let json = serde_json::to_value(&state).unwrap();
+        assert_eq!(
+            json["Y"]["projections"][0],
+            serde_json::to_value(&source).unwrap()
+        );
+        assert_eq!(json["Category"]["projections"][0]["format"], "0%");
+        assert_eq!(
+            json["Category"]["projections"][0]["queryRef"],
+            "Stores.Region"
         );
     }
 }

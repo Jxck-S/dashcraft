@@ -1373,7 +1373,9 @@ fn sync_pbir_report(
     for ap in &after.pages {
         let mut pbir_page = match existing_pages.remove(&ap.name) {
             Some(existing) => existing,
-            None => pbir_page_from_model(ap),
+            None => pbir_page_from_model(ap).map_err(|e| {
+                CoreError::Save(format!("report `{report_name}`: page `{}`: {e}", ap.name))
+            })?,
         };
         if let Some(bp) = before_pages.get(&ap.id) {
             if bp.display_name != ap.display_name {
@@ -1403,7 +1405,9 @@ fn sync_pbir_report(
         for av in &ap.visuals {
             let mut pbir_visual = match existing_visuals.remove(&av.name) {
                 Some(existing) => existing,
-                None => pbir_visual_from_model(av),
+                None => pbir_visual_from_model(av).map_err(|e| {
+                    CoreError::Save(format!("report `{report_name}`: visual `{}`: {e}", av.name))
+                })?,
             };
             if let Some(bv) = before_visuals.get(&av.id) {
                 sync_existing_visual(&mut pbir_visual, bv, av, &missing)?;
@@ -1440,8 +1444,35 @@ fn sync_existing_visual(
             .visual
             .as_mut()
             .ok_or_else(|| missing(format!("the configuration of visual `{}`", av.name)))?;
-        let mut next_state = query_state_from_projections(&av.projections);
         let q = vj.query.get_or_insert_with(Default::default);
+        let read: Vec<(&str, &pbi_pbir::pbir::ProjectionJson)> = q
+            .query_state
+            .iter()
+            .flatten()
+            .flat_map(|(role, state)| {
+                state
+                    .projections
+                    .iter()
+                    .flatten()
+                    .map(move |pj| (role.as_str(), pj))
+            })
+            .collect();
+        // The file's projections in reading order are `bv.projections`.
+        let previous: Vec<_> = if read.len() == bv.projections.len()
+            && read
+                .iter()
+                .zip(&bv.projections)
+                .all(|((role, _), p)| *role == p.role)
+        {
+            bv.projections
+                .iter()
+                .zip(read.iter().map(|(_, pj)| *pj))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut next_state = query_state_from_projections(&av.projections, &previous)
+            .map_err(|e| CoreError::Save(format!("visual `{}`: {e}", av.name)))?;
         if let Some(prev) = &q.query_state {
             for (role, entry) in &mut next_state {
                 if let Some(old) = prev.get(role) {

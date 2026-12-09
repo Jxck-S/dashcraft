@@ -50,8 +50,9 @@ pub mod theme;
 pub mod writer;
 
 pub use convert::{
-    field_expr_to_pbir, pbir_page_from_model, pbir_visual_from_model, query_state_from_projections,
-    sort_definition_from_items, to_report_ast, visual_interactions_to_pbir,
+    field_expr_to_pbir, pbir_page_from_model, pbir_visual_from_model, projection_from_model,
+    query_state_from_projections, sort_definition_from_items, to_report_ast,
+    visual_interactions_to_pbir,
 };
 pub use error::{PbirError, codes};
 pub use json::{JsonStyle, KeyOrder, json_identical};
