@@ -19,6 +19,7 @@ libfuzzer-sys = "0.4.13"
 arbitrary = { version = "1.5", features = ["derive"] }
 pbi-core = { path = "../crates/pbi-core" }
 pbi-dax = { path = "../crates/pbi-dax" }
+pbi-locale = { path = "../crates/pbi-locale" }
 pbi-m = { path = "../crates/pbi-m" }
 pbi-model = { path = "../crates/pbi-model" }
 pbi-pbir = { path = "../crates/pbi-pbir" }
@@ -154,6 +155,13 @@ bench = false
 [[bin]]
 name = "people"
 path = "fuzz_targets/people.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "locale_parse"
+path = "fuzz_targets/locale_parse.rs"
 test = false
 doc = false
 bench = false

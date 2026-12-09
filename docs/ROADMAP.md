@@ -181,7 +181,7 @@ The items below predate the plan; each is annotated with the plan step that now 
 | 3 | `render --png` within SSIM tolerance of Power BI exports; card values match the expected values | Card values met: all 39 card values of the example's `expected.json` are asserted on the rendered pages. SSIM not verified yet: the per-region comparison (threshold 0.85, no exceptions) runs only against optional local golden images, and none are committed; render snapshots of every example page catch regressions ([details](VISUALS.md#render-verification)) |
 | 4 | TMDL and PBIR round-trips, XPress9 known-good blob, one test per DAX function | Met |
 | 5 | CI matrix with fmt, clippy `-D warnings`, tests; signed release artifacts | CI met ([docs/ci.md](ci.md)); release artifacts are unsigned until signing certificates exist |
-| 6 | No script execution, untrusted-input hardening, fuzzing, no telemetry | Met (17 `cargo-fuzz` targets, nightly) |
+| 6 | No script execution, untrusted-input hardening, fuzzing, no telemetry | Met (18 `cargo-fuzz` targets, nightly) |
 
 ## Acceptance values
 

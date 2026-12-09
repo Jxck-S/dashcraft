@@ -324,6 +324,7 @@ is where real bugs show up.
 | `detect` | `pbi_core::detect::detect_bytes` | |
 | `open_bytes` | `pbi_core::open_bytes` (strict limits), `inspect_json`, `pbip_files`, `pbit_bytes` | a PBIT written from an opened document opens again |
 | `people` | `pbi_session::transforms::people` | unparsed text is the trimmed input; names trimmed and non-empty |
+| `locale_parse` | `pbi_locale` number, date and time parsers, case mapping, comparison and digit grouping; the first byte picks the culture | parsed dates and times valid; numbers finite unless non-finite values are allowed; comparisons reflexive and antisymmetric |
 
 ### Running locally
 

@@ -416,7 +416,7 @@ Source: [SECURITY.md](SECURITY.md), [docs/ci.md](ci.md#fuzz-targets).
 |---|---|---|---|---|
 | No `unsafe`; no `unwrap`/`expect` outside tests | ✅ | 5 | workspace lints; clippy `-D warnings` | — |
 | Untrusted-input hardening (caps, zip-slip, symlinks, DTDs refused) | ✅ | 5 | `crates/pbi-core/tests/containers.rs`; fuzzing found and fixed a drive-letter zip-slip | — |
-| Fuzzing: 17 `cargo-fuzz` targets, nightly | ✅ | 4 | `fuzz/fuzz_targets/`, `.github/workflows/fuzz.yml` | Dedicated targets for RDL, VPAX, legacy XML metadata (only via `open_bytes` today) |
+| Fuzzing: 18 `cargo-fuzz` targets, nightly | ✅ | 4 | `fuzz/fuzz_targets/`, `.github/workflows/fuzz.yml` | Dedicated targets for RDL, VPAX, legacy XML metadata (only via `open_bytes` today) |
 | Secret redaction in metadata and connection strings | ✅ | 4 | FORMATS.md; reader tests | — |
 | App hardening (CSP, minimal capabilities, sanitized SVG) | ✅ | 4 | app/README "Security" | — |
 | No script execution, no telemetry | ✅ | 5 | AGENTS.md rules 4–5 | — |
