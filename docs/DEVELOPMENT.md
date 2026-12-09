@@ -7,7 +7,9 @@ pipeline, the crate layers and the extension points.
 
 ## Prerequisites
 
-The Rust toolchain pinned in `rust-toolchain.toml` (installed automatically by `rustup`). The app also needs Node 20.19+ or 22.12+ and npm, plus WebKitGTK on Linux ([app/README.md](../app/README.md#linux-system-dependencies)).
+The Rust toolchain pinned in `rust-toolchain.toml` (installed automatically by `rustup`). The app also needs Node 20.19+ or 22.12+ and npm, plus WebKitGTK on Linux ([app/README.md](../app/README.md#linux-system-dependencies)) and the Xcode Command Line Tools on macOS (`xcode-select --install`).
+
+Install Rust with [rustup](https://rustup.rs), then open a new terminal (or run `. "$HOME/.cargo/env"`) and check that `cargo --version` works. The app's `npm run tauri dev` runs `cargo` too: the error `failed to run 'cargo metadata' command … No such file or directory` means `cargo` is not installed or not on `PATH`.
 
 ## Build and run
 
