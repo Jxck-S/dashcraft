@@ -109,6 +109,7 @@ async fn oldest_undo_data_evicted_before_hitting_memory_cap() {
 
     // Now load C with ~48 KiB (3_000 rows). Total with A + B kept in undo (>96 KiB) exceeds 80 KiB,
     // so oldest undo steps (Delete A) must be shed to fit C + Delete B!
+    let revision = session.document_revision();
     let report = session
         .load_csv(
             "C",
@@ -121,8 +122,9 @@ async fn oldest_undo_data_evicted_before_hitting_memory_cap() {
         report.undo_dropped >= 1,
         "expected oldest undo step(s) shed: {report:?}"
     );
+    assert!(session.document_revision() >= revision);
 
-    // Newer undo (Delete B) is still intact and restores B2!
+    // Newer undo (Delete B) is still intact and restores B2 with its data!
     session.undo_document_command().await.unwrap();
     assert!(
         session
@@ -132,6 +134,25 @@ async fn oldest_undo_data_evicted_before_hitting_memory_cap() {
             .unwrap()
             .table("B2")
             .is_some()
+    );
+    assert_eq!(
+        session
+            .row_count("B2", None, Default::default())
+            .await
+            .unwrap(),
+        2_000
+    );
+    // Undoing the rename is the last step left: Delete A was shed, so A stays deleted.
+    session.undo_document_command().await.unwrap();
+    assert!(!session.can_undo_document_command());
+    assert!(
+        session
+            .document()
+            .model
+            .as_ref()
+            .unwrap()
+            .table("A")
+            .is_none()
     );
 }
 
