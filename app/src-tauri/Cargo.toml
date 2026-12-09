@@ -22,11 +22,11 @@ name = "dashcraft-app"
 path = "src/main.rs"
 
 [build-dependencies]
-tauri-build = { version = "2.7", features = [] }
+tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
-tauri = { version = "2.12", features = [] }
-tauri-plugin-dialog = "2.8"
+tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2.9"
 # tauri-specta v2 is still a release candidate: pin exact versions (specta must match tauri-specta's `=` requirement).
 tauri-specta = { version = "=2.0.0-rc.26" }
 # `serde_json`: `ops_execute` parameters / results and progress details are JSON values (exported
@@ -57,7 +57,7 @@ pbi-tmdl = { workspace = true }
 pbi-ai = { workspace = true }
 
 [dev-dependencies]
-tauri = { version = "2.12", features = ["test"] }
+tauri = { version = "2.13", features = ["test"] }
 # TypeScript export only happens in the `export_bindings` test, so the exporter stays out of the shipped binary.
 tauri-specta = { version = "=2.0.0-rc.26", features = ["typescript"] }
 specta-typescript = "=0.0.13"

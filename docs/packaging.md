@@ -73,9 +73,10 @@ The Debian package is **`dash-craft`**: `sudo apt install ./DashCraft_<ver>_amd6
 `sudo apt remove dash-craft`, `dpkg -s dash-craft`. The binary stays `dashcraft-app` and the
 menu entry "DashCraft". This is kept deliberately:
 
-- Tauri 2.12 derives the package name from `productName` by kebab-casing it (`DashCraft` →
+- Tauri 2.13 derives the package name from `productName` by kebab-casing it (`DashCraft` →
   `dash-craft`; an RPM would get the same name), and `bundle.linux.deb` has no package-name
-  option (it offers `depends`, `files`, `section`, `priority`, `desktopTemplate`, …).
+  option (it offers `depends`, `files`, `section`, `priority`, `desktopTemplate`,
+  `compression`, …).
 - The only lever is a Linux-only `app/src-tauri/tauri.linux.conf.json` with `"productName":
   "dashcraft"` (merged over `tauri.conf.json` on Linux). It would also lowercase the app name on
   Linux: the menu entry (the `.desktop` template's `Name={{name}}` would need a hard-coded
@@ -445,6 +446,11 @@ CLI, runs `tauri icon` on it, and removes the mobile icon sets.
   distributions (Ubuntu 20.04, Debian 11) can't run the deb or the AppImage.
   The AppImage also needs glibc ≥ 2.35 (the Ubuntu 22.04 build host) and FUSE 2 (or
   `--appimage-extract-and-run`).
+- Since Tauri 2.13 the deb and rpm also contain `/usr/lib/DashCraft/gstreamer-1.0/libgsttauriasset.so`,
+  Tauri's GStreamer plugin for `asset://` media (MIT OR Apache-2.0, from
+  `tauri-apps/tauri-gstreamer-plugin`; the bundler downloads it at bundle time and checks a pinned
+  SHA-256). The bundler adds it unconditionally; DashCraft does not enable the asset protocol, so
+  it is never loaded.
 - The AppImage doesn't register file associations by itself (see [File associations](#file-associations)).
 - The macOS x64 app and CLI are cross-compiled. The release only smoke-tests the native
   targets; the Windows and Linux arm64 builds run on native Arm64 runners and are tested.

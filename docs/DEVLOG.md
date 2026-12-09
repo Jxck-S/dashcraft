@@ -7,6 +7,31 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-09
 
+### Dependabot PR #140: Tauri 2.13 on both sides, Svelte 5.60, Vite 8.4
+
+- **What:** `app/package.json` and `app/package-lock.json` bump `@tauri-apps/api` and
+  `@tauri-apps/cli` 2.13.0, `@tauri-apps/plugin-dialog` 2.9.0, `@types/node` 26.6.11, `svelte`
+  5.60.0, `svelte-check` 4.7.9 and `vite` 8.4.1. The Tauri CLI rejects a JS/Rust minor-version
+  mismatch, so `app/src-tauri/Cargo.toml` moves to `tauri` 2.13, `tauri-build` 2.8 and
+  `tauri-plugin-dialog` 2.9 (`rfd` 0.18, the gtk-rs 0.19 line that `tauri` 2.13 needs).
+  `Cargo.lock` changes only the app's Tauri tree (gtk-rs 0.19/0.22, `wry` 0.58, `tao` 0.38,
+  `webkit2gtk` 3.1, `soup3` 0.9, `muda` 0.22); no default-member dependency changes and the Linux
+  system libraries stay `webkit2gtk-4.1`, `libsoup-3.0` and `gtk+-3.0`. `THIRD_PARTY_NOTICES.md`
+  regenerated (also fixes the `@tauri-apps/api` and `svelte` rows that were stale on `main`);
+  `app/README.md` and `docs/packaging.md` say Tauri 2.13 (still no deb package-name option).
+- **Release notes:** no breaking change for us: capabilities (`core:default`, `dialog:allow-open`,
+  `dialog:allow-save`), `tauri.conf.json` and the `open`/`save` dialog calls are unchanged; Tauri's
+  MSRV is 1.92 and the dialog plugin's 1.94 (ours 1.94). The new `pacman` bundle target is part of
+  `"all"` only, our targets are explicit. The deb and rpm bundlers now always add Tauri's
+  `asset://` GStreamer plugin, downloaded hash-pinned at bundle time; unused because the asset
+  protocol is off (documented in `docs/packaging.md`). On macOS and Linux the app URL gains a
+  trailing slash (`tauri://localhost/`).
+- **Why:** Dependabot group update; without the Rust side `tauri build` (release, screen-reader
+  workflow) fails the version check.
+- **Numbers:** `npm run check` (svelte-check 0 errors, 70 node tests), `npm run build`,
+  `cargo clippy -p dashcraft-app`, `cargo test -p dashcraft-app` (32 passed, bindings unchanged),
+  `tauri build --debug --no-bundle` and `cargo deny check` pass on Windows.
+
 ### Report canvas authoring and visual field wells
 
 - **What**: Added `pbi-model::report_wells` and reversible page/visual/well commands (`AddPage`, `RenamePage`, `DeletePage`, `AddVisual`, `DeleteVisual`, `ChangeVisualType`, `AddVisualField`, `RemoveVisualField`, `MoveVisualField`); added AST-to-PBIR conversion in `pbi-pbir` and lossless `save_in_place` persistence for page and visual creation, deletion, renames, `visualType`, `queryState`, `sortDefinition`, and `visualInteractions`; registered 10 typed commands in `pbi-ops` (`report.visual.{wells,add,delete,changeType,addField,removeField,moveField}`, `report.page.{add,rename,delete}`) and updated `docs/COMMANDS.md` and `app/src/lib/ops.gen.ts`; wired canvas pointer drag/resize/nudge, backend-driven field wells, and page tabs in `app/`.
