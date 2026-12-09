@@ -65,7 +65,7 @@
             "text": {
               "expr": {
                 "Literal": {
-                  "Value": "'Store map (not rendered offline)'"
+                  "Value": "'Store map'"
                 }
               }
             },

@@ -88,7 +88,9 @@ Levels: **Supported** (called Full in VISUALS.md): the common formatting objects
 | `gauge` | Supported | 180° arc, minimum/maximum (default maximum = 2 × value), target needle, callout value | Tooltip |
 | `treemap` | Supported | Squarified groups and details, theme colors, labels | Tile click cross-filters; tooltips |
 | `waterfallChart` | Supported | Increase/decrease/total colors, connectors, total column, breakdown top N + Other | Column click cross-filters; tooltips |
-| Anything else (`image`, maps, `ribbonChart`, AI visuals, R/Python, custom `.pbiviz`, …) | Placeholder | Visual type and bound fields | None |
+| `ribbonChart` | Supported | Value-ranked stacked columns per category connected by smooth cubic Bézier ribbons, series legend, highlights, data labels | Segment click cross-filters; tooltips |
+| `map`, `filledMap`, `shapeMap`, `azureMap` | Partial | Offline Natural Earth countries, US states (including Albers USA AK/HI insets), 7,341 populated places, lat/lon coordinates, bubble sizing, gradient & conditional fills | Point/region click cross-filters; tooltips |
+| Anything else (AI visuals, R/Python, custom `.pbiviz`, …) | Placeholder | Visual type and bound fields | None |
 
 **Conditional formatting** (tables, matrices, and the colors of bar, column, pie, donut, treemap, scatter and funnel charts without a legend field): color scales with 2 or 3 colors, rules, field values, data bars and built-in icons. Unsupported variants (headers, titles, cards, per-legend chart colors, URL icons, …) render unformatted with a warning ([details](VISUALS.md#conditional-formatting)). Measures with dynamic format strings (calculation items, `formatStringDefinition`) format each value with its own format string. A visual whose query fails draws "Can't display this visual" with a warning icon; the app's tooltip shows the message and the failing measure's DAX. Rendering never panics.
 

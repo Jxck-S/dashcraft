@@ -155,7 +155,7 @@ pub fn bar_domain(data: &ChartData, series: &[usize], stacking: Stacking) -> (f6
     (lo, hi)
 }
 
-fn number_style(data: &ChartData, series: &[usize], stacking: Stacking) -> NumberStyle {
+pub(super) fn number_style(data: &ChartData, series: &[usize], stacking: Stacking) -> NumberStyle {
     if stacking == Stacking::Percent {
         return NumberStyle {
             percent: true,
@@ -191,7 +191,12 @@ pub fn series_legend(cc: &ChartCtx<'_>, colors: &[Color]) -> Option<Legend> {
 
 /// Fill of bar `(series, category)`: a per-category `dataPoint` color for
 /// single-series charts, else the series color.
-fn bar_color(cc: &ChartCtx<'_>, colors: &[Color], series: usize, category: usize) -> Color {
+pub(super) fn bar_color(
+    cc: &ChartCtx<'_>,
+    colors: &[Color],
+    series: usize,
+    category: usize,
+) -> Color {
     if let Some(c) = cc
         .data
         .series
@@ -216,13 +221,13 @@ fn bar_color(cc: &ChartCtx<'_>, colors: &[Color], series: usize, category: usize
 /// How a chart draws its bars: the selection's opacity per category
 /// (the chart is the selection's source), and whether another visual
 /// highlights it (bars dimmed, highlighted parts solid).
-struct BarStyle {
-    opacity: Option<Vec<f64>>,
-    highlighted: bool,
+pub(super) struct BarStyle {
+    pub(super) opacity: Option<Vec<f64>>,
+    pub(super) highlighted: bool,
 }
 
 impl BarStyle {
-    fn of(cc: &ChartCtx<'_>) -> Self {
+    pub(super) fn of(cc: &ChartCtx<'_>) -> Self {
         Self {
             opacity: cc.selection_opacity(),
             highlighted: cc.data.has_highlights(),
@@ -232,7 +237,7 @@ impl BarStyle {
 
 /// Pushes a bar; `part` maps a value range to the bar's rectangle (for
 /// the highlighted part).
-fn push_bar(
+pub(super) fn push_bar(
     g: &mut Group,
     cc: &ChartCtx<'_>,
     rect: Rect,
@@ -565,7 +570,7 @@ fn place_label_h(
     g.text(x, baseline, text.to_owned(), st, anchor);
 }
 
-fn inside_style(style: &TextStyle, bar: Color) -> TextStyle {
+pub(super) fn inside_style(style: &TextStyle, bar: Color) -> TextStyle {
     let mut st = style.clone();
     st.color = if prefers_white_text(bar) {
         Color::WHITE

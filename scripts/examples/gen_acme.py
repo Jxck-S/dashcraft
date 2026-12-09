@@ -2248,7 +2248,7 @@ def stores_report() -> Report:
            objects=chart_objects(labels=False, legend=True), container=vco("Customer segment mix"))
     pg.add("map", "map", (972, 480, 284, 224),
            roles={"Category": [C("Stores", "City")], "Size": [M("Total Sales")]},
-           container=vco("Store map (not rendered offline)"))
+           container=vco("Store map"))
     pg.interact("stacked", "combo", "NoFilter")
     pg.interact("stacked", "stores", "DataFilter")
     pg.interact("segments", "combo", "HighlightFilter")

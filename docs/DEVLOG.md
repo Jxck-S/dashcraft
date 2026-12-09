@@ -5,6 +5,15 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-03
+
+- **Offline maps (`map`, `filledMap`, `shapeMap`, `azureMap`) & `ribbonChart` (`crates/pbi-render`)**:
+  - Replaced placeholder boxes with full clean-room SVG/PNG renderers (`geo.rs`, `map.rs`, `ribbon.rs`) without adding crate dependencies or any runtime network calls.
+  - Bundled distilled public-domain Natural Earth vectors in `crates/pbi-render/assets/geo/` (`177` countries, `51` US states + DC, `7,341` populated places; `461.7 KiB` total, generated via `scripts/geo/build_natural_earth.py`) supporting city/state/country disambiguation, `Latitude`/`Longitude`, Mercator/Equirectangular/Albers USA projections (with disjoint AK/HI insets), gradient & conditional choropleth fills, bubble sizing, collision-checked labels, and `"Natural Earth"` attribution.
+  - Added `ribbonChart` ranking series by descending value within each category and connecting corresponding blocks with smooth cubic Bézier ribbons alongside highlights, inside data labels, and `HitId::data_point` hit areas on the stacked segments.
+  - Verified with `123` unit tests, `23` `visuals_more` tests, `7` `samples_reference` tests, `9` `render_snapshots` tests, `3` `visuals_charts_reference` tests, plus rendered PNG inspection on the Acme Store Performance page and the Microsoft samples' Pipeline Trends (Regional Sales), Regional Sales Overview and Corporate Spend pages.
+  - Review follow-up: [ADR-0021](adr/0021-offline-geodata.md) records the decision (Natural Earth, 512 KiB budget checked by a test, offline geocoding only, no tiles); ISO codes and names now win over another country's alias (`SK` was South Korea through its `S.K.` abbreviation); the Acme store map's title drops "(not rendered offline)"; docs no longer claim outside ribbon labels or clickable ribbons. GAPS Visuals 2.3 → 2.5.
+
 ## 2026-12-02
 
 ### Vector PDF export (`pbi-render::pdf`, `export.pdf`, `dashcraft render --pdf`)
