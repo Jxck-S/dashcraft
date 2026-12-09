@@ -10,8 +10,8 @@ use pbi_pbir::json::first_difference;
 use pbi_pbir::theme::ThemeJson;
 use pbi_pbir::{
     DefinitionPbir, MemoryFileSource, PageJson, PagesJson, PbirFileKind, Platform,
-    ReportExtensionsJson, ReportJson, VersionJson, VisualContainerJson, read_pbir, to_report_ast,
-    write_pbir,
+    ReportExtensionsJson, ReportJson, VersionJson, VisualContainerJson, pbir_page_from_model,
+    read_pbir, to_report_ast, write_pbir,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -233,4 +233,58 @@ fn report_extensions_are_report_measures() {
     let (_, bytes) = written.iter().find(|(p, _)| p == path).unwrap();
     let expected = ext.replace("[Total Sales], COUNTROWS", "[Revenue], COUNTROWS");
     assert_eq!(String::from_utf8_lossy(bytes), expected);
+}
+
+/// JSON with every number as an `f64` (number spellings may differ).
+fn numbers_as_f64(v: &Value) -> Value {
+    match v {
+        Value::Number(n) => serde_json::json!(n.as_f64().unwrap()),
+        Value::Array(a) => Value::Array(a.iter().map(numbers_as_f64).collect()),
+        Value::Object(m) => Value::Object(
+            m.iter()
+                .map(|(k, v)| (k.clone(), numbers_as_f64(v)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// A page written from the model alone (an added page, or a deleted one
+/// restored by undo after a save) keeps everything the files hold: filters,
+/// groups, formatting, annotations and unknown keys.
+#[test]
+fn pages_written_from_the_model_keep_the_source_json() {
+    let mut checked = 0;
+    for (label, folder) in report_folders() {
+        let report = read_pbir(&DirSource(folder.clone())).unwrap();
+        let (ast, _) = to_report_ast(&report);
+        for (source, page) in report.pages.iter().zip(&ast.pages) {
+            let written = pbir_page_from_model(page).unwrap();
+            let mut original = serde_json::to_value(&source.page).unwrap();
+            // `AlwaysVisible` is the default the model does not keep.
+            if let Some(m) = original.as_object_mut()
+                && m.get("visibility") == Some(&Value::from("AlwaysVisible"))
+            {
+                m.remove("visibility");
+            }
+            assert_eq!(
+                numbers_as_f64(&serde_json::to_value(&written.page).unwrap()),
+                numbers_as_f64(&original),
+                "{label}/{}",
+                page.name
+            );
+            assert_eq!(written.visuals.len(), source.visuals.len());
+            for (w, v) in written.visuals.iter().zip(&source.visuals) {
+                assert_eq!(
+                    numbers_as_f64(&serde_json::to_value(&w.visual).unwrap()),
+                    numbers_as_f64(&serde_json::to_value(&v.visual).unwrap()),
+                    "{label}/{}/{}",
+                    page.name,
+                    w.dir
+                );
+                checked += 1;
+            }
+        }
+    }
+    println!("{checked} visuals");
 }

@@ -7,6 +7,13 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-09
 
+### Report canvas authoring and visual field wells
+
+- **What**: Added `pbi-model::report_wells` and reversible page/visual/well commands (`AddPage`, `RenamePage`, `DeletePage`, `AddVisual`, `DeleteVisual`, `ChangeVisualType`, `AddVisualField`, `RemoveVisualField`, `MoveVisualField`); added AST-to-PBIR conversion in `pbi-pbir` and lossless `save_in_place` persistence for page and visual creation, deletion, renames, `visualType`, `queryState`, `sortDefinition`, and `visualInteractions`; registered 10 typed commands in `pbi-ops` (`report.visual.{wells,add,delete,changeType,addField,removeField,moveField}`, `report.page.{add,rename,delete}`) and updated `docs/COMMANDS.md` and `app/src/lib/ops.gen.ts`; wired canvas pointer drag/resize/nudge, backend-driven field wells, and page tabs in `app/`.
+- **Why**: Close the report authoring gap (`docs/GAPS.md` §10 row `Report editing`, score 1 → 3) while keeping `pbi-ops` as the single source of truth for both CLI/MCP callers and the UI.
+- **Review fixes** (rebased on `main` 90479fc): added pages and visuals get fresh, distinct object ids (an added page shared its id with its first visual) and names that are safe PBIR folder names (`is_valid_pbir_name`); a save that changes no page order leaves `pages.json` as it is (ADR-0014); a page or visual written from the model alone (added, or deleted, saved and restored by undo) keeps its filters, groups, annotations and unknown keys, and rewriting a visual's `queryState` keeps the source JSON of unchanged projections (golden rule 14); `report.visual.resize` takes optional `x`/`y`, so a resize from the left or top edge is one undo step; keyboard resize (Alt+arrows) and F2 page rename with focus return (ADR-0015).
+- **Numbers**: `pbi-ops` `report_authoring` 2 passed, `pbi-core` `save_in_place` 19 passed, `pbi-pbir` `roundtrip` 5 passed (81 Acme visuals written from the model equal their files), app Node tests 70 passed (`canvasEdit.test.ts` 7); `svelte-check` 0 errors, 0 warnings.
+
 ### Hardened `.xlsx` workbook ingestion & Power Query Applied Steps preview
 
 - **What**: Added a pure-Rust streaming OOXML reader (`pbi-m::xlsx`) and `Excel.Workbook` standard-library function alongside `Session::inspect_xlsx` / `Session::load_xlsx` (`data.inspectXlsx`, `data.loadXlsx`), plus AST-prefix `let` step extraction and bounded preview evaluation (`pbi-m::preview`, `m.preview`) and an Applied Steps / Data Preview workbench in `app/`.

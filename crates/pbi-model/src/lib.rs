@@ -42,6 +42,7 @@ pub mod names;
 pub mod props;
 pub mod query;
 pub mod report;
+pub mod report_wells;
 pub mod rewrite;
 pub mod semantic;
 
@@ -49,12 +50,14 @@ pub mod semantic;
 pub(crate) mod test_support;
 
 pub use command::{
-    Applied, ChangeEvent, Command, CommandError, CommandGroup, CreateColumn, CreateHierarchy,
-    CreateMeasure, CreateRelationship, CreateTable, DeleteColumn, DeleteHierarchy, DeleteMeasure,
-    DeleteRelationship, DeleteTable, History, HistoryResult, MoveVisual, RenameColumn,
-    RenameExpression, RenameMeasure, RenameTable, ReplaceObjects, SetColumnProperties,
-    SetDescription, SetFilterDefinition, SetMeasureExpression, SetMeasureProperties,
-    SetRelationshipProperties, SetTableDefinition, SetVisualObjects, SetVisualPosition, Snapshot,
+    AddPage, AddVisual, AddVisualField, Applied, ChangeEvent, ChangeVisualType, Command,
+    CommandError, CommandGroup, CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship,
+    CreateTable, DeleteColumn, DeleteHierarchy, DeleteMeasure, DeletePage, DeleteRelationship,
+    DeleteTable, DeleteVisual, History, HistoryResult, MoveVisual, MoveVisualField,
+    RemoveVisualField, RenameColumn, RenameExpression, RenameMeasure, RenamePage, RenameTable,
+    ReplaceObjects, SetColumnProperties, SetDescription, SetFilterDefinition, SetMeasureExpression,
+    SetMeasureProperties, SetRelationshipProperties, SetTableDefinition, SetVisualObjects,
+    SetVisualPosition, Snapshot, is_valid_pbir_name,
 };
 pub use document::{
     Diagnostic, Document, ModelStatus, ObjectKind, ObjectPath, ObjectRef, PartInfo, Severity,
@@ -75,6 +78,7 @@ pub use report::{
     Page, PageRect, Position, Projection, Report, ReportMeasure, ResourceItem, ResourcePackage,
     ResourceRef, ThemeRef, Visual, VisualInteraction, VisualKind,
 };
+pub use report_wells::{WellSpec, has_series_y_exclusion, well_spec, wells_for_visual_type};
 pub use rewrite::{Rename, renames_between};
 pub use semantic::{
     CalculationGroup, CalculationGroupExpression, CalculationItem, Cardinality, Column, ColumnKind,

@@ -14,6 +14,7 @@ pub mod meta;
 pub mod pdf;
 pub mod recovery;
 pub mod render;
+pub mod report_edit;
 pub mod security;
 pub mod tmdl;
 pub mod transform;
@@ -100,6 +101,16 @@ pub fn catalog() -> Registry {
         .with::<edit::ModelDependencies>()
         .with::<edit::ReportVisualMove>()
         .with::<edit::ReportVisualResize>()
+        .with::<report_edit::ReportVisualWells>()
+        .with::<report_edit::ReportVisualAdd>()
+        .with::<report_edit::ReportVisualDelete>()
+        .with::<report_edit::ReportVisualChangeType>()
+        .with::<report_edit::ReportVisualAddField>()
+        .with::<report_edit::ReportVisualRemoveField>()
+        .with::<report_edit::ReportVisualMoveField>()
+        .with::<report_edit::ReportPageAdd>()
+        .with::<report_edit::ReportPageRename>()
+        .with::<report_edit::ReportPageDelete>()
         .with::<edit::ReportStatePersist>()
         .with::<edit::DocumentApplyEdits>()
         .with::<edit::DocumentUndo>()

@@ -16,7 +16,7 @@
   import BookmarksPane from './components/panes/BookmarksPane.svelte'
   import FiltersPane from './components/panes/FiltersPane.svelte'
   import SelectionPane from './components/panes/SelectionPane.svelte'
-  import VisualizationsPane from './components/panes/VisualizationsPane.svelte'
+  import VisualizationsPane, { type SelectedModelField } from './components/panes/VisualizationsPane.svelte'
   import Backstage, { type BackstageSection } from './components/shell/Backstage.svelte'
   import FormulaBar from './components/shell/FormulaBar.svelte'
   import PageTabs from './components/shell/PageTabs.svelte'
@@ -59,7 +59,7 @@
   import * as editing from './lib/editing'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import type { AiPreviewParams, AiStatusOut } from './lib/ops'
+  import { ops, type AiPreviewParams, type AiStatusOut } from './lib/ops'
   import { buildRibbon, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
@@ -270,6 +270,16 @@
 
   /** Edits go through the registry's `model.*` / `doc.*` commands: they need a local model. */
   const canEdit = $derived(backend.hasBackend && localModel && doc !== null)
+
+  const selectedField = $derived.by((): SelectedModelField | null => {
+    const s = selection
+    if (!s || s.kind === 'table') return null
+    if (s.kind === 'column') {
+      if (s.column.kind === 'rowNumber') return null
+      return { label: s.column.name, ref: daxColumnRef(s.table.name, s.column.name), isMeasure: false }
+    }
+    return { label: s.measure.name, ref: daxColumnRef(s.table.name, s.measure.name), isMeasure: true }
+  })
 
   /** The Properties pane's editable fields of the selected measure, column or table. */
   const propertyEdit = $derived.by((): PropertyEdit | null => {
@@ -766,6 +776,100 @@
     if (edits.length === 0) return null
     const what = f.kind.toLowerCase()
     return applyEdits(edits, renamed && edits.length === 1 ? `Rename ${what} '${f.name}'` : `Edit ${what} '${f.name}'`)
+  }
+
+  async function reportEdited(opts?: { selectVisual?: string }) {
+    await afterEdit()
+    if (opts?.selectVisual) selectVisualByName(opts.selectVisual)
+  }
+
+  function findVisualById(visualId: number) {
+    return page?.visuals.find((v) => v.id === visualId) ?? null
+  }
+
+  async function moveVisual(visualId: number, x: number, y: number) {
+    const v = findVisualById(visualId)
+    if (!canEdit || !doc || !report || !page || !v) return
+    const r = await ops.reportVisualMove({ docId: doc.summary.docId, report: report.name, page: page.name, visual: v.name, x, y })
+    if (!r.ok) {
+      fail(r.error)
+      return
+    }
+    status = { message: 'Moved visual', isError: false }
+    await afterEdit()
+  }
+
+  async function resizeVisual(visualId: number, x: number, y: number, width: number, height: number) {
+    const v = findVisualById(visualId)
+    if (!canEdit || !doc || !report || !page || !v) return
+    const docId = doc.summary.docId
+    const moved = x !== v.position.x || y !== v.position.y
+    const resized = width !== v.position.width || height !== v.position.height
+    if (!moved && !resized) return
+    // One command, so a resize from the left or top edge is a single undo step.
+    const rr = await ops.reportVisualResize({
+      docId,
+      report: report.name,
+      page: page.name,
+      visual: v.name,
+      width,
+      height,
+      ...(moved ? { x, y } : {}),
+    })
+    if (!rr.ok) {
+      fail(rr.error)
+      return
+    }
+    status = { message: 'Resized visual', isError: false }
+    await afterEdit()
+  }
+
+  async function deleteVisual(visualId: number) {
+    const v = findVisualById(visualId)
+    if (!canEdit || !doc || !report || !page || !v) return
+    const r = await ops.reportVisualDelete({ docId: doc.summary.docId, report: report.name, page: page.name, visual: v.name })
+    if (!r.ok) {
+      fail(r.error)
+      return
+    }
+    if (selectedVisualId === visualId) selectedVisualId = null
+    status = { message: 'Deleted visual', isError: false }
+    await afterEdit()
+  }
+
+  async function addPage() {
+    if (!canEdit || !doc || !report) return
+    const r = await ops.reportPageAdd({ docId: doc.summary.docId, report: report.name })
+    if (!r.ok) {
+      fail(r.error)
+      return
+    }
+    status = { message: `Added ${r.value.displayName}`, isError: false }
+    await afterEdit()
+    const created = report?.pages.find((p) => p.name === r.value.page)
+    if (created) selectPage(created.id)
+  }
+
+  async function renamePage(pageName: string, displayName: string) {
+    if (!canEdit || !doc || !report) return
+    const r = await ops.reportPageRename({ docId: doc.summary.docId, report: report.name, page: pageName, displayName })
+    if (!r.ok) {
+      fail(r.error)
+      return
+    }
+    status = { message: `Renamed page to ${r.value.displayName}`, isError: false }
+    await afterEdit()
+  }
+
+  async function deletePage(pageName: string) {
+    if (!canEdit || !doc || !report) return
+    const r = await ops.reportPageDelete({ docId: doc.summary.docId, report: report.name, page: pageName })
+    if (!r.ok) {
+      fail(r.error)
+      return
+    }
+    status = { message: 'Deleted page', isError: false }
+    await afterEdit()
   }
 
   /** Undo / Redo (Quick Access Toolbar, Ctrl+Z, Ctrl+Y) of the newest step. */
@@ -1986,6 +2090,10 @@
               oncanvasrendered={canvasRendered}
               oncanvasaction={canvasAction}
               oncanvaserror={fail}
+              {canEdit}
+              onmovevisual={(id, x, y) => void moveVisual(id, x, y)}
+              onresizevisual={(id, x, y, w, h) => void resizeVisual(id, x, y, w, h)}
+              ondeletevisual={(id) => void deleteVisual(id)}
             />
           {:else if activeView === 'table'}
             <TableView
@@ -2038,7 +2146,15 @@
               </select>
             </label>
           {/if}
-          <PageTabs pages={report.pages} activeId={page?.id ?? null} onselect={selectPage} />
+          <PageTabs
+            pages={report.pages}
+            activeId={page?.id ?? null}
+            {canEdit}
+            onselect={selectPage}
+            onaddpage={() => void addPage()}
+            onrenamepage={(name, display) => void renamePage(name, display)}
+            ondeletepage={(name) => void deletePage(name)}
+          />
         </div>
       {/if}
     </main>
@@ -2072,7 +2188,17 @@
           </Pane>
         {/if}
         <Pane title="Visualizations" icon="report" collapsed={collapsed.viz} ontogglecollapse={() => (collapsed = { ...collapsed, viz: !collapsed.viz })} width={248}>
-          <VisualizationsPane visual={selectedVisual} {page} onselectfield={selectField} />
+          <VisualizationsPane
+            visual={selectedVisual}
+            {page}
+            {canEdit}
+            docId={doc?.summary.docId ?? null}
+            reportName={report?.name ?? null}
+            {selectedField}
+            onselectfield={selectField}
+            onedited={reportEdited}
+            onstatus={(message, isError = false) => (status = { message, isError })}
+          />
         </Pane>
         {@render dataPane(false)}
       {:else if activeView === 'model'}

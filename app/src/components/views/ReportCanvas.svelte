@@ -11,6 +11,7 @@
   import type { IconName } from '../../lib/icons'
   import type { MenuItem } from '../../lib/shell'
   import { visualKind } from '../../lib/visuals'
+  import { applyMoveDelta, applyResizeDelta, keyboardEdit, nudgeDeltaForKey, type ResizeHandle, type VisualRect } from '../../lib/canvasEdit'
   import { handleX, parseRangeInput, periodFor, rangeBound, rangeText, relativePeriods, step, valueAt } from '../../lib/slicerRange'
   import type { RangeBound, RangeOut, RelativeAnchorArg, RelativeOut, RelativePeriodArg } from '../../lib/ops'
 
@@ -65,6 +66,10 @@
     onrendered,
     onaction,
     onerror,
+    canEdit = false,
+    onmovevisual,
+    onresizevisual,
+    ondeletevisual,
   }: {
     report: ReportDto
     page: PageDto
@@ -78,7 +83,13 @@
     onrendered?: (page: RenderedPage) => void
     onaction?: (action: CanvasAction) => void
     onerror?: (message: string) => void
+    canEdit?: boolean
+    onmovevisual?: (visualId: number, x: number, y: number) => void
+    onresizevisual?: (visualId: number, x: number, y: number, width: number, height: number) => void
+    ondeletevisual?: (visualId: number) => void
   } = $props()
+  const uid = $props.id()
+  const editHelpId = `${uid}-edit-help`
 
   const wireframe = !backend.hasBackend
 
@@ -97,8 +108,75 @@
   const height = $derived(rendered?.height || page.height)
   const px = (v: number) => `${Math.round(v * zoom * 100) / 100}px`
   const byName = $derived(new Map(page.visuals.map((v) => [v.name, v])))
-  const selectedName = $derived(page.visuals.find((v) => v.id === selectedVisualId)?.name ?? null)
+  const selectedDto = $derived(page.visuals.find((v) => v.id === selectedVisualId) ?? null)
+  const selectedName = $derived(selectedDto?.name ?? null)
   const visualInfo = $derived(new Map((rendered?.visuals ?? []).map((v) => [v.name, v])))
+
+  interface DragState {
+    visualId: number
+    mode: 'move' | ResizeHandle
+    startX: number
+    startY: number
+    orig: VisualRect
+    current: VisualRect
+  }
+
+  const RESIZE_HANDLES: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
+  const MOVE_EDGES = ['top', 'bottom', 'left', 'right'] as const
+  let dragState = $state<DragState | null>(null)
+
+  function scaleToPage(): number {
+    if (!pageEl) return 1 / zoom
+    const rect = pageEl.getBoundingClientRect()
+    return rect.width > 0 ? width / rect.width : 1 / zoom
+  }
+
+  function dtoRect(v: VisualDto): VisualRect {
+    return { x: v.position.x, y: v.position.y, width: v.position.width, height: v.position.height }
+  }
+
+  function beginDrag(e: PointerEvent, mode: 'move' | ResizeHandle) {
+    if (!canEdit || !selectedDto || !selectedRect || e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+    dragState = {
+      visualId: selectedDto.id,
+      mode,
+      startX: e.clientX,
+      startY: e.clientY,
+      orig: { ...selectedRect },
+      current: { ...selectedRect },
+    }
+  }
+
+  function moveDrag(e: PointerEvent) {
+    if (!dragState) return
+    const scale = scaleToPage()
+    const dx = (e.clientX - dragState.startX) * scale
+    const dy = (e.clientY - dragState.startY) * scale
+    const bounds = { width, height }
+    const next =
+      dragState.mode === 'move'
+        ? applyMoveDelta(dragState.orig, dx, dy, bounds)
+        : applyResizeDelta(dragState.orig, dragState.mode, dx, dy, bounds)
+    dragState = { ...dragState, current: next }
+  }
+
+  function endDrag(e: PointerEvent) {
+    if (!dragState) return
+    const d = dragState
+    dragState = null
+    const el = e.currentTarget as HTMLElement
+    if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId)
+    const moved = d.current.x !== d.orig.x || d.current.y !== d.orig.y
+    const resized = d.current.width !== d.orig.width || d.current.height !== d.orig.height
+    if (d.mode === 'move') {
+      if (moved) onmovevisual?.(d.visualId, d.current.x, d.current.y)
+    } else if (moved || resized) {
+      onresizevisual?.(d.visualId, d.current.x, d.current.y, d.current.width, d.current.height)
+    }
+  }
 
   // ---------------------------------------------------------------------------------------------
   // Requests
@@ -842,6 +920,24 @@
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
       onselectvisual(v.id)
+      return
+    }
+    if (!canEdit) return
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault()
+      ondeletevisual?.(v.id)
+      return
+    }
+    if (event.ctrlKey || event.metaKey) return
+    const base = visualInfo.get(v.name)?.rect ?? dtoRect(v)
+    const edit = keyboardEdit(event.key, event, base, { width, height })
+    if (edit) {
+      event.preventDefault()
+      const r = edit.rect
+      if (edit.kind === 'move') onmovevisual?.(v.id, r.x, r.y)
+      else onresizevisual?.(v.id, r.x, r.y, r.width, r.height)
+    } else if (nudgeDeltaForKey(event.key, event.shiftKey)) {
+      event.preventDefault()
     }
   }
 
@@ -852,7 +948,13 @@
       .map((v) => ({ info: v, dto: byName.get(v.name) }))
       .filter((v): v is { info: (typeof v)['info']; dto: VisualDto } => !!v.dto),
   )
-  const selectedRect = $derived(selectedName ? (visualInfo.get(selectedName)?.rect ?? null) : null)
+  const selectedRect = $derived(
+    dragState && dragState.visualId === selectedVisualId
+      ? dragState.current
+      : selectedName
+        ? (visualInfo.get(selectedName)?.rect ?? (selectedDto ? dtoRect(selectedDto) : null))
+        : null,
+  )
 
   // Wireframe (browser preview without the Rust backend).
   const label = (v: VisualDto) => v.title ?? v.fields[0]?.displayName ?? visualKind(v.visualType).label
@@ -905,9 +1007,44 @@
 
     <div class="chrome-layer">
       {#if selectedRect}
-        <div class="selected-outline" style:left={px(selectedRect.x)} style:top={px(selectedRect.y)} style:width={px(selectedRect.width)} style:height={px(selectedRect.height)}>
-          <span class="handle tl"></span><span class="handle tr"></span><span class="handle bl"></span><span class="handle br"></span>
+        <div
+          class="selected-outline"
+          class:editable={canEdit}
+          style:left={px(selectedRect.x)}
+          style:top={px(selectedRect.y)}
+          style:width={px(selectedRect.width)}
+          style:height={px(selectedRect.height)}
+        >
+          {#if canEdit}
+            {#each MOVE_EDGES as edge (edge)}
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <span
+                class={`move-edge ${edge}`}
+                aria-hidden="true"
+                onpointerdown={(e) => beginDrag(e, 'move')}
+                onpointermove={moveDrag}
+                onpointerup={endDrag}
+                onpointercancel={endDrag}
+              ></span>
+            {/each}
+            {#each RESIZE_HANDLES as h (h)}
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <span
+                class={`handle ${h}`}
+                aria-hidden="true"
+                onpointerdown={(e) => beginDrag(e, h)}
+                onpointermove={moveDrag}
+                onpointerup={endDrag}
+                onpointercancel={endDrag}
+              ></span>
+            {/each}
+          {:else}
+            <span class="handle tl"></span><span class="handle tr"></span><span class="handle bl"></span><span class="handle br"></span>
+          {/if}
         </div>
+      {/if}
+      {#if canEdit}
+        <span id={editHelpId} class="visually-hidden">Arrow keys move the visual, Alt+arrow keys resize it, add Shift for 10 pixel steps, Delete removes it.</span>
       {/if}
       {#each focusables as { info, dto } (info.name)}
         {#if info.rect}
@@ -916,6 +1053,8 @@
             tabindex="0"
             role="button"
             aria-label={`${info.title ?? visualKind(info.visualType).label} (${visualKind(info.visualType).label})${info.error ? ' — error' : ''}`}
+            aria-keyshortcuts={canEdit ? 'ArrowLeft ArrowRight ArrowUp ArrowDown Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Delete' : undefined}
+            aria-describedby={canEdit ? editHelpId : undefined}
             style:left={px(info.rect.x)}
             style:top={px(info.rect.y)}
             style:width={px(info.rect.width)}
@@ -1223,6 +1362,44 @@
     pointer-events: none;
   }
 
+  .selected-outline.editable {
+    border-color: var(--color-brand);
+  }
+
+  .move-edge {
+    position: absolute;
+    pointer-events: auto;
+    cursor: move;
+  }
+
+  .move-edge.top {
+    top: -4px;
+    right: 6px;
+    left: 6px;
+    height: 8px;
+  }
+
+  .move-edge.bottom {
+    right: 6px;
+    bottom: -4px;
+    left: 6px;
+    height: 8px;
+  }
+
+  .move-edge.left {
+    top: 6px;
+    bottom: 6px;
+    left: -4px;
+    width: 8px;
+  }
+
+  .move-edge.right {
+    top: 6px;
+    right: -4px;
+    bottom: 6px;
+    width: 8px;
+  }
+
   .handle {
     position: absolute;
     width: 6px;
@@ -1231,24 +1408,67 @@
     background: #fff;
   }
 
-  .tl {
+  .selected-outline.editable .handle {
+    width: 7px;
+    height: 7px;
+    border-color: var(--color-brand);
+    pointer-events: auto;
+  }
+
+  .tl,
+  .nw {
     top: -4px;
     left: -4px;
+    cursor: nwse-resize;
   }
 
-  .tr {
+  .n {
+    top: -4px;
+    left: 50%;
+    transform: translateX(-50%);
+    cursor: ns-resize;
+  }
+
+  .tr,
+  .ne {
     top: -4px;
     right: -4px;
+    cursor: nesw-resize;
   }
 
-  .bl {
-    bottom: -4px;
-    left: -4px;
+  .e {
+    top: 50%;
+    right: -4px;
+    transform: translateY(-50%);
+    cursor: ew-resize;
   }
 
-  .br {
+  .br,
+  .se {
     right: -4px;
     bottom: -4px;
+    cursor: nwse-resize;
+  }
+
+  .s {
+    bottom: -4px;
+    left: 50%;
+    transform: translateX(-50%);
+    cursor: ns-resize;
+  }
+
+  .bl,
+  .sw {
+    bottom: -4px;
+    left: -4px;
+    cursor: nesw-resize;
+  }
+
+  .w {
+    top: 50%;
+    left: -4px;
+    transform: translateY(-50%);
+    cursor: ew-resize;
   }
 
   /* Keyboard focus only (reading view shows no outline on click). */
@@ -1560,5 +1780,14 @@
 
   .wire.selected {
     border-color: #666;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 </style>
