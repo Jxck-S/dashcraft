@@ -1385,6 +1385,15 @@ fn measure_cycles_and_errors() {
         DaxError::UnsupportedFunction { .. }
     ));
     assert!(matches!(f.err("ALLSELECTED()"), DaxError::Argument { .. }));
+    // An evaluation error in a later row wins over an earlier wrong-typed value.
+    for f_name in ["SUMX", "AVERAGEX"] {
+        let src =
+            format!("{f_name}(GENERATESERIES(1, 3), IF([Value] = 1, \"x\", ERROR(\"boom\")))");
+        assert!(
+            matches!(f.err(&src), DaxError::Evaluation { ref message } if message == "boom"),
+            "{src}"
+        );
+    }
     assert!(matches!(
         f.err("PATH(Product[Name], Product[Name])"),
         DaxError::Argument { .. }

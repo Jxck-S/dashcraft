@@ -231,12 +231,20 @@ fn accumulate(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str) -> Result<NumAc
             None => Ok(acc),
         };
     }
+    let mut wrong_type = None;
     i.iterate(env, &table, |row_env, _| {
         let v = i.scalar(row_env, expr)?;
-        acc.add(f, &v)?;
+        if wrong_type.is_none()
+            && let Err(e) = acc.add(f, &v)
+        {
+            wrong_type = Some(e);
+        }
         Ok(true)
     })?;
-    Ok(acc)
+    match wrong_type {
+        Some(e) => Err(e),
+        None => Ok(acc),
+    }
 }
 
 /// Numeric accumulator with DAX result typing.
