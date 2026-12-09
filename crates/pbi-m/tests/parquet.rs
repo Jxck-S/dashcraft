@@ -160,7 +160,7 @@ fn rejects_dictionary_without_dict_page_and_v2_level_bomb() {
     fm.extend_from_slice(&[0x19, 0x2c]);
     fm.extend_from_slice(&[0x48, 0x04, b'r', b'o', b'o', b't', 0x15, 0x02, 0x00]);
     fm.extend_from_slice(&[0x15, 0x04, 0x38, 0x01, b'a', 0x00]);
-    fm.extend_from_slice(&[0x15, 0x02]);
+    fm.extend_from_slice(&[0x16, 0x02]);
     fm.extend_from_slice(&[0x19, 0x1c]);
     fm.extend_from_slice(&[0x19, 0x1c]);
     fm.extend_from_slice(&[0x26, 0x08, 0x1c]);
@@ -181,7 +181,10 @@ fn rejects_dictionary_without_dict_page_and_v2_level_bomb() {
     no_dict.extend_from_slice(&flen.to_le_bytes());
     no_dict.extend_from_slice(b"PAR1");
     let err = eval_parquet(no_dict, 100).unwrap_err();
-    assert!(matches!(err, MError::Evaluation { .. }), "{err:?}");
+    assert!(
+        matches!(err, MError::Evaluation { .. }) && err.to_string().contains("no dictionary page"),
+        "{err:?}"
+    );
 
     // DataPageV2 whose definition_levels_byte_length exceeds compressed_page_size.
     let mut v2_bomb = Vec::from(b"PAR1".as_slice());
@@ -199,7 +202,7 @@ fn rejects_dictionary_without_dict_page_and_v2_level_bomb() {
     fm2.extend_from_slice(&[0x48, 0x04, b'r', b'o', b'o', b't', 0x15, 0x02, 0x00]);
     fm2.extend_from_slice(&[0x15, 0x04, 0x38, 0x01, b'a', 0x00]);
     fm2.extend_from_slice(&[
-        0x15, 0x02, 0x19, 0x1c, 0x19, 0x1c, 0x26, 0x08, 0x1c, 0x15, 0x04,
+        0x16, 0x02, 0x19, 0x1c, 0x19, 0x1c, 0x26, 0x08, 0x1c, 0x15, 0x04,
     ]);
     fm2.extend_from_slice(&[
         0x19, 0x15, 0x00, 0x19, 0x18, 0x01, b'a', 0x15, 0x00, 0x16, 0x02, 0x16, 0x08,
@@ -213,7 +216,11 @@ fn rejects_dictionary_without_dict_page_and_v2_level_bomb() {
     v2_bomb.extend_from_slice(&fl2.to_le_bytes());
     v2_bomb.extend_from_slice(b"PAR1");
     let err2 = eval_parquet(v2_bomb, 100).unwrap_err();
-    assert!(matches!(err2, MError::Evaluation { .. }), "{err2:?}");
+    assert!(
+        matches!(err2, MError::Evaluation { .. })
+            && err2.to_string().contains("level byte lengths exceed"),
+        "{err2:?}"
+    );
 }
 
 #[test]
@@ -300,7 +307,7 @@ fn rejects_corrupt_and_hostile_parquet_shapes() {
     fm.extend_from_slice(&[0x19, 0x2c]); // schema list of 2 structs
     fm.extend_from_slice(&[0x48, 0x04, b'r', b'o', b'o', b't', 0x15, 0x02, 0x00]);
     fm.extend_from_slice(&[0x15, 0x04, 0x38, 0x01, b'a', 0x00]);
-    fm.extend_from_slice(&[0x15, 0x02]); // num_rows = 1
+    fm.extend_from_slice(&[0x16, 0x02]); // num_rows = 1
     fm.extend_from_slice(&[0x19, 0x1c]); // row_groups list of 1
     fm.extend_from_slice(&[0x19, 0x1c]); // columns list of 1
     fm.extend_from_slice(&[0x26, 0x08, 0x1c]); // file_offset=4, meta_data struct
@@ -326,7 +333,8 @@ fn rejects_corrupt_and_hostile_parquet_shapes() {
     assert_eq!(footer_start, page_end + 4);
     let err = eval_parquet(bad_page, 100).unwrap_err();
     assert!(
-        matches!(err, MError::Evaluation { .. }),
+        matches!(err, MError::Evaluation { .. })
+            && err.to_string().contains("oversized uncompressed buffer"),
         "absurd uncompressed page size must fail pre-validation: {err:?}"
     );
 }
@@ -388,5 +396,32 @@ fn out_of_range_durations_and_times_become_null() {
                 assert_eq!(cell_val(&table, row, col), &Value::Null, "({row}, {col})");
             }
         }
+    }
+}
+
+#[test]
+fn zero_dictionary_page_offset_means_no_dictionary() {
+    let mut file = Vec::from(b"PAR1".as_slice());
+    file.extend_from_slice(&[0x15, 0x00, 0x15, 0x08, 0x15, 0x08, 0x00]); // DATA_PAGE, 4/4 bytes
+    let page_end = file.len();
+    file.extend_from_slice(&[0u8; 4]);
+
+    let mut fm = vec![0x15, 0x02, 0x19, 0x2c];
+    fm.extend_from_slice(&[0x48, 0x04, b'r', b'o', b'o', b't', 0x15, 0x02, 0x00]);
+    fm.extend_from_slice(&[0x15, 0x04, 0x38, 0x01, b'a', 0x00]);
+    fm.extend_from_slice(&[0x16, 0x02, 0x19, 0x1c, 0x19, 0x1c, 0x26, 0x08, 0x1c]);
+    fm.extend_from_slice(&[0x15, 0x04, 0x19, 0x15, 0x00, 0x19, 0x18, 0x01, b'a']);
+    fm.extend_from_slice(&[0x15, 0x00, 0x16, 0x02, 0x16, 0x08]);
+    fm.push(0x16);
+    push_varint(&mut fm, (page_end as u64) << 1); // total_compressed_size
+    fm.extend_from_slice(&[0x26, 0x08]); // data_page_offset = 4
+    fm.extend_from_slice(&[0x26, 0x00]); // dictionary_page_offset = 0
+    fm.extend_from_slice(&[0x00, 0x00, 0x16, 0x08, 0x16, 0x02, 0x00, 0x00]);
+    let footer_len = fm.len() as u32;
+    file.extend_from_slice(&fm);
+    file.extend_from_slice(&footer_len.to_le_bytes());
+    file.extend_from_slice(b"PAR1");
+    if let Err(e) = pbi_m::validate_parquet(&file, None) {
+        panic!("{e:?}");
     }
 }

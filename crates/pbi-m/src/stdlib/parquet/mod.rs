@@ -419,7 +419,8 @@ fn parse_column_metadata(
                 total_compressed = Some(n);
             }
             (9, FieldType::I64) => data_offset = Some(r.read_zigzag64()?),
-            (11, FieldType::I64) => dict_offset = Some(r.read_zigzag64()?),
+            // Some writers store 0 for "no dictionary page"; offset 0 is the magic anyway.
+            (11, FieldType::I64) => dict_offset = Some(r.read_zigzag64()?).filter(|&d| d != 0),
             (_, other) => r.skip_field(other, 4)?,
         }
     }
