@@ -5,11 +5,12 @@
 use std::sync::Arc;
 
 use arrow::array::{
-    BooleanArray, Date32Array, Float64Array, Int64Array, StringArray, TimestampMicrosecondArray,
+    ArrayRef, BooleanArray, Date32Array, DurationMillisecondArray, DurationSecondArray,
+    Float64Array, Int64Array, StringArray, Time64MicrosecondArray, TimestampMicrosecondArray,
 };
 use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
 use arrow::record_batch::RecordBatch;
-use chrono::{NaiveDate, NaiveTime};
+use chrono::{NaiveDate, NaiveTime, TimeDelta};
 use indexmap::IndexMap;
 use parquet::arrow::ArrowWriter;
 use parquet::basic::{Compression, ZstdLevel};
@@ -328,4 +329,64 @@ fn rejects_corrupt_and_hostile_parquet_shapes() {
         matches!(err, MError::Evaluation { .. }),
         "absurd uncompressed page size must fail pre-validation: {err:?}"
     );
+}
+
+#[test]
+fn out_of_range_durations_and_times_become_null() {
+    let columns: Vec<(&str, ArrayRef)> = vec![
+        (
+            "Secs",
+            Arc::new(DurationSecondArray::from(vec![60, i64::MAX, i64::MIN])),
+        ),
+        (
+            "Millis",
+            Arc::new(DurationMillisecondArray::from(vec![1_500, i64::MIN, 0])),
+        ),
+        (
+            "Clock",
+            Arc::new(Time64MicrosecondArray::from(vec![
+                3_600_000_000,
+                i64::MAX,
+                i64::MIN,
+            ])),
+        ),
+    ];
+    let schema = Arc::new(Schema::new(
+        columns
+            .iter()
+            .map(|(name, a)| Field::new(*name, a.data_type().clone(), false))
+            .collect::<Vec<_>>(),
+    ));
+    let batch = RecordBatch::try_new(
+        schema.clone(),
+        columns.into_iter().map(|(_, a)| a).collect(),
+    )
+    .unwrap();
+    let mut buf = Vec::new();
+    let mut writer = ArrowWriter::try_new(&mut buf, schema, None).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+
+    let Value::Table(table) = eval_parquet(buf, 100).unwrap() else {
+        panic!("expected table");
+    };
+    assert_eq!(
+        cell_val(&table, 0, 0),
+        &Value::Duration(TimeDelta::seconds(60))
+    );
+    assert_eq!(
+        cell_val(&table, 0, 1),
+        &Value::Duration(TimeDelta::milliseconds(1_500))
+    );
+    assert_eq!(
+        cell_val(&table, 0, 2),
+        &Value::Time(NaiveTime::from_hms_opt(1, 0, 0).unwrap())
+    );
+    for row in 1..3 {
+        for col in 0..3 {
+            if (row, col) != (2, 1) {
+                assert_eq!(cell_val(&table, row, col), &Value::Null, "({row}, {col})");
+            }
+        }
+    }
 }

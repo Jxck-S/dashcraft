@@ -716,8 +716,9 @@ fn decode_parquet_table(it: &Interp, bytes: &[u8]) -> Result<TableValue, MError>
         total_rows = total_rows.saturating_add(batch.num_rows());
         it.check_rows(total_rows)?;
 
-        for (col_idx, array) in batch.columns().iter().enumerate() {
-            append_arrow_column(array, &mut columns[col_idx])?;
+        for (array, column) in batch.columns().iter().zip(columns.iter_mut()) {
+            catch_unwind(AssertUnwindSafe(|| append_arrow_column(array, column)))
+                .map_err(|_| MError::data_format("Parquet value conversion panicked."))??;
         }
     }
 
@@ -839,16 +840,17 @@ fn append_arrow_column(array: &ArrayRef, out: &mut Vec<Lazy>) -> Result<(), MErr
         time_from_nanos(i64::from(v) * 1_000_000).map_or(Value::Null, Value::Time)
     });
     push_prim!(Time64MicrosecondArray, |v| {
-        time_from_nanos(v * 1_000).map_or(Value::Null, Value::Time)
+        v.checked_mul(1_000)
+            .and_then(time_from_nanos)
+            .map_or(Value::Null, Value::Time)
     });
     push_prim!(Time64NanosecondArray, |v| {
         time_from_nanos(v).map_or(Value::Null, Value::Time)
     });
-    push_prim!(DurationSecondArray, |v| Value::Duration(
-        TimeDelta::seconds(v)
-    ));
+    push_prim!(DurationSecondArray, |v| TimeDelta::try_seconds(v)
+        .map_or(Value::Null, Value::Duration));
     push_prim!(DurationMillisecondArray, |v| {
-        Value::Duration(TimeDelta::milliseconds(v))
+        TimeDelta::try_milliseconds(v).map_or(Value::Null, Value::Duration)
     });
     push_prim!(DurationMicrosecondArray, |v| {
         Value::Duration(TimeDelta::microseconds(v))
@@ -922,7 +924,10 @@ fn append_arrow_column(array: &ArrayRef, out: &mut Vec<Lazy>) -> Result<(), MErr
         _ => {}
     }
 
-    if let Ok(formatter) = ArrayFormatter::try_new(array.as_ref(), &FormatOptions::default()) {
+    if let Ok(formatter) = ArrayFormatter::try_new(
+        array.as_ref(),
+        &FormatOptions::default().with_display_error(true),
+    ) {
         for i in 0..array.len() {
             let cell = if array.is_null(i) {
                 Value::Null
