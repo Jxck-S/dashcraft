@@ -148,7 +148,7 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
 - **UI** (ADR-0001): Tauri 2 + Svelte 5 + TypeScript, `tauri-specta` typed IPC. The webview only
   displays Rust output and handles interaction. The shell mirrors Power BI Desktop; unsupported
   commands stay visible but disabled.
-- **Data engine** (ADR-0002): Arrow 59.2 + DataFusion 55.2. `pbi-dax` (formula engine) owns DAX
+- **Data engine** (ADR-0002): Arrow 59.2 + DataFusion 55.3. `pbi-dax` (formula engine) owns DAX
   semantics and asks `pbi-engine` (storage engine) for row sets, group-bys and aggregates over
   Arrow; DataFusion serves SQL (grid filters, `Session::sql`).
 - **XPress9 / VertiPaq** (ADR-0003): clean-room Rust decoders, no encoders; `pbixray` (MIT) and

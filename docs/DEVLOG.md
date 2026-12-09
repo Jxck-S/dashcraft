@@ -7,6 +7,19 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-08
 
+### Dependabot PR #132: DataFusion 55.3.0
+
+- **What:** `Cargo.lock` updates the 30 `datafusion*` crates from 55.2.0 to 55.3.0 (manifest
+  requirement `55.2` unchanged), re-applied on current `main` without the unrelated `syn` and
+  `windows-sys` edge churn of the original lockfile; `THIRD_PARTY_NOTICES.md` rows and the living
+  DataFusion version in `AGENTS.md` and `.github/dependabot.yml` updated.
+- **Why:** Upstream patch release with fixes for unsafe integer interval and cast-constraint
+  propagation (filter predicates as used by `Session::sql` and grid filters), sort-merge and
+  outer-join edge cases, `LEAD`/`LAG IGNORE NULLS`, and spill-file memory pinning.
+- **Numbers:** Arrow/Parquet stay at 59.3.3. Workspace tests, Desktop ground truth (all recorded
+  cases match or are listed) and the 9 render snapshots pass unchanged; quick perf on Windows has
+  the same 12 ok / 2 over target (P05, P18) as `main`, with medians within noise.
+
 ### Live memory caps, oldest-undo eviction, shared page-filter memoization, and 10M-row DAX tier
 
 - **What**:
