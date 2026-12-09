@@ -5,6 +5,23 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-09
+
+### Dependabot PR #134: resvg and usvg 0.50.0
+
+- **What:** The `resvg` and `usvg` requirements in the root `Cargo.toml` go from 0.49.0 to 0.50.0;
+  `Cargo.lock` brings `harfrust` 0.15, `skrifa` 0.49, `read-fonts` 0.46 and `svgtypes` 0.16.2 with
+  them, re-resolved on `main` so `swash` keeps `skrifa` 0.44 (the original lockfile moved it to
+  0.40) and without the unrelated `syn` edge churn. `THIRD_PARTY_NOTICES.md` regenerated (Rust
+  section).
+- **Why:** Upstream fixes used by PNG rasterization: `currentColor` inheritance, filter primitive
+  subregions, CSS `style` parsing, fractional pattern tiles, recursive-reference and `xlink:href`
+  loop detection, and a default parsing depth limit.
+- **Numbers:** No API changes needed. The 8 Acme Outfitters pages render to byte-identical PNGs
+  before and after; workspace tests and the 9 render snapshots pass unchanged; goldens SKIP (no
+  local images). Render perf scenarios (P01–P03, P07–P09, P11, P13) on Windows: 8 ok on both,
+  medians within noise.
+
 ## 2026-12-08
 
 ### Dependabot PR #132: DataFusion 55.3.0
