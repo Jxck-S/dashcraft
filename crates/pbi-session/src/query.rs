@@ -149,6 +149,7 @@ impl Session {
         Ok((
             EvalContext::new(snapshot, Arc::clone(&model))
                 .with_filter(ctx)
+                .with_culture(culture.clone())
                 .with_cancellation_token(cancel.clone()),
             culture,
             model,

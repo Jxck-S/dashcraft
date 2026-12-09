@@ -1,0 +1,693 @@
+{
+  "schemaVersion": 1,
+  "suite": "format-cultures",
+  "title": "FORMAT(value, format, locale) for named and custom formats in cultures other than en-US (pbi-locale, ADR-0017)",
+  "fixture": "acme",
+  "requiresTables": [
+    "Orders",
+    "Customers",
+    "Products",
+    "Stores",
+    "Targets",
+    "Returns",
+    "Web Sessions",
+    "Date",
+    "Time Calc",
+    "Products Never Sold",
+    "Last Refreshed"
+  ],
+  "cases": [
+    {
+      "id": "en-GB/general-number-1f8ff05d/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"General Number\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/general-number-1f8ff05d/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"General Number\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/currency-e070de22/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Currency\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/currency-e070de22/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Currency\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/standard-2dfa6607/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Standard\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/standard-2dfa6607/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Standard\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/percent-ac556cf5/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Percent\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/percent-ac556cf5/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Percent\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/0-00-5033bf42/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"#,0.00\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/0-00-5033bf42/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"#,0.00\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/0-0-cd986319/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"0.0%\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/0-0-cd986319/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"0.0%\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/general-date-d5080084/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"General Date\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/long-date-28001864/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Date\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/medium-date-0ce5505c/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Date\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/short-date-175503db/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Date\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/long-time-8ca7516e/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Time\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/medium-time-ac3e07e7/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Time\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/short-time-773397c9/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Time\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/mmmm-yyyy-2a29c145/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"mmmm yyyy\", \"en-GB\"))"
+    },
+    {
+      "id": "en-GB/dddd-d-mmmm-yyyy-1a9cc779/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"dddd d mmmm yyyy\", \"en-GB\"))"
+    },
+    {
+      "id": "en-IN/general-number-1f8ff05d/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"General Number\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/general-number-1f8ff05d/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"General Number\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/currency-e070de22/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Currency\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/currency-e070de22/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Currency\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/standard-2dfa6607/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Standard\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/standard-2dfa6607/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Standard\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/percent-ac556cf5/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Percent\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/percent-ac556cf5/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Percent\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/0-00-5033bf42/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"#,0.00\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/0-00-5033bf42/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"#,0.00\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/0-0-cd986319/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"0.0%\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/0-0-cd986319/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"0.0%\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/general-date-d5080084/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"General Date\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/long-date-28001864/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Date\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/medium-date-0ce5505c/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Date\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/short-date-175503db/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Date\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/long-time-8ca7516e/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Time\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/medium-time-ac3e07e7/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Time\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/short-time-773397c9/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Time\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/mmmm-yyyy-2a29c145/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"mmmm yyyy\", \"en-IN\"))"
+    },
+    {
+      "id": "en-IN/dddd-d-mmmm-yyyy-1a9cc779/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"dddd d mmmm yyyy\", \"en-IN\"))"
+    },
+    {
+      "id": "de-DE/general-number-1f8ff05d/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"General Number\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/general-number-1f8ff05d/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"General Number\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/currency-e070de22/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Currency\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/currency-e070de22/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Currency\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/standard-2dfa6607/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Standard\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/standard-2dfa6607/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Standard\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/percent-ac556cf5/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Percent\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/percent-ac556cf5/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Percent\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/0-00-5033bf42/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"#,0.00\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/0-00-5033bf42/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"#,0.00\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/0-0-cd986319/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"0.0%\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/0-0-cd986319/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"0.0%\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/general-date-d5080084/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"General Date\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/long-date-28001864/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Date\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/medium-date-0ce5505c/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Date\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/short-date-175503db/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Date\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/long-time-8ca7516e/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Time\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/medium-time-ac3e07e7/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Time\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/short-time-773397c9/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Time\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/mmmm-yyyy-2a29c145/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"mmmm yyyy\", \"de-DE\"))"
+    },
+    {
+      "id": "de-DE/dddd-d-mmmm-yyyy-1a9cc779/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"dddd d mmmm yyyy\", \"de-DE\"))"
+    },
+    {
+      "id": "fr-FR/general-number-1f8ff05d/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"General Number\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/general-number-1f8ff05d/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"General Number\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/currency-e070de22/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Currency\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/currency-e070de22/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Currency\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/standard-2dfa6607/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Standard\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/standard-2dfa6607/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Standard\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/percent-ac556cf5/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Percent\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/percent-ac556cf5/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Percent\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/0-00-5033bf42/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"#,0.00\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/0-00-5033bf42/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"#,0.00\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/0-0-cd986319/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"0.0%\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/0-0-cd986319/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"0.0%\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/general-date-d5080084/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"General Date\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/long-date-28001864/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Date\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/medium-date-0ce5505c/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Date\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/short-date-175503db/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Date\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/long-time-8ca7516e/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Time\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/medium-time-ac3e07e7/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Time\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/short-time-773397c9/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Time\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/mmmm-yyyy-2a29c145/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"mmmm yyyy\", \"fr-FR\"))"
+    },
+    {
+      "id": "fr-FR/dddd-d-mmmm-yyyy-1a9cc779/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"dddd d mmmm yyyy\", \"fr-FR\"))"
+    },
+    {
+      "id": "es-ES/general-number-1f8ff05d/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"General Number\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/general-number-1f8ff05d/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"General Number\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/currency-e070de22/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Currency\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/currency-e070de22/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Currency\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/standard-2dfa6607/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Standard\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/standard-2dfa6607/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Standard\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/percent-ac556cf5/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Percent\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/percent-ac556cf5/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Percent\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/0-00-5033bf42/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"#,0.00\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/0-00-5033bf42/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"#,0.00\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/0-0-cd986319/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"0.0%\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/0-0-cd986319/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"0.0%\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/general-date-d5080084/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"General Date\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/long-date-28001864/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Date\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/medium-date-0ce5505c/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Date\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/short-date-175503db/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Date\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/long-time-8ca7516e/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Time\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/medium-time-ac3e07e7/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Time\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/short-time-773397c9/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Time\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/mmmm-yyyy-2a29c145/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"mmmm yyyy\", \"es-ES\"))"
+    },
+    {
+      "id": "es-ES/dddd-d-mmmm-yyyy-1a9cc779/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"dddd d mmmm yyyy\", \"es-ES\"))"
+    },
+    {
+      "id": "nl-NL/general-number-1f8ff05d/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"General Number\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/general-number-1f8ff05d/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"General Number\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/currency-e070de22/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Currency\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/currency-e070de22/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Currency\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/standard-2dfa6607/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Standard\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/standard-2dfa6607/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Standard\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/percent-ac556cf5/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Percent\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/percent-ac556cf5/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Percent\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/0-00-5033bf42/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"#,0.00\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/0-00-5033bf42/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"#,0.00\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/0-0-cd986319/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"0.0%\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/0-0-cd986319/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"0.0%\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/general-date-d5080084/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"General Date\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/long-date-28001864/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Date\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/medium-date-0ce5505c/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Date\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/short-date-175503db/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Date\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/long-time-8ca7516e/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Time\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/medium-time-ac3e07e7/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Time\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/short-time-773397c9/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Time\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/mmmm-yyyy-2a29c145/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"mmmm yyyy\", \"nl-NL\"))"
+    },
+    {
+      "id": "nl-NL/dddd-d-mmmm-yyyy-1a9cc779/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"dddd d mmmm yyyy\", \"nl-NL\"))"
+    },
+    {
+      "id": "pt-BR/general-number-1f8ff05d/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"General Number\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/general-number-1f8ff05d/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"General Number\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/currency-e070de22/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Currency\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/currency-e070de22/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Currency\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/standard-2dfa6607/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Standard\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/standard-2dfa6607/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Standard\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/percent-ac556cf5/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Percent\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/percent-ac556cf5/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Percent\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/0-00-5033bf42/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"#,0.00\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/0-00-5033bf42/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"#,0.00\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/0-0-cd986319/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"0.0%\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/0-0-cd986319/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"0.0%\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/general-date-d5080084/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"General Date\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/long-date-28001864/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Date\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/medium-date-0ce5505c/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Date\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/short-date-175503db/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Date\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/long-time-8ca7516e/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Time\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/medium-time-ac3e07e7/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Time\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/short-time-773397c9/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Time\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/mmmm-yyyy-2a29c145/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"mmmm yyyy\", \"pt-BR\"))"
+    },
+    {
+      "id": "pt-BR/dddd-d-mmmm-yyyy-1a9cc779/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"dddd d mmmm yyyy\", \"pt-BR\"))"
+    },
+    {
+      "id": "ja-JP/general-number-1f8ff05d/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"General Number\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/general-number-1f8ff05d/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"General Number\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/currency-e070de22/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Currency\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/currency-e070de22/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Currency\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/standard-2dfa6607/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Standard\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/standard-2dfa6607/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Standard\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/percent-ac556cf5/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"Percent\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/percent-ac556cf5/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"Percent\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/0-00-5033bf42/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"#,0.00\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/0-00-5033bf42/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"#,0.00\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/0-0-cd986319/neg",
+      "query": "EVALUATE ROW(\"v\", FORMAT(-1234.5678, \"0.0%\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/0-0-cd986319/big",
+      "query": "EVALUATE ROW(\"v\", FORMAT(1234567890.5, \"0.0%\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/general-date-d5080084/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"General Date\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/long-date-28001864/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Date\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/medium-date-0ce5505c/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Date\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/short-date-175503db/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Date\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/long-time-8ca7516e/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Long Time\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/medium-time-ac3e07e7/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Medium Time\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/short-time-773397c9/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"Short Time\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/mmmm-yyyy-2a29c145/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"mmmm yyyy\", \"ja-JP\"))"
+    },
+    {
+      "id": "ja-JP/dddd-d-mmmm-yyyy-1a9cc779/datetime",
+      "query": "EVALUATE ROW(\"v\", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), \"dddd d mmmm yyyy\", \"ja-JP\"))"
+    }
+  ]
+}

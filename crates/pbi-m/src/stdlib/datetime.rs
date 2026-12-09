@@ -5,17 +5,17 @@ use chrono::{
     DateTime, Datelike, FixedOffset, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta,
     TimeZone, Timelike,
 };
+use pbi_locale::Culture;
 
 use super::Builder;
-use super::args::{arg, int_arg, num_arg, option, req_num, text_arg};
+use super::args::{arg, culture_arg, int_arg, num_arg, option, req_num, text_arg};
 use super::convert::{
-    parse_date, parse_datetime, parse_datetimezone, parse_duration, parse_time, to_date,
-    to_datetime, to_datetimezone, to_duration, to_time,
+    parse_date_in, parse_datetime_in, parse_datetimezone_in, parse_duration, parse_time_in,
+    to_date_in, to_datetime_in, to_datetimezone_in, to_duration, to_time_in,
 };
-use super::date_names::date_names;
 use crate::eval::interp::{Interp, convert_error};
 use crate::merror::MError;
-use crate::value::format::value_to_text;
+use crate::value::format::{value_to_text, value_to_text_in};
 use crate::value::{RecordValue, Value};
 
 pub(super) fn register(b: &mut Builder) {
@@ -342,19 +342,19 @@ fn add_zone(_: &Interp, args: &[Value]) -> Result<Value, MError> {
 }
 
 fn date_from(_: &Interp, args: &[Value]) -> Result<Value, MError> {
-    to_date(arg(args, 0))
+    to_date_in(arg(args, 0), culture_arg(args, 1)?)
 }
 
 fn datetime_from(it: &Interp, args: &[Value]) -> Result<Value, MError> {
-    to_datetime(arg(args, 0), it.local_offset)
+    to_datetime_in(arg(args, 0), it.local_offset, culture_arg(args, 1)?)
 }
 
 fn datetimezone_from(it: &Interp, args: &[Value]) -> Result<Value, MError> {
-    to_datetimezone(arg(args, 0), it.local_offset)
+    to_datetimezone_in(arg(args, 0), it.local_offset, culture_arg(args, 1)?)
 }
 
 fn time_from(_: &Interp, args: &[Value]) -> Result<Value, MError> {
-    to_time(arg(args, 0))
+    to_time_in(arg(args, 0), culture_arg(args, 1)?)
 }
 
 fn duration_from(_: &Interp, args: &[Value]) -> Result<Value, MError> {
@@ -364,11 +364,12 @@ fn duration_from(_: &Interp, args: &[Value]) -> Result<Value, MError> {
 fn from_text_with(
     args: &[Value],
     target: &str,
-    parse: impl FnOnce(&str) -> Option<Value>,
+    parse: impl FnOnce(&str, &Culture) -> Option<Value>,
 ) -> Result<Value, MError> {
+    let culture = culture_arg(args, 1)?;
     match text_arg(args, 0, target)? {
         None => Ok(Value::Null),
-        Some(t) => parse(t).ok_or_else(|| MError::Evaluation {
+        Some(t) => parse(t, culture).ok_or_else(|| MError::Evaluation {
             reason: "DataFormat.Error".into(),
             message: format!("We couldn't parse the input provided as a {target} value."),
             detail: Some(Box::new(Value::text(t))),
@@ -379,25 +380,29 @@ fn from_text_with(
 }
 
 fn date_from_text(_: &Interp, args: &[Value]) -> Result<Value, MError> {
-    from_text_with(args, "Date", |t| parse_date(t).map(Value::Date))
+    from_text_with(args, "Date", |t, c| parse_date_in(t, c).map(Value::Date))
 }
 
 fn datetime_from_text(_: &Interp, args: &[Value]) -> Result<Value, MError> {
-    from_text_with(args, "DateTime", |t| parse_datetime(t).map(Value::DateTime))
+    from_text_with(args, "DateTime", |t, c| {
+        parse_datetime_in(t, c).map(Value::DateTime)
+    })
 }
 
 fn datetimezone_from_text(it: &Interp, args: &[Value]) -> Result<Value, MError> {
-    from_text_with(args, "DateTimeZone", |t| {
-        parse_datetimezone(t, it.local_offset).map(Value::DateTimeZone)
+    from_text_with(args, "DateTimeZone", |t, c| {
+        parse_datetimezone_in(t, it.local_offset, c).map(Value::DateTimeZone)
     })
 }
 
 fn time_from_text(_: &Interp, args: &[Value]) -> Result<Value, MError> {
-    from_text_with(args, "Time", |t| parse_time(t).map(Value::Time))
+    from_text_with(args, "Time", |t, c| parse_time_in(t, c).map(Value::Time))
 }
 
 fn duration_from_text(_: &Interp, args: &[Value]) -> Result<Value, MError> {
-    from_text_with(args, "Duration", |t| parse_duration(t).map(Value::Duration))
+    from_text_with(args, "Duration", |t, _| {
+        parse_duration(t).map(Value::Duration)
+    })
 }
 
 type Parts = (Option<NaiveDate>, Option<NaiveTime>);
@@ -544,18 +549,18 @@ fn month_name(_: &Interp, args: &[Value]) -> Result<Value, MError> {
     let Some(d) = name_date(arg(args, 0))? else {
         return Ok(Value::Null);
     };
-    let names = date_names(text_arg(args, 1, "")?);
-    let name = names.months.get(d.month0() as usize).copied().unwrap_or("");
-    Ok(Value::text(name))
+    let culture = culture_arg(args, 1)?;
+    Ok(Value::text(culture.month_name(d.month(), false)))
 }
 
 fn day_of_week_name(_: &Interp, args: &[Value]) -> Result<Value, MError> {
     let Some(d) = name_date(arg(args, 0))? else {
         return Ok(Value::Null);
     };
-    let names = date_names(text_arg(args, 1, "")?);
-    let day = d.weekday().num_days_from_sunday() as usize;
-    Ok(Value::text(names.days.get(day).copied().unwrap_or("")))
+    let culture = culture_arg(args, 1)?;
+    Ok(Value::text(
+        culture.day_name(d.weekday().num_days_from_sunday()),
+    ))
 }
 
 fn num(n: impl Into<f64>) -> Value {
@@ -904,44 +909,68 @@ fn total_seconds(_: &Interp, args: &[Value]) -> Result<Value, MError> {
     duration_part(args, |d| micros(d) / 1e6)
 }
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-const DAYS: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
+fn has_preceding_day_number(chars: &[char], before: usize) -> bool {
+    let mut i = 0;
+    while i < before {
+        let c = chars[i];
+        if c == '\'' || c == '"' {
+            i += 1;
+            while i < before && chars[i] != c {
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if c == '\\' {
+            i += 2;
+            continue;
+        }
+        let mut n = 1;
+        while i + n < chars.len() && chars[i + n] == c {
+            n += 1;
+        }
+        if c == 'd' && n <= 2 {
+            return true;
+        }
+        i += n;
+    }
+    false
+}
 
-/// Formats date/time parts with a .NET-style format string (en-US).
+#[cfg(test)]
 pub(crate) fn format_datetime(
     date: Option<NaiveDate>,
     time: Option<NaiveTime>,
     offset: Option<FixedOffset>,
     fmt: &str,
 ) -> String {
+    format_datetime_in(date, time, offset, fmt, Culture::en_us())
+}
+
+/// Formats date/time parts with a .NET-style format string in `culture`.
+pub(crate) fn format_datetime_in(
+    date: Option<NaiveDate>,
+    time: Option<NaiveTime>,
+    offset: Option<FixedOffset>,
+    fmt: &str,
+    culture: &Culture,
+) -> String {
+    let composite;
     let expanded = match fmt {
-        "d" => "M/d/yyyy",
-        "D" => "dddd, MMMM d, yyyy",
-        "t" => "h:mm tt",
-        "T" => "h:mm:ss tt",
-        "g" => "M/d/yyyy h:mm tt",
-        "G" => "M/d/yyyy h:mm:ss tt",
+        "d" => culture.date.short_date,
+        "D" => culture.date.long_date,
+        "t" => culture.date.short_time,
+        "T" => culture.date.long_time,
+        "g" => {
+            composite = format!("{} {}", culture.date.short_date, culture.date.short_time);
+            &composite
+        }
+        "G" => {
+            composite = format!("{} {}", culture.date.short_date, culture.date.long_time);
+            &composite
+        }
+        "m" | "M" => culture.date.month_day,
+        "y" | "Y" => culture.date.year_month,
         "s" => "yyyy-MM-ddTHH:mm:ss",
         "o" | "O" => "yyyy-MM-ddTHH:mm:ss.fffffffzzz",
         "u" => "yyyy-MM-dd HH:mm:ssZ",
@@ -969,14 +998,17 @@ pub(crate) fn format_datetime(
             'M' => match n {
                 1 => out.push_str(&d.month().to_string()),
                 2 => out.push_str(&format!("{:02}", d.month())),
-                3 => out.push_str(&MONTHS[d.month0() as usize][..3]),
-                _ => out.push_str(MONTHS[d.month0() as usize]),
+                3 => out.push_str(culture.month_abbr(d.month())),
+                _ => {
+                    let genitive = has_preceding_day_number(&chars, i);
+                    out.push_str(culture.month_name(d.month(), genitive));
+                }
             },
             'd' => match n {
                 1 => out.push_str(&d.day().to_string()),
                 2 => out.push_str(&format!("{:02}", d.day())),
-                3 => out.push_str(&DAYS[d.weekday().num_days_from_sunday() as usize][..3]),
-                _ => out.push_str(DAYS[d.weekday().num_days_from_sunday() as usize]),
+                3 => out.push_str(culture.day_abbr(d.weekday().num_days_from_sunday())),
+                _ => out.push_str(culture.day_name(d.weekday().num_days_from_sunday())),
             },
             'H' => out.push_str(&format!("{:0w$}", t.hour(), w = n.min(2))),
             'h' => out.push_str(&format!("{:0w$}", t.hour12().1, w = n.min(2))),
@@ -993,8 +1025,18 @@ pub(crate) fn format_datetime(
                 out.push_str(&digits);
             }
             't' => {
-                let ampm = if t.hour12().0 { "PM" } else { "AM" };
-                out.push_str(if n == 1 { &ampm[..1] } else { ampm });
+                let ampm = if t.hour12().0 {
+                    culture.date.pm
+                } else {
+                    culture.date.am
+                };
+                if n == 1 {
+                    if let Some(ch) = ampm.chars().next() {
+                        out.push(ch);
+                    }
+                } else {
+                    out.push_str(ampm);
+                }
             }
             'z' => {
                 let off = offset.map_or(0, |o| o.local_minus_utc());
@@ -1005,6 +1047,16 @@ pub(crate) fn format_datetime(
                     2 => format!("{sign}{h:02}"),
                     _ => format!("{sign}{h:02}:{m:02}"),
                 });
+            }
+            '/' => {
+                for _ in 0..n {
+                    out.push_str(culture.date.sep);
+                }
+            }
+            ':' => {
+                for _ in 0..n {
+                    out.push_str(culture.date.time_sep);
+                }
             }
             '\'' | '"' => {
                 let mut j = i + 1;
@@ -1038,16 +1090,26 @@ fn to_text(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     if v.is_null() {
         return Ok(Value::Null);
     }
+    let mut rec_culture = None;
     let fmt = match arg(args, 1) {
         Value::Null => None,
         Value::Text(t) => Some(t.to_string()),
         Value::Record(r) => {
+            rec_culture =
+                option(it, Some(r), "Culture")?.and_then(|c| c.as_text().map(str::to_owned));
             option(it, Some(r), "Format")?.and_then(|f| f.as_text().map(str::to_owned))
         }
         other => return Err(convert_error(other, "Text")),
     };
+    let culture = match text_arg(args, 2, "")? {
+        Some(tag) => Culture::get(tag),
+        None => rec_culture
+            .as_deref()
+            .map(Culture::get)
+            .unwrap_or_else(Culture::en_us),
+    };
     let Some(fmt) = fmt else {
-        return Ok(value_to_text(v).map_or(Value::Null, Value::text));
+        return Ok(value_to_text_in(v, culture).map_or(Value::Null, Value::text));
     };
     if let Value::Duration(_) = v.plain() {
         return Ok(value_to_text(v).map_or(Value::Null, Value::text));
@@ -1057,7 +1119,9 @@ fn to_text(it: &Interp, args: &[Value]) -> Result<Value, MError> {
         _ => None,
     };
     let (date, time) = parts(v)?.unwrap_or((None, None));
-    Ok(Value::text(format_datetime(date, time, offset, &fmt)))
+    Ok(Value::text(format_datetime_in(
+        date, time, offset, &fmt, culture,
+    )))
 }
 
 #[cfg(test)]

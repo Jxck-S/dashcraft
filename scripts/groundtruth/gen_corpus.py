@@ -711,6 +711,50 @@ def format_suite() -> dict:
     )
 
 
+FORMAT_CULTURES = ["en-GB", "en-IN", "de-DE", "fr-FR", "es-ES", "nl-NL", "pt-BR", "ja-JP"]
+
+CULTURE_NUMBER_FORMATS = ["General Number", "Currency", "Standard", "Percent", "#,0.00", "0.0%"]
+
+CULTURE_DATE_FORMATS = [
+    "General Date",
+    "Long Date",
+    "Medium Date",
+    "Short Date",
+    "Long Time",
+    "Medium Time",
+    "Short Time",
+    "mmmm yyyy",
+    "dddd d mmmm yyyy",
+]
+
+
+def format_cultures_suite() -> dict:
+    cases = []
+    for culture in FORMAT_CULTURES:
+        for fmt in CULTURE_NUMBER_FORMATS:
+            for key, value in [("neg", "-1234.5678"), ("big", "1234567890.5")]:
+                cases.append(
+                    {
+                        "id": f"{culture}/{slug(fmt) or 'fmt'}-{short_hash(fmt)}/{key}",
+                        "query": f'EVALUATE ROW("v", FORMAT({value}, {dax_string(fmt)}, {dax_string(culture)}))',
+                    }
+                )
+        for fmt in CULTURE_DATE_FORMATS:
+            cases.append(
+                {
+                    "id": f"{culture}/{slug(fmt) or 'fmt'}-{short_hash(fmt)}/datetime",
+                    "query": f'EVALUATE ROW("v", FORMAT(DATE(2025, 3, 7) + TIME(14, 5, 9), {dax_string(fmt)}, {dax_string(culture)}))',
+                }
+            )
+    return suite(
+        "format-cultures",
+        "FORMAT(value, format, locale) for named and custom formats in cultures other than en-US (pbi-locale, ADR-0017)",
+        "acme",
+        ACME_TABLES,
+        cases,
+    )
+
+
 # --- DAX functions (functions.rs) --------------------------------------------------------------
 
 RUST_STR = re.compile(r'"((?:[^"\\]|\\.)*)"', re.S)
@@ -1566,6 +1610,7 @@ def main() -> int:
         acme_visuals_suite(expected),
         acme_calcgroup_rls_suite(expected),
         format_suite(),
+        format_cultures_suite(),
         dax_lab_tables_suite(),
         dax_functions_suite(),
         dax_arity_suite(),

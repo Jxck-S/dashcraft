@@ -1989,3 +1989,39 @@ fn every_supported_function_is_tested() {
         .collect();
     assert!(missing.is_empty(), "functions without a test: {missing:?}");
 }
+
+#[test]
+fn culture_eval_context_honours_userculture_value_fixed_and_format() {
+    let f = fx();
+    let de = EvalContext::new(f.engine.snapshot(), Arc::new(f.model.clone())).with_culture("de-DE");
+    assert_eq!(de.evaluate_scalar("USERCULTURE()").unwrap(), s("de-DE"));
+    assert_eq!(
+        de.evaluate_scalar("FORMAT(1234.5, \"#,0.00\")").unwrap(),
+        s("1.234,50")
+    );
+    assert_eq!(
+        de.evaluate_scalar("FIXED(1234.5, 1)").unwrap(),
+        s("1.234,5")
+    );
+    assert_eq!(
+        de.evaluate_scalar("VALUE(\"1.234,50 €\")").unwrap(),
+        d(1234.5)
+    );
+    assert_eq!(
+        de.evaluate_scalar("VALUE(\"15.03.2024\")").unwrap(),
+        d(45366.0)
+    );
+    // Explicit 3rd argument still overrides the evaluation culture. These stay out of
+    // `text_cases` (the `dax-functions` corpus): the `format-cultures` ground-truth suite covers
+    // the locale argument until Desktop's answers are recorded.
+    assert_eq!(
+        de.evaluate_scalar("FORMAT(DATE(2024, 3, 15), \"dddd d mmmm yyyy\", \"fr-FR\")")
+            .unwrap(),
+        s("vendredi 15 mars 2024")
+    );
+    assert_eq!(
+        de.evaluate_scalar("FORMAT(1234.5, \"#,0.00\", \"en-US\")")
+            .unwrap(),
+        s("1,234.50")
+    );
+}

@@ -130,7 +130,7 @@ runs on a fresh clone, so those files are never present there.
 | L3 session | `pbi-session` |
 | L2 DAX, readers | `pbi-dax`, `pbi-core` (allowed: `pbi-core` → `pbi-dax`) |
 | L1 formats, M, storage | `pbi-tmdl`, `pbi-tmsl`, `pbi-pbir`, `pbi-m`, `pbi-vertipaq`, `pbi-engine` |
-| L0 model | `pbi-model` |
+| L0 model, locale | `pbi-model`, `pbi-locale` |
 | tooling | `xtask` |
 
 A crate listed in `LAYERS` but missing from the workspace is reported, not an error. When an
@@ -324,6 +324,7 @@ is where real bugs show up.
 | `detect` | `pbi_core::detect::detect_bytes` | |
 | `open_bytes` | `pbi_core::open_bytes` (strict limits), `inspect_json`, `pbip_files`, `pbit_bytes` | a PBIT written from an opened document opens again |
 | `people` | `pbi_session::transforms::people` | unparsed text is the trimmed input; names trimmed and non-empty |
+| `locale_parse` | `pbi_locale` number, date and time parsers, case mapping, comparison and digit grouping; the first byte picks the culture | parsed dates and times valid; numbers finite unless non-finite values are allowed; comparisons reflexive and antisymmetric |
 
 ### Running locally
 

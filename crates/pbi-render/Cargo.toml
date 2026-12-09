@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 pbi-model = { workspace = true }
+pbi-locale = { workspace = true }
 pbi-pbir = { workspace = true }
 pbi-session = { workspace = true }
 pbi-dax = { workspace = true }

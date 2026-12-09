@@ -4,6 +4,7 @@
 use std::fmt::Write as _;
 
 use chrono::{Datelike, NaiveDate, NaiveTime, TimeDelta, Timelike};
+use pbi_locale::Culture;
 
 use crate::value::digits::{Digits, general_number};
 use crate::value::types::quote_name;
@@ -15,6 +16,10 @@ use crate::value::{Lazy, Value};
 /// (`1E+29`); large numbers below it are written out from 15 significant digits
 /// (`1000000000000000000000`).
 pub fn number_to_text(n: f64) -> String {
+    number_to_text_in(n, Culture::en_us())
+}
+
+pub fn number_to_text_in(n: f64, culture: &Culture) -> String {
     if n.is_nan() {
         return "NaN".into();
     }
@@ -22,24 +27,24 @@ pub fn number_to_text(n: f64) -> String {
         return if n > 0.0 { "Infinity" } else { "-Infinity" }.into();
     }
     match Digits::round_trip(n) {
-        Some((digits, precision)) => general_number(n, &digits, precision, 'E'),
+        Some((digits, precision)) => {
+            let s = general_number(n, &digits, precision, 'E');
+            if culture.decimal == '.' {
+                s
+            } else {
+                s.replace('.', &culture.decimal.to_string())
+            }
+        }
         None => "NaN".into(),
     }
 }
 
-pub(crate) fn date_to_text(d: NaiveDate) -> String {
-    format!("{}/{}/{}", d.month(), d.day(), d.year())
+pub(crate) fn date_to_text_in(d: NaiveDate, culture: &Culture) -> String {
+    crate::stdlib::datetime::format_datetime_in(Some(d), None, None, "d", culture)
 }
 
-pub(crate) fn time_to_text(t: NaiveTime) -> String {
-    let (pm, h12) = t.hour12();
-    format!(
-        "{}:{:02}:{:02} {}",
-        h12,
-        t.minute(),
-        t.second(),
-        if pm { "PM" } else { "AM" }
-    )
+pub(crate) fn time_to_text_in(t: NaiveTime, culture: &Culture) -> String {
+    crate::stdlib::datetime::format_datetime_in(None, Some(t), None, "T", culture)
 }
 
 pub(crate) fn duration_to_text(d: TimeDelta) -> String {
@@ -64,24 +69,32 @@ pub(crate) fn duration_to_text(d: TimeDelta) -> String {
     s
 }
 
-/// `Text.From(value)` for scalar values; `None` for `null` and for values without a text form
-/// (lists, records, tables, functions, types, binaries).
+/// `Text.From(value)` in `en-US` for scalar values; `None` for `null` and non-scalars.
 pub fn value_to_text(v: &Value) -> Option<String> {
+    value_to_text_in(v, Culture::en_us())
+}
+
+/// Culture-aware `Text.From(value, culture)`.
+pub fn value_to_text_in(v: &Value, culture: &Culture) -> Option<String> {
     Some(match v.plain() {
         Value::Text(t) => t.to_string(),
-        Value::Number(n) => number_to_text(*n),
+        Value::Number(n) => number_to_text_in(*n, culture),
         Value::Logical(b) => b.to_string(),
-        Value::Date(d) => date_to_text(*d),
-        Value::Time(t) => time_to_text(*t),
-        Value::DateTime(dt) => format!("{} {}", date_to_text(dt.date()), time_to_text(dt.time())),
+        Value::Date(d) => date_to_text_in(*d, culture),
+        Value::Time(t) => time_to_text_in(*t, culture),
+        Value::DateTime(dt) => format!(
+            "{} {}",
+            date_to_text_in(dt.date(), culture),
+            time_to_text_in(dt.time(), culture)
+        ),
         Value::DateTimeZone(dt) => {
             let off = dt.offset().local_minus_utc();
             let sign = if off < 0 { '-' } else { '+' };
             let off = off.abs();
             format!(
                 "{} {} {sign}{:02}:{:02}",
-                date_to_text(dt.date_naive()),
-                time_to_text(dt.time()),
+                date_to_text_in(dt.date_naive(), culture),
+                time_to_text_in(dt.time(), culture),
                 off / 3600,
                 (off % 3600) / 60
             )

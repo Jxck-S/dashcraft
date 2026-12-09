@@ -648,6 +648,7 @@ impl<'a> Interp<'a> {
             scope: Arc::clone(&env.scope),
             applied: env.applied.clone(),
             selected: None,
+            culture: Arc::clone(&env.culture),
         };
         self.stack.borrow_mut().push(m.name.clone());
         let result = self.scalar(&menv, &m.expr);

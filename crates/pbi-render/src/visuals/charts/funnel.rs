@@ -35,7 +35,7 @@ use crate::scene::{
 use crate::text::TextStyle;
 
 use super::axis::{AxisSettings, SCROLLBAR_SIZE, scrollbar};
-use super::format::{NumberStyle, data_label, shown_value};
+use super::format::{NumberStyle, data_label_in, shown_value};
 use super::labels::{DataLabels, baseline_centered, prefers_white_text, tailor, width};
 use super::{ChartCtx, DIMMED_OPACITY};
 
@@ -102,13 +102,21 @@ impl LabelContents {
 }
 
 /// `share` as a percentage with one decimal, `.0` dropped (`5.2%`,
-/// `100%`), as the service's conversion-rate labels.
+/// `100%`), under `en-US`.
 pub fn short_percent(share: f64) -> String {
+    short_percent_in(share, pbi_locale::Culture::en_us())
+}
+
+/// `share` as a percentage with one decimal, trailing decimal `.0`/`,0`
+/// dropped (`5.2%`, `5,2 %`, `100 %`), under `culture`.
+pub fn short_percent_in(share: f64, culture: &pbi_locale::Culture) -> String {
     if !share.is_finite() {
         return String::new();
     }
-    let text = super::format::group_number(share * 100.0, 1);
-    format!("{}%", text.strip_suffix(".0").unwrap_or(&text))
+    let text = super::format::group_number_in(share * 100.0, 1, culture);
+    let zero_suffix = format!("{}0", culture.decimal);
+    let trimmed = text.strip_suffix(&zero_suffix).unwrap_or(&text);
+    culture.format_percent(trimmed)
 }
 
 /// The stages of a funnel (see the module docs).
@@ -314,6 +322,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     }
     g.push(bars);
 
+    let culture = cc.culture();
     if labels.show {
         let mut lg = Group::new().with_class("pbi-data-labels");
         let mut previous: Option<f64> = None;
@@ -324,7 +333,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
                 break;
             }
             let Some(v) = s.value else { continue };
-            let text = label_text(s, v, contents, &labels, max_abs, first, prev);
+            let text = label_text(s, v, contents, &labels, max_abs, first, prev, culture);
             if text.is_empty() {
                 continue;
             }
@@ -371,7 +380,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         pg.text(
             cx,
             baseline_centered(&pct_style, area.y + lh / 2.0),
-            short_percent(1.0),
+            short_percent_in(1.0, culture),
             pct_style.clone(),
             TextAnchor::Middle,
         );
@@ -384,7 +393,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
             pg.text(
                 cx,
                 baseline_centered(&pct_style, area.bottom() - lh / 2.0),
-                short_percent(last_v / first_v),
+                short_percent_in(last_v / first_v, culture),
                 pct_style.clone(),
                 TextAnchor::Middle,
             );
@@ -406,6 +415,7 @@ fn bracket(g: &mut Group, cx: f64, w: f64, y: f64, tick: f64, stroke: &Stroke) {
     g.push(PathNode::new(b.build()).stroke(stroke.clone()));
 }
 
+#[allow(clippy::too_many_arguments)]
 fn label_text(
     s: &Stage,
     v: f64,
@@ -414,6 +424,7 @@ fn label_text(
     max_abs: f64,
     first: Option<f64>,
     previous: Option<f64>,
+    culture: &pbi_locale::Culture,
 ) -> String {
     let mut parts = Vec::new();
     if contents.value
@@ -424,24 +435,25 @@ fn label_text(
             s.highlight_formatted.as_deref(),
         )
     {
-        parts.push(data_label(
+        parts.push(data_label_in(
             v,
             text,
             max_abs,
-            &NumberStyle::from_format(s.format_string.as_deref()),
+            &NumberStyle::from_format_in(s.format_string.as_deref(), culture),
             labels.unit,
             labels.precision,
+            culture,
         ));
     }
     if contents.of_first
         && let Some(f) = first
     {
-        parts.push(short_percent(v / f));
+        parts.push(short_percent_in(v / f, culture));
     }
     if contents.of_previous {
         match previous.filter(|p| *p != 0.0) {
-            Some(p) => parts.push(short_percent(v / p)),
-            None if previous.is_none() => parts.push(short_percent(1.0)),
+            Some(p) => parts.push(short_percent_in(v / p, culture)),
+            None if previous.is_none() => parts.push(short_percent_in(1.0, culture)),
             None => {}
         }
     }

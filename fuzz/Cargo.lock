@@ -476,6 +476,7 @@ dependencies = [
  "libfuzzer-sys",
  "pbi-core",
  "pbi-dax",
+ "pbi-locale",
  "pbi-m",
  "pbi-model",
  "pbi-pbir",
@@ -1403,15 +1404,6 @@ dependencies = [
 
 [[package]]
 name = "hashbrown"
-version = "0.16.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "841d1cc9bed7f9236f321df977030373f4a4163ae1a7dbfe1a51a2c1a51d9100"
-dependencies = [
- "foldhash 0.2.0",
-]
-
-[[package]]
-name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
@@ -1716,9 +1708,9 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "libsqlite3-sys"
-version = "0.39.1"
+version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14a5f01b87b92705d07b433c06f96cbc764637d81a0bffb5734ce17cf0f9a2b3"
+checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
 dependencies = [
  "cc",
  "pkg-config",
@@ -1917,7 +1909,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "encoding_rs",
  "indexmap",
@@ -1939,12 +1931,13 @@ dependencies = [
 
 [[package]]
 name = "pbi-dax"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "arrow",
  "chrono",
  "indexmap",
  "pbi-engine",
+ "pbi-locale",
  "pbi-model",
  "serde_json",
  "thiserror",
@@ -1953,7 +1946,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "arrow",
  "datafusion",
@@ -1966,14 +1959,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "pbi-locale"
+version = "0.3.0"
+
+[[package]]
 name = "pbi-m"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "arrow",
  "chrono",
  "csv",
  "encoding_rs",
  "indexmap",
+ "pbi-locale",
  "regex",
  "serde_json",
  "thiserror",
@@ -1982,7 +1980,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-model"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "indexmap",
  "serde",
@@ -1992,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-pbir"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "encoding_rs",
  "indexmap",
@@ -2004,7 +2002,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-session"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "arrow",
  "chrono",
@@ -2029,7 +2027,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-tmdl"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "indexmap",
  "pbi-model",
@@ -2039,7 +2037,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-tmsl"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "encoding_rs",
  "indexmap",
@@ -2051,7 +2049,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-vertipaq"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "arrow",
  "encoding_rs",
@@ -2257,19 +2255,18 @@ dependencies = [
 
 [[package]]
 name = "rsqlite-vfs"
-version = "0.1.1"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c51c9ae4df8a7fba42103df5c621fa3c37eccf3a3c650879e90fc48b11cc192c"
+checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
 dependencies = [
- "hashbrown 0.16.1",
  "thiserror",
 ]
 
 [[package]]
 name = "rusqlite"
-version = "0.41.1"
+version = "0.43.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da9bba6f3506135e120a6586df05be18b48d18896600646a4bec8f993d91a594"
+checksum = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba"
 dependencies = [
  "bitflags",
  "fallible-iterator",
@@ -2430,14 +2427,12 @@ checksum = "199905e6153d6405f9728fe44daace35f8f837bbf830bb6e85fbd5828709a886"
 
 [[package]]
 name = "sqlite-wasm-rs"
-version = "0.5.5"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc3efc0da82635d7e1ced0053bbbfa8c7ab9645d0bf36ceb4f7127bb85315d75"
+checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
 dependencies = [
  "cc",
- "js-sys",
  "rsqlite-vfs",
- "wasm-bindgen",
 ]
 
 [[package]]

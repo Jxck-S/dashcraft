@@ -251,6 +251,9 @@ pub(crate) fn run_visual(
             dv.metadata = exec.fields.iter().map(|f| f.meta.clone()).collect();
             dv.truncated = exec.truncated;
             dv.warnings = exec.warnings;
+            if dv.kind != DataViewKind::Empty && !exec.env.culture.trim().is_empty() {
+                dv.culture = Some(exec.env.culture.clone());
+            }
             Ok(dv)
         }
         Err(mut e) => {

@@ -1,20 +1,20 @@
-//! Culture-invariant value conversions (`Number.From`, `Date.From`, ...) shared by the library,
+//! Culture-aware value conversions (`Number.From`, `Date.From`, ...) shared by the library,
 //! `Table.TransformColumnTypes` and the Arrow conversion.
 //!
-//! Text parsing accepts invariant/ISO forms and en-US forms (`1,234.5`, `50%`, `2024-01-31`,
-//! `1/31/2024`, `2024-01-31T13:45:00`, `1:45 PM`). Empty or blank text converts to `null` for
-//! all non-text types (as Power Query does for blank CSV cells). Culture arguments are accepted
-//! and ignored.
+//! Text parsing accepts ISO/invariant forms first and then culture-specific number, currency,
+//! percent, date, and time formats resolved via [`pbi_locale::Culture`]. Empty or blank text
+//! converts to `null` for all non-text types (as Power Query does for blank CSV cells).
 
 use chrono::{
     DateTime, Datelike, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, TimeZone,
     Timelike,
 };
+use pbi_locale::Culture;
 
 use crate::ast::PrimitiveType;
 use crate::eval::interp::{Interp, convert_error};
 use crate::merror::MError;
-use crate::value::format::value_to_text;
+use crate::value::format::value_to_text_in;
 use crate::value::{Facet, TypeValue, Value};
 
 const OLE_EPOCH: (i32, u32, u32) = (1899, 12, 30);
@@ -35,37 +35,42 @@ fn data_format(target: &str, text: &str) -> MError {
 
 /// Parses a number: optional sign, digits with optional `,` group separators, optional
 /// fraction and exponent, optional trailing `%`.
-pub(crate) fn parse_number(s: &str) -> Option<f64> {
-    let s = s.trim();
-    if s.is_empty() {
-        return None;
+pub(crate) fn parse_number_in(s: &str, culture: &Culture) -> Option<f64> {
+    if culture.tag == "en-US" {
+        let trimmed = s.trim();
+        let body = trimmed
+            .strip_suffix('%')
+            .map(str::trim_end)
+            .unwrap_or(trimmed);
+        let pct = trimmed.ends_with('%');
+        let (neg, unsigned) = match body.as_bytes().first() {
+            Some(b'-') => (true, &body[1..]),
+            Some(b'+') => (false, &body[1..]),
+            _ => (false, body),
+        };
+        if !unsigned.is_empty()
+            && unsigned.starts_with(|c: char| c.is_ascii_digit() || c == '.')
+            && unsigned
+                .bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b',' | b'e' | b'E' | b'+' | b'-'))
+        {
+            let parsed = if unsigned.as_bytes().contains(&b',') {
+                unsigned.replace(',', "").parse::<f64>()
+            } else {
+                unsigned.parse::<f64>()
+            };
+            if let Ok(mut n) = parsed {
+                if neg {
+                    n = -n;
+                }
+                if pct {
+                    n /= 100.0;
+                }
+                return Some(n);
+            }
+        }
     }
-    let (s, percent) = match s.strip_suffix('%') {
-        Some(rest) => (rest.trim_end(), true),
-        None => (s, false),
-    };
-    let (negative, body) = match s.as_bytes().first() {
-        Some(b'-') => (true, &s[1..]),
-        Some(b'+') => (false, &s[1..]),
-        _ => (false, s),
-    };
-    if body.is_empty()
-        || !body
-            .chars()
-            .all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | 'e' | 'E' | '+' | '-'))
-        || !body.starts_with(|c: char| c.is_ascii_digit() || c == '.')
-    {
-        return None;
-    }
-    let cleaned: String = body.chars().filter(|&c| c != ',').collect();
-    let mut n: f64 = cleaned.parse().ok()?;
-    if negative {
-        n = -n;
-    }
-    if percent {
-        n /= 100.0;
-    }
-    Some(n)
+    culture.parse_number(s, false)
 }
 
 /// Rounds half to even at `digits` decimals (M's default `RoundingMode.ToEven`), in
@@ -96,18 +101,30 @@ const TIME_FORMATS: &[&str] = &[
     "%I:%M%p",
 ];
 
-pub(crate) fn parse_date(s: &str) -> Option<NaiveDate> {
+pub(crate) fn parse_date_in(s: &str, culture: &Culture) -> Option<NaiveDate> {
     let s = s.trim();
-    for f in DATE_FORMATS {
-        if let Ok(d) = NaiveDate::parse_from_str(s, f) {
-            return Some(d);
+    if let Some((y, m, d)) = culture.parse_date(s)
+        && let Some(date) = NaiveDate::from_ymd_opt(y, m, d)
+    {
+        return Some(date);
+    }
+    if culture.tag == "en-US" {
+        for f in DATE_FORMATS {
+            if let Ok(d) = NaiveDate::parse_from_str(s, f) {
+                return Some(d);
+            }
         }
     }
-    parse_datetime(s).map(|dt| dt.date())
+    parse_datetime_in(s, culture).map(|dt| dt.date())
 }
 
-pub(crate) fn parse_time(s: &str) -> Option<NaiveTime> {
+pub(crate) fn parse_time_in(s: &str, culture: &Culture) -> Option<NaiveTime> {
     let s = s.trim();
+    if let Some((hh, mm, ss, nanos)) = culture.parse_time(s)
+        && let Some(t) = NaiveTime::from_hms_nano_opt(hh, mm, ss, nanos)
+    {
+        return Some(t);
+    }
     for f in TIME_FORMATS {
         if let Ok(t) = NaiveTime::parse_from_str(s, f) {
             return Some(t);
@@ -161,11 +178,14 @@ fn split_offset(s: &str) -> (&str, Option<FixedOffset>) {
     (s, None)
 }
 
-pub(crate) fn parse_datetime(s: &str) -> Option<NaiveDateTime> {
-    parse_datetime_offset(s).map(|(dt, _)| dt)
+pub(crate) fn parse_datetime_in(s: &str, culture: &Culture) -> Option<NaiveDateTime> {
+    parse_datetime_offset_in(s, culture).map(|(dt, _)| dt)
 }
 
-fn parse_datetime_offset(s: &str) -> Option<(NaiveDateTime, Option<FixedOffset>)> {
+fn parse_datetime_offset_in(
+    s: &str,
+    culture: &Culture,
+) -> Option<(NaiveDateTime, Option<FixedOffset>)> {
     let s = s.trim();
     let (body, offset) = split_offset(s);
     let split = body
@@ -175,11 +195,19 @@ fn parse_datetime_offset(s: &str) -> Option<(NaiveDateTime, Option<FixedOffset>)
         Some(i) => {
             let date_part = body[..i].trim();
             let mut time_part = body[i + 1..].trim();
-            // en-US with a date like "Jan 5, 2024 1:00 PM": find the date using the formats.
-            let date = DATE_FORMATS
-                .iter()
-                .find_map(|f| NaiveDate::parse_from_str(date_part, f).ok());
-            let date = match date {
+            let direct_date = culture
+                .parse_date(date_part)
+                .and_then(|(y, m, d)| NaiveDate::from_ymd_opt(y, m, d))
+                .or_else(|| {
+                    (culture.tag == "en-US")
+                        .then(|| {
+                            DATE_FORMATS
+                                .iter()
+                                .find_map(|f| NaiveDate::parse_from_str(date_part, f).ok())
+                        })
+                        .flatten()
+                });
+            let date = match direct_date {
                 Some(d) => d,
                 None => {
                     // The split may have happened inside the date ("Jan 5, 2024 13:00").
@@ -195,23 +223,48 @@ fn parse_datetime_offset(s: &str) -> Option<(NaiveDateTime, Option<FixedOffset>)
                         }
                         _ => (date_part, time_part.to_owned()),
                     };
-                    let d = DATE_FORMATS
-                        .iter()
-                        .find_map(|f| NaiveDate::parse_from_str(date_part, f).ok())?;
-                    return Some((NaiveDateTime::new(d, parse_time(&tp)?), offset));
+                    let d = culture
+                        .parse_date(date_part)
+                        .and_then(|(y, m, d)| NaiveDate::from_ymd_opt(y, m, d))
+                        .or_else(|| {
+                            (culture.tag == "en-US")
+                                .then(|| {
+                                    DATE_FORMATS
+                                        .iter()
+                                        .find_map(|f| NaiveDate::parse_from_str(date_part, f).ok())
+                                })
+                                .flatten()
+                        })?;
+                    return Some((NaiveDateTime::new(d, parse_time_in(&tp, culture)?), offset));
                 }
             };
-            Some((NaiveDateTime::new(date, parse_time(time_part)?), offset))
+            Some((
+                NaiveDateTime::new(date, parse_time_in(time_part, culture)?),
+                offset,
+            ))
         }
-        None => DATE_FORMATS
-            .iter()
-            .find_map(|f| NaiveDate::parse_from_str(body, f).ok())
+        None => culture
+            .parse_date(body)
+            .and_then(|(y, m, d)| NaiveDate::from_ymd_opt(y, m, d))
+            .or_else(|| {
+                (culture.tag == "en-US")
+                    .then(|| {
+                        DATE_FORMATS
+                            .iter()
+                            .find_map(|f| NaiveDate::parse_from_str(body, f).ok())
+                    })
+                    .flatten()
+            })
             .map(|d| (NaiveDateTime::new(d, NaiveTime::MIN), offset)),
     }
 }
 
-pub(crate) fn parse_datetimezone(s: &str, local: FixedOffset) -> Option<DateTime<FixedOffset>> {
-    let (dt, offset) = parse_datetime_offset(s)?;
+pub(crate) fn parse_datetimezone_in(
+    s: &str,
+    local: FixedOffset,
+    culture: &Culture,
+) -> Option<DateTime<FixedOffset>> {
+    let (dt, offset) = parse_datetime_offset_in(s, culture)?;
     offset.unwrap_or(local).from_local_datetime(&dt).single()
 }
 
@@ -280,14 +333,15 @@ fn blank(v: &Value) -> bool {
     v.as_text().is_some_and(|t| t.trim().is_empty())
 }
 
-/// `Number.From`.
-pub(crate) fn to_number(v: &Value) -> Result<Value, MError> {
+pub(crate) fn to_number_in(v: &Value, culture: &Culture) -> Result<Value, MError> {
     Ok(match v.plain() {
         Value::Null => Value::Null,
         Value::Number(n) => Value::Number(*n),
         Value::Logical(b) => Value::Number(if *b { 1.0 } else { 0.0 }),
         Value::Text(_) if blank(v) => Value::Null,
-        Value::Text(t) => Value::Number(parse_number(t).ok_or_else(|| data_format("Number", t))?),
+        Value::Text(t) => {
+            Value::Number(parse_number_in(t, culture).ok_or_else(|| data_format("Number", t))?)
+        }
         Value::Date(d) => Value::Number(datetime_to_ole(NaiveDateTime::new(*d, NaiveTime::MIN))),
         Value::DateTime(dt) => Value::Number(datetime_to_ole(*dt)),
         Value::DateTimeZone(dt) => Value::Number(datetime_to_ole(dt.naive_utc())),
@@ -300,12 +354,11 @@ pub(crate) fn to_number(v: &Value) -> Result<Value, MError> {
     })
 }
 
-/// `Text.From`.
-pub(crate) fn to_text(v: &Value) -> Result<Value, MError> {
+pub(crate) fn to_text_in(v: &Value, culture: &Culture) -> Result<Value, MError> {
     match v.plain() {
         Value::Null => Ok(Value::Null),
         Value::Text(t) => Ok(Value::Text(t.clone())),
-        other => match value_to_text(other) {
+        other => match value_to_text_in(other, culture) {
             Some(s) => Ok(Value::text(s)),
             None => Err(MError::expression(format!(
                 "We cannot convert a value of type {} to type Text.",
@@ -331,8 +384,7 @@ pub(crate) fn to_logical(v: &Value) -> Result<Value, MError> {
     })
 }
 
-/// `Date.From`.
-pub(crate) fn to_date(v: &Value) -> Result<Value, MError> {
+pub(crate) fn to_date_in(v: &Value, culture: &Culture) -> Result<Value, MError> {
     Ok(match v.plain() {
         Value::Null => Value::Null,
         Value::Date(d) => Value::Date(*d),
@@ -344,13 +396,18 @@ pub(crate) fn to_date(v: &Value) -> Result<Value, MError> {
                 .date(),
         ),
         Value::Text(_) if blank(v) => Value::Null,
-        Value::Text(t) => Value::Date(parse_date(t).ok_or_else(|| data_format("Date", t))?),
+        Value::Text(t) => {
+            Value::Date(parse_date_in(t, culture).ok_or_else(|| data_format("Date", t))?)
+        }
         other => return Err(convert_error(other, "Date")),
     })
 }
 
-/// `DateTime.From` (`datetimezone` values are converted to local time).
-pub(crate) fn to_datetime(v: &Value, local: FixedOffset) -> Result<Value, MError> {
+pub(crate) fn to_datetime_in(
+    v: &Value,
+    local: FixedOffset,
+    culture: &Culture,
+) -> Result<Value, MError> {
     Ok(match v.plain() {
         Value::Null => Value::Null,
         Value::DateTime(dt) => Value::DateTime(*dt),
@@ -361,15 +418,18 @@ pub(crate) fn to_datetime(v: &Value, local: FixedOffset) -> Result<Value, MError
             Value::DateTime(ole_to_datetime(*n).ok_or_else(|| convert_error(v, "DateTime"))?)
         }
         Value::Text(_) if blank(v) => Value::Null,
-        Value::Text(t) => {
-            Value::DateTime(parse_datetime(t).ok_or_else(|| data_format("DateTime", t))?)
-        }
+        Value::Text(t) => Value::DateTime(
+            parse_datetime_in(t, culture).ok_or_else(|| data_format("DateTime", t))?,
+        ),
         other => return Err(convert_error(other, "DateTime")),
     })
 }
 
-/// `DateTimeZone.From` (values without an offset get the local offset).
-pub(crate) fn to_datetimezone(v: &Value, local: FixedOffset) -> Result<Value, MError> {
+pub(crate) fn to_datetimezone_in(
+    v: &Value,
+    local: FixedOffset,
+    culture: &Culture,
+) -> Result<Value, MError> {
     let attach = |dt: NaiveDateTime| {
         local
             .from_local_datetime(&dt)
@@ -386,15 +446,14 @@ pub(crate) fn to_datetimezone(v: &Value, local: FixedOffset) -> Result<Value, ME
             attach(ole_to_datetime(*n).ok_or_else(|| convert_error(v, "DateTimeZone"))?)
         }
         Value::Text(_) if blank(v) => Ok(Value::Null),
-        Value::Text(t) => parse_datetimezone(t, local)
+        Value::Text(t) => parse_datetimezone_in(t, local, culture)
             .map(Value::DateTimeZone)
             .ok_or_else(|| data_format("DateTimeZone", t)),
         other => Err(convert_error(other, "DateTimeZone")),
     }
 }
 
-/// `Time.From`.
-pub(crate) fn to_time(v: &Value) -> Result<Value, MError> {
+pub(crate) fn to_time_in(v: &Value, culture: &Culture) -> Result<Value, MError> {
     Ok(match v.plain() {
         Value::Null => Value::Null,
         Value::Time(t) => Value::Time(*t),
@@ -407,8 +466,8 @@ pub(crate) fn to_time(v: &Value) -> Result<Value, MError> {
         ),
         Value::Text(_) if blank(v) => Value::Null,
         Value::Text(t) => Value::Time(
-            parse_time(t)
-                .or_else(|| parse_datetime(t).map(|d| d.time()))
+            parse_time_in(t, culture)
+                .or_else(|| parse_datetime_in(t, culture).map(|d| d.time()))
                 .ok_or_else(|| data_format("Time", t))?,
         ),
         other => return Err(convert_error(other, "Time")),
@@ -456,8 +515,12 @@ pub(crate) fn apply_facet(n: f64, facet: Option<Facet>) -> Result<f64, MError> {
     })
 }
 
-/// Converts a value to a type, as `Table.TransformColumnTypes` does.
-pub(crate) fn convert_to_type(it: &Interp, v: &Value, ty: &TypeValue) -> Result<Value, MError> {
+pub(crate) fn convert_to_type_in(
+    it: &Interp,
+    v: &Value,
+    ty: &TypeValue,
+    culture: &Culture,
+) -> Result<Value, MError> {
     if v.is_null() {
         return Ok(Value::Null);
     }
@@ -465,16 +528,16 @@ pub(crate) fn convert_to_type(it: &Interp, v: &Value, ty: &TypeValue) -> Result<
     match ty.base() {
         PrimitiveType::Any => Ok(v.clone()),
         PrimitiveType::AnyNonNull => Ok(v.clone()),
-        PrimitiveType::Text => to_text(v),
-        PrimitiveType::Number => match to_number(v)? {
+        PrimitiveType::Text => to_text_in(v, culture),
+        PrimitiveType::Number => match to_number_in(v, culture)? {
             Value::Number(n) => Ok(Value::Number(apply_facet(n, ty.facet_kind())?)),
             other => Ok(other),
         },
         PrimitiveType::Logical => to_logical(v),
-        PrimitiveType::Date => to_date(v),
-        PrimitiveType::DateTime => to_datetime(v, local),
-        PrimitiveType::DateTimeZone => to_datetimezone(v, local),
-        PrimitiveType::Time => to_time(v),
+        PrimitiveType::Date => to_date_in(v, culture),
+        PrimitiveType::DateTime => to_datetime_in(v, local, culture),
+        PrimitiveType::DateTimeZone => to_datetimezone_in(v, local, culture),
+        PrimitiveType::Time => to_time_in(v, culture),
         PrimitiveType::Duration => to_duration(v),
         _ if ty.conforms(v) => Ok(v.clone()),
         _ => Err(convert_error(v, &ty.message_name())),
@@ -497,14 +560,15 @@ mod tests {
 
     #[test]
     fn numbers_parse_invariant_and_en_us() {
-        assert_eq!(parse_number(" 42 "), Some(42.0));
-        assert_eq!(parse_number("-1,234.5"), Some(-1234.5));
-        assert_eq!(parse_number("1e3"), Some(1000.0));
-        assert_eq!(parse_number("50%"), Some(0.5));
-        assert_eq!(parse_number(".5"), Some(0.5));
-        assert_eq!(parse_number("abc"), None);
-        assert_eq!(parse_number("inf"), None);
-        assert_eq!(parse_number(""), None);
+        let p = |s| parse_number_in(s, Culture::en_us());
+        assert_eq!(p(" 42 "), Some(42.0));
+        assert_eq!(p("-1,234.5"), Some(-1234.5));
+        assert_eq!(p("1e3"), Some(1000.0));
+        assert_eq!(p("50%"), Some(0.5));
+        assert_eq!(p(".5"), Some(0.5));
+        assert_eq!(p("abc"), None);
+        assert_eq!(p("inf"), None);
+        assert_eq!(p(""), None);
     }
 
     #[test]
@@ -517,24 +581,26 @@ mod tests {
 
     #[test]
     fn dates_and_times_parse() {
+        let en = Culture::en_us();
         let d = NaiveDate::from_ymd_opt(2024, 1, 31);
-        assert_eq!(parse_date("2024-01-31"), d);
-        assert_eq!(parse_date("1/31/2024"), d);
-        assert_eq!(parse_date("31-Jan-2024"), d);
-        assert_eq!(parse_date("2024-01-31T10:00:00"), d);
-        let dt =
-            parse_datetime("2024-01-31 13:45:10.5").map(|x| (x.hour(), x.minute(), x.second()));
+        assert_eq!(parse_date_in("2024-01-31", en), d);
+        assert_eq!(parse_date_in("1/31/2024", en), d);
+        assert_eq!(parse_date_in("31-Jan-2024", en), d);
+        assert_eq!(parse_date_in("2024-01-31T10:00:00", en), d);
+        let dt = parse_datetime_in("2024-01-31 13:45:10.5", en)
+            .map(|x| (x.hour(), x.minute(), x.second()));
         assert_eq!(dt, Some((13, 45, 10)));
         assert_eq!(
-            parse_datetime("1/31/2024 1:45 PM").map(|x| x.hour()),
+            parse_datetime_in("1/31/2024 1:45 PM", en).map(|x| x.hour()),
             Some(13)
         );
-        let z = parse_datetimezone(
+        let z = parse_datetimezone_in(
             "2024-01-31T13:45:00+02:00",
             FixedOffset::east_opt(0).unwrap_or_else(|| unreachable!()),
+            en,
         );
         assert_eq!(z.map(|x| x.offset().local_minus_utc()), Some(7200));
-        assert_eq!(parse_time("1:05 PM").map(|t| t.hour()), Some(13));
+        assert_eq!(parse_time_in("1:05 PM", en).map(|t| t.hour()), Some(13));
         assert_eq!(
             parse_duration("1.02:03:04"),
             Some(TimeDelta::seconds(86_400 + 2 * 3600 + 3 * 60 + 4))

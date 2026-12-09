@@ -39,6 +39,7 @@ ready-to-edit ledger entries to `target/tmp/groundtruth/<suite>.proposed.json`.
 | `acme-calcgroup-rls` | Acme | 26 | Calculation items, and every RLS role and user of `expected.json` |
 | `acme-visuals` | Acme | 9 | `SUMMARIZECOLUMNS` queries shaped like the report's visuals |
 | `format` | Acme | 747 | `FORMAT` with every format string of the model and the standard and custom formats |
+| `format-cultures` | Acme | 168 | `FORMAT` with a `locale` argument in eight cultures other than `en-US` ([ADR-0017](../../docs/adr/0017-cultures-and-regional-settings.md)); not recorded yet, so its comparison prints `SKIP` |
 | `dax-functions` | dax-lab | 569 | The cases of `crates/pbi-dax/tests/functions.rs` |
 | `dax-lab-tables` | dax-lab | 5 | The dax-lab tables |
 | `dax-arity` | dax-lab | 929 | Every function of the DAX catalog (`crates/pbi-dax/src/service/catalog.txt`) with too few, the fewest, the most and too many arguments; no values, only whether Desktop accepts the call. Checked in `pbi-dax` (`catalog_argument_counts_match_power_bi_desktop`), not by `groundtruth.rs` |
