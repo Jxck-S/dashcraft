@@ -117,7 +117,7 @@ impl PartialEq for Predicate {
 }
 
 /// What a [`ColumnFilter`] allows.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum FilterKind {
     /// Values whose [`ValueKey`] is in the set (DAX `IN` / `==` semantics:
     /// text case-insensitive, BLANK only matches BLANK).
@@ -127,6 +127,17 @@ pub enum FilterKind {
     /// The values found in the column at these rows (value-closed: every row
     /// with one of those values is kept, as a DAX column filter would).
     Rows(Arc<RowSet>),
+}
+
+impl PartialEq for FilterKind {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::In(a), Self::In(b)) => Arc::ptr_eq(a, b) || a == b,
+            (Self::Predicate(a), Self::Predicate(b)) => a == b,
+            (Self::Rows(a), Self::Rows(b)) => Arc::ptr_eq(a, b) || a == b,
+            _ => false,
+        }
+    }
 }
 
 /// A filter on the values of one column.
@@ -218,7 +229,7 @@ impl ColumnFilter {
 }
 
 /// A filter on the rows of one table.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct TableFilter {
     pub table: String,
     pub rows: Arc<RowSet>,
@@ -231,6 +242,16 @@ pub struct TableFilter {
     /// Expanded tables whose filter was removed (`ALL(Stores)` after a
     /// `FILTER(Orders, …)`).
     ignored: Vec<String>,
+}
+
+impl PartialEq for TableFilter {
+    fn eq(&self, other: &Self) -> bool {
+        self.include_blank_row == other.include_blank_row
+            && self.expanded == other.expanded
+            && self.table == other.table
+            && self.ignored == other.ignored
+            && (Arc::ptr_eq(&self.rows, &other.rows) || self.rows == other.rows)
+    }
 }
 
 impl TableFilter {

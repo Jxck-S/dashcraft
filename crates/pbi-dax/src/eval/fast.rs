@@ -248,6 +248,13 @@ pub(crate) fn summarize_columns(
             Err(_) => return Ok(None),
         }
     }
+    let width = group.len().saturating_add(aggs.len());
+    i.charge_bytes(
+        order.len().saturating_mul(
+            std::mem::size_of::<Vec<Value>>()
+                .saturating_add(width.saturating_mul(std::mem::size_of::<Value>())),
+        ),
+    )?;
     let mut out = Vec::with_capacity(order.len());
     for (n, g) in order.into_iter().enumerate() {
         if n % CANCEL_CHECK_EVERY == 0 {
@@ -295,10 +302,11 @@ fn group_index(
     group: &[(String, String)],
     by_table: &[(String, Vec<(usize, String)>)],
 ) -> pbi_engine::Result<pbi_engine::GroupIndex> {
-    let mut rows = i.snapshot.visible(fctx, base)?.rows;
+    let vis = i.snapshot.visible_shared(fctx, base)?;
+    let mut rows = std::borrow::Cow::Borrowed(&vis.rows);
     for (t, _) in by_table {
         if !names_eq(t, base) {
-            rows = i.snapshot.graph().rows_reachable_from(base, t, &rows);
+            rows = std::borrow::Cow::Owned(i.snapshot.graph().rows_reachable_from(base, t, &rows));
         }
     }
     let refs: Vec<ColumnRef> = group
@@ -354,7 +362,7 @@ pub(crate) fn table_combos(
     table: &str,
     cols: &[String],
 ) -> pbi_engine::Result<Vec<Vec<Value>>> {
-    let vis = i.snapshot.visible(filter, table)?;
+    let vis = i.snapshot.visible_shared(filter, table)?;
     let refs: Vec<ColumnRef> = cols.iter().map(|c| ColumnRef::new(table, c)).collect();
     let mut combos = i
         .snapshot

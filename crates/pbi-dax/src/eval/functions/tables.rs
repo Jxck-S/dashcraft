@@ -72,7 +72,8 @@ type R = Result<Val>;
 /// Group values and, for stored tables, the group's rows (+ blank row).
 type SummaryGroup = (Vec<Value>, Option<(RowSet, bool)>);
 
-fn tbl(t: VirtualTable) -> R {
+fn tbl(i: &Interp<'_>, t: VirtualTable) -> R {
+    i.set_scope_retained(t.memory_bytes())?;
     Ok(Val::Table(Arc::new(t)))
 }
 
@@ -87,7 +88,7 @@ fn filter(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         }
         Ok(true)
     })?;
-    tbl(table.subset(&keep))
+    tbl(i, table.subset(&keep))
 }
 
 /// Name of a table-reference argument, if it is one.
@@ -118,11 +119,10 @@ fn all_impl(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str, with_blank: bool)
         })?;
         let blank = with_blank && i.snapshot.graph().has_blank_row(data.name());
         let n = data.row_count();
-        return tbl(VirtualTable::from_base(
-            Arc::clone(data),
-            RowSet::all(n),
-            blank,
-        ));
+        return tbl(
+            i,
+            VirtualTable::from_base(Arc::clone(data), RowSet::all(n), blank),
+        );
     }
     let mut table: Option<String> = None;
     let mut cols = Vec::with_capacity(args.len());
@@ -190,17 +190,16 @@ fn values(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         && !i.query_tables.contains_key(&name_key(name))
         && let Ok(data) = i.snapshot.table(name)
     {
-        let vis = i.snapshot.visible(&env.filter, data.name())?;
-        return tbl(VirtualTable::from_base(
-            Arc::clone(data),
-            vis.rows,
-            vis.blank_row,
-        ));
+        let vis = i.snapshot.visible_shared(&env.filter, data.name())?;
+        return tbl(
+            i,
+            VirtualTable::from_base(Arc::clone(data), vis.rows.clone(), vis.blank_row),
+        );
     }
     if let ExprKind::ColumnRef { .. } = a.unparen().kind {
         let (t, c) = i.column_arg(env, a, "VALUES")?;
         let vals = i.snapshot.values(&env.filter, &t, &c)?;
-        return tbl(column_table(i, &t, &c, vals));
+        return tbl(i, column_table(i, &t, &c, vals));
     }
     Ok(Val::Table(i.table(env, a)?))
 }
@@ -210,11 +209,11 @@ fn distinct(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     let a = arg("DISTINCT", args, 0)?;
     if let ExprKind::ColumnRef { .. } = a.unparen().kind {
         let (t, c) = i.column_arg(env, a, "DISTINCT")?;
-        let vis = i.snapshot.visible(&env.filter, &t)?;
+        let vis = i.snapshot.visible_shared(&env.filter, &t)?;
         let vals = i.snapshot.distinct(&t, &c, &vis.rows)?;
-        return tbl(column_table(i, &t, &c, vals));
+        return tbl(i, column_table(i, &t, &c, vals));
     }
-    tbl(i.table(env, a)?.distinct())
+    tbl(i, i.table(env, a)?.distinct())
 }
 
 /// `"name", expr` pairs starting at `args[from]`.
@@ -283,14 +282,22 @@ fn row_values(
     table: &Arc<VirtualTable>,
     exprs: &[&Expr],
 ) -> Result<Vec<Vec<Value>>> {
+    let base_stride = std::mem::size_of::<Vec<Value>>()
+        .saturating_add(exprs.len().saturating_mul(std::mem::size_of::<Value>()));
+    i.charge_bytes(table.row_count().saturating_mul(base_stride))?;
     let mut out = Vec::with_capacity(table.row_count());
     i.iterate(env, table, |row_env, _| {
-        out.push(
-            exprs
-                .iter()
-                .map(|e| i.scalar(row_env, e))
-                .collect::<Result<Vec<_>>>()?,
+        let row = exprs
+            .iter()
+            .map(|e| i.scalar(row_env, e))
+            .collect::<Result<Vec<_>>>()?;
+        let row_bytes = base_stride.saturating_add(
+            row.iter()
+                .map(super::super::budget::value_heap_bytes)
+                .sum::<usize>(),
         );
+        i.retain_bytes(row_bytes)?;
+        out.push(row);
         Ok(true)
     })?;
     Ok(out)
@@ -324,7 +331,7 @@ fn selectcolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         }
     }
     let rows = row_values(i, env, &table, &exprs)?;
-    tbl(VirtualTable::materialized(columns, rows))
+    tbl(i, VirtualTable::materialized(columns, rows))
 }
 
 fn addcolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
@@ -337,7 +344,7 @@ fn addcolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         .collect();
     let exprs: Vec<&Expr> = pairs.iter().map(|(_, e)| *e).collect();
     let rows = row_values(i, env, &table, &exprs)?;
-    tbl(table.with_columns(columns, rows))
+    tbl(i, table.with_columns(columns, rows))
 }
 
 fn summarize(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
@@ -411,6 +418,7 @@ fn summarize(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         groups.iter().map(|(v, _)| v.clone()).collect(),
     ));
     if pairs.is_empty() {
+        i.set_scope_retained(group_table.memory_bytes())?;
         return Ok(Val::Table(group_table));
     }
     let mut ext_values = Vec::with_capacity(groups.len());
@@ -431,7 +439,7 @@ fn summarize(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         );
     }
     let ext_columns = pairs.iter().map(|(n, _)| VColumn::new(n.clone())).collect();
-    tbl(group_table.with_columns(ext_columns, ext_values))
+    tbl(i, group_table.with_columns(ext_columns, ext_values))
 }
 
 /// Value combinations of `cols` (all of `table`) visible in `filter`.
@@ -562,7 +570,7 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         let exprs: Vec<(&Expr, bool)> = pairs.iter().map(|(_, e, ig)| (*e, *ig)).collect();
         if let Some(rows) = fast::summarize_columns(i, env, &fctx, &group, &by_table, &exprs)? {
             let columns = summarize_columns_header(i, &group, &rollups, &pairs);
-            return tbl(VirtualTable::materialized(columns, rows));
+            return tbl(i, VirtualTable::materialized(columns, rows));
         }
     }
     let mut combos: Vec<Vec<Value>> = vec![vec![Value::Blank; width]];
@@ -576,7 +584,7 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         None
     };
     if let Some(base) = common_base {
-        let vis = i.snapshot.visible(&fctx, &base)?;
+        let vis = i.snapshot.visible_shared(&fctx, &base)?;
         let refs: Vec<ColumnRef> = group
             .iter()
             .map(|(t, c)| ColumnRef::new(t.as_str(), c.as_str()))
@@ -696,7 +704,7 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         }
     }
     let columns = summarize_columns_header(i, &group, &rollups, &pairs);
-    tbl(VirtualTable::materialized(columns, out_rows))
+    tbl(i, VirtualTable::materialized(columns, out_rows))
 }
 
 /// Result columns of `SUMMARIZECOLUMNS`: group columns, subtotal flags,
@@ -762,16 +770,15 @@ fn allselected(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     match target {
         crate::eval::filters::Selected::Table(t) => {
             let data = i.snapshot.table(&t)?;
-            let vis = i.snapshot.visible(&f, data.name())?;
-            tbl(VirtualTable::from_base(
-                Arc::clone(data),
-                vis.rows,
-                vis.blank_row,
-            ))
+            let vis = i.snapshot.visible_shared(&f, data.name())?;
+            tbl(
+                i,
+                VirtualTable::from_base(Arc::clone(data), vis.rows.clone(), vis.blank_row),
+            )
         }
         crate::eval::filters::Selected::Columns(cols) => {
             let Some((table, _)) = cols.first().cloned() else {
-                return tbl(VirtualTable::empty(Vec::new()));
+                return tbl(i, VirtualTable::empty(Vec::new()));
             };
             if cols.iter().any(|(t, _)| !names_eq(t, &table)) {
                 return Err(DaxError::argument(
@@ -792,7 +799,7 @@ fn allselected(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
                     VColumn::model(t, c, dt)
                 })
                 .collect();
-            tbl(VirtualTable::materialized(columns, rows))
+            tbl(i, VirtualTable::materialized(columns, rows))
         }
         crate::eval::filters::Selected::All => Err(DaxError::argument(
             "ALLSELECTED",
@@ -807,7 +814,7 @@ fn filters(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("FILTERS", args, 1, 1)?;
     let (t, c) = i.column_arg(env, arg("FILTERS", args, 0)?, "FILTERS")?;
     let values = super::info::direct_filter_values(i, env, &t, &c)?;
-    tbl(column_table(i, &t, &c, values))
+    tbl(i, column_table(i, &t, &c, values))
 }
 
 /// `GENERATE(t1, t2)`: for each row of `t1`, the rows of `t2` evaluated in
@@ -824,7 +831,13 @@ fn generate_impl(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str, all: bool) -
         if right_columns.is_none() {
             right_columns = Some(right.columns().to_vec());
         }
-        rows.push((left.row_values(pos), right.rows()));
+        let lrow = left.row_values(pos);
+        let rrows = right.rows();
+        let added = rrows.len().max(usize::from(all));
+        let cols = left.column_count().saturating_add(right.column_count());
+        let stride = super::super::budget::estimate_row_bytes(cols, &lrow);
+        i.retain_bytes(added.saturating_mul(stride))?;
+        rows.push((lrow, rrows));
         Ok(true)
     })?;
     let right_columns = match right_columns {
@@ -858,7 +871,7 @@ fn generate_impl(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str, all: bool) -
     }
     let mut columns = left.columns().to_vec();
     columns.extend(right_columns);
-    tbl(VirtualTable::materialized(columns, out))
+    tbl(i, VirtualTable::materialized(columns, out))
 }
 
 fn generate(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
@@ -921,6 +934,7 @@ fn natural_join(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str, outer: bool) 
                     }
                     let mut row = base.clone();
                     row.extend(extra.iter().cloned());
+                    i.charge_bytes(super::super::budget::estimate_row_bytes(row.len(), &row))?;
                     out.push(row);
                 }
             }
@@ -938,7 +952,7 @@ fn natural_join(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str, outer: bool) 
             .iter()
             .filter_map(|c| right.columns().get(*c).cloned()),
     );
-    tbl(VirtualTable::materialized(columns, out))
+    tbl(i, VirtualTable::materialized(columns, out))
 }
 
 fn naturalinnerjoin(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
@@ -1039,6 +1053,7 @@ fn groupby(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         groups.iter().map(|(v, _)| v.clone()).collect(),
     ));
     if pairs.is_empty() {
+        i.set_scope_retained(group_table.memory_bytes())?;
         return Ok(Val::Table(group_table));
     }
     let mut ext_values = Vec::with_capacity(groups.len());
@@ -1056,7 +1071,7 @@ fn groupby(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         );
     }
     let ext_columns = pairs.iter().map(|(n, _)| VColumn::new(n.clone())).collect();
-    tbl(group_table.with_columns(ext_columns, ext_values))
+    tbl(i, group_table.with_columns(ext_columns, ext_values))
 }
 
 fn currentgroup(_: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
@@ -1079,12 +1094,12 @@ fn topn(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     };
     let n = usize::try_from(n).unwrap_or(0);
     if n == 0 {
-        return tbl(table.subset(&[]));
+        return tbl(i, table.subset(&[]));
     }
     let specs = order_specs(i, env, args.get(2..).unwrap_or_default(), true)?;
     if specs.is_empty() {
         let keep: Vec<RowPos> = table.positions().into_iter().take(n).collect();
-        return tbl(table.subset_ordered(&keep));
+        return tbl(i, table.subset_ordered(&keep));
     }
     let desc: Vec<bool> = specs.iter().map(|(_, d)| *d).collect();
     let sorted = sort_positions(i, env, &table, &specs)?;
@@ -1099,7 +1114,7 @@ fn topn(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         end += 1;
     }
     let keep: Vec<RowPos> = sorted.iter().take(end).map(|(_, p)| *p).collect();
-    tbl(table.subset_ordered(&keep))
+    tbl(i, table.subset_ordered(&keep))
 }
 
 fn same_width(f: &str, tables: &[Arc<VirtualTable>]) -> Result<usize> {
@@ -1121,7 +1136,7 @@ fn union(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         .collect::<Result<Vec<_>>>()?;
     let width = same_width("UNION", &tables)?;
     let Some(first) = tables.first() else {
-        return tbl(VirtualTable::empty(Vec::new()));
+        return tbl(i, VirtualTable::empty(Vec::new()));
     };
     let columns: Vec<VColumn> = (0..width)
         .map(|c| {
@@ -1152,7 +1167,7 @@ fn union(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         })
         .collect();
     let rows = tables.iter().flat_map(|t| t.rows()).collect();
-    tbl(VirtualTable::materialized(columns, rows))
+    tbl(i, VirtualTable::materialized(columns, rows))
 }
 
 fn set_op(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str, keep_common: bool) -> R {
@@ -1170,7 +1185,7 @@ fn set_op(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str, keep_common: bool) 
         .into_iter()
         .filter(|p| keys.contains(&left.row_key(*p)) == keep_common)
         .collect();
-    tbl(left.subset(&keep))
+    tbl(i, left.subset(&keep))
 }
 
 fn intersect(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
@@ -1190,7 +1205,7 @@ fn row(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         columns.push(VColumn::new(name));
         values.push(i.scalar(env, e)?);
     }
-    tbl(VirtualTable::materialized(columns, vec![values]))
+    tbl(i, VirtualTable::materialized(columns, vec![values]))
 }
 
 #[derive(Clone, Copy)]
@@ -1305,7 +1320,7 @@ fn datatable(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         }
         out.push(values);
     }
-    tbl(VirtualTable::materialized(columns, out))
+    tbl(i, VirtualTable::materialized(columns, out))
 }
 
 fn relatedtable(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
@@ -1336,12 +1351,20 @@ fn crossjoin(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     let mut rows: Vec<Vec<Value>> = vec![Vec::new()];
     for a in args {
         let t = i.table(env, a)?;
-        if rows.len().saturating_mul(t.row_count()) > MAX_GENERATED_ROWS {
+        let new_rows = rows.len().saturating_mul(t.row_count());
+        if new_rows > MAX_GENERATED_ROWS {
             return Err(DaxError::evaluation("CROSSJOIN: the result is too large"));
         }
         columns.extend(t.columns.iter().cloned());
         let right = t.rows();
-        let mut next = Vec::with_capacity(rows.len() * right.len());
+        let stride = rows
+            .first()
+            .map_or(0, |r| super::super::budget::estimate_row_bytes(0, r))
+            .saturating_add(right.first().map_or(0, |r| {
+                super::super::budget::estimate_row_bytes(columns.len(), r)
+            }));
+        i.charge_bytes(new_rows.saturating_mul(stride))?;
+        let mut next = Vec::with_capacity(new_rows);
         for l in &rows {
             for r in &right {
                 let mut row = l.clone();
@@ -1351,7 +1374,7 @@ fn crossjoin(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         }
         rows = next;
     }
-    tbl(VirtualTable::materialized(columns, rows))
+    tbl(i, VirtualTable::materialized(columns, rows))
 }
 
 fn treatas(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
@@ -1376,7 +1399,7 @@ fn treatas(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
             Ok(VColumn::model(&t, &c, dt))
         })
         .collect::<Result<Vec<_>>>()?;
-    tbl(table.relabeled(columns))
+    tbl(i, table.relabeled(columns))
 }
 
 /// `KEEPFILTERS` is only valid as a `CALCULATE`/`CALCULATETABLE` filter
@@ -1426,6 +1449,7 @@ fn generateseries(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     } else {
         0
     };
+    i.charge_bytes(count.saturating_mul(super::super::budget::estimate_row_bytes(1, &[])))?;
     let ints = matches!((&start, &step), (Value::Integer(_), Value::Integer(_)));
     let mut rows = Vec::with_capacity(count);
     let mut current = start.clone();
@@ -1437,8 +1461,8 @@ fn generateseries(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
             Value::Double(ops::to_f64(&current)?.unwrap_or(0.0) + st)
         };
     }
-    tbl(VirtualTable::materialized(
-        vec![VColumn::new("Value")],
-        rows,
-    ))
+    tbl(
+        i,
+        VirtualTable::materialized(vec![VColumn::new("Value")], rows),
+    )
 }

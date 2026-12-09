@@ -118,6 +118,19 @@ impl Command for ReplaceObjects {
     fn label(&self) -> String {
         self.label.clone()
     }
+
+    fn retained_ids(&self) -> Vec<ObjectId> {
+        self.items
+            .iter()
+            .flat_map(|item| match item {
+                Snapshot::Table(t) => std::iter::once(t.id)
+                    .chain(t.columns.iter().map(|c| c.id))
+                    .collect(),
+                Snapshot::Column(c) => vec![c.id],
+                _ => Vec::new(),
+            })
+            .collect()
+    }
 }
 
 /// Swaps `value` with the document object it targets; afterwards `value`

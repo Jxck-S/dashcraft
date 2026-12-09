@@ -103,6 +103,7 @@
 pub mod engine;
 pub mod error;
 pub mod filter;
+pub mod memory;
 pub mod ops;
 pub mod relationships;
 pub mod rowset;
@@ -116,6 +117,7 @@ pub use error::{EngineError, Result};
 pub use filter::{
     ColumnFilter, Filter, FilterContext, FilterKind, Predicate, TableFilter, VisibleRows,
 };
+pub use memory::{HeldBuffers, default_memory_cap};
 pub use ops::{Agg, ColumnStats, Group, GroupIndex};
 pub use relationships::{
     CrossFilterDirection, Flow, Hop, ManyToManyIndex, PropagationTree, RelationshipDef,

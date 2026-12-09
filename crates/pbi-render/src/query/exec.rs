@@ -193,13 +193,14 @@ fn calc_formats(model: &Model) -> Vec<CalcFormat> {
 }
 
 /// Queries one visual (see [`super::query_visual`]).
-pub(crate) fn run_visual(
+pub(crate) fn run_visual_with_base(
     env: &QueryEnv,
     report: &Report,
     page: &Page,
     visual: &Visual,
     state: &InteractionState,
     limits: &QueryLimits,
+    page_base: Option<&super::context::PageFilterBase>,
 ) -> Result<DataView, VisualQueryError> {
     let shape = shape_of(visual);
     if shape == Shape::Empty {
@@ -215,7 +216,12 @@ pub(crate) fn run_visual(
         return Ok(DataView::empty());
     }
     let visible = fields.len();
-    let filters = visual_filters(env, report, page, visual, state, limits);
+    let filters = match page_base {
+        Some(base) => {
+            super::context::visual_filters_with_base(env, report, page, visual, state, limits, base)
+        }
+        None => visual_filters(env, report, page, visual, state, limits),
+    };
     let mut warnings = filters.warnings.clone();
     let cf_warning = |m: String| QueryWarning::new(WarningScope::Visual, m).not_applied();
     let spec = CfSpec::parse(visual);
@@ -298,6 +304,9 @@ impl Exec<'_> {
                     Err(DaxError::Cancelled) => {
                         return Err(self.error("the query was cancelled").cancelled());
                     }
+                    Err(e @ DaxError::MemoryLimit { .. }) => {
+                        return Err(self.error(e.to_string()));
+                    }
                     Err(e) => Some(format!(
                         "conditional formatting based on {} not applied: {e}",
                         v.label
@@ -371,6 +380,9 @@ impl Exec<'_> {
                     Ok(formats) => formats,
                     Err(DaxError::Cancelled) => {
                         return Err(self.error("the query was cancelled").cancelled());
+                    }
+                    Err(e @ DaxError::MemoryLimit { .. }) => {
+                        return Err(self.error(e.to_string()));
                     }
                     Err(_) => vec![field.meta.format_string.clone(); rows.len()],
                 },

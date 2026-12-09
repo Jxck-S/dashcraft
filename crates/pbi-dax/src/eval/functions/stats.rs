@@ -132,7 +132,7 @@ fn rankx(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
 /// Values of a column over the visible rows (duplicates and BLANKs kept).
 fn column_values(i: &Interp<'_>, env: &Env, f: &str, e: &Expr) -> Result<Vec<Value>> {
     let (t, c) = i.column_arg(env, e, f)?;
-    let vis = i.snapshot.visible(&env.filter, &t)?;
+    let vis = i.snapshot.visible_shared(&env.filter, &t)?;
     let mut values = i.snapshot.column_values(&t, &c, &vis.rows)?;
     if vis.blank_row {
         values.push(Value::Blank);

@@ -325,6 +325,35 @@ impl History {
         self.saved_state = Some(self.current_state);
     }
 
+    /// Object IDs retained for potential restore by each undo entry, from oldest
+    /// (`index 0`) to newest.
+    #[must_use]
+    pub fn undo_retained_ids(&self) -> Vec<Vec<crate::ids::ObjectId>> {
+        self.undo
+            .iter()
+            .map(|entry| entry.command.retained_ids())
+            .collect()
+    }
+
+    /// Object IDs referenced for potential restore across redo entries.
+    #[must_use]
+    pub fn redo_retained_ids(&self) -> std::collections::HashSet<crate::ids::ObjectId> {
+        self.redo
+            .iter()
+            .flat_map(|entry| entry.command.retained_ids())
+            .collect()
+    }
+
+    /// Drops up to `count` oldest undo entries from the front of the stack.
+    /// Returns the number of entries actually dropped.
+    pub fn drop_oldest_undo(&mut self, count: usize) -> usize {
+        let dropped = count.min(self.undo.len());
+        if dropped > 0 {
+            self.undo.drain(..dropped);
+        }
+        dropped
+    }
+
     fn trim(&mut self) {
         let Some(limit) = self.limit else { return };
         if self.undo.len() > limit {

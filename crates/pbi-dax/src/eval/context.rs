@@ -220,6 +220,8 @@ pub struct EvalContext {
     /// Culture tag for `USERCULTURE()`, `FORMAT`, `FIXED` and `VALUE`
     /// (`None` uses `model.culture`, defaulting to `"en-US"`).
     pub culture: Option<String>,
+    /// Optional cap in bytes on live intermediate allocations during evaluation.
+    pub memory_cap: Option<usize>,
 }
 
 impl EvalContext {
@@ -235,6 +237,7 @@ impl EvalContext {
             allselected: None,
             group_by: Vec::new(),
             culture: None,
+            memory_cap: None,
         }
     }
 
@@ -304,6 +307,12 @@ impl EvalContext {
         self
     }
 
+    /// Limits live intermediate allocations during evaluation to `bytes`.
+    pub fn with_memory_cap(mut self, bytes: usize) -> Self {
+        self.memory_cap = Some(bytes);
+        self
+    }
+
     /// Adds row `row` of stored table `table` as the innermost row context.
     pub fn with_base_row(mut self, table: &str, row: usize) -> Result<Self> {
         self.row = self.row.push_base_row(&self.snapshot, table, row)?;
@@ -326,6 +335,7 @@ impl EvalContext {
             group_by: self.group_by.clone(),
             culture: self.culture().into(),
             general_only: false,
+            memory_cap: self.memory_cap,
         }
     }
 

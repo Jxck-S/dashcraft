@@ -184,6 +184,42 @@ impl DataPlan {
     }
 }
 
+impl RemovedData {
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub(crate) fn contains(&self, id: ObjectId) -> bool {
+        self.0.contains_key(&id)
+    }
+
+    pub(crate) fn keys(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        self.0.keys().copied()
+    }
+
+    pub(crate) fn add_all_to_held(&self, held: &mut pbi_engine::HeldBuffers) {
+        for kept in self.0.values() {
+            held.add_detached(kept.data());
+        }
+    }
+
+    pub(crate) fn add_ids_to_held(
+        &self,
+        ids: &std::collections::HashSet<ObjectId>,
+        held: &mut pbi_engine::HeldBuffers,
+    ) {
+        for id in ids {
+            if let Some(kept) = self.0.get(id) {
+                held.add_detached(kept.data());
+            }
+        }
+    }
+
+    pub(crate) fn retain_ids(&mut self, keep_ids: &std::collections::HashSet<ObjectId>) {
+        self.0.retain(|id, _| keep_ids.contains(id));
+    }
+}
+
 fn by_id(tables: &[Table]) -> HashMap<ObjectId, &Table> {
     tables
         .iter()

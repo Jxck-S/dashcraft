@@ -335,7 +335,7 @@ impl Session {
         run.set_manual(index, batch, start.elapsed());
         run.calculate().await?;
         run.apply_derived(self).await?;
-        Ok(run.finish(self))
+        run.finish(self)
     }
 }
 

@@ -797,13 +797,23 @@ fn calendar_table(start: i64, end: i64) -> Result<VirtualTable> {
 
 fn calendar(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("CALENDAR", args, 2, 2)?;
-    let (Some(a), Some(b)) = (
+    let Some((a, b)) = (match (
         datetime_arg(i, env, "CALENDAR", args, 0)?,
         datetime_arg(i, env, "CALENDAR", args, 1)?,
-    ) else {
+    ) {
+        (Some(a), Some(b)) => Some((a, b)),
+        _ => None,
+    }) else {
         return Err(DaxError::argument("CALENDAR", "the dates cannot be blank"));
     };
-    Ok(Val::Table(Arc::new(calendar_table(day_of(a), day_of(b))?)))
+    let (start, end) = (day_of(a), day_of(b));
+    if end >= start {
+        let days = usize::try_from(end - start + 1).unwrap_or(usize::MAX);
+        i.charge_bytes(days.saturating_mul(std::mem::size_of::<Value>()))?;
+    }
+    let table = calendar_table(start, end)?;
+    i.set_scope_retained(table.memory_bytes())?;
+    Ok(Val::Table(Arc::new(table)))
 }
 
 /// `CALENDARAUTO([fiscal_year_end_month])`: whole (fiscal) years covering

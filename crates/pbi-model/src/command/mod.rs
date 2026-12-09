@@ -47,6 +47,12 @@ pub trait Command: fmt::Debug + Send {
 
     /// Short human-readable description for undo/redo menus.
     fn label(&self) -> String;
+
+    /// Object IDs whose detached engine data (tables or columns) this command
+    /// would restore if executed.
+    fn retained_ids(&self) -> Vec<ObjectId> {
+        Vec::new()
+    }
 }
 
 /// Result of [`Command::apply`].
@@ -183,6 +189,13 @@ impl Command for CommandGroup {
 
     fn label(&self) -> String {
         self.label.clone()
+    }
+
+    fn retained_ids(&self) -> Vec<ObjectId> {
+        self.commands
+            .iter()
+            .flat_map(|c| c.retained_ids())
+            .collect()
     }
 }
 

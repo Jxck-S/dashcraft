@@ -8,10 +8,13 @@
 //! - P12: completion on a synthetic model of 20 tables of 20 columns and 2 000 measures. One
 //!   iteration is one editor request: `Schema::from_model` plus `complete` at the end of one of
 //!   the [`COMPLETIONS`] texts, at most 100 items.
+//! - P18: the same 5 DAX measures over a synthetic 10 000 000-row fact table (with shared
+//!   `Arc<VisibleRows>` memoization avoiding per-measure bitset clones).
 //!
 //! ```text
 //! cargo run --release -p pbi-dax --example perf_dax -- --scenario P04 --iterations 10
 //! cargo run --release -p pbi-dax --example perf_dax -- --scenario P12 --iterations 60
+//! cargo run --release -p pbi-dax --example perf_dax -- --scenario P18 --iterations 5
 //! ```
 
 #[path = "../../../perf/harness.rs"]
@@ -35,11 +38,13 @@ fn main() -> ExitCode {
         &[
             ("P04", measures_over_1m_rows),
             ("P12", completion_on_2000_measures),
+            ("P18", measures_over_10m_rows),
         ],
     )
 }
 
 const FACT_ROWS: usize = 1_000_000;
+const FACT_ROWS_10M: usize = 10_000_000;
 const PRODUCTS: i64 = 1_000;
 const REGIONS: [&str; 6] = ["North", "South", "East", "West", "Central", "Online"];
 
@@ -65,12 +70,20 @@ const MEASURES: [(&str, &str, &str); 5] = [
 ];
 
 fn measures_over_1m_rows(args: &Args) -> Result<Outcome, String> {
+    measures_over_rows(args, FACT_ROWS)
+}
+
+fn measures_over_10m_rows(args: &Args) -> Result<Outcome, String> {
+    measures_over_rows(args, FACT_ROWS_10M)
+}
+
+fn measures_over_rows(args: &Args, fact_rows: usize) -> Result<Outcome, String> {
     let t = Instant::now();
     let model = model();
     let mut engine = Engine::new(&model);
     engine
         .load_tables([
-            ("Sales".to_owned(), sales()?),
+            ("Sales".to_owned(), sales(fact_rows)?),
             ("Product".to_owned(), products()?),
         ])
         .map_err(|e| e.to_string())?;
@@ -92,7 +105,7 @@ fn measures_over_1m_rows(args: &Args) -> Result<Outcome, String> {
         Ok(())
     })?;
     let mut out = Outcome::ok(samples)
-        .with("fact_rows", FACT_ROWS)
+        .with("fact_rows", fact_rows)
         .with("measures", MEASURES.len())
         .with("setup_ms", setup_ms);
     for ((_, _, key), times) in MEASURES.iter().zip(&mut per_measure) {
@@ -221,13 +234,13 @@ impl Rng {
     }
 }
 
-fn sales() -> Result<RecordBatch, String> {
+fn sales(fact_rows: usize) -> Result<RecordBatch, String> {
     let mut rng = Rng(0x2545_F491_4F6C_DD1D);
-    let mut keys = Vec::with_capacity(FACT_ROWS);
-    let mut regions = Vec::with_capacity(FACT_ROWS);
-    let mut quantities = Vec::with_capacity(FACT_ROWS);
-    let mut amounts = Vec::with_capacity(FACT_ROWS);
-    for _ in 0..FACT_ROWS {
+    let mut keys = Vec::with_capacity(fact_rows);
+    let mut regions = Vec::with_capacity(fact_rows);
+    let mut quantities = Vec::with_capacity(fact_rows);
+    let mut amounts = Vec::with_capacity(fact_rows);
+    for _ in 0..fact_rows {
         keys.push(rng.below(PRODUCTS) + 1);
         regions.push(REGIONS[usize::try_from(rng.below(6)).unwrap_or(0) % REGIONS.len()]);
         quantities.push(rng.below(100) + 1);

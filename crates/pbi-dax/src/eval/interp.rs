@@ -74,6 +74,7 @@ pub(crate) struct Interp<'a> {
     pub(crate) calc_groups: Vec<CalcGroupInfo<'a>>,
     /// Parsed calculation item and format string expressions.
     pub(crate) calc_exprs: RefCell<HashMap<String, Arc<Expr>>>,
+    pub(crate) budget: super::budget::MemoryBudget,
     /// The model's `selectionExpressionBehavior` is `visual`.
     pub(crate) visual_selection: bool,
     /// State of the `RAND`/`RANDBETWEEN` generator (seeded per evaluation).
@@ -132,6 +133,7 @@ impl<'a> Interp<'a> {
             calc_exprs: RefCell::new(HashMap::new()),
             visual_selection: calcgroup::visual_selection_behavior(model),
             rand_state: Cell::new(functions::RAND_SEED),
+            budget: super::budget::MemoryBudget::new(None),
         }
     }
 
@@ -143,7 +145,24 @@ impl<'a> Interp<'a> {
     ) -> Self {
         let mut interp = Self::new(snapshot, model, opts.cancel.clone(), opts.depth);
         interp.fast_paths = !opts.general_only;
+        interp.budget = super::budget::MemoryBudget::new(opts.memory_cap);
         interp
+    }
+
+    pub(crate) fn charge_bytes(&self, bytes: usize) -> Result<()> {
+        self.budget.charge(bytes)
+    }
+
+    pub(crate) fn retain_bytes(&self, bytes: usize) -> Result<()> {
+        self.budget.retain(bytes)
+    }
+
+    pub(crate) fn set_scope_retained(&self, bytes: usize) -> Result<()> {
+        self.budget.set_scope_retained(bytes)
+    }
+
+    pub(crate) fn memory_scope(&self) -> super::budget::MemoryScope<'_> {
+        self.budget.scope()
     }
 
     /// Current evaluation depth.
@@ -238,15 +257,32 @@ impl<'a> Interp<'a> {
     }
 
     fn var_block(&self, env: &Env, bindings: &[VarBinding], body: &Expr) -> Result<Val> {
-        let mut env = env.clone();
+        let _scope = self.memory_scope();
+        let mut local_env = env.clone();
         for b in bindings {
-            let value = match self.eval(&env, &b.expr)? {
+            let value = match self.eval(&local_env, &b.expr)? {
                 Val::Scalar(v) => VarValue::Scalar(v),
                 Val::Table(t) => VarValue::Table(t),
             };
-            env = env.with_var(&b.name, value);
+            local_env = local_env.with_var(&b.name, value);
         }
-        self.eval(&env, body)
+        let res = self.eval(&local_env, body)?;
+        match &res {
+            Val::Scalar(v) => self.set_scope_retained(super::budget::value_heap_bytes(v))?,
+            Val::Table(t) => {
+                let from_outer_var = matches!(
+                    &body.unparen().kind,
+                    ExprKind::VarRef(name)
+                        if !bindings
+                            .iter()
+                            .any(|b| pbi_model::names::names_eq(&b.name, name))
+                );
+                if !from_outer_var {
+                    self.set_scope_retained(t.memory_bytes())?;
+                }
+            }
+        }
+        Ok(res)
     }
 
     fn var_ref(&self, env: &Env, name: &str) -> Result<Val> {
@@ -307,7 +343,12 @@ impl<'a> Interp<'a> {
             BinaryOp::Concat => {
                 let l = self.scalar(env, lhs)?;
                 let r = self.scalar(env, rhs)?;
-                Ok(ops::concat(&l, &r))
+                let l_txt = ops::to_text(&l);
+                let r_txt = ops::to_text(&r);
+                self.charge_bytes(l_txt.len().saturating_add(r_txt.len()))?;
+                let mut s = l_txt;
+                s.push_str(&r_txt);
+                Ok(Value::String(Arc::from(s)))
             }
             op if op.is_comparison() => {
                 let l = self.scalar(env, lhs)?;
@@ -369,15 +410,23 @@ impl<'a> Interp<'a> {
     }
 
     fn call(&self, env: &Env, name: &str, args: &[Expr]) -> Result<Val> {
-        if let Some(udf) = self.functions.get(&name_key(name)) {
-            return self.call_udf(env, udf, args);
+        let _scope = self.memory_scope();
+        let res = if let Some(udf) = self.functions.get(&name_key(name)) {
+            self.call_udf(env, udf, args)?
+        } else {
+            match functions::lookup(name) {
+                Some(builtin) => (builtin.f)(self, env, args)?,
+                None => {
+                    return Err(DaxError::UnsupportedFunction {
+                        name: name.to_owned(),
+                    });
+                }
+            }
+        };
+        if let Val::Scalar(v) = &res {
+            self.set_scope_retained(super::budget::value_heap_bytes(v))?;
         }
-        match functions::lookup(name) {
-            Some(builtin) => (builtin.f)(self, env, args),
-            None => Err(DaxError::UnsupportedFunction {
-                name: name.to_owned(),
-            }),
-        }
+        Ok(res)
     }
 
     fn call_udf(&self, env: &Env, udf: &Udf, args: &[Expr]) -> Result<Val> {
@@ -420,10 +469,10 @@ impl<'a> Interp<'a> {
             .map_err(|_| DaxError::UnknownTable {
                 name: name.to_owned(),
             })?;
-        let visible = self.snapshot.visible(&env.filter, data.name())?;
+        let visible = self.snapshot.visible_shared(&env.filter, data.name())?;
         Ok(Arc::new(VirtualTable::from_base(
             Arc::clone(data),
-            visible.rows,
+            visible.rows.clone(),
             false,
         )))
     }
@@ -768,6 +817,7 @@ impl<'a> Interp<'a> {
         ));
         for pos in table.positions() {
             self.check_cancel()?;
+            let _row_scope = self.memory_scope();
             let row_env = env.with_row(RowFrame::new(Arc::clone(table), pos));
             if !f(&row_env, pos)? {
                 break;

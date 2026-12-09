@@ -223,3 +223,17 @@ target_ms = 16
 max_ms = 33
 iterations = 40
 quick_iterations = 15
+
+[[scenario]]
+id = "P18"
+name = "dax-measures-10m"
+description = """
+Five DAX measures over a synthetic 10 000 000-row fact table related to a 1 000-row \
+dimension, evaluated once each in an empty filter context: COUNTROWS, SUM, CALCULATE with \
+a dimension filter, CALCULATE with two fact filters, SUMX."""
+package = "pbi-dax"
+example = "perf_dax"
+target_ms = 200
+max_ms = 1000
+iterations = 5
+quick_iterations = 2

@@ -117,6 +117,49 @@ impl EncodedColumn {
         Ok(id)
     }
 
+    /// Approximate heap bytes occupied by this column's dictionary, ids,
+    /// index, and postings.
+    pub(crate) fn heap_bytes(&self, held: &mut crate::memory::HeldBuffers) -> usize {
+        let mut bytes = std::mem::size_of::<Self>()
+            .saturating_add(self.ids.len().saturating_mul(std::mem::size_of::<u32>()))
+            .saturating_add(
+                self.values
+                    .len()
+                    .saturating_mul(std::mem::size_of::<Value>()),
+            )
+            .saturating_add(
+                self.index
+                    .len()
+                    .saturating_mul(std::mem::size_of::<ValueKey>() + std::mem::size_of::<u32>()),
+            );
+        for v in &self.values {
+            if let Value::String(s) = v {
+                held.add_arc_str(s);
+            }
+        }
+        for key in self.index.keys() {
+            if let ValueKey::Text(t) = key {
+                bytes = bytes.saturating_add(t.len());
+            }
+        }
+        if let Some(postings) = self.postings.get() {
+            bytes = bytes
+                .saturating_add(
+                    postings
+                        .offsets
+                        .len()
+                        .saturating_mul(std::mem::size_of::<u32>()),
+                )
+                .saturating_add(
+                    postings
+                        .rows
+                        .len()
+                        .saturating_mul(std::mem::size_of::<u32>()),
+                );
+        }
+        bytes
+    }
+
     /// Number of rows.
     pub fn len(&self) -> usize {
         self.ids.len()
@@ -417,6 +460,24 @@ impl TableData {
             })
     }
 
+    /// Records distinct buffers and cached encodings held by this table.
+    pub fn add_to_held(&self, held: &mut crate::memory::HeldBuffers) {
+        held.add_record_batch(&self.batch);
+        for cell in &self.encoded {
+            if let Some(enc) = cell.get() {
+                held.add_encoded(enc);
+            }
+        }
+    }
+
+    /// Distinct buffer and dictionary bytes held by this table.
+    #[must_use]
+    pub fn memory_bytes(&self) -> usize {
+        let mut held = crate::memory::HeldBuffers::new();
+        self.add_to_held(&mut held);
+        held.bytes()
+    }
+
     /// A copy with `column` added, or replaced if a column with that name
     /// exists (keeping its position and stored name).
     fn with_column(&self, column: &str, array: ArrayRef) -> Result<Self> {
@@ -642,6 +703,27 @@ impl Detached {
     #[must_use]
     pub fn is_table(&self) -> bool {
         matches!(self.0, DetachedData::Table { .. })
+    }
+
+    /// Records distinct buffers and encodings held by this detached object.
+    pub fn add_to_held(&self, held: &mut crate::memory::HeldBuffers) {
+        match &self.0 {
+            DetachedData::Table { data, .. } => data.add_to_held(held),
+            DetachedData::Column(c) => {
+                held.add_array_data(&c.array.to_data());
+                if let Some(enc) = c.encoded.get() {
+                    held.add_encoded(enc);
+                }
+            }
+        }
+    }
+
+    /// Distinct buffer bytes held by this detached object.
+    #[must_use]
+    pub fn memory_bytes(&self) -> usize {
+        let mut held = crate::memory::HeldBuffers::new();
+        self.add_to_held(&mut held);
+        held.bytes()
     }
 }
 
@@ -907,6 +989,21 @@ impl Storage {
 
     pub fn encoded(&self, table: &str, column: &str) -> Result<Arc<EncodedColumn>> {
         self.table(table)?.encoded(column)
+    }
+
+    /// Records distinct buffers and encodings held by all stored tables.
+    pub fn add_to_held(&self, held: &mut crate::memory::HeldBuffers) {
+        for table in self.tables() {
+            table.add_to_held(held);
+        }
+    }
+
+    /// Distinct buffer and dictionary bytes held across all stored tables.
+    #[must_use]
+    pub fn memory_bytes(&self) -> usize {
+        let mut held = crate::memory::HeldBuffers::new();
+        self.add_to_held(&mut held);
+        held.bytes()
     }
 }
 
