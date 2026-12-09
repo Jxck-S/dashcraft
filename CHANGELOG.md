@@ -5,6 +5,7 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 ## [Unreleased]
 
 ### Added
+- Vector PDF export (`pbi-render::pdf`, registry command `export.pdf`, and `dashcraft render --pdf` / `--out-dir --format pdf|all`) producing deterministic, searchable multi-page PDF 1.7 documents with subsetted bundled TrueType fonts (`ToUnicode`), vector shapes/arcs, transparency, and embedded images.
 - Linter rule `LINT019` (`CIRCULAR_SORT_BY`): flags self-referencing (`col.sortByColumn == col.name`) and circular `sortByColumn` chains (`A → B → A`) on model columns with Power BI Desktop-aligned error diagnostics (M10.11).
 - Linter rule `LINT020` (`MULTIPLE_ACTIVE_RELATIONSHIPS`): flags multiple active relationships between the same pair of tables with Power BI Desktop-aligned error diagnostics (M10.11).
 

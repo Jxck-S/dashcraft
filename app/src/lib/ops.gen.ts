@@ -2672,6 +2672,55 @@ export interface ExportModelParams {
   overwrite?: boolean
 }
 
+/** Result of `export.pdf`. */
+export interface ExportPdfOut {
+  /** No visual failed and local data loaded cleanly. */
+  ok: boolean
+  report: string
+  pageCount: number
+  pages: ExportPdfPageOut[]
+  /** The PDF document, base64-encoded (inline exports without `outputPath`). */
+  pdfBase64?: string | null
+  /** The written file (when `outputPath` is given). */
+  outputPath?: string | null
+  /** Size of the PDF document in bytes. */
+  bytes: number
+  /** Data refresh counts for the document's semantic model. */
+  data?: RefreshCounts | null
+  /** Total query, render, and PDF encoding wall time. */
+  durationMs: number
+}
+
+/** Per-page summary in [`ExportPdfOut`]. */
+export interface ExportPdfPageOut {
+  page: RenderedPageInfo
+  summary: VisualCounts
+  visuals: VisualStatusOut[]
+  slicers: SlicerOut[]
+  durationMs: number
+}
+
+/** Parameters for `export.pdf`. */
+export interface ExportPdfParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** Report: name (exact, case-insensitive, unique part) or 1-based index. Default: the first report. */
+  report?: string | null
+  /**
+   * Pages to export (internal name, display name, 1-based index, or unique part of display name).
+   * Default: the active page (unless `allPages` is true).
+   */
+  pages?: string[]
+  /** Export every page of the report in order (cannot be combined with `pages`). */
+  allPages?: boolean
+  /** Slicer selections replacing the saved ones on each matching page. */
+  slicers?: SlicerParam[]
+  /** Write the PDF to this file instead of returning it inline as base64. */
+  outputPath?: string | null
+  /** Replace an existing `outputPath`. */
+  overwrite?: boolean
+}
+
 export interface ExportTableOut {
   /** Table name (model spelling). */
   table: string
@@ -5632,6 +5681,8 @@ export interface OpsCommands {
   'export.visualData': { params: ExportVisualDataParams; output: ExportVisualDataOut }
   /** The model documentation as JSON (model doc) or a Markdown data dictionary, inline or to a file; no data needed. */
   'export.model': { params: ExportModelParams; output: ExportModelOut }
+  /** Exports one, selected, or all report pages to a deterministic vector PDF (inline base64 or to outputPath); loads data on first use. */
+  'export.pdf': { params: ExportPdfParams; output: ExportPdfOut }
   /** Writes the document, unsaved edits included, as a PBIP project (TMDL + PBIR) into a folder; the open document keeps its source (doc.saveAs moves it). */
   'convert.pbip': { params: ConvertPbipParams; output: ConvertPbipOut }
   /** Writes a PBIT template (model schema and one report, no data), unsaved edits included. */
@@ -5774,6 +5825,7 @@ export const OPS_META = {
   'export.table': { category: 'export', mutatesDocument: false, longRunning: true, agentSafe: true, writesFiles: true },
   'export.visualData': { category: 'export', mutatesDocument: false, longRunning: true, agentSafe: true, writesFiles: true },
   'export.model': { category: 'export', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: true },
+  'export.pdf': { category: 'export', mutatesDocument: false, longRunning: true, agentSafe: true, writesFiles: true },
   'convert.pbip': { category: 'convert', mutatesDocument: false, longRunning: true, agentSafe: true, writesFiles: true },
   'convert.pbit': { category: 'convert', mutatesDocument: false, longRunning: true, agentSafe: true, writesFiles: true },
   'text.parsePeople': { category: 'transform', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
@@ -6014,6 +6066,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     exportVisualData: (params: ExportVisualDataParams, options?: O) => run('export.visualData', params, options),
     /** The model documentation as JSON (model doc) or a Markdown data dictionary, inline or to a file; no data needed. */
     exportModel: (params: ExportModelParams, options?: O) => run('export.model', params, options),
+    /** Exports one, selected, or all report pages to a deterministic vector PDF (inline base64 or to outputPath); loads data on first use. */
+    exportPdf: (params: ExportPdfParams, options?: O) => run('export.pdf', params, options),
     /** Writes the document, unsaved edits included, as a PBIP project (TMDL + PBIR) into a folder; the open document keeps its source (doc.saveAs moves it). */
     convertPbip: (params: ConvertPbipParams, options?: O) => run('convert.pbip', params, options),
     /** Writes a PBIT template (model schema and one report, no data), unsaved edits included. */

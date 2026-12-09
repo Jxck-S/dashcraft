@@ -1,5 +1,6 @@
 //! `dashcraft render`: refreshes a document and renders report pages
-//! headlessly to PNG (through resvg, with the bundled fonts only) or SVG.
+//! headlessly to PNG (through resvg, with the bundled fonts only), SVG,
+//! or deterministic vector PDF.
 //!
 //! Output is deterministic: the same inputs give byte-identical files on
 //! every OS. Pass `--now` to pin the clock that M's `DateTime.LocalNow()` /
@@ -8,18 +9,19 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context as _, anyhow, bail};
 use chrono::{DateTime, FixedOffset, Utc};
 use pbi_model::{Page, Report, Visual, dax_column_ref, names_eq};
+use pbi_render::pdf::{PdfOptions, render_page_pdf, render_pdf};
 use pbi_render::png::{PngOptions, render_png};
 use pbi_render::query::{
     InteractionState, QueryEnv, SlicerSelection, is_slicer_type, slicer_fields,
 };
-use pbi_render::scene::Color;
+use pbi_render::scene::{Color, Scene};
 use pbi_render::svg::{SvgOptions, to_svg};
 use pbi_render::visuals::{PageRenderOptions, RenderedPage, render_report_page};
 use pbi_session::{Clock, FixedClock};
@@ -46,8 +48,12 @@ pub enum FormatArg {
     Png,
     /// `<NN>-<page>.svg`
     Svg,
-    /// Both.
+    /// `<NN>-<page>.pdf`
+    Pdf,
+    /// PNG and SVG.
     Both,
+    /// PNG, SVG, and PDF.
+    All,
 }
 
 #[derive(Debug, clap::Args)]
@@ -55,7 +61,7 @@ pub enum FormatArg {
     clap::ArgGroup::new("output")
         .required(true)
         .multiple(true)
-        .args(["png", "svg", "out_dir"])
+        .args(["png", "svg", "pdf", "out_dir"])
 ))]
 pub struct RenderArgs {
     /// File or folder: .pbip, .pbix, .pbit, *.Report, …
@@ -69,7 +75,7 @@ pub struct RenderArgs {
     /// active page.
     #[arg(long, value_name = "PAGE", conflicts_with = "all_pages")]
     pub page: Option<String>,
-    /// Render every page of the report (with --out-dir).
+    /// Render every page of the report (with `--out-dir`, or `--pdf` alone for a multi-page PDF).
     #[arg(long)]
     pub all_pages: bool,
     /// Write the page as a PNG.
@@ -78,6 +84,9 @@ pub struct RenderArgs {
     /// Write the page as an SVG.
     #[arg(long, value_name = "FILE", conflicts_with = "out_dir")]
     pub svg: Option<PathBuf>,
+    /// Write the rendered page(s) as a deterministic vector PDF.
+    #[arg(long, value_name = "FILE", conflicts_with = "out_dir")]
+    pub pdf: Option<PathBuf>,
     /// Write `<NN>-<page name>.png` (see --format) per page into DIR
     /// (created if missing); NN is the 1-based page index.
     #[arg(long, value_name = "DIR")]
@@ -146,6 +155,8 @@ pub struct RenderOut {
     pub now: Option<String>,
     /// The refresh succeeded and no visual failed.
     pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pdf: Option<OutputOut>,
     pub pages: Vec<PageOut>,
 }
 
@@ -242,6 +253,7 @@ struct Target {
 enum Kind {
     Png,
     Svg,
+    Pdf,
 }
 
 impl Kind {
@@ -249,6 +261,7 @@ impl Kind {
         match self {
             Kind::Png => "png",
             Kind::Svg => "svg",
+            Kind::Pdf => "pdf",
         }
     }
 }
@@ -304,13 +317,23 @@ fn parse_slicer(text: &str) -> anyhow::Result<SlicerSpec> {
 
 pub fn run(args: &RenderArgs, ctx: &Context) -> anyhow::Result<Status> {
     if args.out_dir.is_none() {
-        if args.all_pages {
-            bail!("--all-pages writes one file per page: use --out-dir DIR");
+        if args.all_pages && (args.pdf.is_none() || args.png.is_some() || args.svg.is_some()) {
+            bail!(
+                "--all-pages writes one file per page for PNG/SVG: use --out-dir DIR (or --pdf FILE alone for a multi-page PDF)"
+            );
         }
         if args.format.is_some() {
-            bail!("--format applies to --out-dir; with --png/--svg the flag names the format");
+            bail!(
+                "--format applies to --out-dir; with --png/--svg/--pdf the flag names the format"
+            );
         }
     }
+    check_distinct_outputs(args)?;
+    let pdf_target = args
+        .pdf
+        .as_deref()
+        .map(|p| check_file_target(p, "--pdf", args.force, Kind::Pdf))
+        .transpose()?;
     let specs = args
         .slicer
         .iter()
@@ -375,10 +398,11 @@ pub fn run(args: &RenderArgs, ctx: &Context) -> anyhow::Result<Status> {
     let theme = pbi_ops::resolve::theme(&session, report_index);
     let env = QueryEnv::from_session(&session).for_report(report, None);
     let mut out_pages = Vec::with_capacity(pages.len());
+    let mut pdf_scenes = Vec::with_capacity(if pdf_target.is_some() { pages.len() } else { 0 });
     for ((&index, targets), (state, slicers)) in pages.iter().zip(&targets).zip(states) {
         let page = &report.pages[index];
         let started = Instant::now();
-        let rendered = render_report_page(
+        let mut rendered = render_report_page(
             &env,
             report,
             page,
@@ -387,6 +411,9 @@ pub fn run(args: &RenderArgs, ctx: &Context) -> anyhow::Result<Status> {
             &PageRenderOptions::default(),
         );
         let outputs = write_outputs(&rendered, targets, args.scale)?;
+        if pdf_target.is_some() {
+            pdf_scenes.push(std::mem::replace(&mut rendered.scene, Scene::new(0.0, 0.0)));
+        }
         let duration_ms = millis(started);
         report_visuals(ctx, page, &rendered);
         out_pages.push(page_out(
@@ -399,6 +426,31 @@ pub fn run(args: &RenderArgs, ctx: &Context) -> anyhow::Result<Status> {
         ));
     }
 
+    let pdf_output = if let Some(target) = pdf_target {
+        let refs: Vec<&Scene> = pdf_scenes.iter().collect();
+        let pdf_bytes = render_pdf(
+            &refs,
+            &PdfOptions {
+                background: Some(Color::WHITE),
+                ..PdfOptions::default()
+            },
+        )
+        .map_err(|e| anyhow!(e).context(format!("cannot render {}", target.path.display())))?;
+        write_file(&target.path, target.overwrite, |w| {
+            w.write_all(&pdf_bytes)
+                .with_context(|| format!("cannot write {}", target.path.display()))
+        })?;
+        Some(OutputOut {
+            format: "pdf",
+            path: target.path.to_string_lossy().into_owned(),
+            width: None,
+            height: None,
+            bytes: pdf_bytes.len() as u64,
+        })
+    } else {
+        None
+    };
+
     let visual_failed = out_pages.iter().any(|p| p.summary.errors > 0);
     if args.json || args.pretty {
         let out = RenderOut {
@@ -408,6 +460,7 @@ pub fn run(args: &RenderArgs, ctx: &Context) -> anyhow::Result<Status> {
             refresh: refresh_counts,
             now: args.now.map(|t| t.to_rfc3339()),
             ok: !refresh_failed && !visual_failed,
+            pdf: pdf_output,
             pages: out_pages,
         };
         print_json(&out, args.pretty)?;
@@ -425,6 +478,17 @@ pub fn run(args: &RenderArgs, ctx: &Context) -> anyhow::Result<Status> {
                         p.display_name, o.path, p.summary.visuals, p.summary.errors
                     )?;
                 }
+            }
+            if let Some(pdf_out) = &pdf_output {
+                writeln!(
+                    w,
+                    "{}: {} ({} page{}, {} bytes)",
+                    report.name,
+                    pdf_out.path,
+                    out_pages.len(),
+                    if out_pages.len() == 1 { "" } else { "s" },
+                    pdf_out.bytes
+                )?;
             }
             Ok(())
         })?;
@@ -493,10 +557,48 @@ fn find_page(report: &Report, spec: Option<&str>) -> anyhow::Result<usize> {
     }
 }
 
+fn check_distinct_outputs(args: &RenderArgs) -> anyhow::Result<()> {
+    let explicit: Vec<(&str, &Path)> = [
+        ("--png", args.png.as_deref()),
+        ("--svg", args.svg.as_deref()),
+        ("--pdf", args.pdf.as_deref()),
+    ]
+    .into_iter()
+    .filter_map(|(flag, p)| p.map(|path| (flag, path)))
+    .collect();
+    for (i, (fa, pa)) in explicit.iter().enumerate() {
+        for (fb, pb) in &explicit[i + 1..] {
+            if pa == pb {
+                bail!("{fa} and {fb} name the same file {}", pa.display());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn check_file_target(path: &Path, flag: &str, force: bool, kind: Kind) -> anyhow::Result<Target> {
+    let overwrite = match fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => bail!("{} is a folder; {flag} takes a file", path.display()),
+        Ok(meta) if meta.len() > 0 && !force => {
+            bail!(
+                "{} already exists; use --force to overwrite it",
+                path.display()
+            )
+        }
+        Ok(_) => true,
+        Err(_) => force,
+    };
+    Ok(Target {
+        kind,
+        path: path.to_path_buf(),
+        overwrite,
+    })
+}
+
 /// The files to write for page `index`, checked before any work: a file
 /// that exists (and is not empty) needs --force.
 fn targets(args: &RenderArgs, index: usize, page: &Page) -> anyhow::Result<Vec<Target>> {
-    let mut wanted: Vec<(Kind, PathBuf)> = Vec::new();
+    let mut wanted: Vec<(&str, Kind, PathBuf)> = Vec::new();
     if let Some(dir) = &args.out_dir {
         if let Ok(meta) = fs::metadata(dir)
             && !meta.is_dir()
@@ -508,49 +610,26 @@ fn targets(args: &RenderArgs, index: usize, page: &Page) -> anyhow::Result<Vec<T
         }
         let stem = format!("{:02}-{}", index + 1, slug(&page.display_name));
         let format = args.format.unwrap_or_default();
-        if matches!(format, FormatArg::Png | FormatArg::Both) {
-            wanted.push((Kind::Png, dir.join(format!("{stem}.png"))));
+        if matches!(format, FormatArg::Png | FormatArg::Both | FormatArg::All) {
+            wanted.push(("--png", Kind::Png, dir.join(format!("{stem}.png"))));
         }
-        if matches!(format, FormatArg::Svg | FormatArg::Both) {
-            wanted.push((Kind::Svg, dir.join(format!("{stem}.svg"))));
+        if matches!(format, FormatArg::Svg | FormatArg::Both | FormatArg::All) {
+            wanted.push(("--svg", Kind::Svg, dir.join(format!("{stem}.svg"))));
+        }
+        if matches!(format, FormatArg::Pdf | FormatArg::All) {
+            wanted.push(("--pdf", Kind::Pdf, dir.join(format!("{stem}.pdf"))));
         }
     } else {
         if let Some(p) = &args.png {
-            wanted.push((Kind::Png, p.clone()));
+            wanted.push(("--png", Kind::Png, p.clone()));
         }
         if let Some(p) = &args.svg {
-            wanted.push((Kind::Svg, p.clone()));
-        }
-        if let (Some(png), Some(svg)) = (&args.png, &args.svg)
-            && png == svg
-        {
-            bail!("--png and --svg name the same file {}", png.display());
+            wanted.push(("--svg", Kind::Svg, p.clone()));
         }
     }
     wanted
         .into_iter()
-        .map(|(kind, path)| {
-            let overwrite = match fs::metadata(&path) {
-                Ok(meta) if meta.is_dir() => {
-                    bail!(
-                        "{} is a folder; --{} takes a file",
-                        path.display(),
-                        kind.name()
-                    )
-                }
-                Ok(meta) if meta.len() > 0 && !args.force => bail!(
-                    "{} already exists; use --force to overwrite it",
-                    path.display()
-                ),
-                Ok(_) => true,
-                Err(_) => args.force,
-            };
-            Ok(Target {
-                kind,
-                path,
-                overwrite,
-            })
-        })
+        .map(|(flag, kind, path)| check_file_target(&path, flag, args.force, kind))
         .collect()
 }
 
@@ -731,6 +810,17 @@ fn write_outputs(
             }
             Kind::Svg => (
                 to_svg(&rendered.scene, &SvgOptions::default()).into_bytes(),
+                None,
+            ),
+            Kind::Pdf => (
+                render_page_pdf(
+                    &rendered.scene,
+                    &PdfOptions {
+                        background: Some(Color::WHITE),
+                        ..PdfOptions::default()
+                    },
+                )
+                .map_err(|e| anyhow!(e).context(format!("cannot render {}", t.path.display())))?,
                 None,
             ),
         };

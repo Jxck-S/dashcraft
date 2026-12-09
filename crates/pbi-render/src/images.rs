@@ -125,7 +125,7 @@ fn decode_image_inner(bytes: &[u8]) -> Result<ImageResource, ImageError> {
     })
 }
 
-fn limits_for(w: u32, h: u32) -> image::Limits {
+pub(crate) fn limits_for(w: u32, h: u32) -> image::Limits {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_IMAGE_SIDE);
     limits.max_image_height = Some(MAX_IMAGE_SIDE);
@@ -133,7 +133,7 @@ fn limits_for(w: u32, h: u32) -> image::Limits {
     limits
 }
 
-fn looks_like_svg(bytes: &[u8]) -> bool {
+pub(crate) fn looks_like_svg(bytes: &[u8]) -> bool {
     let head = &bytes[..bytes.len().min(1024)];
     let text = String::from_utf8_lossy(head);
     let t = text.trim_start_matches('\u{feff}').trim_start();

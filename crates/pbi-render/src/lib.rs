@@ -12,6 +12,7 @@ pub(crate) mod fingerprint;
 pub mod golden;
 pub mod images;
 pub mod layout;
+pub mod pdf;
 pub mod png;
 pub mod query;
 pub mod scene;

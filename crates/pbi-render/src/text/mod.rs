@@ -220,6 +220,9 @@ pub struct FontBook {
     /// row), and its result depends only on the key, so cached and fresh
     /// results are identical. Cleared when it reaches [`SHAPE_CACHE_MAX`].
     shaped: Mutex<ShapeCache>,
+    /// The bundled face behind each loaded font id: shaping falls back to
+    /// another bundled face for characters the requested one lacks.
+    faces_by_id: HashMap<cosmic_text::fontdb::ID, BundledFace>,
 }
 
 /// Shaped lines (text, advance width) by [`ShapeKey`].
@@ -260,9 +263,26 @@ impl FontBook {
     pub fn new() -> Self {
         let system =
             FontSystem::new_with_locale_and_db("en-US".to_owned(), fonts::cosmic_database());
+        let faces_by_id = system
+            .db()
+            .faces()
+            .filter_map(|info| {
+                let family = info.families.first().map(|(name, _)| name.as_str())?;
+                let italic = info.style != cosmic_text::fontdb::Style::Normal;
+                BundledFace::ALL
+                    .into_iter()
+                    .find(|f| {
+                        f.family() == family
+                            && f.weight() == info.weight.0
+                            && f.is_italic() == italic
+                    })
+                    .map(|f| (info.id, f))
+            })
+            .collect();
         Self {
             system: Mutex::new(system),
             shaped: Mutex::new(HashMap::new()),
+            faces_by_id,
         }
     }
 
@@ -437,6 +457,42 @@ impl FontBook {
         px: f64,
         wrap_width: Option<f64>,
     ) -> Vec<(String, f64)> {
+        self.with_shaped_buffer(text, style, px, wrap_width, |b| {
+            b.layout_runs()
+                .map(|run| {
+                    let mut start = usize::MAX;
+                    let mut end = 0usize;
+                    let mut right = 0f32;
+                    for g in run.glyphs {
+                        let visible = run
+                            .text
+                            .get(g.start..g.end)
+                            .is_some_and(|s| !s.chars().all(char::is_whitespace));
+                        if visible {
+                            right = right.max(g.x + g.w);
+                        }
+                        start = start.min(g.start);
+                        end = end.max(g.end);
+                    }
+                    let line = if start < end {
+                        run.text.get(start..end).unwrap_or("")
+                    } else {
+                        ""
+                    };
+                    (line.trim_end().to_owned(), f64::from(right))
+                })
+                .collect()
+        })
+    }
+
+    fn with_shaped_buffer<R>(
+        &self,
+        text: &str,
+        style: &TextStyle,
+        px: f64,
+        wrap_width: Option<f64>,
+        f: impl FnOnce(&mut cosmic_text::BorrowedWithFontSystem<'_, Buffer>) -> R,
+    ) -> R {
         let mut system = self.system.lock().unwrap_or_else(PoisonError::into_inner);
         #[allow(clippy::cast_possible_truncation)]
         let metrics = Metrics::new(px as f32, (px * LINE_HEIGHT_EM) as f32);
@@ -460,30 +516,69 @@ impl FontBook {
             });
         b.set_text(text, &attrs, Shaping::Advanced, None);
         b.shape_until_scroll(false);
-        b.layout_runs()
-            .map(|run| {
-                let mut start = usize::MAX;
-                let mut end = 0usize;
-                let mut right = 0f32;
+        f(&mut b)
+    }
+}
+
+/// Result of [`FontBook::shape_pdf_run`].
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PdfTextLine {
+    pub glyphs: Vec<PdfGlyph>,
+    pub width_px: f64,
+}
+
+/// One positioned glyph in PDF emission order.
+#[derive(Debug, Clone)]
+pub(crate) struct PdfGlyph {
+    /// The face `gid` belongs to: the style's face, or the bundled face
+    /// shaping fell back to for a character the style's face lacks.
+    pub face: BundledFace,
+    pub gid: u16,
+    /// X offset from line start, in CSS px.
+    pub x_px: f64,
+    /// Vertical offset in CSS px (positive moves up from baseline).
+    pub y_offset_px: f64,
+    /// Original cluster text (populated on the first glyph of each cluster).
+    pub text: Option<String>,
+}
+
+/// Glyphs of `text` laid out on one line for PDF vector emission.
+impl FontBook {
+    pub(crate) fn shape_pdf_run(&self, text: &str, style: &TextStyle) -> PdfTextLine {
+        let px = style.size_px();
+        if text.is_empty() || px <= 0.0 {
+            return PdfTextLine::default();
+        }
+        let text = match text.char_indices().nth(MAX_TEXT_CHARS) {
+            Some((i, _)) => text.get(..i).unwrap_or(text),
+            None => text,
+        };
+        let primary = style.face();
+        self.with_shaped_buffer(text, style, px, None, |b| {
+            let mut glyphs = Vec::new();
+            let mut width_px = 0.0f64;
+            if let Some(run) = b.layout_runs().next() {
+                let mut last_cluster: Option<(usize, usize)> = None;
                 for g in run.glyphs {
-                    let visible = run
-                        .text
-                        .get(g.start..g.end)
-                        .is_some_and(|s| !s.chars().all(char::is_whitespace));
-                    if visible {
-                        right = right.max(g.x + g.w);
-                    }
-                    start = start.min(g.start);
-                    end = end.max(g.end);
+                    let cluster = (g.start, g.end);
+                    let cluster_text = if last_cluster == Some(cluster) {
+                        None
+                    } else {
+                        last_cluster = Some(cluster);
+                        run.text.get(g.start..g.end).map(str::to_owned)
+                    };
+                    glyphs.push(PdfGlyph {
+                        face: self.faces_by_id.get(&g.font_id).copied().unwrap_or(primary),
+                        gid: g.glyph_id,
+                        x_px: f64::from(g.x) + px * f64::from(g.x_offset),
+                        y_offset_px: px * f64::from(g.y_offset),
+                        text: cluster_text,
+                    });
+                    width_px = width_px.max(f64::from(g.x + g.w));
                 }
-                let line = if start < end {
-                    run.text.get(start..end).unwrap_or("")
-                } else {
-                    ""
-                };
-                (line.trim_end().to_owned(), f64::from(right))
-            })
-            .collect()
+            }
+            PdfTextLine { glyphs, width_px }
+        })
     }
 }
 

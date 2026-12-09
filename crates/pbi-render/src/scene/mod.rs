@@ -23,6 +23,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub use geom::{Insets, Rect, Transform};
 pub use hit::{HitId, HitKind, HitRegion};
+pub(crate) use path::ArcCenter;
 pub use path::{PathBuilder, PathData, PathSeg, format_number};
 
 use crate::text::TextStyle;
