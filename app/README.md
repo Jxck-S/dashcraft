@@ -715,7 +715,7 @@ shared with `dashcraft ai login`). AI is **off by default**; the UI ([docs/AI.md
 
 ## Linux packages
 
-The `.deb` package is named **`dash-craft`** (the binary is `dashcraft-app`): Tauri 2.12 derives
+The `.deb` package is named **`dash-craft`** (the binary is `dashcraft-app`): Tauri 2.13 derives
 it from `productName` by kebab-casing it and has no package-name option. Install it with
 `sudo apt install ./DashCraft_<version>_amd64.deb` and remove it with `sudo apt remove dash-craft`.
 The name is kept on purpose (a Linux-only `productName` override would also lowercase the app
