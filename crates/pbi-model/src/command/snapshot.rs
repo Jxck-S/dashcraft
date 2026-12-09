@@ -122,10 +122,12 @@ impl Command for ReplaceObjects {
     fn retained_ids(&self) -> Vec<ObjectId> {
         self.items
             .iter()
-            .filter_map(|item| match item {
-                Snapshot::Table(t) => Some(t.id),
-                Snapshot::Column(c) => Some(c.id),
-                _ => None,
+            .flat_map(|item| match item {
+                Snapshot::Table(t) => std::iter::once(t.id)
+                    .chain(t.columns.iter().map(|c| c.id))
+                    .collect(),
+                Snapshot::Column(c) => vec![c.id],
+                _ => Vec::new(),
             })
             .collect()
     }

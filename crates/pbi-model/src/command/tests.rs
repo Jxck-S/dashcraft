@@ -2072,6 +2072,15 @@ fn table_definitions_change_columns_with_exact_inverses() {
     let mut replaced = current(&doc);
     set_expression(&mut replaced, "VALUES(Orders[Store ID])");
     replaced.columns = vec![from_expression("Store ID", "Orders[Store ID]")];
+    // The undo step must keep the removed column's data alive (undo
+    // eviction prunes data no step retains).
+    let inverse = SetTableDefinition {
+        table: replaced.clone(),
+    }
+    .apply(&mut doc.clone())
+    .unwrap()
+    .inverse;
+    assert!(inverse.retained_ids().contains(&order_id));
     let store_id = doc.ids.peek();
     round_trip(
         &mut doc,
