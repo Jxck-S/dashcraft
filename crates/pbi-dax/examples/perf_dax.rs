@@ -8,13 +8,13 @@
 //! - P12: completion on a synthetic model of 20 tables of 20 columns and 2 000 measures. One
 //!   iteration is one editor request: `Schema::from_model` plus `complete` at the end of one of
 //!   the [`COMPLETIONS`] texts, at most 100 items.
-//! - P14: the same 5 DAX measures over a synthetic 10 000 000-row fact table (with shared
+//! - P18: the same 5 DAX measures over a synthetic 10 000 000-row fact table (with shared
 //!   `Arc<VisibleRows>` memoization avoiding per-measure bitset clones).
 //!
 //! ```text
 //! cargo run --release -p pbi-dax --example perf_dax -- --scenario P04 --iterations 10
 //! cargo run --release -p pbi-dax --example perf_dax -- --scenario P12 --iterations 60
-//! cargo run --release -p pbi-dax --example perf_dax -- --scenario P14 --iterations 5
+//! cargo run --release -p pbi-dax --example perf_dax -- --scenario P18 --iterations 5
 //! ```
 
 #[path = "../../../perf/harness.rs"]
@@ -38,7 +38,7 @@ fn main() -> ExitCode {
         &[
             ("P04", measures_over_1m_rows),
             ("P12", completion_on_2000_measures),
-            ("P14", measures_over_10m_rows),
+            ("P18", measures_over_10m_rows),
         ],
     )
 }

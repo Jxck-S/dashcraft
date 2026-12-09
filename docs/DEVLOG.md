@@ -28,7 +28,7 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
     history if shedding cannot fit the candidate refresh).
   - `pbi-render` (`query/{context,exec,mod}.rs`): extracted `PageFilterBase` once per
     `QueryEnv::query_page` call and propagated fatal `DaxError::MemoryLimit` errors.
-  - `perf/` + `crates/pbi-dax/examples/perf_dax.rs`: added scenario `P14` (`dax-measures-10m`).
+  - `perf/` + `crates/pbi-dax/examples/perf_dax.rs`: added scenario `P18` (`dax-measures-10m`).
 - **Why**: cap intermediate DAX memory without breaking row-by-row iterators, evict oldest
   detached undo buffers automatically under session memory pressure instead of failing on stale
   history, and eliminate 1.25 MB bitset clones and redundant report/page filter planning at 10M rows.
@@ -37,8 +37,17 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   `memory::tests` and `budget::tests` unit tests) and full suites (`pbi-model`, `pbi-engine`,
   `pbi-dax`, `pbi-session`, `pbi-render`, `pbi-ops`, `pbi-ai`, `xtask`, `dashcraft-cli --test ops`)
   pass offline `--locked` with zero warnings under `clippy --all-targets -- -D warnings`,
-  `xtask layers`, and `cargo deny`. Quick release perf (`xtask perf --quick --scenario P04 --scenario P14`
-  on Linux x86-64 Ryzen 5 7535HS): `P04` 51.0 ms median (target 100), `P14` 471 ms median (target 1000).
+  `xtask layers`, and `cargo deny`. Quick release perf (`xtask perf --quick --scenario P04 --scenario P18`
+  on Linux x86-64 Ryzen 5 7535HS): `P04` 51.0 ms median (target 100), `P18` 471 ms median (target 200, max 1000;
+  the M17 goal from `docs/DESKTOP-PLAN.md`, a known miss until compressed storage).
+- **Review fixes** (maintainer, on rebase onto `main`): table-snapshot undo steps now retain their
+  columns' ids (a table redefinition's removed column kept its data for undo); streaming
+  `SUMX`/`AVERAGEX` again let a later evaluation error win over an earlier wrong-typed value; no
+  default memory cap where host RAM is unknown (was a 1 GiB fallback that refused larger loads on
+  Windows and macOS); the scenario renumbered `P14` → `P18` with the DESKTOP-PLAN budgets
+  (P14 is reserved for `query-step-preview`). Windows x86-64 desktop, full runs: `P04` 42.7 ms
+  (main 42.6), `P02` 269 ms (main 265), `P09` 45.0 ms (main 44.7), `P18` 419 ms.
+
 ### Hostile Parquet pre-validation (`Parquet.Document`) and OS-safe PBIP/TMDL filenames
 
 - **What**: `pbi-m` adds `Parquet.Document(binary, [options])` guarded by a bounded Thrift Compact

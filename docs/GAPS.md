@@ -114,7 +114,7 @@ Update **2026-12-08** (`pbi-locale`, [ADR-0017](adr/0017-cultures-and-regional-s
 | 5 | [Visuals](#5-visuals) | 2.5 | 17 / 7 / 5 | No visual checked against a Power BI render yet; conditional formats of headers/titles/cards and per-legend chart colors, Analytics pane, small multiples; maps' custom shapes, zoom and unresolved-location list |
 | 6 | [Interactions](#6-interactions) | 2.2 | 7 / 6 / 6 | Range and relative-date slicers |
 | 7 | [Rendering fidelity](#7-rendering-fidelity) | 3.2 | 4 / 0 / 2 | No golden images (Power BI exports of the Acme Outfitters pages); DIN font |
-| 8 | [Performance](#8-performance) | 4.8 | 13 / 0 / 1 | No app-open or webview canvas-latency scenarios; P09–P14 not in the baseline yet |
+| 8 | [Performance](#8-performance) | 4.6 | 12 / 1 / 1 | No app-open or webview canvas-latency scenarios; P09–P13, P18 not in the baseline yet |
 | 9 | [Command registry, MCP, AI](#9-command-registry-mcp-ai) | 3.4 | 8 / 3 / 1 | Broader editing commands |
 | 10 | [App UX vs Power BI Desktop](#10-app-ux-vs-power-bi-desktop) | 2.0 | 6 / 11 / 6 | Report editing, modeling editors (new objects, relationships), Power Query editing |
 | 11 | [Platform and packaging](#11-platform-and-packaging) | 2.7 | 7 / 2 / 4 | Signing and notarization, auto-update, ARM64 Windows/Linux |
@@ -337,7 +337,7 @@ scenarios recorded 2026-10-23 on an idle machine). Score: 5 ≤ half the target 
 | P10 `save-pbip-acme` (100 / 300; one edit, `doc.save` of a copy of the example) | ✅ | 4 | 55 on the same desktop | Record on the baseline machine |
 | P11 `refresh-acme-end-to-end` (1000 / 3000; open, refresh 11 tables from the CSVs, first page, fresh process) | ✅ | 5 | 184 on the same desktop | Record on the baseline machine |
 | P12 `dax-complete` (p95; 20 / 50; DAX completion over 20 tables × 20 columns and 2,000 measures) | ✅ | 5 | 3.0 on the same desktop | Record on the baseline machine |
-| P14 `dax-measures-10m` (1000 / 5000; 5 measures over 10M fact rows × 1k dim rows) | ✅ | 5 | 471 on a Linux x86-64 laptop (`cargo xtask perf --quick --scenario P14`, no baseline entry yet); shared `Arc<VisibleRows>` memoization avoids bitset clones | Record on the baseline machine |
+| P18 `dax-measures-10m` (200 / 1000; 5 measures over 10M fact rows × 1k dim rows) | 🟡 | 3 | 419 on the Windows x86-64 desktop, 471 on a Linux x86-64 laptop, over target (no baseline entry yet); shared `Arc<VisibleRows>` memoization avoids bitset clones | Compressed columnar storage (M17); record on the baseline machine |
 | Scenarios for app open and canvas latency in the webview | ❌ | ? | none (P22 and P21 in [DESKTOP-PLAN.md](DESKTOP-PLAN.md)) | Add with the app milestones |
 
 ## 9. Command registry, MCP, AI
