@@ -637,3 +637,30 @@ fn hostile_workbooks_are_rejected_safely() {
     // 7. Truncated garbage bytes
     assert!(inspect_workbook(b"PK\x03\x04truncated", &limits).is_err());
 }
+
+#[test]
+fn zip_entry_count_and_compression_ratio_are_capped() {
+    let limits = XlsxLimits::default();
+    let sheet = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>"#;
+
+    let mut many = minimal_workbook_files(
+        &[("S", "worksheets/sheet1.xml", false)],
+        &[("xl/worksheets/sheet1.xml", sheet)],
+        &[],
+    );
+    many.extend((0..10_000).map(|i| (format!("xl/media/pad{i}.bin"), Vec::new())));
+    let err = inspect_workbook(&zip_owned(&many), &limits).expect_err("too many entries");
+    assert!(err.to_string().contains("entries"), "got {err}");
+
+    let bomb = format!(
+        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/>{}</worksheet>"#,
+        " ".repeat(8 * 1024 * 1024)
+    );
+    let bomb_files = minimal_workbook_files(
+        &[("S", "worksheets/sheet1.xml", false)],
+        &[("xl/worksheets/sheet1.xml", &bomb)],
+        &[],
+    );
+    let err = read_workbook(&zip_owned(&bomb_files), false, false, &limits).expect_err("ratio");
+    assert!(err.to_string().contains("expands more than"), "got {err}");
+}

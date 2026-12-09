@@ -29,6 +29,11 @@ pub const DEFAULT_MAX_BYTES: usize = 64 * 1024 * 1024;
 pub const DEFAULT_MAX_EVENT_BYTES: usize = 4 * 1024 * 1024;
 pub const DEFAULT_MAX_SHARED_STRINGS: usize = 2_000_000;
 
+/// Package caps (the ratio as in `pbi-core`'s container limits); the decompressed bytes
+/// actually read are metered separately by [`XlsxLimits::max_bytes`].
+const MAX_ZIP_ENTRIES: usize = 10_000;
+const MAX_COMPRESSION_RATIO: u64 = 1000;
+const RATIO_CHECK_MIN_SIZE: u64 = 1024 * 1024;
 const OLE_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 const REL_WORKSHEET_SUFFIX: &str = "/worksheet";
 const REL_SHARED_STRINGS_SUFFIX: &str = "/sharedStrings";
@@ -428,6 +433,12 @@ impl<'a> WorkbookPackage<'a> {
         }
         let archive = ZipArchive::new(Cursor::new(bytes))
             .map_err(|e| MError::data_format(format!("invalid .xlsx archive: {e}")))?;
+        if archive.len() > MAX_ZIP_ENTRIES {
+            return Err(MError::data_format(format!(
+                "the .xlsx archive has {} entries, more than the {MAX_ZIP_ENTRIES} allowed",
+                archive.len()
+            )));
+        }
 
         let budget = Budget::new(limits.max_bytes);
         let mut pkg = Self {
@@ -945,6 +956,13 @@ fn open_zip_xml<'b, 'a: 'b>(
     };
     if file.size() > budget_remaining as u64 {
         return Err(MError::limit(LimitKind::Bytes, budget.limit as u64));
+    }
+    if file.size() > RATIO_CHECK_MIN_SIZE
+        && file.size() > file.compressed_size().saturating_mul(MAX_COMPRESSION_RATIO)
+    {
+        return Err(MError::data_format(format!(
+            "zip entry `{entry_name}` expands more than {MAX_COMPRESSION_RATIO}:1"
+        )));
     }
     Ok(Some(XmlStream::new(file, budget, max_event_bytes)))
 }
