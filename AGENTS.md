@@ -36,7 +36,7 @@ reimplementation of Power BI Desktop ([ADR-0004](docs/adr/0004-desktop-ready-arc
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones M0–M5, the "Next" list, open human decisions |
 | [docs/GAPS.md](docs/GAPS.md) | Gaps scorecard: what is missing, scored 0–5 per area |
 | [docs/DEVLOG.md](docs/DEVLOG.md) | What changed per wave, why, and the numbers |
-| [docs/adr/](docs/adr/README.md) | Decisions 0001–0015, 0021, 0029 and 0030; new decisions get a new ADR |
+| [docs/adr/](docs/adr/README.md) | Decisions 0001–0015, 0017, 0021, 0029 and 0030; new decisions get a new ADR |
 | [reference/README.md](reference/README.md) | Test fixtures: the synthetic Acme Outfitters example, the Microsoft samples, optional local data (§7) |
 
 ## 2. Layer map and where things live
@@ -181,6 +181,9 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
 - **Accessibility** (ADR-0015): new and changed app surfaces target WCAG 2.2 AA with keyboard,
   focus, names, contrast, reduced-motion and platform/webview screen-reader checks; independent
   audit before 1.0. The screen-reader runs are CI smoke tests through Guidepup (ADR-0030).
+- **Cultures** (ADR-0017): the std-only layer-0 `pbi-locale` crate holds the culture tables and
+  helpers for M, DAX and the renderer (`pbi-m`'s only workspace dependency); the model's or the
+  call's culture applies, `en-US` by default, never the OS locale.
 - **Offline maps** (ADR-0021): public-domain Natural Earth boundaries and places bundled in
   `pbi-render` (512 KiB budget), offline geocoding only, vector basemap, no tiles.
 - **TMDL ground truth** (ADR-0029): Microsoft's TMDL reader (TOM, from NuGet, never committed) is

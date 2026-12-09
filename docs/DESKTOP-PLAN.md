@@ -288,7 +288,7 @@ say.
 | [ADR-0029](adr/0029-tmdl-reader-ground-truth.md) (accepted) | Ground truth from Microsoft's TMDL reader | TOM's TMDL reader (NuGet `Microsoft.AnalysisServices`) as a black-box oracle for which TMDL loads, under ADR-0011's rules; takes the next free number after the reserved proposals | M7.4 |
 | [ADR-0030](adr/0030-screen-readers-in-ci.md) (accepted) | Screen-reader smoke tests in CI | Guidepup drives NVDA (required), VoiceOver and Orca (informational) along each milestone's A6 journey on hosted runners; Narrator's evidence is the UI Automation tree; a person listens with all four before the 1.0 audit; supersedes ADR-0015 decision 3 | M6, M7 (A6) |
 | ADR-0016 | Local file data sources in M | Generalize `BlobResolver` into a data-source resolver that reads local files through the path policy; per-source permissions and privacy levels; still no network; extends golden rule 5 for local files only | M16.1 |
-| ADR-0017 | Cultures and regional settings | Culture handling in M parsing and formatting, DAX `FORMAT` and typed conversions; model culture versus UI locale versus regional settings; CLDR-derived data and its licence | M16.8 |
+| [ADR-0017](adr/0017-cultures-and-regional-settings.md) (accepted) | Cultures and regional settings | Culture handling in M parsing and formatting, DAX `FORMAT` and typed conversions; model culture versus UI locale versus regional settings; CLDR-derived data and its licence | M16.8 |
 | ADR-0018 | Columnar storage, compression and the local data cache | In-memory encodings (dictionary, value, bit-packing, run-length, segments) under the Arrow-facing API; threading model; memory budgets; a DashCraft-owned cache for PBIP data (format, location, invalidation), never written as `.pbi/cache.abf` | M17.1 |
 | ADR-0019 | DirectQuery, Direct Lake, composite models and automatic page refresh | Confirm that live execution stays out of scope; how such models open (read-only with a notice, imported partitions usable); automatic page refresh unavailable as a consequence; what would change the decision | M17.8 |
 | ADR-0020 | Report editing model and visual property descriptors | PBIR as the edit target (legacy layouts upgraded on save or kept), per-visual descriptors (roles, objects, properties, defaults) authored clean-room as data, pane-based versus on-object formatting, clipboard format | M18.1 |
@@ -1790,7 +1790,8 @@ in other cultures; refresh one table at a time.
   default with a pointer to ADR-0025.
 - [ ] **M16.8 Cultures (ADR-0017).** Culture-aware `Number.FromText`, `Date.FromText`,
   `Text.From`, typed transforms with a locale, `Csv.Document` cultures, and DAX `FORMAT` with
-  cultures, from CLDR-derived tables.
+  cultures, from the culture tables of `pbi-locale` (ADR-0017). Done: 39 cultures across M, DAX
+  and the renderer; open: `Csv.Document` cultures and Desktop recordings of other cultures.
 - [ ] **M16.9 Decimal and currency precision.** A decimal type for M's decimal precision and the
   model's fixed decimal (currency) type in the engine and DAX.
 - [ ] **M16.10 Privacy levels and the formula firewall.** None, Private, Organizational, Public;

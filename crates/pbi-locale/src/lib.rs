@@ -1,5 +1,9 @@
 //! Clean-room culture definitions and locale-aware formatting/parsing primitives
 //! shared across Power BI formatting (`pbi-dax`), Power Query (`pbi-m`), and visuals (`pbi-render`).
+//!
+//! The tables are hand-written facts checked against Power BI Desktop's output, not generated
+//! from CLDR, ICU or .NET sources; the operating system's locale is never read
+//! (`docs/adr/0017-cultures-and-regional-settings.md`).
 
 pub mod case;
 mod data;

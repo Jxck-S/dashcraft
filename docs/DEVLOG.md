@@ -24,6 +24,12 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 - **Numbers**: `cargo xtask layers` reports 16 layered crates and 53 internal edges; tests pass
   across `pbi-locale` (6), `pbi-dax` (192 + 2 doctests), `pbi-m` (175 + 3 doctests), `pbi-session`
   (105 + 1 doctest), `pbi-render` (309), `pbi-ops` (173 + 1 doctest), and `xtask` (29).
+- **Review fixes**: rebased on the maps and ribbon charts (ribbon labels take the culture too);
+  M's `"t"`/`"g"` in `en-US` print .NET's 12-hour short time again (`2:07 PM`, not `14:07`) while
+  DAX `Short Time` stays 24-hour in every culture; [ADR-0017](adr/0017-cultures-and-regional-settings.md)
+  records the decisions (layer-0 crate, `pbi-m`'s only dependency, never the OS locale, data
+  provenance); new `locale_parse` fuzz target (17 → 18) and an unrecorded `format-cultures`
+  ground-truth corpus (168 `FORMAT` cases in eight cultures, `SKIP` until recorded on Windows).
 
 ## 2026-12-03
 
