@@ -125,6 +125,7 @@ impl GeoDataset {
     fn load() -> Self {
         let mut countries = Vec::with_capacity(180);
         let mut country_index = HashMap::with_capacity(720);
+        let mut alias_keys: Vec<(String, usize)> = Vec::new();
         for line in COUNTRIES_TSV.lines() {
             if line.trim().is_empty() {
                 continue;
@@ -167,12 +168,22 @@ impl GeoDataset {
             });
             for key in [name, iso2, iso3]
                 .into_iter()
-                .chain(aliases.split('|'))
                 .map(norm_key)
                 .filter(|k| !k.is_empty())
             {
                 country_index.entry(key).or_insert(idx);
             }
+            alias_keys.extend(
+                aliases
+                    .split('|')
+                    .map(norm_key)
+                    .filter(|k| !k.is_empty())
+                    .map(|k| (k, idx)),
+            );
+        }
+        // Names and ISO codes win over another country's alias ("S.K." must not take "SK").
+        for (key, idx) in alias_keys {
+            country_index.entry(key).or_insert(idx);
         }
 
         let mut us_states = Vec::with_capacity(56);
@@ -285,18 +296,10 @@ impl GeoDataset {
         if key.is_empty() {
             return None;
         }
-        self.country_index
-            .get(&key)
-            .copied()
-            .or_else(|| {
-                key.strip_suffix(" sar")
-                    .and_then(|s| self.country_index.get(s.trim()).copied())
-            })
-            .or_else(|| {
-                key.strip_prefix("st ")
-                    .map(|s| format!("st. {s}"))
-                    .and_then(|s| self.country_index.get(&s).copied())
-            })
+        self.country_index.get(&key).copied().or_else(|| {
+            key.strip_suffix(" sar")
+                .and_then(|s| self.country_index.get(s.trim()).copied())
+        })
     }
 
     pub fn lookup_us_state(&self, token: &str) -> Option<usize> {
@@ -849,6 +852,25 @@ mod tests {
         let (c_res, c_scope) = resolve_batch(&country_qs, GeoHint::CountryColumn);
         assert_eq!(c_scope, ResolvedScope::WorldCountries);
         assert!(c_res.iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn iso_codes_win_over_another_countrys_abbreviation_alias() {
+        let ds = GeoDataset::global();
+        let code = |token: &str| {
+            ds.lookup_country(token)
+                .and_then(|i| ds.countries.get(i))
+                .map(|c| c.code.clone())
+        };
+        // Natural Earth abbreviates South Korea as "S.K.", which normalizes to Slovakia's ISO code.
+        assert_eq!(code("SK").as_deref(), Some("SVK"));
+        assert_eq!(code("KR").as_deref(), Some("KOR"));
+    }
+
+    #[test]
+    fn bundled_geodata_stays_within_the_adr_0021_size_budget() {
+        let bytes = COUNTRIES_TSV.len() + US_STATES_TSV.len() + PLACES_TSV.len();
+        assert!(bytes <= 512 * 1024, "{bytes} bytes of bundled geodata");
     }
 
     #[test]
