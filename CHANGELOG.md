@@ -14,7 +14,7 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 - Linter rule `LINT020` (`MULTIPLE_ACTIVE_RELATIONSHIPS`): flags multiple active relationships between the same pair of tables with Power BI Desktop-aligned error diagnostics (M10.11).
 
 ### Fixed
-- PBIP/TMDL filename escaping (`pbi-tmdl`, `pbi-core`): Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, and superscript `¹`/`²`/`³` forms, including before extensions), leading dots/spaces, and >255-byte component or atomic temp-file paths are escaped and deterministically length-bounded with SHA-256 suffixes across `write_model`, `save_in_place`, and `save_as_project`.
+- PBIP/TMDL filename escaping (`pbi-tmdl`, `pbi-core`): Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, and superscript `¹`/`²`/`³` forms, including before extensions; `CON` → `%43ON.tmdl`), leading dots/spaces, and >255-byte component or atomic temp-file paths are escaped and deterministically length-bounded with SHA-256 suffixes across `write_model`, `save_in_place`, and `save_as_project`; saving keeps the existing file name of every table, role, culture and perspective, so files named by Power BI Desktop or an earlier version are edited in place rather than duplicated.
 - Restricted project conversions preserve existing files unless overwrite is explicitly enabled.
 - Compare announces the result after the dialog opens and explains which version each line marker belongs to (M8.3).
 - Renaming a column of a calculated table no longer rewrites the table's own expression, where `[Date]` names a column of the expression's result; the next recompute of the table failed and left it empty (found by the nightly property test).

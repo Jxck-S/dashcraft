@@ -22,8 +22,16 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 - **Why**: malicious Parquet footers/page headers must fail cleanly as `DataFormat.Error` instead of
   OOMing or panicking third-party decoders, and table/project names such as `CON`, `..`, `LPT²`, or
   >200-byte names must save cleanly on Windows, macOS, and Linux (`os error 36`).
-- **Numbers**: `Parquet.Document` passes `m-library`/`m-arity` Desktop parity checks and 4 Parquet
+- **Numbers**: `Parquet.Document` passes `m-library`/`m-arity` Desktop parity checks and 6 Parquet
   integration tests; `pbi-tmdl`, `pbi-core`, and `pbi-session` save/export suites pass cleanly.
+- **Review fixes** (cc56191, 6d52274, 82f1f89): a preserving TMDL write keeps the previous file
+  name of each table, role, culture and perspective (an edited `.Notes` table no longer gains a
+  duplicate `%2ENotes.tmdl`); reserved names percent-encode their first character (`CON` →
+  `%43ON`) so they cannot collide with a real `_CON`; folder names keep the earlier 120-character
+  cut; out-of-range Parquet durations and times read as null instead of panicking; a zero
+  `dictionary_page_offset` means no dictionary; the hand-built footer tests now reach the checks
+  they name. Open: Power BI Desktop's own TMDL file naming for reserved and dot-leading names is
+  unverified, and `Parquet.Document` has no Desktop ground-truth case yet.
 
 ### Clean-room culture engine (`pbi-locale`) across DAX, M, Session, and Render
 
