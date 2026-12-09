@@ -304,6 +304,7 @@ fn parquet_round_trips_values_and_metadata() {
         )
         .unwrap();
         assert_eq!((summary.rows, summary.columns), (5, 6));
+        pbi_m::validate_parquet(&std::fs::read(&path).unwrap(), Some(100)).unwrap();
 
         let builder = ParquetRecordBatchReaderBuilder::try_new(File::open(&path).unwrap()).unwrap();
         let file_meta = builder.metadata().file_metadata().clone();

@@ -8,7 +8,7 @@
 //! `load(write(model)) == model` (ignoring origins).
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use pbi_model::{
     Annotation, CalculationGroup, CalculationGroupExpression, CalculationItem, Cardinality, Column,
@@ -67,7 +67,13 @@ pub fn write_model_with(
     database: Option<&Database>,
     options: &WriteOptions,
 ) -> Vec<(String, String)> {
-    write_files(model, database, options, &RefKinds::default())
+    write_files(
+        model,
+        database,
+        options,
+        &RefKinds::default(),
+        FileNames::default(),
+    )
 }
 
 /// `ref` groups written even for a single object (the canonical output
@@ -109,6 +115,7 @@ fn write_files(
     database: Option<&Database>,
     options: &WriteOptions,
     ref_kinds: &RefKinds,
+    mut names: FileNames,
 ) -> Vec<(String, String)> {
     let nl = match options.line_ending {
         LineEnding::CrLf => "\r\n",
@@ -161,7 +168,6 @@ fn write_files(
         }
         files.push((path.to_owned(), out.s));
     }
-    let mut names = FileNames::default();
     for t in &model.tables {
         let mut out = new();
         out.table(t);
@@ -198,7 +204,9 @@ fn write_files(
 /// there are no previous files. Previous files are matched by their path
 /// relative to the `definition/` folder (`\` and `/` are equivalent,
 /// case-insensitive). Previous files with no counterpart (deleted objects)
-/// are not returned.
+/// are not returned. A table, role, culture or perspective keeps the file name of
+/// the previous file that declares it, even when [`write_model`] would name it
+/// differently (a name escaped by another convention, or by an earlier version).
 pub fn write_model_preserving(
     model: &Model,
     database: Option<&Database>,
@@ -210,6 +218,7 @@ pub fn write_model_preserving(
         database,
         &WriteOptions::default(),
         &RefKinds::of(previous),
+        FileNames::keeping(previous, model),
     )
     .into_iter()
     .map(|(path, text)| {
@@ -458,11 +467,58 @@ fn definition_relative(path: &str) -> String {
 /// Unique, file-system-safe file names per folder.
 #[derive(Default)]
 struct FileNames {
+    /// Lowercased `folder/stem` already taken, including every kept path.
     used: HashSet<String>,
+    /// `(folder, object name)` → `folder/stem` of the previous file declaring it.
+    kept: HashMap<(&'static str, String), String>,
 }
 
 impl FileNames {
-    fn path(&mut self, folder: &str, name: &str) -> String {
+    /// The paths of `previous` object files (`tables/`, `roles/`, `cultures/`,
+    /// `perspectives/`) whose object still exists in `model`, so a save keeps the
+    /// file names on disk (written by Power BI Desktop or an earlier version)
+    /// even where today's escaping would name the file differently.
+    fn keeping(previous: &[TmdlFile], model: &Model) -> Self {
+        let mut names = FileNames::default();
+        for file in previous {
+            let rel = definition_relative(&file.path);
+            let Some((folder, file_name)) = rel.split_once('/') else {
+                continue;
+            };
+            let Some(stem) = file_name.strip_suffix(".tmdl") else {
+                continue;
+            };
+            if stem.is_empty() || stem.contains(['/', '\\']) {
+                continue;
+            }
+            let Some((folder, keywords)) = object_folder(folder) else {
+                continue;
+            };
+            let Some(name) = file
+                .nodes
+                .iter()
+                .find(|n| {
+                    !n.is_ref() && keywords.iter().any(|k| n.keyword().eq_ignore_ascii_case(k))
+                })
+                .and_then(Node::name)
+            else {
+                continue;
+            };
+            if !has_object(model, folder, &name) {
+                continue;
+            }
+            let path = format!("{folder}/{stem}");
+            if names.used.insert(path.to_lowercase()) {
+                names.kept.entry((folder, name)).or_insert(path);
+            }
+        }
+        names
+    }
+
+    fn path(&mut self, folder: &'static str, name: &str) -> String {
+        if let Some(kept) = self.kept.remove(&(folder, name.to_owned())) {
+            return format!("{kept}.tmdl");
+        }
         let stem = file_stem(name);
         let mut candidate = stem.clone();
         let mut n = 2;
@@ -477,31 +533,32 @@ impl FileNames {
     }
 }
 
-/// Object name → file stem: characters invalid in file names (and a
-/// trailing dot or space) are percent-encoded.
+/// The object folder named `folder` (case-insensitive): its canonical name and the
+/// keywords that declare its objects.
+fn object_folder(folder: &str) -> Option<(&'static str, &'static [&'static str])> {
+    Some(match folder.to_ascii_lowercase().as_str() {
+        "tables" => ("tables", &["table"]),
+        "roles" => ("roles", &["role"]),
+        "cultures" => ("cultures", &["cultureInfo", "culture"]),
+        "perspectives" => ("perspectives", &["perspective"]),
+        _ => return None,
+    })
+}
+
+/// Whether `model` has an object called `name` of the kind stored in `folder`.
+fn has_object(model: &Model, folder: &str, name: &str) -> bool {
+    match folder {
+        "tables" => model.tables.iter().any(|t| t.name == name),
+        "roles" => model.roles.iter().any(|r| r.name == name),
+        "cultures" => model.cultures.iter().any(|c| c.name == name),
+        "perspectives" => model.perspectives.iter().any(|p| p.name == name),
+        _ => false,
+    }
+}
+
+/// Object name → cross-platform safe file stem.
 fn file_stem(name: &str) -> String {
-    let mut out = String::new();
-    let count = name.chars().count();
-    for (i, c) in name.chars().enumerate() {
-        let last = i + 1 == count;
-        if matches!(
-            c,
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '%'
-        ) || c.is_control()
-            || (last && matches!(c, '.' | ' '))
-        {
-            let mut buf = [0u8; 4];
-            for b in c.encode_utf8(&mut buf).bytes() {
-                out.push_str(&format!("%{b:02X}"));
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    if out.is_empty() {
-        out.push('_');
-    }
-    out
+    crate::filename::tmdl_file_stem(name)
 }
 
 /// A TMDL keyword for an `extra` key: valid keys pass through, `ref <type>`
@@ -1462,6 +1519,47 @@ mod tests {
     }
 
     #[test]
+    fn file_stems_escape_reserved_leading_dots_and_bound_length() {
+        for reserved in [
+            "CON",
+            "con",
+            "PRN",
+            "AUX",
+            "nul",
+            "COM0",
+            "COM9",
+            "LPT0",
+            "LPT9",
+            "COM¹",
+            "LPT²",
+            "CON.backup",
+            "nul   .bak",
+        ] {
+            let escaped = file_stem(reserved);
+            assert!(
+                escaped.starts_with('%'),
+                "{reserved:?} should be escaped to avoid Windows device names, got {escaped:?}"
+            );
+        }
+        assert_eq!(file_stem("CON"), "%43ON");
+        assert_eq!(file_stem("_CON"), "_CON");
+        assert_eq!(file_stem("."), "%2E");
+        assert_eq!(file_stem(".."), "%2E%2E");
+        assert_eq!(file_stem(" .foo"), "%20.foo");
+
+        let long_a = format!("{}alpha", "x".repeat(220));
+        let long_b = format!("{}beta", "x".repeat(220));
+        let stem_a = file_stem(&long_a);
+        let stem_b = file_stem(&long_b);
+        assert!(stem_a.len() <= 160, "stem_a too long: {}", stem_a.len());
+        assert!(stem_b.len() <= 160, "stem_b too long: {}", stem_b.len());
+        assert_ne!(
+            stem_a, stem_b,
+            "truncated stems sharing a long prefix must not collide"
+        );
+    }
+
+    #[test]
     fn keys_are_valid_keywords() {
         assert_eq!(tmdl_key("isAvailableInMdx"), "isAvailableInMdx");
         assert_eq!(tmdl_key("ref expression"), "ref expression");
@@ -1478,6 +1576,81 @@ mod tests {
         );
         assert_eq!(definition_relative("definition/model.tmdl"), "model.tmdl");
         assert_eq!(definition_relative("model.tmdl"), "model.tmdl");
+    }
+
+    #[test]
+    fn preserving_write_keeps_previous_object_file_names() {
+        let table = |name: &str| {
+            format!(
+                "table '{name}'\n\n\tcolumn Item\n\t\tdataType: string\n\t\tsourceColumn: Item\n"
+            )
+        };
+        let files = [
+            (
+                "definition/model.tmdl".to_owned(),
+                "model Model\n".to_owned(),
+            ),
+            ("definition/tables/CON.tmdl".to_owned(), table("CON")),
+            (
+                "definition/tables/.hidden.tmdl".to_owned(),
+                table(".hidden"),
+            ),
+            ("definition/tables/ Lead.tmdl".to_owned(), table(" Lead")),
+            ("definition/tables/Gone.tmdl".to_owned(), table("Gone")),
+        ];
+        let loaded = crate::load_model(&files).unwrap_or_else(|e| panic!("{e}"));
+        let paths = |model: &Model| {
+            let mut paths: Vec<String> = write_model_preserving(model, None, &loaded.files)
+                .into_iter()
+                .map(|(p, _)| p)
+                .filter(|p| p.starts_with("tables/"))
+                .collect();
+            paths.sort();
+            paths
+        };
+        assert_eq!(
+            paths(&loaded.model),
+            [
+                "tables/ Lead.tmdl",
+                "tables/.hidden.tmdl",
+                "tables/CON.tmdl",
+                "tables/Gone.tmdl"
+            ]
+        );
+
+        // An edit keeps the names, a table renamed to a deleted one's name takes its file,
+        // and a new table gets an escaped name.
+        let mut edited = loaded.model.clone();
+        edited.tables.retain(|t| t.name != "Gone");
+        if let Some(t) = edited.tables.iter_mut().find(|t| t.name == "CON") {
+            t.description = Some("Edited".into());
+        }
+        let mut renamed = edited
+            .tables
+            .iter()
+            .find(|t| t.name == " Lead")
+            .cloned()
+            .unwrap_or_else(|| panic!("Lead table"));
+        renamed.name = "Gone".into();
+        edited.tables.push(renamed);
+        let mut con = edited
+            .tables
+            .iter()
+            .find(|t| t.name == "CON")
+            .cloned()
+            .unwrap_or_else(|| panic!("CON table"));
+        con.name = "AUX".into();
+        edited.tables.push(con);
+        assert_eq!(
+            paths(&edited),
+            [
+                "tables/ Lead.tmdl",
+                "tables/%41UX.tmdl",
+                "tables/.hidden.tmdl",
+                "tables/CON.tmdl",
+                "tables/Gone.tmdl"
+            ]
+        );
     }
 
     #[test]

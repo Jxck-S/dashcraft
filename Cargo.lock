@@ -4615,10 +4615,12 @@ name = "pbi-m"
 version = "0.3.0"
 dependencies = [
  "arrow",
+ "bytes",
  "chrono",
  "csv",
  "encoding_rs",
  "indexmap 2.14.2",
+ "parquet",
  "pbi-locale",
  "pretty_assertions",
  "regex",
@@ -4744,6 +4746,7 @@ dependencies = [
  "pbi-model",
  "pretty_assertions",
  "serde_json",
+ "sha2 0.11.1",
  "thiserror 2.0.21",
  "walkdir",
 ]

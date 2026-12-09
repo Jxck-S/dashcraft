@@ -105,6 +105,7 @@ pub use eval::arrow::table_to_record_batch;
 pub use eval::{Clock, Engine, EvalOptions, FixedClock, Limits, SystemClock};
 pub use merror::{ErrorFields, LimitKind, Location, MError, ResolverError, ResolverErrorKind};
 pub use stdlib::library_names;
+pub use stdlib::parquet::{ParquetError, validate_parquet};
 pub use value::{
     BinarySource, BinaryValue, FunctionValue, Lazy, ListValue, RecordValue, TableValue, TypeValue,
     Value, ValueKind,

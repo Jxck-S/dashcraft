@@ -423,24 +423,24 @@ fn utf16le(s: &str) -> Vec<u8> {
 
 /// A file-system-safe single path component.
 fn safe_name(name: &str) -> String {
-    let cleaned: String = name
-        .chars()
-        .map(|c| {
-            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let trimmed = cleaned
-        .trim()
-        .trim_end_matches(['.', ' '])
-        .trim_start_matches('.');
-    if trimmed.is_empty() {
-        "Untitled".to_owned()
+    pbi_tmdl::filename::sanitize_os_component(name, "Untitled", 120)
+}
+
+fn suffixed_folder_name(
+    candidate: &str,
+    suffixes: &[&str],
+    fallback_stem: &str,
+    canonical_suffix: &str,
+) -> String {
+    let lower = candidate.to_ascii_lowercase();
+    if let Some(suffix) = suffixes
+        .iter()
+        .find(|s| lower.ends_with(&s.to_ascii_lowercase()) && candidate.len() > s.len())
+    {
+        let (stem, ext) = candidate.split_at(candidate.len() - suffix.len());
+        format!("{}{ext}", safe_name(stem))
     } else {
-        trimmed.chars().take(120).collect()
+        format!("{}{canonical_suffix}", safe_name(fallback_stem))
     }
 }
 
@@ -448,13 +448,6 @@ fn safe_name(name: &str) -> String {
 fn root_name(container: &dyn Container) -> String {
     let label = container.root_label().replace('\\', "/");
     file_name(label.trim_end_matches('/')).to_owned()
-}
-
-fn has_item_suffix(name: &str, suffixes: &[&str]) -> bool {
-    let lower = name.to_ascii_lowercase();
-    suffixes
-        .iter()
-        .any(|s| lower.ends_with(&s.to_ascii_lowercase()) && lower.len() > s.len())
 }
 
 fn project_name(doc: &OpenedDocument) -> String {
@@ -487,11 +480,12 @@ fn model_folder_name(source: &ModelSource, project: &str) -> String {
     } else {
         file_name(folder).to_owned()
     };
-    if has_item_suffix(&candidate, &[".SemanticModel", ".Dataset"]) {
-        safe_name(&candidate)
-    } else {
-        format!("{}.SemanticModel", safe_name(project))
-    }
+    suffixed_folder_name(
+        &candidate,
+        &[".SemanticModel", ".Dataset"],
+        project,
+        ".SemanticModel",
+    )
 }
 
 fn report_folder_name(doc: &OpenedDocument, source: &ReportSource, name: &str) -> String {
@@ -501,11 +495,7 @@ fn report_folder_name(doc: &OpenedDocument, source: &ReportSource, name: &str) -
     } else {
         file_name(folder).to_owned()
     };
-    if has_item_suffix(&candidate, &[".Report"]) {
-        safe_name(&candidate)
-    } else {
-        format!("{}.Report", safe_name(name))
-    }
+    suffixed_folder_name(&candidate, &[".Report"], name, ".Report")
 }
 
 fn platform(item_type: &str, display_name: &str) -> Vec<u8> {
