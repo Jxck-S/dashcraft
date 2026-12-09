@@ -3,7 +3,7 @@
 use std::io::{Cursor, Write};
 use std::sync::Arc;
 
-use chrono::{NaiveDate, NaiveTime};
+use chrono::NaiveDate;
 use indexmap::IndexMap;
 use pbi_m::eval::{EvalOptions, Limits};
 use pbi_m::value::{Lazy, Value};
@@ -217,8 +217,11 @@ fn reads_workbook_sheets_tables_types_sparse_and_errors() {
     );
     assert_eq!(
         sales.cell(0, 3).expect("D2").resolved().ok(),
-        Some(Value::Date(
-            NaiveDate::from_ymd_opt(2023, 1, 1).expect("date")
+        Some(Value::DateTime(
+            NaiveDate::from_ymd_opt(2023, 1, 1)
+                .expect("date")
+                .and_hms_opt(0, 0, 0)
+                .expect("t")
         ))
     );
 
@@ -239,8 +242,11 @@ fn reads_workbook_sheets_tables_types_sparse_and_errors() {
     }
     assert_eq!(
         sales.cell(2, 3).expect("D4").resolved().ok(),
-        Some(Value::Date(
-            NaiveDate::from_ymd_opt(1900, 3, 1).expect("date")
+        Some(Value::DateTime(
+            NaiveDate::from_ymd_opt(1900, 3, 1)
+                .expect("date")
+                .and_hms_opt(0, 0, 0)
+                .expect("t")
         ))
     );
 
@@ -317,7 +323,12 @@ fn date1904_and_duplicate_header_promotion_work() {
     );
     assert_eq!(
         t.cell(0, 3).expect("D2").resolved().ok(),
-        Some(Value::Time(NaiveTime::from_hms_opt(12, 0, 0).expect("t")))
+        Some(Value::DateTime(
+            NaiveDate::from_ymd_opt(1904, 1, 1)
+                .expect("d")
+                .and_hms_opt(12, 0, 0)
+                .expect("t")
+        ))
     );
 }
 
@@ -367,6 +378,113 @@ in
         res.cell(0, 1).expect("Qty").resolved().ok(),
         Some(Value::Number(10.0))
     );
+}
+
+#[test]
+fn entity_and_character_references_are_kept_in_text() {
+    let sheet = r#"<?xml version="1.0" encoding="UTF-8"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <sheetData>
+    <row r="1">
+      <c r="A1" t="s"><v>0</v></c>
+      <c r="B1" t="inlineStr"><is><t>Q&amp;A &lt;tag&gt; &quot;x&quot; &apos;y&apos;</t></is></c>
+      <c r="C1" t="str"><v>caf&#233;&#x2603;</v></c>
+    </row>
+  </sheetData>
+</worksheet>"#;
+    let sst = r#"<?xml version="1.0" encoding="UTF-8"?>
+<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="1" uniqueCount="1">
+  <si><t>A &amp; B&#10;C</t></si>
+</sst>"#;
+    let mut files = minimal_workbook_files(
+        &[("S", "worksheets/sheet1.xml", false)],
+        &[("xl/worksheets/sheet1.xml", sheet)],
+        &[("xl/sharedStrings.xml", sst)],
+    );
+    let idx = files
+        .iter()
+        .position(|(p, _)| p == "xl/_rels/workbook.xml.rels")
+        .expect("rels");
+    files[idx].1 = String::from_utf8_lossy(&files[idx].1)
+        .replace("</Relationships>", r#"<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>"#)
+        .into_bytes();
+    let xlsx = zip_owned(&files);
+    let limits = XlsxLimits::default();
+    let t = read_workbook_item(&xlsx, "S", Some(WorkbookItemKind::Sheet), false, &limits)
+        .expect("read");
+    let text = |col| match t.cell(0, col).expect("cell").resolved().expect("value") {
+        Value::Text(s) => s.to_string(),
+        other => panic!("expected text, got {other:?}"),
+    };
+    assert_eq!(text(0), "A & B\nC");
+    assert_eq!(text(1), "Q&A <tag> \"x\" 'y'");
+    assert_eq!(text(2), "caf\u{e9}\u{2603}");
+
+    let custom = sheet
+        .replace(r#"<c r="A1" t="s"><v>0</v></c>"#, "")
+        .replace("&amp;", "&custom;");
+    let custom_files = minimal_workbook_files(
+        &[("S", "worksheets/sheet1.xml", false)],
+        &[("xl/worksheets/sheet1.xml", &custom)],
+        &[],
+    );
+    let err = read_workbook(&zip_owned(&custom_files), false, false, &limits)
+        .expect_err("undeclared entity");
+    assert!(err.to_string().contains("&custom;"), "got {err}");
+}
+
+#[test]
+fn date_cells_are_datetimes_by_power_query_serial_rules() {
+    let cells: String = [1.0, 59.0, 60.0, 61.0, 45_000.75, 0.25, -1.5]
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            format!(
+                r#"<c r="{}1" s="1"><v>{v}</v></c>"#,
+                (b'A' + i as u8) as char
+            )
+        })
+        .collect();
+    let sheet = format!(
+        r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1">{cells}</row></sheetData></worksheet>"#
+    );
+    let files = minimal_workbook_files(
+        &[("S", "worksheets/sheet1.xml", false)],
+        &[("xl/worksheets/sheet1.xml", &sheet)],
+        &[],
+    );
+    let t = read_workbook_item(
+        &zip_owned(&files),
+        "S",
+        Some(WorkbookItemKind::Sheet),
+        false,
+        &XlsxLimits::default(),
+    )
+    .expect("read");
+    let dt = |y, m, d, h, min| {
+        Value::DateTime(
+            NaiveDate::from_ymd_opt(y, m, d)
+                .expect("d")
+                .and_hms_opt(h, min, 0)
+                .expect("t"),
+        )
+    };
+    let expected = [
+        dt(1899, 12, 31, 0, 0),
+        dt(1900, 2, 27, 0, 0),
+        dt(1900, 2, 28, 0, 0),
+        dt(1900, 3, 1, 0, 0),
+        dt(2023, 3, 15, 18, 0),
+        dt(1899, 12, 30, 6, 0),
+        dt(1899, 12, 29, 12, 0),
+    ];
+    for (col, want) in expected.into_iter().enumerate() {
+        assert_eq!(
+            t.cell(0, col).expect("cell").resolved().ok(),
+            Some(want),
+            "column {col}"
+        );
+    }
 }
 
 #[derive(Debug)]

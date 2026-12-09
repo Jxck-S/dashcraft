@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use chrono::{Duration, NaiveDate, NaiveTime};
 use quick_xml::Reader;
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::events::{BytesRef, BytesStart, Event};
 use zip::ZipArchive;
 
 use crate::ast::PrimitiveType;
@@ -335,6 +335,25 @@ fn decode_attr(elem: &BytesStart<'_>, target: &str) -> Result<Option<String>, ME
         }
     }
     Ok(None)
+}
+
+/// Appends the text of an `&name;` or `&#n;` reference. quick-xml reports references as
+/// separate events, never inside `Event::Text`; only XML's predefined entities exist here
+/// because DTDs (and with them custom entities) are never expanded.
+fn push_general_ref(out: &mut String, reference: &BytesRef<'_>) -> Result<(), MError> {
+    let resolved = reference
+        .resolve_char_ref()
+        .map_err(|e| MError::data_format(format!("invalid XML character reference: {e}")))?;
+    if let Some(ch) = resolved {
+        out.push(ch);
+        return Ok(());
+    }
+    let name: &str = reference;
+    let text = quick_xml::escape::resolve_predefined_entity(name).ok_or_else(|| {
+        MError::data_format(format!("unsupported XML entity reference `&{name};`"))
+    })?;
+    out.push_str(text);
+    Ok(())
 }
 
 fn xml_local_name(name: &str) -> &str {
@@ -673,13 +692,13 @@ impl<'a> WorkbookPackage<'a> {
                         _ => {}
                     },
                     Event::Text(e) if in_si && in_t && rph_depth == 0 => {
-                        let unescaped = quick_xml::escape::unescape(e.as_ref()).map_err(|err| {
-                            MError::data_format(format!("invalid shared string entity: {err}"))
-                        })?;
-                        current.push_str(&unescaped);
+                        current.push_str(&e.xml10_content());
+                    }
+                    Event::GeneralRef(e) if in_si && in_t && rph_depth == 0 => {
+                        push_general_ref(&mut current, &e)?;
                     }
                     Event::CData(e) if in_si && in_t && rph_depth == 0 => {
-                        current.push_str(e.as_ref());
+                        current.push_str(&e.xml10_content());
                     }
                     Event::Eof => break,
                     _ => {}
@@ -1173,17 +1192,21 @@ fn parse_worksheet_xml<R: Read>(
                     && ((in_v && cell_type != RawCellType::InlineStr)
                         || (in_is && in_t && rph_depth == 0)) =>
             {
-                let unescaped = quick_xml::escape::unescape(e.as_ref()).map_err(|err| {
-                    MError::data_format(format!("invalid cell XML entity: {err}"))
-                })?;
-                cell_text.push_str(&unescaped);
+                cell_text.push_str(&e.xml10_content());
+            }
+            Event::GeneralRef(e)
+                if in_cell
+                    && ((in_v && cell_type != RawCellType::InlineStr)
+                        || (in_is && in_t && rph_depth == 0)) =>
+            {
+                push_general_ref(&mut cell_text, &e)?;
             }
             Event::CData(e)
                 if in_cell
                     && ((in_v && cell_type != RawCellType::InlineStr)
                         || (in_is && in_t && rph_depth == 0)) =>
             {
-                cell_text.push_str(e.as_ref());
+                cell_text.push_str(&e.xml10_content());
             }
             Event::Eof => break,
             _ => {}
@@ -1251,7 +1274,7 @@ fn decode_cell(
             Ok(Some(Lazy::Value(Value::Logical(b))))
         }
         RawCellType::Error => Ok(Some(Lazy::Error(Arc::new(MError::data_format(format!(
-            "Invalid cell value '{raw}'"
+            "Invalid cell value '{raw}'."
         )))))),
         RawCellType::IsoDate => {
             let trimmed = raw.trim();
@@ -1272,7 +1295,7 @@ fn decode_cell(
             let val = match fmt {
                 NumFormatKind::General => Value::Number(num),
                 NumFormatKind::Date | NumFormatKind::Time | NumFormatKind::DateTime => {
-                    excel_serial_to_value(num, fmt, date1904)
+                    excel_serial_to_value(num, date1904)
                 }
             };
             Ok(Some(Lazy::Value(val)))
@@ -1776,66 +1799,33 @@ fn classify_format_code(code: &str) -> NumFormatKind {
     }
 }
 
-fn excel_serial_to_value(serial: f64, fmt: NumFormatKind, date1904: bool) -> Value {
-    if !serial.is_finite() || !(-693_595.0..=2_958_465.0).contains(&serial) {
+/// Converts the serial number of a date- or time-formatted cell the way Power Query does:
+/// a `datetime` by the OLE Automation rules of `DateTime.FromOADate`. Day 0 is 1899-12-30
+/// (1904-01-01 in the 1904 date system), so serials before 61 come out one day earlier than
+/// Excel displays them (Excel's fictitious 1900-02-29 is serial 60 = 1900-02-28), and a
+/// negative serial counts its fraction forward from its whole day.
+fn excel_serial_to_value(serial: f64, date1904: bool) -> Value {
+    if !serial.is_finite() || serial <= -657_435.0 || serial >= 2_958_466.0 {
         return Value::Number(serial);
     }
-
-    let mut whole_days = serial.floor() as i64;
-    let frac = serial - (whole_days as f64);
-    let mut millis = (frac * 86_400_000.0).round() as i64;
+    let whole = serial.trunc();
+    let mut days = whole as i64;
+    let mut millis = ((serial - whole).abs() * 86_400_000.0).round() as i64;
     if millis >= 86_400_000 {
         millis -= 86_400_000;
-        whole_days += 1;
-    } else if millis < 0 {
-        millis += 86_400_000;
-        whole_days -= 1;
+        days += if serial < 0.0 { -1 } else { 1 };
     }
-
     let secs = (millis / 1000) as u32;
     let nanos = ((millis % 1000) * 1_000_000) as u32;
-    let Some(time) = NaiveTime::from_num_seconds_from_midnight_opt(secs, nanos) else {
-        return Value::Number(serial);
-    };
-
-    if whole_days == 0 && (fmt == NumFormatKind::Time || serial < 1.0) {
-        return Value::Time(time);
-    }
-
-    let date = if date1904 {
+    let epoch = if date1904 {
         NaiveDate::from_ymd_opt(1904, 1, 1)
-            .and_then(|d| d.checked_add_signed(Duration::days(whole_days)))
-    } else if whole_days >= 61 {
-        NaiveDate::from_ymd_opt(1899, 12, 30)
-            .and_then(|d| d.checked_add_signed(Duration::days(whole_days)))
-    } else if whole_days == 60 {
-        // Lotus 1-2-3 nonexistent 1900-02-29 bug: clamp safely to 1900-02-28.
-        NaiveDate::from_ymd_opt(1900, 2, 28)
-    } else if whole_days >= 1 {
-        NaiveDate::from_ymd_opt(1899, 12, 31)
-            .and_then(|d| d.checked_add_signed(Duration::days(whole_days)))
     } else {
-        None
+        NaiveDate::from_ymd_opt(1899, 12, 30)
     };
-
-    let Some(date) = date else {
-        return if fmt == NumFormatKind::Time {
-            Value::Time(time)
-        } else {
-            Value::Number(serial)
-        };
-    };
-
-    match fmt {
-        NumFormatKind::Date if millis == 0 => Value::Date(date),
-        NumFormatKind::Time if whole_days == 0 => Value::Time(time),
-        NumFormatKind::Date | NumFormatKind::DateTime | NumFormatKind::Time => {
-            if millis == 0 && fmt == NumFormatKind::Date {
-                Value::Date(date)
-            } else {
-                Value::DateTime(date.and_time(time))
-            }
-        }
-        NumFormatKind::General => Value::Number(serial),
+    let date = epoch.and_then(|d| d.checked_add_signed(Duration::days(days)));
+    let time = NaiveTime::from_num_seconds_from_midnight_opt(secs, nanos);
+    match (date, time) {
+        (Some(date), Some(time)) => Value::DateTime(date.and_time(time)),
+        _ => Value::Number(serial),
     }
 }
