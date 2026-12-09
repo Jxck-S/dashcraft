@@ -21,6 +21,19 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 - **Review fixes**: XML character and entity references decoded in cell text, date-formatted serials returned as dates (1900 leap-year bug kept), `quick-xml` from the workspace dependencies, a `fuzz_xlsx` target (20 targets), the ZIP entry-count (10,000) and compression-ratio (1000:1 above 1 MiB) caps, a test that XLSX loads hit the session memory cap, accessible names for the step preview grid, and `FORMATS.md` / `docs/CLI.md` entries.
 - **Numbers**: `517` M library names (`387` functions, `50` types, `80` constants); the earlier docs count of 515 was one short. `pbi-m` (`xlsx` + `preview`), `pbi-session`, `pbi-ops`, `pbi-ai` registry and `app/` unit test suites pass.
 
+### Dependabot PR #139: sha2 0.11.3, flate2 1.1.11, bytes 1.12.2
+
+- **What:** `Cargo.lock` only (manifest requirements unchanged): `sha2` 0.11.1 → 0.11.3,
+  `flate2` 1.1.10 → 1.1.11, `bytes` 1.12.1 → 1.12.2, re-applied on current `main` with
+  `cargo update --precise` and none of the original lockfile's unrelated churn. The PR's
+  `tauri-build` 2.8 and `tauri-plugin-dialog` 2.9 bumps are dropped: the Tauri CLI refuses to
+  build when the Rust and JS Tauri packages differ in minor version, so they move with the
+  `@tauri-apps/*` packages in #140. `THIRD_PARTY_NOTICES.md` Rust rows updated.
+- **Why:** Upstream bug fixes: `sha2` aarch64/RISC-V backend fixes (0.11.2 was yanked);
+  `flate2` gzip header error handling and sync flushes across output buffer boundaries (the
+  PNG and ZIP paths); `bytes` sign extension in `try_get_int` (used through `pbi-m`).
+- **Numbers:** No code changes; workspace gates pass unchanged.
+
 ### Dependabot PR #134: resvg and usvg 0.50.0
 
 - **What:** The `resvg` and `usvg` requirements in the root `Cargo.toml` go from 0.49.0 to 0.50.0;
