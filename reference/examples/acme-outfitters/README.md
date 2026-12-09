@@ -81,7 +81,7 @@ for numbers and dates, relative date), `tableEx`, `pivotTable` with subtotals an
 `areaChart`, `lineClusteredColumnComboChart`, `scatterChart`, `funnel`, `gauge`, `treemap`,
 `waterfallChart`, `textbox` (runs, bullets, numbers, links), `shape`, `basicShape`,
 `actionButton` (page navigation, back, bookmark, clear all slicers), `pageNavigator` and a `map`
-(not supported offline: drawn as a placeholder). Conditional formatting: background gradients,
+(store bubbles over the bundled offline Natural Earth basemap). Conditional formatting: background gradients,
 font-color rules, data bars, icons, and a chart `dataPoint.fill` rule. Report, page and visual
 filters, including a report filter on the unrelated `Web Sessions` table, a Top N filter, a relative
 date filter and calculation-item filters; `visualInteractions` (filter, highlight, none); saved slicer
