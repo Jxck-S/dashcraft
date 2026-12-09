@@ -442,7 +442,10 @@ default, Filters pane clear buttons — shown if newer), `onrendered(page)`, `on
 
 ## Run
 
-Prerequisites: the Rust toolchain from `rust-toolchain.toml`, Node 20.19+ or 22.12+ (Vite 8), and npm.
+Prerequisites: the Rust toolchain from `rust-toolchain.toml` (install [rustup](https://rustup.rs);
+`cargo --version` must work in the same terminal), Node 20.19+ or 22.12+ (Vite 8), and npm.
+`npm run tauri dev` runs `cargo`: `failed to run 'cargo metadata' command … No such file or
+directory` means `cargo` is not installed or not on `PATH`.
 
 ```sh
 cd app

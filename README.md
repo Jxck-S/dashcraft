@@ -148,6 +148,9 @@ flag in [docs/CLI.md](docs/CLI.md).
 
 ## Get started
 
+Needs Rust ([rustup](https://rustup.rs)) for the CLI and the app, and Node 20.19+ or 22.12+ for
+the app; the full list is in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#prerequisites).
+
 ```sh
 git clone https://github.com/Jxck-S/dashcraft
 cd dashcraft
