@@ -277,11 +277,6 @@ fn text_cases() -> Vec<(&'static str, Value)> {
         ),
         ("FORMAT(MAX(Sales[Date]), \"Short Date\")", s("3/15/2024")),
         ("FORMAT(3, BLANK())", s("3")),
-        ("FORMAT(1234.5, \"#,0.00\", \"de-DE\")", s("1.234,50")),
-        (
-            "FORMAT(DATE(2024, 3, 15), \"dddd d mmmm yyyy\", \"fr-FR\")",
-            s("vendredi 15 mars 2024"),
-        ),
         ("\"a\" & BLANK() & 1", s("a1")),
     ]
 }
@@ -2016,7 +2011,14 @@ fn culture_eval_context_honours_userculture_value_fixed_and_format() {
         de.evaluate_scalar("VALUE(\"15.03.2024\")").unwrap(),
         d(45366.0)
     );
-    // Explicit 3rd argument still overrides the evaluation culture.
+    // Explicit 3rd argument still overrides the evaluation culture. These stay out of
+    // `text_cases` (the `dax-functions` corpus): the `format-cultures` ground-truth suite covers
+    // the locale argument until Desktop's answers are recorded.
+    assert_eq!(
+        de.evaluate_scalar("FORMAT(DATE(2024, 3, 15), \"dddd d mmmm yyyy\", \"fr-FR\")")
+            .unwrap(),
+        s("vendredi 15 mars 2024")
+    );
     assert_eq!(
         de.evaluate_scalar("FORMAT(1234.5, \"#,0.00\", \"en-US\")")
             .unwrap(),

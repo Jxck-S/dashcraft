@@ -934,6 +934,11 @@ async fn format() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn format_cultures() {
+    run_suite("format-cultures").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn dax_lab_tables() {
     run_suite("dax-lab-tables").await;
 }
