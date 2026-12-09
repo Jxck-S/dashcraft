@@ -875,6 +875,12 @@ pub struct ResizeVisualParams {
     /// New height (> 0); unchanged when absent.
     #[serde(default)]
     pub height: Option<f64>,
+    /// New left edge, for a resize from the left side; unchanged when absent.
+    #[serde(default)]
+    pub x: Option<f64>,
+    /// New top edge, for a resize from the top side; unchanged when absent.
+    #[serde(default)]
+    pub y: Option<f64>,
 }
 
 impl Command for ReportVisualResize {
@@ -885,7 +891,7 @@ impl Command for ReportVisualResize {
         CommandMeta {
             id: "report.visual.resize",
             title: "Resize a visual",
-            summary: "Resizes a visual or a visual group (top-left corner fixed; the visuals in a group scale with it unless it scrolls) as one undoable edit.",
+            summary: "Resizes a visual or a visual group (top-left corner fixed unless x or y is given; the visuals in a group scale with it unless it scrolls) as one undoable edit.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[(
@@ -906,7 +912,7 @@ impl Command for ReportVisualResize {
                 params.page.as_deref(),
                 &params.visual,
             ),
-            (None, None),
+            (params.x, params.y),
             (params.width, params.height),
         )
         .await

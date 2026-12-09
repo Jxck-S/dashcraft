@@ -128,7 +128,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
 | [`model.dependencies`](#modeldependencies) | Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. | A |
 | [`report.visual.move`](#reportvisualmove) | Moves a visual or a visual group (with the visuals in it) on its page as one undoable edit. | M A |
-| [`report.visual.resize`](#reportvisualresize) | Resizes a visual or a visual group (top-left corner fixed; the visuals in a group scale with it unless it scrolls) as one undoable edit. | M A |
+| [`report.visual.resize`](#reportvisualresize) | Resizes a visual or a visual group (top-left corner fixed unless x or y is given; the visuals in a group scale with it unless it scrolls) as one undoable edit. | M A |
 | [`report.visual.wells`](#reportvisualwells) | Returns the data roles, limits and measure support of a visual type. | A |
 | [`report.visual.add`](#reportvisualadd) | Adds a new visual container to a report page as one undoable edit. | M A |
 | [`report.visual.delete`](#reportvisualdelete) | Removes a visual from a report page as one undoable edit. | M A |
@@ -3824,7 +3824,7 @@ Examples:
 
 ### `report.visual.resize`
 
-**Resize a visual.** Resizes a visual or a visual group (top-left corner fixed; the visuals in a group scale with it unless it scrolls) as one undoable edit.
+**Resize a visual.** Resizes a visual or a visual group (top-left corner fixed unless x or y is given; the visuals in a group scale with it unless it scrolls) as one undoable edit.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -3838,6 +3838,8 @@ Parameters:
 | `visual` | string | The visual's name (see `report.visuals`). |
 | `width` (optional) | number \| null | New width (page units, > 0); unchanged when absent. |
 | `height` (optional) | number \| null | New height (> 0); unchanged when absent. |
+| `x` (optional) | number \| null | New left edge, for a resize from the left side; unchanged when absent. |
+| `y` (optional) | number \| null | New top edge, for a resize from the top side; unchanged when absent. |
 
 Result:
 

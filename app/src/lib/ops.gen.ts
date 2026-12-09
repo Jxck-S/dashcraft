@@ -4734,6 +4734,10 @@ export interface ResizeVisualParams {
   width?: number | null
   /** New height (> 0); unchanged when absent. */
   height?: number | null
+  /** New left edge, for a resize from the left side; unchanged when absent. */
+  x?: number | null
+  /** New top edge, for a resize from the top side; unchanged when absent. */
+  y?: number | null
 }
 
 /** A column of a tabular result. */
@@ -5775,7 +5779,7 @@ export interface OpsCommands {
   'model.dependencies': { params: DependenciesParams; output: DependenciesOut }
   /** Moves a visual or a visual group (with the visuals in it) on its page as one undoable edit. */
   'report.visual.move': { params: MoveVisualParams; output: VisualPositionOut }
-  /** Resizes a visual or a visual group (top-left corner fixed; the visuals in a group scale with it unless it scrolls) as one undoable edit. */
+  /** Resizes a visual or a visual group (top-left corner fixed unless x or y is given; the visuals in a group scale with it unless it scrolls) as one undoable edit. */
   'report.visual.resize': { params: ResizeVisualParams; output: VisualPositionOut }
   /** Returns the data roles, limits and measure support of a visual type. */
   'report.visual.wells': { params: VisualWellsParams; output: VisualWellsOut }
@@ -6199,7 +6203,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelDependencies: (params: DependenciesParams, options?: O) => run('model.dependencies', params, options),
     /** Moves a visual or a visual group (with the visuals in it) on its page as one undoable edit. */
     reportVisualMove: (params: MoveVisualParams, options?: O) => run('report.visual.move', params, options),
-    /** Resizes a visual or a visual group (top-left corner fixed; the visuals in a group scale with it unless it scrolls) as one undoable edit. */
+    /** Resizes a visual or a visual group (top-left corner fixed unless x or y is given; the visuals in a group scale with it unless it scrolls) as one undoable edit. */
     reportVisualResize: (params: ResizeVisualParams, options?: O) => run('report.visual.resize', params, options),
     /** Returns the data roles, limits and measure support of a visual type. */
     reportVisualWells: (params: VisualWellsParams, options?: O) => run('report.visual.wells', params, options),

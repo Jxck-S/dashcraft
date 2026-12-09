@@ -4,6 +4,7 @@ import {
   applyMoveDelta,
   applyResizeDelta,
   buildWellRows,
+  keyboardEdit,
   nextVisualPlacement,
   nudgeDeltaForKey,
   rovingGridIndex,
@@ -79,4 +80,23 @@ test('rovingGridIndex handles 2D gallery arrow and boundary navigation', () => {
   assert.equal(rovingGridIndex('Home', 9, 14, 6), 0)
   assert.equal(rovingGridIndex('End', 2, 14, 6), 13)
   assert.equal(rovingGridIndex('Enter', 2, 14, 6), null)
+})
+
+test('keyboardEdit moves with arrows and resizes with Alt+arrows inside the page', () => {
+  const page = { width: 1280, height: 720 }
+  const rect = { x: 100, y: 100, width: 200, height: 150 }
+  const plain = { shiftKey: false, altKey: false }
+  assert.deepEqual(keyboardEdit('ArrowRight', plain, rect, page), { kind: 'move', rect: { x: 101, y: 100, width: 200, height: 150 } })
+  assert.deepEqual(keyboardEdit('ArrowDown', { shiftKey: true, altKey: true }, rect, page), {
+    kind: 'resize',
+    rect: { x: 100, y: 100, width: 200, height: 160 },
+  })
+  assert.deepEqual(keyboardEdit('ArrowLeft', { shiftKey: false, altKey: true }, rect, page), {
+    kind: 'resize',
+    rect: { x: 100, y: 100, width: 199, height: 150 },
+  })
+  // Already at the edge or the minimum size: nothing to do.
+  assert.equal(keyboardEdit('ArrowUp', plain, { ...rect, y: 0 }, page), null)
+  assert.equal(keyboardEdit('ArrowLeft', { shiftKey: false, altKey: true }, { ...rect, width: 24 }, page), null)
+  assert.equal(keyboardEdit('Tab', plain, rect, page), null)
 })

@@ -207,3 +207,42 @@ async fn report_authoring_commands_execute_undo_redo_and_save() {
         assert_eq!(err.code, OpErrorCode::InvalidParams, "{id}");
     }
 }
+
+#[tokio::test]
+async fn resize_from_the_top_left_is_one_undo_step() {
+    let dir = tmp_dir("ops-report-resize-");
+    let pbip = mini_pbip(dir.path());
+    let runner = Runner::new();
+    let doc_id = runner.open(json!({ "path": pbip.to_string_lossy() })).await;
+    let position = |visuals: &serde_json::Value| {
+        let v = visuals["visuals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == "total")
+            .unwrap();
+        let p = &v["position"];
+        (
+            p["x"].clone(),
+            p["y"].clone(),
+            p["width"].clone(),
+            p["height"].clone(),
+        )
+    };
+    let query = json!({ "docId": doc_id, "page": "Overview" });
+    let before = position(&runner.run("report.visuals", query.clone()).await);
+
+    let resized = runner
+        .run(
+            "report.visual.resize",
+            json!({ "docId": doc_id, "page": "Overview", "visual": "total",
+                    "x": 4, "y": 6, "width": 210, "height": 120 }),
+        )
+        .await;
+    assert_eq!(resized["changed"], true);
+    let after = position(&runner.run("report.visuals", query.clone()).await);
+    assert_eq!(after, (json!(4.0), json!(6.0), json!(210.0), json!(120.0)));
+
+    runner.run("doc.undo", json!({ "docId": doc_id })).await;
+    assert_eq!(position(&runner.run("report.visuals", query).await), before);
+}

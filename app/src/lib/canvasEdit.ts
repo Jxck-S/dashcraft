@@ -86,6 +86,23 @@ export function nudgeDeltaForKey(key: string, shiftKey: boolean): { dx: number; 
   }
 }
 
+/**
+ * Keyboard equivalent of dragging the selected visual: arrows move it, Alt+arrows resize it from
+ * its bottom-right corner (Right/Down grow, Left/Up shrink); Shift makes the step 10 px.
+ */
+export function keyboardEdit(
+  key: string,
+  modifiers: { shiftKey: boolean; altKey: boolean },
+  rect: VisualRect,
+  page: PageBounds,
+): { kind: 'move' | 'resize'; rect: VisualRect } | null {
+  const delta = nudgeDeltaForKey(key, modifiers.shiftKey)
+  if (!delta) return null
+  const next = modifiers.altKey ? applyResizeDelta(rect, 'se', delta.dx, delta.dy, page) : applyMoveDelta(rect, delta.dx, delta.dy, page)
+  const changed = next.x !== rect.x || next.y !== rect.y || next.width !== rect.width || next.height !== rect.height
+  return changed ? { kind: modifiers.altKey ? 'resize' : 'move', rect: next } : null
+}
+
 /** Staggered default placement for a newly inserted visual inside page bounds. */
 export function nextVisualPlacement(page: { width: number; height: number; count: number }): VisualRect {
   const width = Math.min(360, Math.max(MIN_VISUAL_SIZE, Math.round(page.width)))

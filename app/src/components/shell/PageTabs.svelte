@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import Icon from '../Icon.svelte'
   import type { PageDto } from '../../lib/bindings'
   import { NOT_AVAILABLE } from '../../lib/shell'
@@ -29,6 +30,16 @@
   let renaming = $state<string | null>(null)
   let renameDraft = $state('')
 
+  async function refocusTab(pageName: string) {
+    await tick()
+    strip?.querySelector<HTMLElement>(`[data-page="${CSS.escape(pageName)}"]`)?.focus()
+  }
+
+  function focusOnMount(el: HTMLInputElement) {
+    el.focus()
+    el.select()
+  }
+
   function startRename(p: PageDto) {
     if (!canEdit) return
     renaming = p.name
@@ -36,6 +47,8 @@
   }
 
   function commitRename(p: PageDto) {
+    // Enter commits, then the input's removal may blur it: commit once.
+    if (renaming !== p.name) return
     const next = renameDraft.trim()
     renaming = null
     if (next && next !== p.displayName) onrenamepage?.(p.name, next)
@@ -66,25 +79,41 @@
       {#if renaming === p.name}
         <input
           class="page-rename"
-          aria-label="Rename page"
+          aria-label={`Rename page ${p.displayName}`}
           bind:value={renameDraft}
+          {@attach focusOnMount}
           onblur={() => commitRename(p)}
           onkeydown={(e) => {
-            if (e.key === 'Enter') commitRename(p)
-            else if (e.key === 'Escape') renaming = null
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commitRename(p)
+              void refocusTab(p.name)
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              renaming = null
+              void refocusTab(p.name)
+            }
           }}
         />
       {:else}
         <div class="tab-item" class:active={p.id === activeId}>
           <button
             role="tab"
+            data-page={p.name}
             class="page-tab"
             class:active={p.id === activeId}
             class:hidden-page={p.hidden}
             aria-selected={p.id === activeId}
             onclick={() => onselect(p.id)}
             ondblclick={() => startRename(p)}
-            title={`${p.displayName}${p.hidden ? ' (hidden in reading view)' : ''}\n${Math.round(p.width)} × ${Math.round(p.height)} · ${p.visuals.length} visual${p.visuals.length === 1 ? '' : 's'}${canEdit ? '\nDouble-click to rename' : ''}`}
+            onkeydown={(e) => {
+              if (e.key === 'F2' && canEdit) {
+                e.preventDefault()
+                startRename(p)
+              }
+            }}
+            aria-keyshortcuts={canEdit ? 'F2' : undefined}
+            title={`${p.displayName}${p.hidden ? ' (hidden in reading view)' : ''}\n${Math.round(p.width)} × ${Math.round(p.height)} · ${p.visuals.length} visual${p.visuals.length === 1 ? '' : 's'}${canEdit ? '\nDouble-click or press F2 to rename' : ''}`}
           >
             {#if p.hidden}<Icon name="hidden" size={14} />{/if}
             <span>{p.displayName}</span>

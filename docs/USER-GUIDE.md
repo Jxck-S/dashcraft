@@ -48,10 +48,12 @@ The layout follows Power BI Desktop ([details](../app/docs/desktop-ui-reference.
 
 The page as the Power BI service draws it, on a gray surround. Page tabs are below the canvas (hidden pages greyed; Ctrl/⌘+Page Up / Page Down move between pages); a report picker appears when a project has several reports. Zoom with View → Page view (Fit to page, Fit to width, Actual size), the status bar slider or Ctrl/⌘+wheel.
 
+When the project's model is local, the report can be edited, each change one step you can undo and File → Save writes it to the PBIR files: drag the selected visual by its edges or resize it by its handles (from the keyboard: arrows move it, Alt+arrows resize it, Shift for 10 px steps, Delete removes it); the "+" after the page tabs adds a page, double-click or F2 renames a tab and ✕ on the active tab deletes the page (not the last one).
+
 Panes:
 
 - **Filters**: filter cards on the selected visual, this page and all pages, as in reading view: cards hidden in view mode are left out unless you tick "Show n hidden filter cards", locked cards show a lock. Your slicer selections and cross-filter appear as "Slicer: …" and "Selection: …" cards with a clear button.
-- **Visualizations**: *Build* shows the gallery with the selected visual's type and its field wells; *Format* shows the visual's formatting objects (Visual and General cards) read-only.
+- **Visualizations**: *Build* shows the gallery with the selected visual's type and its field wells. With a local model a gallery tile changes the selected visual's type (fields the new type cannot hold are dropped) or, in *New visual* mode or with nothing selected, adds a visual; select a column or measure in the Data pane and press a well's "+" button to bind it, and use ↑ ↓ and ✕ to reorder and remove fields; *Format* shows the visual's formatting objects (Visual and General cards) read-only.
 - **Data**: tables, measures, columns and hierarchies with Power BI's icons; the selected visual's fields are ticked. Tooltips show the source column name when it differs from the display name, the data type, the description and a measure's current value. Hidden objects are behind "View hidden" in the ⋯ menu. Each table shows its row count (`412`, `12.3K`, `—` when not loaded), coloured by the last refresh result.
 - **Selection**: the visuals in layer and tab order; click to select.
 - **Properties** (View → Properties): every property of the selected table, column, measure, partition, relationship, expression, page, visual or filter, with its DAX, M or JSON, annotations, unmodelled properties and the source file and line or JSON pointer.

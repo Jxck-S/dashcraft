@@ -11,7 +11,7 @@
   import type { IconName } from '../../lib/icons'
   import type { MenuItem } from '../../lib/shell'
   import { visualKind } from '../../lib/visuals'
-  import { applyMoveDelta, applyResizeDelta, nudgeDeltaForKey, type ResizeHandle, type VisualRect } from '../../lib/canvasEdit'
+  import { applyMoveDelta, applyResizeDelta, keyboardEdit, nudgeDeltaForKey, type ResizeHandle, type VisualRect } from '../../lib/canvasEdit'
   import { handleX, parseRangeInput, periodFor, rangeBound, rangeText, relativePeriods, step, valueAt } from '../../lib/slicerRange'
   import type { RangeBound, RangeOut, RelativeAnchorArg, RelativeOut, RelativePeriodArg } from '../../lib/ops'
 
@@ -88,6 +88,8 @@
     onresizevisual?: (visualId: number, x: number, y: number, width: number, height: number) => void
     ondeletevisual?: (visualId: number) => void
   } = $props()
+  const uid = $props.id()
+  const editHelpId = `${uid}-edit-help`
 
   const wireframe = !backend.hasBackend
 
@@ -926,12 +928,16 @@
       ondeletevisual?.(v.id)
       return
     }
-    const nudge = nudgeDeltaForKey(event.key, event.shiftKey)
-    if (nudge) {
+    if (event.ctrlKey || event.metaKey) return
+    const base = visualInfo.get(v.name)?.rect ?? dtoRect(v)
+    const edit = keyboardEdit(event.key, event, base, { width, height })
+    if (edit) {
       event.preventDefault()
-      const base = visualInfo.get(v.name)?.rect ?? dtoRect(v)
-      const next = applyMoveDelta(base, nudge.dx, nudge.dy, { width, height })
-      if (next.x !== base.x || next.y !== base.y) onmovevisual?.(v.id, next.x, next.y)
+      const r = edit.rect
+      if (edit.kind === 'move') onmovevisual?.(v.id, r.x, r.y)
+      else onresizevisual?.(v.id, r.x, r.y, r.width, r.height)
+    } else if (nudgeDeltaForKey(event.key, event.shiftKey)) {
+      event.preventDefault()
     }
   }
 
@@ -1037,6 +1043,9 @@
           {/if}
         </div>
       {/if}
+      {#if canEdit}
+        <span id={editHelpId} class="visually-hidden">Arrow keys move the visual, Alt+arrow keys resize it, add Shift for 10 pixel steps, Delete removes it.</span>
+      {/if}
       {#each focusables as { info, dto } (info.name)}
         {#if info.rect}
           <div
@@ -1044,6 +1053,8 @@
             tabindex="0"
             role="button"
             aria-label={`${info.title ?? visualKind(info.visualType).label} (${visualKind(info.visualType).label})${info.error ? ' — error' : ''}`}
+            aria-keyshortcuts={canEdit ? 'ArrowLeft ArrowRight ArrowUp ArrowDown Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown Delete' : undefined}
+            aria-describedby={canEdit ? editHelpId : undefined}
             style:left={px(info.rect.x)}
             style:top={px(info.rect.y)}
             style:width={px(info.rect.width)}
@@ -1769,5 +1780,14 @@
 
   .wire.selected {
     border-color: #666;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 </style>

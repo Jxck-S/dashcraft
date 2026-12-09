@@ -805,19 +805,20 @@
     const docId = doc.summary.docId
     const moved = x !== v.position.x || y !== v.position.y
     const resized = width !== v.position.width || height !== v.position.height
-    if (moved) {
-      const mr = await ops.reportVisualMove({ docId, report: report.name, page: page.name, visual: v.name, x, y })
-      if (!mr.ok) {
-        fail(mr.error)
-        return
-      }
-    }
-    if (resized) {
-      const rr = await ops.reportVisualResize({ docId, report: report.name, page: page.name, visual: v.name, width, height })
-      if (!rr.ok) {
-        fail(rr.error)
-        return
-      }
+    if (!moved && !resized) return
+    // One command, so a resize from the left or top edge is a single undo step.
+    const rr = await ops.reportVisualResize({
+      docId,
+      report: report.name,
+      page: page.name,
+      visual: v.name,
+      width,
+      height,
+      ...(moved ? { x, y } : {}),
+    })
+    if (!rr.ok) {
+      fail(rr.error)
+      return
     }
     status = { message: 'Resized visual', isError: false }
     await afterEdit()
