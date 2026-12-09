@@ -9,6 +9,9 @@ use sha2::{Digest, Sha256};
 
 /// Maximum UTF-8 byte length for a `.tmdl` file stem (`<stem>~<n>.tmdl` stays well below 255).
 pub const MAX_TMDL_STEM_BYTES: usize = 160;
+/// Maximum UTF-8 byte length of a sanitized folder or `.pbip` stem, leaving room for an item
+/// suffix such as `.SemanticModel` within the 255-byte component limit.
+pub const MAX_COMPONENT_BYTES: usize = 240;
 
 /// Returns whether the pre-extension stem is a Windows reserved DOS device name
 /// (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, or superscript `¹`/`²`/`³`).
@@ -79,11 +82,14 @@ pub fn bound_with_hash(escaped: &str, raw: &str, max_bytes: usize) -> String {
 
 /// Object name -> cross-platform safe `.tmdl` file stem.
 ///
-/// Escapes invalid characters, control characters, and leading or trailing `.`/` `,
-/// prefixes Windows reserved device names with `_`, and bounds byte length with a
-/// deterministic SHA-256 suffix.
+/// Percent-encodes (`%XX` per UTF-8 byte) invalid characters, control characters, `%`
+/// itself, a leading or trailing `.`/` `, and the first character of a Windows reserved
+/// device name, so distinct names give distinct stems and decoding the `%XX` sequences
+/// gives the name back; names over [`MAX_TMDL_STEM_BYTES`] are cut with a deterministic
+/// SHA-256 suffix instead.
 #[must_use]
 pub fn tmdl_file_stem(name: &str) -> String {
+    let reserved = is_windows_reserved_name(name);
     let mut out = String::new();
     let count = name.chars().count();
     for (i, c) in name.chars().enumerate() {
@@ -93,6 +99,7 @@ pub fn tmdl_file_stem(name: &str) -> String {
             '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '%'
         ) || c.is_control()
             || (edge && matches!(c, '.' | ' '))
+            || (i == 0 && reserved)
         {
             let mut buf = [0u8; 4];
             for b in c.encode_utf8(&mut buf).bytes() {
@@ -105,19 +112,18 @@ pub fn tmdl_file_stem(name: &str) -> String {
     if out.is_empty() {
         out.push('_');
     }
-    if is_windows_reserved_name(&out) {
-        out.insert(0, '_');
-    }
     bound_with_hash(&out, name, MAX_TMDL_STEM_BYTES)
 }
 
 /// Arbitrary name -> OS-safe single path component (folder or `.pbip` stem).
 ///
 /// Replaces invalid path characters with `_`, trims leading `.` and outer spaces/dots,
-/// prefixes Windows reserved names with `_`, and bounds UTF-8 byte length with a
-/// deterministic hash if exceeded.
+/// prefixes Windows reserved names with `_`, and, when the result is longer than
+/// `max_chars` characters or [`MAX_COMPONENT_BYTES`] bytes, cuts it with a deterministic
+/// hash suffix. A name already within both limits is kept as is, so folders named by
+/// earlier versions (cut at `max_chars` characters) keep their names.
 #[must_use]
-pub fn sanitize_os_component(name: &str, fallback: &str, max_bytes: usize) -> String {
+pub fn sanitize_os_component(name: &str, fallback: &str, max_chars: usize) -> String {
     let cleaned: String = name
         .chars()
         .map(|c| {
@@ -140,7 +146,11 @@ pub fn sanitize_os_component(name: &str, fallback: &str, max_bytes: usize) -> St
     if is_windows_reserved_name(&safe) {
         safe.insert(0, '_');
     }
-    bound_with_hash(&safe, name, max_bytes)
+    let char_limit = safe
+        .char_indices()
+        .nth(max_chars)
+        .map_or(safe.len(), |(i, _)| i);
+    bound_with_hash(&safe, name, char_limit.min(MAX_COMPONENT_BYTES))
 }
 
 #[cfg(test)]
@@ -185,10 +195,72 @@ mod tests {
         assert_eq!(hash.len(), 10);
         assert!(prefix.len() % 3 == 0 && prefix.chars().all(|c| c == '%' || c == '2' || c == 'A'));
 
-        // Multi-byte UTF-8 (CJK 3 bytes each): 60 chars = 180 bytes -> bounded <= 120 bytes cleanly.
-        let cjk = "表".repeat(60);
+        // Multi-byte UTF-8 (CJK 3 bytes each): 100 chars = 300 bytes -> bounded cleanly.
+        let cjk = "表".repeat(100);
         let safe = sanitize_os_component(&cjk, "Untitled", 120);
-        assert!(safe.len() <= 120);
+        assert!(safe.len() <= MAX_COMPONENT_BYTES);
+        assert!(safe.ends_with(&format!("~{}", short_name_hash(&cjk))));
         assert_eq!(safe, sanitize_os_component(&cjk, "Untitled", 120));
+
+        // Names within both limits (as earlier versions cut them) are kept.
+        for kept in ["é".repeat(120), "x".repeat(120), "表".repeat(60)] {
+            assert_eq!(sanitize_os_component(&kept, "Untitled", 120), kept);
+        }
+        let long = sanitize_os_component(&"x".repeat(121), "Untitled", 120);
+        assert!(long.chars().count() <= 120 && long.contains('~'), "{long}");
+    }
+
+    /// Decodes the `%XX` sequences of a stem.
+    fn unescape(stem: &str) -> String {
+        let mut bytes = Vec::new();
+        let mut rest = stem.as_bytes();
+        while let Some((&b, tail)) = rest.split_first() {
+            if b == b'%'
+                && let Some(hex) = tail.get(..2)
+                && let Ok(v) = u8::from_str_radix(std::str::from_utf8(hex).unwrap(), 16)
+            {
+                bytes.push(v);
+                rest = &tail[2..];
+            } else {
+                bytes.push(b);
+                rest = tail;
+            }
+        }
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn tmdl_stems_decode_to_the_name_and_never_collide() {
+        let names = [
+            "CON",
+            "%43ON",
+            "_CON",
+            "con.backup",
+            "nul   .bak",
+            "LPT²",
+            "COM¹",
+            ".",
+            "..",
+            ".hidden",
+            " lead",
+            "trail ",
+            "a/b:c*?",
+            "100%",
+            "tab\there",
+            "Sales",
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for name in names {
+            let stem = tmdl_file_stem(name);
+            assert_eq!(unescape(&stem), name, "{stem}");
+            assert!(!is_windows_reserved_name(&stem), "{stem}");
+            assert!(
+                !stem.starts_with(['.', ' ']) && !stem.ends_with(['.', ' ']),
+                "{stem}"
+            );
+            assert!(seen.insert(stem.to_lowercase()), "collision on {stem}");
+        }
+        assert_eq!(tmdl_file_stem("CON"), "%43ON");
+        assert_eq!(tmdl_file_stem("LPT²"), "%4CPT²");
     }
 }

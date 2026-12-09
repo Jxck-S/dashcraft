@@ -908,6 +908,47 @@ fn legacy_layout_report_changes_are_refused() {
 }
 
 #[test]
+fn edited_objects_keep_file_names_that_differ_from_the_escaping() {
+    let (_dir, root) = project();
+    let tables = root.join(MODEL).join("definition/tables");
+    for (file, name) in [(".Notes.tmdl", ".Notes"), (" Lead.tmdl", " Lead")] {
+        std::fs::write(
+            tables.join(file),
+            format!(
+                "table '{name}'\n\n\tcolumn Item\n\t\tdataType: string\n\t\tsourceColumn: Item\n"
+            ),
+        )
+        .unwrap();
+    }
+    let opened = open(&root);
+    let mut fingerprint = ProjectFingerprint::scan(&opened).unwrap();
+    let mut edited = opened.document.clone();
+    for t in &mut edited.model.as_mut().unwrap().tables {
+        if t.name == ".Notes" || t.name == " Lead" {
+            t.description = Some("Edited".into());
+        }
+    }
+    let outcome = save_in_place(&opened, &mut fingerprint, &edited, false).unwrap();
+    let mut written = outcome.written.clone();
+    written.sort();
+    assert_eq!(
+        written,
+        [
+            format!("{MODEL}/definition/tables/ Lead.tmdl"),
+            format!("{MODEL}/definition/tables/.Notes.tmdl"),
+        ]
+    );
+    assert!(outcome.deleted.is_empty(), "{:?}", outcome.deleted);
+    let reopened = open(&root);
+    let model = reopened.document.model.as_ref().unwrap();
+    for name in [".Notes", " Lead"] {
+        let found: Vec<_> = model.tables.iter().filter(|t| t.name == name).collect();
+        assert_eq!(found.len(), 1, "{name}");
+        assert_eq!(found[0].description.as_deref(), Some("Edited"));
+    }
+}
+
+#[test]
 fn save_handles_reserved_leading_dot_and_overlong_names() {
     let (_dir, root) = project();
     let mut baseline = open(&root.join("AcmeOutfitters.pbip"));
@@ -947,15 +988,15 @@ fn save_handles_reserved_leading_dot_and_overlong_names() {
     let outcome = save_in_place(&baseline, &mut fp, &edited, false).unwrap();
     let model_dir = root.join(MODEL).join("definition/tables");
     assert!(
+        model_dir.join("%43ON.tmdl").is_file(),
+        "reserved table CON must write %43ON.tmdl"
+    );
+    assert!(
         model_dir.join("_CON.tmdl").is_file(),
-        "reserved table CON must write _CON.tmdl"
+        "table _CON keeps its own name"
     );
     assert!(
-        model_dir.join("_CON~2.tmdl").is_file(),
-        "colliding _CON must disambiguate to _CON~2.tmdl"
-    );
-    assert!(
-        model_dir.join("_LPT².tmdl").is_file(),
+        model_dir.join("%4CPT².tmdl").is_file(),
         "reserved table LPT² must escape"
     );
     assert!(
