@@ -9,15 +9,19 @@ The Rust toolchain always comes from `rust-toolchain.toml` (installed with
 `rustup toolchain install`), so CI and local builds use the same compiler. The
 `cargo-fuzz` job of the fuzz workflow is the exception: it uses nightly.
 
-## `ci.yml`: push and PR to `main`
+## `ci.yml`: push and PR to `main` and `dev`
 
-CI runs for every push and pull request to `main` and on demand (**Run workflow**), with no
+CI runs for every push and pull request to `main` or `dev` and on demand (**Run workflow**), with no
 `paths` filter: a path-filtered workflow never reports its checks, which would block a pull
 request when a ruleset requires the `CI gate` check. New pushes cancel an in-flight pull request
-run; pushes to `main` are not cancelled, so every merge keeps its run and its cache save.
+run; pushes to `main` and `dev` are not cancelled, so every merge keeps its run and its cache save.
+
+The workflows support an optional `dev` integration branch (none exists yet): pull requests into
+`dev` run the `rust` and `app` jobs on `ubuntu-latest` only, while pull requests into `main`,
+pushes to `main` or `dev` and manual runs use all three OSes (`os_matrix` from `ci_scope.py`).
 
 `detect` lints every workflow with `actionlint`, runs the tests of `.github/scripts/ci_scope.py`,
-and then lets that script pick the build jobs from the changed paths:
+and then lets that script pick the build jobs and the OS matrix from the changed paths:
 
 - **Docs and workflow configuration only** (Markdown, `docs/` including `docs/images/`,
   `release.yml`, `fuzz.yml`, `dependabot.yml`, `actionlint.yaml`): no build jobs; `detect` and
@@ -39,9 +43,9 @@ skipping checks.
 | Job | Runs on | What it does |
 |---|---|---|
 | `detect` | ubuntu-latest | `actionlint` on `.github/workflows/*.yml`, the `ci_scope` tests, and the job selection above |
-| `rust` | macos-15 (arm64), windows-latest, ubuntu-latest; Rust changes | `cargo fmt --all --check` (Linux only), default-members guard (Linux only), `cargo xtask layers` (Linux only, [below](#architecture-layers-cargo-xtask-layers)), `cargo clippy --all-targets --locked -- -D warnings`, `cargo nextest run --locked --no-fail-fast`, `cargo test --doc --locked --no-fail-fast` |
+| `rust` | `os_matrix`: macos-15 (arm64), windows-latest, ubuntu-latest (Ubuntu only for PRs into `dev`); Rust changes | `cargo fmt --all --check` (Linux only), default-members guard (Linux only), `cargo xtask layers` (Linux only, [below](#architecture-layers-cargo-xtask-layers)), `cargo clippy --all-targets --locked -- -D warnings`, `cargo nextest run --locked --no-fail-fast`, `cargo test --doc --locked --no-fail-fast` |
 | `perf` | ubuntu-latest; same change selection as `rust` | `cargo xtask perf --quick --no-fail --locked`: release build of the `perf_*` examples, scenarios vs `perf/budgets.toml`. **Informational** (`continue-on-error`): the table goes to the job summary and `target/perf/` is uploaded as the `perf-report` artifact (14 days). See [perf.md](perf.md) |
-| `app` | same 3 OSes; frontend or Rust changes, when `app/package.json` exists | Installs webview libraries on Linux, runs `npm ci`, `npm run check` and `npm run build` in `app/`, then `cargo clippy -p dashcraft-app --all-targets --locked -- -D warnings`. On Linux it also runs `npm audit --audit-level=high` (non-blocking: `continue-on-error`), `scripts/license-inventory.py --check` (a **warning** when `THIRD_PARTY_NOTICES.md` is stale, [packaging.md](packaging.md#license-inventory-and-sbom)) and, for Rust changes, `cargo test -p dashcraft-app --locked --no-fail-fast` followed by a check that it left `app/src/lib/bindings.ts` unchanged (stale bindings fail the job). The app tests run once: the app crate has no platform-specific code, Clippy still compiles it on every OS, and the `rust` job does not run them (`dashcraft-app` is not a default member) |
+| `app` | `os_matrix`; frontend or Rust changes, when `app/package.json` exists | Installs webview libraries on Linux, runs `npm ci`, `npm run check` and `npm run build` in `app/`, then `cargo clippy -p dashcraft-app --all-targets --locked -- -D warnings`. On Linux it also runs `npm audit --audit-level=high` (non-blocking: `continue-on-error`), `scripts/license-inventory.py --check` (a **warning** when `THIRD_PARTY_NOTICES.md` is stale, [packaging.md](packaging.md#license-inventory-and-sbom)) and, for Rust changes, `cargo test -p dashcraft-app --locked --no-fail-fast` followed by a check that it left `app/src/lib/bindings.ts` unchanged (stale bindings fail the job). The app tests run once, on Ubuntu (part of every tier): the app crate has no platform-specific code, Clippy still compiles it on every OS of the matrix, and the `rust` job does not run them (`dashcraft-app` is not a default member) |
 | `fuzz-check` | ubuntu-latest; same change selection as `rust`, when `fuzz/Cargo.toml` exists | `cargo check --manifest-path fuzz/Cargo.toml --locked --all-targets`, so a library API change cannot silently break the nightly fuzz build. `--locked` also fails when `fuzz/Cargo.lock` no longer matches a bumped requirement: update it with `cargo update --manifest-path fuzz/Cargo.toml -p <crate>` |
 | `deny` | ubuntu-latest; always | `cargo deny check advisories` (non-blocking) and `cargo deny check bans licenses sources` (blocking), using `deny.toml` |
 | `ci-gate` (`CI gate`) | ubuntu-latest; always | One status for a branch ruleset: fails unless `detect` succeeded and `rust`, `app`, `fuzz-check` and `deny` each succeeded or were skipped by `detect`; a failed or cancelled job fails it. `perf` and the non-blocking advisories leg do not count |
@@ -51,10 +55,10 @@ skipping checks.
 The Rust jobs use sccache's content-addressed compiler cache for workspace library compilations
 via `RUSTC_WORKSPACE_WRAPPER` on test steps only. `Swatinem/rust-cache` keeps dependency
 artifacts, including Clippy's metadata; sccache does not store a second copy of those dependencies.
-Rust and fuzz-check dependency caches are saved on `main` and same-repository PRs, so repeated
+Rust and fuzz-check dependency caches are saved on `main`, `dev` and same-repository PRs, so repeated
 pushes can reuse changed dependencies. Fork PRs can restore base-branch dependency caches but do
-not save these archives. App and release-profile performance jobs retain their separate main-only
-dependency caches. Compiler cache statistics are written to each Rust job's summary. Caches
+not save these archives. App and release-profile performance jobs retain their separate
+`main`/`dev` dependency caches. Compiler cache statistics are written to each Rust job's summary. Caches
 remain scoped by GitHub's branch/PR isolation; no `pull_request_target`, new secrets or broader
 permissions are needed.
 
@@ -393,7 +397,7 @@ sets `-timeout=60 -rss_limit_mb=2048`.
 
 The screen-reader smoke tests of [ADR-0015](adr/0015-accessibility-target.md) (A6 in the
 [accessibility notes](accessibility/)) run in CI, so they need no person and nothing installed on a
-developer machine. Triggers: a pull request to `main` that touches `app/src/**`, the workflow or
+developer machine. Triggers: a pull request to `main` or `dev` that touches `app/src/**`, the workflow or
 its script; Mondays at 05:23 UTC; **Run workflow**.
 
 | Job | Runs on | Screen reader | Gate |

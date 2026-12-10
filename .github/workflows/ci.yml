@@ -1,14 +1,14 @@
 name: CI
 
-# Runs for every push and PR to `main`, so the `CI gate` check always reports (a path-filtered
+# Runs for every push and PR to `main` and `dev`, so the `CI gate` check always reports (a path-filtered
 # workflow never reports and would block a ruleset that requires it). `detect`
 # (.github/scripts/ci_scope.py) skips the build jobs for docs-only and release/fuzz/Dependabot
 # configuration changes; "Run workflow" runs everything on demand.
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest, ubuntu-latest]
+        os: ${{ fromJson(needs.detect.outputs.os_matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -68,7 +68,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
 
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
@@ -154,7 +154,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: perf
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
 
       - name: cargo xtask perf --quick
         run: cargo xtask perf --quick --no-fail --locked
@@ -182,6 +182,7 @@ jobs:
       app: ${{ steps.detect.outputs.app }}
       rust: ${{ steps.detect.outputs.rust }}
       fuzz: ${{ steps.detect.outputs.fuzz }}
+      os_matrix: ${{ steps.detect.outputs.os_matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -216,7 +217,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest, ubuntu-latest]
+        os: ${{ fromJson(needs.detect.outputs.os_matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -238,7 +239,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: app
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -278,8 +279,9 @@ jobs:
         if: hashFiles('app/src-tauri/Cargo.toml') != ''
         run: cargo clippy -p dashcraft-app --all-targets --locked -- -D warnings
 
-      # Once, on Linux: the app crate has no platform-specific code (clippy still builds it on
-      # every OS), and frontend-only changes cannot change the Rust tests or the bindings.
+      # Once, on Linux (in every os_matrix tier): the app crate has no platform-specific code
+      # (clippy still builds it on every OS of the matrix), and frontend-only changes cannot
+      # change the Rust tests or the bindings.
       - name: cargo test (dashcraft-app) and bindings check
         if: runner.os == 'Linux' && needs.detect.outputs.rust == 'true' && hashFiles('app/src-tauri/Cargo.toml') != ''
         shell: bash
@@ -310,7 +312,7 @@ jobs:
         with:
           workspaces: "fuzz -> target"
           key: fuzz-check
-          save-if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
 
       - name: Check fuzz workspace builds
         run: cargo check --manifest-path fuzz/Cargo.toml --locked --all-targets

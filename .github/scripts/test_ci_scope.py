@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import mock_open, patch
 
-from ci_scope import main, requires_rust, select_scope
+from ci_scope import FULL_OS_MATRIX, main, requires_rust, select_scope
 
 
 class ScopeTests(unittest.TestCase):
@@ -64,7 +64,7 @@ class ScopeTests(unittest.TestCase):
             with self.subTest(paths=paths):
                 self.assertEqual(
                     select_scope(paths, app_exists=True, fuzz_exists=True),
-                    {"rust": False, "app": False, "fuzz": False},
+                    {"rust": False, "app": False, "fuzz": False, "os_matrix": FULL_OS_MATRIX},
                 )
 
     def test_build_affecting_changes_keep_build_jobs(self):
@@ -79,16 +79,30 @@ class ScopeTests(unittest.TestCase):
             with self.subTest(paths=paths):
                 self.assertEqual(
                     select_scope(paths, app_exists=True, fuzz_exists=True),
-                    {"rust": True, "app": True, "fuzz": True},
+                    {"rust": True, "app": True, "fuzz": True, "os_matrix": FULL_OS_MATRIX},
                 )
         self.assertEqual(
             select_scope(["app/src/App.svelte"], app_exists=True, fuzz_exists=True),
-            {"rust": False, "app": True, "fuzz": False},
+            {"rust": False, "app": True, "fuzz": False, "os_matrix": FULL_OS_MATRIX},
         )
         self.assertEqual(
             select_scope(None, app_exists=True, fuzz_exists=False),
-            {"rust": True, "app": True, "fuzz": False},
+            {"rust": True, "app": True, "fuzz": False, "os_matrix": FULL_OS_MATRIX},
         )
+
+    def test_only_pull_requests_into_dev_run_on_ubuntu_only(self):
+        rust = ["crates/pbi-dax/src/lib.rs"]
+        for event_name, base_ref, matrix in (
+            ("pull_request", "dev", ["ubuntu-latest"]),
+            ("pull_request", "main", FULL_OS_MATRIX),
+            ("push", "", FULL_OS_MATRIX),
+            ("workflow_dispatch", "", FULL_OS_MATRIX),
+        ):
+            with self.subTest(event_name=event_name, base_ref=base_ref):
+                scope = select_scope(
+                    rust, app_exists=True, fuzz_exists=True, event_name=event_name, base_ref=base_ref
+                )
+                self.assertEqual(scope["os_matrix"], matrix)
 
     def test_missing_app_cannot_skip_both_validation_jobs(self):
         output = mock_open()
@@ -100,7 +114,9 @@ class ScopeTests(unittest.TestCase):
             patch("builtins.print"),
         ):
             main()
-        output().write.assert_called_once_with("rust=true\napp=false\nfuzz=false\n")
+        output().write.assert_called_once_with(
+            'rust=true\napp=false\nfuzz=false\nos_matrix=["macos-15","windows-latest","ubuntu-latest"]\n'
+        )
 
 
 if __name__ == "__main__":

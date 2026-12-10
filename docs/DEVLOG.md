@@ -11,7 +11,9 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 - **What:** `.github/workflows/{ci,fuzz,release,screen-reader}.yml` pin every action to a commit
   SHA with its exact release tag as comment (each SHA checked against its tag; Dependabot's
-  github-actions entry updates them). `ci.yml`: `actionlint` on all workflows; no `paths` filter,
+  github-actions entry updates them). `ci.yml`: `main` and `dev` triggers (PRs into `dev` run
+  `rust`/`app` on Ubuntu only via `os_matrix`; `rust-cache` also saves on `dev`); `actionlint` on
+  all workflows; no `paths` filter,
   `.github/scripts/ci_scope.py` skips the build jobs for docs and release/fuzz/Dependabot
   configuration; `app` runs `npm audit --audit-level=high` (non-blocking) and, on Linux for Rust
   changes, `cargo test -p dashcraft-app` plus a `bindings.ts` drift check; new `fuzz-check`
@@ -19,12 +21,11 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   jobs; `cancel-in-progress` only for pull requests. `docs/ci.md` updated.
 - **Why:** the app tests ran nowhere in CI (`dashcraft-app` is not a default member), stale
   bindings and fuzz-target breakage surfaced late, `release.yml`/`fuzz.yml` were never linted, and
-  a ruleset needs one check that always reports (a path-filtered workflow never does). The
-  contributor's `dev`-branch triggers and Ubuntu-only `dev` PR matrix were dropped in review:
-  there is no `dev` branch.
+  a ruleset needs one check that always reports (a path-filtered workflow never does); `dev`
+  prepares a cheaper integration branch (none exists yet).
 - **Numbers:** `App` job on `main` 1m35–2m40 per OS; with the app tests on all three OSes
   17m42 (Ubuntu), 17m58 (macOS), 31m48 (Windows); tests now run on Ubuntu only. `ci_scope` tests
-  8/8; `actionlint` clean on the four workflows.
+  9/9; `actionlint` clean on the four workflows.
 
 ## 2026-12-09
 

@@ -7,7 +7,7 @@ name: Screen readers
 # Narrator has no automation API: its evidence is the UI Automation tree (scripts/app-checks/uia.ps1).
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
     paths:
       - '.github/workflows/screen-reader.yml'
       - 'scripts/app-checks/screen-reader.mjs'

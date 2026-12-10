@@ -1,5 +1,6 @@
-"""Conservatively select which CI jobs a change needs."""
+"""Conservatively select which CI jobs a change needs and on which runners."""
 
+import json
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -27,6 +28,8 @@ WORKFLOW_LINT_ONLY = {
     ".github/workflows/fuzz.yml",
     ".github/workflows/release.yml",
 }
+FULL_OS_MATRIX = ["macos-15", "windows-latest", "ubuntu-latest"]
+DEV_PR_OS_MATRIX = ["ubuntu-latest"]
 
 
 def ignored_by_ci(path: str) -> bool:
@@ -53,8 +56,16 @@ def requires_rust(paths: list[str]) -> bool:
     return False
 
 
-def select_scope(paths: list[str] | None, *, app_exists: bool, fuzz_exists: bool) -> dict[str, bool]:
-    """Select the build jobs; `None` (manual run or no previous revision) runs everything."""
+def select_scope(
+    paths: list[str] | None,
+    *,
+    app_exists: bool,
+    fuzz_exists: bool,
+    event_name: str = "",
+    base_ref: str = "",
+) -> dict[str, object]:
+    """Select the build jobs and OS matrix; `paths=None` (manual run or no previous revision)
+    runs everything. Pull requests into `dev` run on Ubuntu only; everything else on all OSes."""
     if paths is None:
         rust, app = True, app_exists
     elif paths and all(ignored_by_ci(path) for path in paths):
@@ -62,7 +73,17 @@ def select_scope(paths: list[str] | None, *, app_exists: bool, fuzz_exists: bool
         rust, app = False, False
     else:
         rust, app = not app_exists or requires_rust(paths), app_exists
-    return {"rust": rust, "app": app, "fuzz": rust and fuzz_exists}
+    dev_pr = event_name == "pull_request" and base_ref == "dev"
+    return {
+        "rust": rust,
+        "app": app,
+        "fuzz": rust and fuzz_exists,
+        "os_matrix": DEV_PR_OS_MATRIX if dev_pr else FULL_OS_MATRIX,
+    }
+
+
+def output_value(value: object) -> str:
+    return json.dumps(value, separators=(",", ":")) if isinstance(value, list) else str(value).lower()
 
 
 def changed_paths(base: str) -> list[str]:
@@ -87,11 +108,13 @@ def main() -> None:
         paths,
         app_exists=Path("app/package.json").is_file(),
         fuzz_exists=Path("fuzz/Cargo.toml").is_file(),
+        event_name=os.environ.get("GITHUB_EVENT_NAME", ""),
+        base_ref=os.environ.get("GITHUB_BASE_REF", ""),
     )
     if paths is not None:
-        print(f"Changed paths: {len(paths)}; " + "; ".join(f"{k}={v}" for k, v in scope.items()))
+        print(f"Changed paths: {len(paths)}; " + "; ".join(f"{k}={output_value(v)}" for k, v in scope.items()))
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        output.write("".join(f"{key}={str(value).lower()}\n" for key, value in scope.items()))
+        output.write("".join(f"{key}={output_value(value)}\n" for key, value in scope.items()))
 
 
 if __name__ == "__main__":
