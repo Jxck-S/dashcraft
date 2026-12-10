@@ -1,24 +1,14 @@
 name: CI
 
-# Skipped when a change touches only docs or images under docs/. Later patterns win: the files
-# tests read (generated docs, crate docs and prompts, fixtures, the license inventory) still run
-# CI, and workflow/Dependabot edits still run `detect` (actionlint) without building Rust/app.
-# "Run workflow" runs everything on demand.
+# Runs for every push and PR to `main`, so the `CI gate` check always reports (a path-filtered
+# workflow never reports and would block a ruleset that requires it). `detect`
+# (.github/scripts/ci_scope.py) skips the build jobs for docs-only and release/fuzz/Dependabot
+# configuration changes; "Run workflow" runs everything on demand.
 on:
   push:
-    branches: [main, dev]
-    paths: &code-paths
-      - '**'
-      - '!**.md'
-      - '!docs/**'
-      - 'docs/COMMANDS.md'
-      - 'docs/AI.md'
-      - 'crates/**'
-      - 'reference/**'
-      - 'THIRD_PARTY_NOTICES.md'
+    branches: [main]
   pull_request:
-    branches: [main, dev]
-    paths: *code-paths
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -47,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJson(needs.detect.outputs.os_matrix) }}
+        os: [macos-15, windows-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -78,9 +68,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+          save-if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
 
-      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-nextest@0.9.151
 
@@ -164,7 +154,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: perf
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: cargo xtask perf --quick
         run: cargo xtask perf --quick --no-fail --locked
@@ -192,7 +182,6 @@ jobs:
       app: ${{ steps.detect.outputs.app }}
       rust: ${{ steps.detect.outputs.rust }}
       fuzz: ${{ steps.detect.outputs.fuzz }}
-      os_matrix: ${{ steps.detect.outputs.os_matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -216,8 +205,6 @@ jobs:
       - id: detect
         env:
           BASE_SHA: ${{ github.event_name != 'workflow_dispatch' && (github.event.pull_request.base.sha || github.event.before) || '' }}
-          GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_BASE_REF: ${{ github.base_ref }}
         run: python3 -B .github/scripts/ci_scope.py
 
   app:
@@ -229,7 +216,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJson(needs.detect.outputs.os_matrix) }}
+        os: [macos-15, windows-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -251,7 +238,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: app
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -291,8 +278,10 @@ jobs:
         if: hashFiles('app/src-tauri/Cargo.toml') != ''
         run: cargo clippy -p dashcraft-app --all-targets --locked -- -D warnings
 
+      # Once, on Linux: the app crate has no platform-specific code (clippy still builds it on
+      # every OS), and frontend-only changes cannot change the Rust tests or the bindings.
       - name: cargo test (dashcraft-app) and bindings check
-        if: hashFiles('app/src-tauri/Cargo.toml') != ''
+        if: runner.os == 'Linux' && needs.detect.outputs.rust == 'true' && hashFiles('app/src-tauri/Cargo.toml') != ''
         shell: bash
         run: |
           cargo test -p dashcraft-app --locked --no-fail-fast
@@ -321,7 +310,7 @@ jobs:
         with:
           workspaces: "fuzz -> target"
           key: fuzz-check
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+          save-if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
 
       - name: Check fuzz workspace builds
         run: cargo check --manifest-path fuzz/Cargo.toml --locked --all-targets
@@ -352,15 +341,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # Runs even when a needed job failed or was cancelled (`always()`, not `!cancelled()`: a
+      # skipped required check would count as passing). Jobs that `detect` skipped pass.
       - name: Verify required checks
         env:
+          DETECT: ${{ needs.detect.result }}
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
-          python3 -c '
-          import json, os, sys
-          results = json.loads(os.environ["RESULTS"])
-          bad = [r for r in results if r not in ("success", "skipped")]
-          if bad:
-              print(f"::error::One or more CI jobs did not pass: {results}", file=sys.stderr)
-              sys.exit(1)
-          '
+          echo "Results: $RESULTS"
+          if [ "$DETECT" != success ]; then
+            echo "::error::Change detection did not succeed ($DETECT)."
+            exit 1
+          fi
+          if jq -e 'any(.[]; . != "success" and . != "skipped")' <<< "$RESULTS" > /dev/null; then
+            echo "::error::A required CI job failed or was cancelled: $RESULTS"
+            exit 1
+          fi

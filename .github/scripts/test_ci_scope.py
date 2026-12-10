@@ -1,4 +1,3 @@
-import json
 import unittest
 from unittest.mock import mock_open, patch
 
@@ -44,7 +43,7 @@ class ScopeTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(requires_rust(["app/src/App.svelte", path]))
 
-    def test_empty_or_docs_only_ranges_default_to_full_validation(self):
+    def test_requires_rust_without_relevant_paths_is_conservative(self):
         self.assertTrue(requires_rust([]))
         self.assertTrue(requires_rust(["docs/DEVLOG.md"]))
 
@@ -54,32 +53,42 @@ class ScopeTests(unittest.TestCase):
             "app/src/example.ts",
         ]))
 
-    def test_workflow_only_changes_skip_rust_and_app_builds(self):
+    def test_docs_and_workflow_config_only_skip_build_jobs(self):
         for paths in (
+            ["docs/DEVLOG.md", "CHANGELOG.md"],
             [".github/workflows/release.yml"],
             [".github/workflows/fuzz.yml", "docs/ci.md"],
             [".github/dependabot.yml"],
             [".github/actionlint.yaml"],
         ):
             with self.subTest(paths=paths):
-                scoped = select_scope(paths, app_exists=True, event_name="pull_request", base_ref="main")
-                self.assertFalse(scoped["rust"])
-                self.assertFalse(scoped["app"])
+                self.assertEqual(
+                    select_scope(paths, app_exists=True, fuzz_exists=True),
+                    {"rust": False, "app": False, "fuzz": False},
+                )
 
-        # Pure docs without a workflow/config file remain conservative.
-        docs_only = select_scope(["docs/DEVLOG.md"], app_exists=True, event_name="pull_request", base_ref="main")
-        self.assertTrue(docs_only["rust"])
-        self.assertTrue(docs_only["app"])
-
-    def test_os_matrix_tiers_dev_pull_requests_to_ubuntu(self):
-        pr_dev = select_scope(["crates/pbi-dax/src/lib.rs"], app_exists=True, event_name="pull_request", base_ref="dev")
-        self.assertEqual(json.loads(pr_dev["os_matrix"]), ["ubuntu-latest"])
-
-        pr_main = select_scope(["crates/pbi-dax/src/lib.rs"], app_exists=True, event_name="pull_request", base_ref="main")
-        self.assertEqual(json.loads(pr_main["os_matrix"]), ["macos-15", "windows-latest", "ubuntu-latest"])
-
-        push_dev = select_scope(["crates/pbi-dax/src/lib.rs"], app_exists=True, event_name="push", base_ref="")
-        self.assertEqual(json.loads(push_dev["os_matrix"]), ["macos-15", "windows-latest", "ubuntu-latest"])
+    def test_build_affecting_changes_keep_build_jobs(self):
+        for paths in (
+            [".github/workflows/ci.yml"],
+            [".github/workflows/screen-reader.yml", "docs/ci.md"],
+            ["docs/COMMANDS.md"],
+            ["crates/pbi-dax/FUNCTIONS.md"],
+            ["fuzz/fuzz_targets/xpress9.rs"],
+            [],
+        ):
+            with self.subTest(paths=paths):
+                self.assertEqual(
+                    select_scope(paths, app_exists=True, fuzz_exists=True),
+                    {"rust": True, "app": True, "fuzz": True},
+                )
+        self.assertEqual(
+            select_scope(["app/src/App.svelte"], app_exists=True, fuzz_exists=True),
+            {"rust": False, "app": True, "fuzz": False},
+        )
+        self.assertEqual(
+            select_scope(None, app_exists=True, fuzz_exists=False),
+            {"rust": True, "app": True, "fuzz": False},
+        )
 
     def test_missing_app_cannot_skip_both_validation_jobs(self):
         output = mock_open()
@@ -91,11 +100,7 @@ class ScopeTests(unittest.TestCase):
             patch("builtins.print"),
         ):
             main()
-        written = "".join(call.args[0] for call in output().write.call_args_list)
-        self.assertIn("rust=true\n", written)
-        self.assertIn("app=false\n", written)
-        self.assertIn("fuzz=false\n", written)
-        self.assertIn("os_matrix=", written)
+        output().write.assert_called_once_with("rust=true\napp=false\nfuzz=false\n")
 
 
 if __name__ == "__main__":

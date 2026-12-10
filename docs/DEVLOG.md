@@ -7,11 +7,24 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-10
 
-### CI hardening, `dashcraft-app` tests, `dev` branch support, and `fuzz` pre-checks
+### PR #143: CI hardening, `dashcraft-app` tests, fuzz pre-check, CI gate
 
-- **What:** Pinned every third-party GitHub Action across `.github/workflows/{ci,fuzz,release,screen-reader}.yml` to 40-char commit SHAs; added `dev` branch support in triggers and `rust-cache` `save-if`, tiered PRs targeting `dev` to `ubuntu-latest` via `.github/scripts/ci_scope.py`, and limited `cancel-in-progress` to `pull_request` so back-to-back merges on `main`/`dev` keep their runs and caches; expanded `actionlint` in `detect` to all `.github/workflows/*.yml` (skipping heavy Rust/app builds when only release/fuzz/Dependabot config changes); added `cargo test -p dashcraft-app --locked --no-fail-fast`, `git diff --exit-code -- app/src/lib/bindings.ts`, and Linux `npm audit --audit-level=high` (`continue-on-error: true`) to `app`; added `fuzz-check` (`cargo check --manifest-path fuzz/Cargo.toml --locked --all-targets`) and a `ci-gate` status-aggregator job; synced `docs/ci.md` and `CHANGELOG.md`.
-- **Why:** Close unvalidated blind spots (`app/src-tauri` tests, `release.yml`/`fuzz.yml` linting, `fuzz/` API drift, npm advisories), harden release/CI supply chain, and prepare CI for `dev` branches with a single ruleset-friendly status check.
-- **Numbers:** `actionlint .github/workflows/*.yml` clean (0 warnings/errors across all 4 workflows); `.github/scripts/test_ci_scope.py` 8/8 passing; `cargo check --manifest-path fuzz/Cargo.toml --locked --all-targets` passing.
+- **What:** `.github/workflows/{ci,fuzz,release,screen-reader}.yml` pin every action to a commit
+  SHA with its exact release tag as comment (each SHA checked against its tag; Dependabot's
+  github-actions entry updates them). `ci.yml`: `actionlint` on all workflows; no `paths` filter,
+  `.github/scripts/ci_scope.py` skips the build jobs for docs and release/fuzz/Dependabot
+  configuration; `app` runs `npm audit --audit-level=high` (non-blocking) and, on Linux for Rust
+  changes, `cargo test -p dashcraft-app` plus a `bindings.ts` drift check; new `fuzz-check`
+  (`cargo check --manifest-path fuzz/Cargo.toml --locked --all-targets`) and `ci-gate` (`CI gate`)
+  jobs; `cancel-in-progress` only for pull requests. `docs/ci.md` updated.
+- **Why:** the app tests ran nowhere in CI (`dashcraft-app` is not a default member), stale
+  bindings and fuzz-target breakage surfaced late, `release.yml`/`fuzz.yml` were never linted, and
+  a ruleset needs one check that always reports (a path-filtered workflow never does). The
+  contributor's `dev`-branch triggers and Ubuntu-only `dev` PR matrix were dropped in review:
+  there is no `dev` branch.
+- **Numbers:** `App` job on `main` 1m35–2m40 per OS; with the app tests on all three OSes
+  17m42 (Ubuntu), 17m58 (macOS), 31m48 (Windows); tests now run on Ubuntu only. `ci_scope` tests
+  8/8; `actionlint` clean on the four workflows.
 
 ## 2026-12-09
 
