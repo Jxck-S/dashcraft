@@ -1,7 +1,7 @@
 # CI and release
 
-All workflows live in `.github/workflows/`. Actions are pinned to major versions and
-kept current by Dependabot (`.github/dependabot.yml`, weekly: cargo, npm in `app/`,
+All workflows live in `.github/workflows/`. Actions are pinned to commit SHAs (with version
+comments) and kept current by Dependabot (`.github/dependabot.yml`, weekly: cargo, npm in `app/`,
 GitHub Actions). Every workflow defaults to `permissions: contents: read`; only the
 release jobs get `contents: write`.
 
@@ -9,41 +9,56 @@ The Rust toolchain always comes from `rust-toolchain.toml` (installed with
 `rustup toolchain install`), so CI and local builds use the same compiler. The
 `cargo-fuzz` job of the fuzz workflow is the exception: it uses nightly.
 
-## `ci.yml`: push and PR to `main`
+## `ci.yml`: push and PR to `main` and `dev`
 
-CI is skipped when a change touches only Markdown, `docs/` (including `docs/images/`),
-`release.yml`, `fuzz.yml` or `dependabot.yml`. It still runs for the Markdown the tests read:
-`docs/COMMANDS.md`, `docs/AI.md`, everything under `crates/` (`FUNCTIONS.md`, the AI prompts)
-and `reference/`, and `THIRD_PARTY_NOTICES.md`. A test that starts reading another file needs
-that file added to the `paths` list. **Run workflow** runs CI on demand.
+CI runs for every push and pull request to `main` or `dev` and on demand (**Run workflow**), with no
+`paths` filter: a path-filtered workflow never reports its checks, which would block a pull
+request when a ruleset requires the `CI gate` check. New pushes cancel an in-flight pull request
+run; pushes to `main` and `dev` are not cancelled, so every merge keeps its run and its cache save.
 
-Known frontend-only changes skip the Rust and performance jobs, not the three-platform app
-checks or dependency policies. `.github/scripts/ci_scope.py` classifies the changed paths;
-its tests and `actionlint` run in `detect` before the build jobs start. It ignores the same
-non-runtime documentation/configuration as the workflow trigger, but keeps generated
-TypeScript contracts (`*.gen.ts`, `bindings.ts`) on full Rust CI because Rust tests verify
-them. Rust sources/manifests/lockfiles, fixtures, CI configuration and every unknown path run full
-validation. Git diffs disable rename detection so a removed Rust path cannot be hidden by
-a frontend destination. Manual runs and ranges without a previous revision run everything;
-an invalid or unavailable Git revision fails detection rather than silently skipping checks.
+The workflows support an optional `dev` integration branch (none exists yet): pull requests into
+`dev` run the `rust` and `app` jobs on `ubuntu-latest` only, while pull requests into `main`,
+pushes to `main` or `dev` and manual runs use all three OSes (`os_matrix` from `ci_scope.py`).
+
+`detect` lints every workflow with `actionlint`, runs the tests of `.github/scripts/ci_scope.py`,
+and then lets that script pick the build jobs and the OS matrix from the changed paths:
+
+- **Docs and workflow configuration only** (Markdown, `docs/` including `docs/images/`,
+  `release.yml`, `fuzz.yml`, `dependabot.yml`, `actionlint.yaml`): no build jobs; `detect` and
+  `deny` still run. The Markdown the tests read is not ignored: `docs/COMMANDS.md`, `docs/AI.md`,
+  everything under `crates/` (`FUNCTIONS.md`, the AI prompts) and `reference/`, and
+  `THIRD_PARTY_NOTICES.md`. A test that starts reading another file needs that file added to
+  `TEST_DOCUMENTS` in `ci_scope.py`.
+- **Known frontend-only changes**: the `app` job only (no Rust, fuzz-check, performance or app
+  Rust tests). Generated TypeScript contracts (`*.gen.ts`, `bindings.ts`) count as Rust changes
+  because Rust tests verify them.
+- **Everything else** (Rust sources, manifests, lockfiles, fixtures, `ci.yml`, `screen-reader.yml`,
+  the scripts, any unknown path): every job.
+
+Git diffs disable rename detection so a removed Rust path cannot be hidden by a frontend
+destination. Manual runs, ranges without a previous revision and empty diffs run everything; an
+invalid or unavailable Git revision fails detection, and with it the gate, rather than silently
+skipping checks.
 
 | Job | Runs on | What it does |
 |---|---|---|
-| `detect` | ubuntu-latest | Lints `ci.yml`, tests change selection, and selects full Rust validation or frontend-only validation |
-| `rust` | macos-15 (arm64), windows-latest, ubuntu-latest; except known frontend-only changes | `cargo fmt --all --check` (Linux only), default-members guard (Linux only), `cargo xtask layers` (Linux only, [below](#architecture-layers-cargo-xtask-layers)), `cargo clippy --all-targets --locked -- -D warnings`, `cargo nextest run --locked --no-fail-fast`, `cargo test --doc --locked --no-fail-fast` |
+| `detect` | ubuntu-latest | `actionlint` on `.github/workflows/*.yml`, the `ci_scope` tests, and the job selection above |
+| `rust` | `os_matrix`: macos-15 (arm64), windows-latest, ubuntu-latest (Ubuntu only for PRs into `dev`); Rust changes | `cargo fmt --all --check` (Linux only), default-members guard (Linux only), `cargo xtask layers` (Linux only, [below](#architecture-layers-cargo-xtask-layers)), `cargo clippy --all-targets --locked -- -D warnings`, `cargo nextest run --locked --no-fail-fast`, `cargo test --doc --locked --no-fail-fast` |
 | `perf` | ubuntu-latest; same change selection as `rust` | `cargo xtask perf --quick --no-fail --locked`: release build of the `perf_*` examples, scenarios vs `perf/budgets.toml`. **Informational** (`continue-on-error`): the table goes to the job summary and `target/perf/` is uploaded as the `perf-report` artifact (14 days). See [perf.md](perf.md) |
-| `app` | same 3 OSes, only when `app/package.json` exists | Installs webview libraries on Linux, runs `npm ci`, `npm run check`, and `npm run build` in `app/`, then `cargo clippy -p dashcraft-app --all-targets --locked -- -D warnings`. On Linux it also runs `scripts/license-inventory.py --check` and emits a **warning** (not a failure) when the license inventory in `THIRD_PARTY_NOTICES.md` is stale ([packaging.md](packaging.md#license-inventory-and-sbom)) |
-| `deny` | ubuntu-latest | `cargo deny check advisories` (non-blocking) and `cargo deny check bans licenses sources` (blocking), using `deny.toml` |
+| `app` | `os_matrix`; frontend or Rust changes, when `app/package.json` exists | Installs webview libraries on Linux, runs `npm ci`, `npm run check` and `npm run build` in `app/`, then `cargo clippy -p dashcraft-app --all-targets --locked -- -D warnings`. On Linux it also runs `npm audit --audit-level=high` (non-blocking: `continue-on-error`), `scripts/license-inventory.py --check` (a **warning** when `THIRD_PARTY_NOTICES.md` is stale, [packaging.md](packaging.md#license-inventory-and-sbom)) and, for Rust changes, `cargo test -p dashcraft-app --locked --no-fail-fast` followed by a check that it left `app/src/lib/bindings.ts` unchanged (stale bindings fail the job). The app tests run once, on Ubuntu (part of every tier): the app crate has no platform-specific code, Clippy still compiles it on every OS of the matrix, and the `rust` job does not run them (`dashcraft-app` is not a default member) |
+| `fuzz-check` | ubuntu-latest; same change selection as `rust`, when `fuzz/Cargo.toml` exists | `cargo check --manifest-path fuzz/Cargo.toml --locked --all-targets`, so a library API change cannot silently break the nightly fuzz build. `--locked` also fails when `fuzz/Cargo.lock` no longer matches a bumped requirement: update it with `cargo update --manifest-path fuzz/Cargo.toml -p <crate>` |
+| `deny` | ubuntu-latest; always | `cargo deny check advisories` (non-blocking) and `cargo deny check bans licenses sources` (blocking), using `deny.toml` |
+| `ci-gate` (`CI gate`) | ubuntu-latest; always | One status for a branch ruleset: fails unless `detect` succeeded and `rust`, `app`, `fuzz-check` and `deny` each succeeded or were skipped by `detect`; a failed or cancelled job fails it. `perf` and the non-blocking advisories leg do not count |
 
 ### Build reuse and test execution
 
 The Rust jobs use sccache's content-addressed compiler cache for workspace library compilations
 via `RUSTC_WORKSPACE_WRAPPER` on test steps only. `Swatinem/rust-cache` keeps dependency
 artifacts, including Clippy's metadata; sccache does not store a second copy of those dependencies.
-Rust dependency caches are saved on `main` and same-repository PRs, so repeated pushes can
-reuse changed dependencies. Fork PRs can restore base-branch dependency caches but do not save
-these archives. App and release-profile performance jobs retain their separate main-only
-dependency caches. Compiler cache statistics are written to each Rust job's summary. Caches
+Rust and fuzz-check dependency caches are saved on `main`, `dev` and same-repository PRs, so repeated
+pushes can reuse changed dependencies. Fork PRs can restore base-branch dependency caches but do
+not save these archives. App and release-profile performance jobs retain their separate
+`main`/`dev` dependency caches. Compiler cache statistics are written to each Rust job's summary. Caches
 remain scoped by GitHub's branch/PR isolation; no `pull_request_target`, new secrets or broader
 permissions are needed.
 
@@ -382,7 +397,7 @@ sets `-timeout=60 -rss_limit_mb=2048`.
 
 The screen-reader smoke tests of [ADR-0015](adr/0015-accessibility-target.md) (A6 in the
 [accessibility notes](accessibility/)) run in CI, so they need no person and nothing installed on a
-developer machine. Triggers: a pull request to `main` that touches `app/src/**`, the workflow or
+developer machine. Triggers: a pull request to `main` or `dev` that touches `app/src/**`, the workflow or
 its script; Mondays at 05:23 UTC; **Run workflow**.
 
 | Job | Runs on | Screen reader | Gate |
@@ -455,6 +470,8 @@ cargo xtask perf --scenario P01        # one scenario, full iteration count
 # App (same as the `app` job; on Linux, install the webkit2gtk-4.1 dev packages first)
 (cd app && npm ci && npm run check && npm run build)
 cargo clippy -p dashcraft-app --all-targets --locked -- -D warnings
+cargo test -p dashcraft-app --locked --no-fail-fast
+git diff --exit-code -- app/src/lib/bindings.ts
 
 # Supply chain (same as the `deny` job)
 cargo install cargo-deny --locked

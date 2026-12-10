@@ -1,27 +1,14 @@
 name: CI
 
-# Skipped when a change touches only docs, images under docs/ or the release/fuzz/Dependabot
-# configuration. Later patterns win: the files tests read (generated docs, crate docs and
-# prompts, fixtures, the license inventory) still run CI. `main` has no required checks, so a
-# skipped run blocks nothing; "Run workflow" runs it on demand.
+# Runs for every push and PR to `main` and `dev`, so the `CI gate` check always reports (a path-filtered
+# workflow never reports and would block a ruleset that requires it). `detect`
+# (.github/scripts/ci_scope.py) skips the build jobs for docs-only and release/fuzz/Dependabot
+# configuration changes; "Run workflow" runs everything on demand.
 on:
   push:
-    branches: [main]
-    paths: &code-paths
-      - '**'
-      - '!**.md'
-      - '!docs/**'
-      - '!.github/workflows/release.yml'
-      - '!.github/workflows/fuzz.yml'
-      - '!.github/dependabot.yml'
-      - 'docs/COMMANDS.md'
-      - 'docs/AI.md'
-      - 'crates/**'
-      - 'reference/**'
-      - 'THIRD_PARTY_NOTICES.md'
+    branches: [main, dev]
   pull_request:
-    branches: [main]
-    paths: *code-paths
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
@@ -29,7 +16,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -50,9 +37,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest, ubuntu-latest]
+        os: ${{ fromJson(needs.detect.outputs.os_matrix) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust toolchain (rust-toolchain.toml)
         shell: bash
@@ -73,17 +60,17 @@ jobs:
           "CARGO_PROFILE_DEV_DEBUG=0" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "CARGO_PROFILE_TEST_DEBUG=0" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - uses: mozilla-actions/sccache-action@v0.0.11
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
         id: sccache
         with:
           version: "v0.16.0"
           disable_annotations: true
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
 
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-nextest@0.9.151
 
@@ -154,7 +141,7 @@ jobs:
     timeout-minutes: 60
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust toolchain (rust-toolchain.toml)
         shell: bash
@@ -164,10 +151,10 @@ jobs:
           rustc --version && cargo --version
 
       # Release artifacts: a cache of their own, apart from the debug builds of `rust`.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: perf
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
 
       - name: cargo xtask perf --quick
         run: cargo xtask perf --quick --no-fail --locked
@@ -180,7 +167,7 @@ jobs:
             cat target/perf/report.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: perf-report
@@ -194,8 +181,10 @@ jobs:
     outputs:
       app: ${{ steps.detect.outputs.app }}
       rust: ${{ steps.detect.outputs.rust }}
+      fuzz: ${{ steps.detect.outputs.fuzz }}
+      os_matrix: ${{ steps.detect.outputs.os_matrix }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Install actionlint
@@ -212,7 +201,7 @@ jobs:
           echo "$PWD/target/tmp/actionlint" >> "$GITHUB_PATH"
       - name: Validate CI workflow and change selection
         run: |
-          actionlint .github/workflows/ci.yml .github/workflows/screen-reader.yml
+          actionlint .github/workflows/*.yml
           python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
       - id: detect
         env:
@@ -228,9 +217,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest, ubuntu-latest]
+        os: ${{ fromJson(needs.detect.outputs.os_matrix) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
@@ -247,12 +236,12 @@ jobs:
           rustup toolchain install || rustup show
           rustc --version && cargo --version
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: app
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -261,6 +250,12 @@ jobs:
       - name: npm ci
         working-directory: app
         run: npm ci
+
+      - name: npm audit
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        working-directory: app
+        run: npm audit --audit-level=high
 
       - name: npm run check
         working-directory: app
@@ -284,6 +279,44 @@ jobs:
         if: hashFiles('app/src-tauri/Cargo.toml') != ''
         run: cargo clippy -p dashcraft-app --all-targets --locked -- -D warnings
 
+      # Once, on Linux (in every os_matrix tier): the app crate has no platform-specific code
+      # (clippy still builds it on every OS of the matrix), and frontend-only changes cannot
+      # change the Rust tests or the bindings.
+      - name: cargo test (dashcraft-app) and bindings check
+        if: runner.os == 'Linux' && needs.detect.outputs.rust == 'true' && hashFiles('app/src-tauri/Cargo.toml') != ''
+        shell: bash
+        run: |
+          cargo test -p dashcraft-app --locked --no-fail-fast
+          if ! git diff --exit-code -- app/src/lib/bindings.ts; then
+            echo "::error file=app/src/lib/bindings.ts::Specta TypeScript bindings are out of date; run 'cd app && npm run bindings' and commit the result."
+            exit 1
+          fi
+
+  fuzz-check:
+    name: Fuzz targets (cargo check)
+    needs: detect
+    if: needs.detect.outputs.fuzz == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust toolchain (rust-toolchain.toml)
+        shell: bash
+        run: |
+          rustup set profile minimal
+          rustup toolchain install || rustup show
+          rustc --version && cargo --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "fuzz -> target"
+          key: fuzz-check
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
+
+      - name: Check fuzz workspace builds
+        run: cargo check --manifest-path fuzz/Cargo.toml --locked --all-targets
+
   deny:
     name: cargo-deny (${{ matrix.checks }})
     runs-on: ubuntu-latest
@@ -298,7 +331,31 @@ jobs:
     # still reported (annotations + red job) and the nightly/PR author can act.
     continue-on-error: ${{ matrix.checks == 'advisories' }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
           command: check ${{ matrix.checks }}
+
+  ci-gate:
+    name: CI gate
+    if: always()
+    needs: [detect, rust, app, fuzz-check, deny]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Runs even when a needed job failed or was cancelled (`always()`, not `!cancelled()`: a
+      # skipped required check would count as passing). Jobs that `detect` skipped pass.
+      - name: Verify required checks
+        env:
+          DETECT: ${{ needs.detect.result }}
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "Results: $RESULTS"
+          if [ "$DETECT" != success ]; then
+            echo "::error::Change detection did not succeed ($DETECT)."
+            exit 1
+          fi
+          if jq -e 'any(.[]; . != "success" and . != "skipped")' <<< "$RESULTS" > /dev/null; then
+            echo "::error::A required CI job failed or was cancelled: $RESULTS"
+            exit 1
+          fi

@@ -5,6 +5,28 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-10
+
+### PR #143: CI hardening, `dashcraft-app` tests, fuzz pre-check, CI gate
+
+- **What:** `.github/workflows/{ci,fuzz,release,screen-reader}.yml` pin every action to a commit
+  SHA with its exact release tag as comment (each SHA checked against its tag; Dependabot's
+  github-actions entry updates them). `ci.yml`: `main` and `dev` triggers (PRs into `dev` run
+  `rust`/`app` on Ubuntu only via `os_matrix`; `rust-cache` also saves on `dev`); `actionlint` on
+  all workflows; no `paths` filter,
+  `.github/scripts/ci_scope.py` skips the build jobs for docs and release/fuzz/Dependabot
+  configuration; `app` runs `npm audit --audit-level=high` (non-blocking) and, on Linux for Rust
+  changes, `cargo test -p dashcraft-app` plus a `bindings.ts` drift check; new `fuzz-check`
+  (`cargo check --manifest-path fuzz/Cargo.toml --locked --all-targets`) and `ci-gate` (`CI gate`)
+  jobs; `cancel-in-progress` only for pull requests. `docs/ci.md` updated.
+- **Why:** the app tests ran nowhere in CI (`dashcraft-app` is not a default member), stale
+  bindings and fuzz-target breakage surfaced late, `release.yml`/`fuzz.yml` were never linted, and
+  a ruleset needs one check that always reports (a path-filtered workflow never does); `dev`
+  prepares a cheaper integration branch (none exists yet).
+- **Numbers:** `App` job on `main` 1m35–2m40 per OS; with the app tests on all three OSes
+  17m42 (Ubuntu), 17m58 (macOS), 31m48 (Windows); tests now run on Ubuntu only. `ci_scope` tests
+  9/9; `actionlint` clean on the four workflows.
+
 ## 2026-12-09
 
 ### M10 slice 1: column properties and relationship editors (#115, PR #142)
