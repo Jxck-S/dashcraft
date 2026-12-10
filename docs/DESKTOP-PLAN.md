@@ -357,6 +357,7 @@ below are proposals; [perf.md](perf.md) rules apply (targets describe what users
 | P20 | `cache-open-10m` (reopen from the local data cache) | M17 | 2000 / 6000 |
 | P21 | `canvas-drag-frame` (move a visual, one frame, in the webview) | M18 | 16 / 33 |
 | P22 | `app-open-first-page` (launch to the first rendered Acme page) | M24 | 2000 / 5000 |
+| P23 | `relationship-validate-1m` (`model.relationship.validate` with a 1M-row one side) | M10 | 100 / 500 |
 
 Baselines are recorded on macOS first; Windows and Linux baselines are added in M31.5.
 

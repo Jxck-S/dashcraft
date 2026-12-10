@@ -9,6 +9,8 @@
 //!   first page of the first report.
 //! - P13 `tooltip-page-render`: hover the segments of the Store Performance stacked chart in
 //!   turn; `canvas.tooltipPage` queries and renders the Store Tooltip page for each.
+//! - P23 `relationship-validate-1m`: `model.relationship.validate` of a relationship whose one
+//!   side is a synthetic 1 000 000-row table (the duplicate-key scan of M10.6).
 
 #[path = "../../../perf/harness.rs"]
 mod harness;
@@ -34,6 +36,7 @@ fn main() -> ExitCode {
             ("P10", save_pbip_acme),
             ("P11", refresh_acme_end_to_end),
             ("P13", tooltip_page_render),
+            ("P23", relationship_validate_1m),
         ],
     )
 }
@@ -267,6 +270,105 @@ fn tooltip_page_render(args: &Args) -> Result<Outcome, String> {
     Ok(Outcome::ok(samples)
         .with("points", hits.len())
         .with("svg_bytes", svg_bytes))
+}
+
+/// Rows of the synthetic table of P23.
+const P23_ROWS: usize = 1_000_000;
+
+/// A standalone TMSL model: `Facts` with `P23_ROWS` rows (`Value` 1…n and `Group`, ten rows
+/// per value) and `Keys` with 1 000 rows, both calculated tables, no relationships.
+fn p23_model() -> String {
+    let column = |name: &str, kind: &str, extra: Value| {
+        let mut c = json!({ "name": name, "dataType": "int64", "summarizeBy": "none" });
+        if let (Some(c), Some(extra)) = (c.as_object_mut(), extra.as_object()) {
+            c.insert("type".to_owned(), json!(kind));
+            c.extend(extra.clone());
+        }
+        c
+    };
+    let table = |name: &str, rows: usize, columns: Vec<Value>| {
+        json!({
+            "name": name,
+            "columns": columns,
+            "partitions": [{
+                "name": name,
+                "mode": "import",
+                "source": { "type": "calculated", "expression": format!("GENERATESERIES(1, {rows}, 1)") }
+            }]
+        })
+    };
+    json!({
+        "name": "Validate1M",
+        "compatibilityLevel": 1601,
+        "model": {
+            "culture": "en-US",
+            "tables": [
+                table("Facts", P23_ROWS, vec![
+                    column("Value", "calculatedTableColumn", json!({ "sourceColumn": "[Value]" })),
+                    column("Group", "calculated", json!({ "expression": "INT(Facts[Value] / 10)" })),
+                ]),
+                table("Keys", 1_000, vec![
+                    column("Value", "calculatedTableColumn", json!({ "sourceColumn": "[Value]" })),
+                ]),
+            ]
+        }
+    })
+    .to_string()
+}
+
+fn relationship_validate_1m(args: &Args) -> Result<Outcome, String> {
+    let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
+    let tmp = tempfile::Builder::new()
+        .prefix("perf-p23-")
+        .tempdir_in(&scratch)
+        .map_err(|e| e.to_string())?;
+    let bim = tmp.path().join("model.bim");
+    std::fs::write(&bim, p23_model()).map_err(|e| format!("{}: {e}", bim.display()))?;
+    let ops = Ops::new()?;
+    let doc = ops.open(&bim, None)?;
+    ops.refresh(&doc)?;
+    let rows = ops.run(
+        "dax.query",
+        json!({ "docId": doc, "query": "EVALUATE ROW(\"n\", COUNTROWS(Facts))" }),
+    )?;
+    if rows["tables"][0]["rows"][0][0] != json!(P23_ROWS) {
+        return Err(format!(
+            "Facts has {} rows",
+            rows["tables"][0]["rows"][0][0]
+        ));
+    }
+    // Even: Facts[Value] is unique (no warning); odd: Facts[Group] repeats (a warning).
+    let validate = |i: usize| -> Result<(), String> {
+        let one = if i.is_multiple_of(2) {
+            "Value"
+        } else {
+            "Group"
+        };
+        let out = ops.run(
+            "model.relationship.validate",
+            json!({
+                "docId": doc,
+                "edit": {
+                    "type": "create",
+                    "from": { "table": "Keys", "column": "Value" },
+                    "to": { "table": "Facts", "column": one },
+                },
+            }),
+        )?;
+        let warned = out["warnings"].as_array().is_some_and(|w| !w.is_empty());
+        if out["valid"] != true || warned == i.is_multiple_of(2) {
+            return Err(format!("unexpected result for Facts[{one}]: {out}"));
+        }
+        Ok(())
+    };
+    let t = Instant::now();
+    validate(0)?;
+    let first_ms = ms_since(t);
+    let samples = sample(args.warmup, args.iterations, validate)?;
+    Ok(Outcome::ok(samples)
+        .with("rows", P23_ROWS)
+        .with("first_ms", first_ms))
 }
 
 fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
