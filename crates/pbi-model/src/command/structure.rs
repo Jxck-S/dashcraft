@@ -449,10 +449,11 @@ fn check_only_active(
         .find(|o| Some(o.id) != skip && o.is_active && same_tables(o))
     {
         Some(other) => Err(CommandError::Rejected(format!(
-            "'{}' and '{}' already have an active relationship ({}); {hint}",
+            "'{}' and '{}' already have an active relationship ({}); {} cannot be active too, {hint}",
             r.from.table,
             r.to.table,
-            label(other)
+            label(other),
+            label(r)
         ))),
         None => Ok(()),
     }

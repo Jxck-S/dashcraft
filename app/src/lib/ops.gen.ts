@@ -1342,6 +1342,12 @@ export interface DataAddDerivedColumnParams {
 }
 
 /**
+ * What a column's values are (TOM `DataCategory`, Desktop's Data category):
+ * `country` is Country/Region.
+ */
+export type DataCategoryParam = 'address' | 'city' | 'continent' | 'country' | 'county' | 'latitude' | 'longitude' | 'place' | 'postalCode' | 'stateOrProvince' | 'webUrl' | 'imageUrl' | 'barcode'
+
+/**
  * What kind of data a request contains. Ordered: a consent for a class
  * covers the classes below it.
  */
@@ -2623,6 +2629,10 @@ export type EditOperation = {
   displayFolder?: string | null
   description?: string | null
   isHidden?: boolean | null
+  sortByColumn?: SortByParam | null
+  summarizeBy?: SummarizeByParam | null
+  dataCategory?: DataCategoryParam | null
+  isKey?: boolean | null
 } | {
   type: 'deleteColumn'
   columnId?: number | null
@@ -4405,6 +4415,46 @@ export interface RelationshipEditOut {
   warnings: string[]
 }
 
+/** The relationship edit `model.relationship.validate` checks. */
+export type RelationshipEditParam = {
+  type: 'create'
+  from: ColumnParam
+  to: ColumnParam
+  fromCardinality?: CardinalityParam | null
+  toCardinality?: CardinalityParam | null
+  crossFilteringBehavior?: CrossFilterParam | null
+  isActive?: boolean | null
+  name?: string | null
+} | {
+  type: 'update'
+  relationshipId?: number | null
+  name?: string | null
+  fromCardinality?: CardinalityParam | null
+  toCardinality?: CardinalityParam | null
+  crossFilteringBehavior?: CrossFilterParam | null
+  securityFilteringBehavior?: SecurityFilterParam | null
+  isActive?: boolean | null
+} | {
+  type: 'delete'
+  relationshipId?: number | null
+  name?: string | null
+}
+
+/** A problem `model.relationship.validate` finds. */
+export interface RelationshipIssueOut {
+  /**
+   * `REL001`: the model refuses the edit (a relationship within one
+   * table, two joining the same columns, two active ones between two
+   * tables, a missing column, …); `REL002`: an active relationship that
+   * adds a second active filter path between two tables; `REL003`:
+   * duplicate values in the loaded data on a one side.
+   */
+  code: string
+  message: string
+  /** The relationship it is about (absent for one not created yet). */
+  relationshipId?: number | null
+}
+
 export interface RelationshipOut {
   name: string
   /** The many side (TOM `fromColumn`). */
@@ -4420,6 +4470,16 @@ export interface RelationshipOut {
   isActive: boolean
   /** `oneDirection`, `bothDirections` or `none`. */
   securityFilteringBehavior: string
+}
+
+/** Result of `model.relationship.validate`. */
+export interface RelationshipValidateOut {
+  /** No errors: the edit can be applied (warnings do not stop it). */
+  valid: boolean
+  /** What stops the edit. */
+  errors: RelationshipIssueOut[]
+  /** What the edit would leave to look at. */
+  warnings: RelationshipIssueOut[]
 }
 
 /** Last, next or this period of a relative date slicer. */
@@ -4957,6 +5017,9 @@ export interface SnippetOut {
   after?: string | null
 }
 
+/** A column of the same table, by id or by name. */
+export type SortByParam = number | string
+
 /** A field a visual can be sorted by. */
 export interface SortFieldOut {
   /** The projection's `queryRef` (`canvas.sortVisual`'s `field`). */
@@ -5043,6 +5106,13 @@ export interface SuggestionValue {
   formatted?: string | null
   error?: string | null
 }
+
+/**
+ * How a column summarizes by default in visuals (TOM `SummarizeBy`;
+ * Desktop's Summarization: Don't summarize, Sum, Minimum, Maximum, Count,
+ * Average, Count (Distinct)).
+ */
+export type SummarizeByParam = 'none' | 'sum' | 'min' | 'max' | 'count' | 'average' | 'distinctCount'
 
 /** Result of `model.table.create`. */
 export interface TableCreateOut {
@@ -5398,6 +5468,25 @@ export interface UpdateColumnParams {
   /** The description; empty clears it. */
   description?: string | null
   isHidden?: boolean | null
+  /**
+   * The column of the same table it sorts by (Desktop's Sort by column),
+   * by id or by name; `null` or `""` clears it. Like Desktop, it is
+   * refused when the loaded data has two values of it for one value of
+   * the column, and when it would make a circular sort-by chain.
+   */
+  sortByColumn?: SortByParam | null
+  /**
+   * How visuals summarize it by default; `null` clears it. Records the
+   * choice as the user's (`SummarizationSetBy = User`).
+   */
+  summarizeBy?: SummarizeByParam | null
+  /** What its values are (map roles, links, images); `null` clears it. */
+  dataCategory?: DataCategoryParam | null
+  /**
+   * Whether it is the table's key (Desktop's Is key); a table has at most
+   * one.
+   */
+  isKey?: boolean | null
 }
 
 export interface UpdateMeasureParams {
@@ -5466,6 +5555,16 @@ export interface UpdateTableParams {
 export interface Usage {
   promptTokens?: number | null
   completionTokens?: number | null
+}
+
+export interface ValidateRelationshipParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The edit to check, as `model.relationship.create`, `.update` or
+   * `.delete` would make it.
+   */
+  edit: RelationshipEditParam
 }
 
 /** The "View as" state of a document. */
@@ -5759,9 +5858,11 @@ export interface OpsCommands {
   'model.relationship.update': { params: UpdateRelationshipParams; output: RelationshipEditOut }
   /** Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it. */
   'model.relationship.delete': { params: DeleteRelationshipParams; output: RelationshipEditOut }
+  /** Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys. */
+  'model.relationship.validate': { params: ValidateRelationshipParams; output: RelationshipValidateOut }
   /** Adds a DAX calculated column to a table as one undoable edit, computes it over the loaded data and infers its data type unless dataType is given. */
   'model.column.create': { params: CreateColumnParams; output: ColumnCreateOut }
-  /** Changes a calculated column's expression or data type, or a column's format, folder, description or visibility; what depends on it is recomputed over the loaded data. */
+  /** Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed. */
   'model.column.update': { params: UpdateColumnParams; output: ColumnUpdateOut }
   /** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. */
   'model.column.delete': { params: DeleteColumnParams; output: ObjectDeleteOut }
@@ -6004,6 +6105,7 @@ export const OPS_META = {
   'model.relationship.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.relationship.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.relationship.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.relationship.validate': { category: 'edit', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.column.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.column.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.column.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -6183,9 +6285,11 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelRelationshipUpdate: (params: UpdateRelationshipParams, options?: O) => run('model.relationship.update', params, options),
     /** Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it. */
     modelRelationshipDelete: (params: DeleteRelationshipParams, options?: O) => run('model.relationship.delete', params, options),
+    /** Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys. */
+    modelRelationshipValidate: (params: ValidateRelationshipParams, options?: O) => run('model.relationship.validate', params, options),
     /** Adds a DAX calculated column to a table as one undoable edit, computes it over the loaded data and infers its data type unless dataType is given. */
     modelColumnCreate: (params: CreateColumnParams, options?: O) => run('model.column.create', params, options),
-    /** Changes a calculated column's expression or data type, or a column's format, folder, description or visibility; what depends on it is recomputed over the loaded data. */
+    /** Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed. */
     modelColumnUpdate: (params: UpdateColumnParams, options?: O) => run('model.column.update', params, options),
     /** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. */
     modelColumnDelete: (params: DeleteColumnParams, options?: O) => run('model.column.delete', params, options),

@@ -141,6 +141,28 @@ impl Table {
     pub fn partition(&self, name: &str) -> Option<&Partition> {
         self.partitions.iter().find(|p| names_eq(&p.name, name))
     }
+
+    /// The circular `sortByColumn` chain that column `start` sorting by
+    /// `sort_by` would close, following the table's other sort-by columns:
+    /// `[start, sort_by, …, start]`, or `None` when the chain ends. A column
+    /// sorting by itself is not reported here.
+    pub fn sort_by_cycle<'a>(&'a self, start: &'a str, sort_by: &'a str) -> Option<Vec<&'a str>> {
+        let mut path = vec![start, sort_by];
+        let mut current = sort_by;
+        while let Some(column) = self.column(current) {
+            let next = column.sort_by_column.as_deref()?;
+            if names_eq(next, start) {
+                path.push(start);
+                return Some(path);
+            }
+            if path.iter().any(|&p| names_eq(p, next)) || path.len() > self.columns.len() {
+                return None;
+            }
+            path.push(next);
+            current = next;
+        }
+        None
+    }
 }
 
 /// How a column gets its values (TOM `ColumnType`).

@@ -145,6 +145,7 @@ mod report;
 pub mod security;
 mod session;
 pub mod transforms;
+mod validate;
 mod xlsx_load;
 
 pub use cache::{CACHE_ENTRY, CacheInfo};
@@ -193,4 +194,5 @@ pub use security::{VIEW_AS_FAILED, ViewAs};
 pub use session::{
     DocumentHistory, RevisionSnapshot, SaveAsReport, SaveReport, Session, TableInfo,
 };
+pub use validate::{DuplicateKeys, EditIssue, RelationshipCheck, SortByConflict};
 pub use xlsx_load::inspect_xlsx;

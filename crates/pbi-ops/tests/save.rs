@@ -1188,6 +1188,7 @@ async fn relationship_updates_save_and_reopen() {
     const STORES: &str = "d4926a14-f8ee-5523-be56-0dd865b87eee";
     const ORDER_DATE: &str = "5fd8dd36-8b63-5abf-b8b9-50b8de54f509";
     const SHIP_DATE: &str = "976ded3b-d763-50ba-be93-faf5d31cd63c";
+    const TARGETS_MONTH: &str = "add3c6ca-dc4b-5b99-8e8c-0f18a493c9f2";
     let Some(acme) = fixture(ACME) else {
         eprintln!("SKIP: {ACME} missing");
         return;
@@ -1211,9 +1212,14 @@ async fn relationship_updates_save_and_reopen() {
         ]}),
     )
     .await;
+    // Stores filtering Orders back would give Date a second path to Targets:
+    // Targets[Month] goes inactive in the same group.
     r.run(
-        "model.relationship.update",
-        json!({"docId": doc, "name": STORES, "toCardinality": "many", "crossFilteringBehavior": "bothDirections", "securityFilteringBehavior": "bothDirections"}),
+        "doc.applyEdits",
+        json!({"docId": doc, "edits": [
+            {"type": "updateRelationship", "name": TARGETS_MONTH, "isActive": false},
+            {"type": "updateRelationship", "name": STORES, "toCardinality": "many", "crossFilteringBehavior": "bothDirections", "securityFilteringBehavior": "bothDirections"}
+        ]}),
     )
     .await;
     let edited = r.run("model.relationships", json!({"docId": doc})).await;
@@ -1235,6 +1241,9 @@ async fn relationship_updates_save_and_reopen() {
             "relationship {SHIP_DATE}\n\tfromColumn: Orders.'Ship Date'\n\ttoColumn: Date.Date\n\n"
         ),
         "\tfromCardinality: one\n\ttoCardinality: one\n".to_owned(),
+        format!(
+            "relationship {TARGETS_MONTH}\n\tisActive: false\n\tfromColumn: Targets.Month\n\ttoColumn: Date.Date\n"
+        ),
     ] {
         assert!(saved.contains(&block), "{block:?} missing from {saved}");
     }

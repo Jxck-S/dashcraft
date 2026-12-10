@@ -16,8 +16,8 @@ use pbi_model::{
     SetRelationshipProperties, SetTableDefinition, SummarizeBy, Table, TableKind, names_eq,
 };
 use pbi_session::{
-    InferredColumn, RenameKind, RenameObject, RenamePreview, Session, dax_syntax_error,
-    preview_rename,
+    EditIssue, InferredColumn, RelationshipCheck, RenameKind, RenameObject, RenamePreview, Session,
+    dax_syntax_error, preview_rename,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -950,6 +950,17 @@ fn clearable(text: Option<String>) -> Option<Option<String>> {
     text.map(|t| (!t.is_empty()).then_some(t))
 }
 
+/// Deserializes a field that is present, `null` included, as `Some`: with
+/// `#[serde(default)]` an absent field stays `None` (unchanged) and `null`
+/// becomes `Some(None)` (cleared).
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 fn check_expression(expression: &str, warnings: &mut Vec<String>) -> Result<(), OpError> {
     if expression.trim().is_empty() {
         return Err(OpError::invalid_params("the measure expression is empty"));
@@ -1399,6 +1410,84 @@ impl From<DataTypeParam> for DataType {
     }
 }
 
+/// How a column summarizes by default in visuals (TOM `SummarizeBy`;
+/// Desktop's Summarization: Don't summarize, Sum, Minimum, Maximum, Count,
+/// Average, Count (Distinct)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum SummarizeByParam {
+    None,
+    Sum,
+    Min,
+    Max,
+    Count,
+    Average,
+    DistinctCount,
+}
+
+impl From<SummarizeByParam> for SummarizeBy {
+    fn from(s: SummarizeByParam) -> Self {
+        match s {
+            SummarizeByParam::None => SummarizeBy::None,
+            SummarizeByParam::Sum => SummarizeBy::Sum,
+            SummarizeByParam::Min => SummarizeBy::Min,
+            SummarizeByParam::Max => SummarizeBy::Max,
+            SummarizeByParam::Count => SummarizeBy::Count,
+            SummarizeByParam::Average => SummarizeBy::Average,
+            SummarizeByParam::DistinctCount => SummarizeBy::DistinctCount,
+        }
+    }
+}
+
+/// What a column's values are (TOM `DataCategory`, Desktop's Data category):
+/// `country` is Country/Region.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum DataCategoryParam {
+    Address,
+    City,
+    Continent,
+    Country,
+    County,
+    Latitude,
+    Longitude,
+    Place,
+    PostalCode,
+    StateOrProvince,
+    WebUrl,
+    ImageUrl,
+    Barcode,
+}
+
+impl DataCategoryParam {
+    /// The TOM spelling written to TMDL and TMSL.
+    fn tom(self) -> &'static str {
+        match self {
+            Self::Address => "Address",
+            Self::City => "City",
+            Self::Continent => "Continent",
+            Self::Country => "Country",
+            Self::County => "County",
+            Self::Latitude => "Latitude",
+            Self::Longitude => "Longitude",
+            Self::Place => "Place",
+            Self::PostalCode => "PostalCode",
+            Self::StateOrProvince => "StateOrProvince",
+            Self::WebUrl => "WebUrl",
+            Self::ImageUrl => "ImageUrl",
+            Self::Barcode => "Barcode",
+        }
+    }
+}
+
+/// A column of the same table, by id or by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum SortByParam {
+    Id(u64),
+    Name(String),
+}
+
 /// The properties of a new calculated column.
 #[derive(Debug, Clone)]
 struct NewColumn {
@@ -1606,14 +1695,88 @@ struct ColumnChanges {
     display_folder: Option<String>,
     description: Option<String>,
     is_hidden: Option<bool>,
+    /// `Some(None)` clears it.
+    sort_by_column: Option<Option<SortByParam>>,
+    /// `Some(None)` clears it.
+    summarize_by: Option<Option<SummarizeByParam>>,
+    /// `Some(None)` clears it.
+    data_category: Option<Option<DataCategoryParam>>,
+    is_key: Option<bool>,
 }
 
 impl ColumnChanges {
-    /// Whether the data type is inferred from the values (it needs them
-    /// loaded).
-    fn infers_type(&self) -> bool {
-        self.expression.is_some() && self.data_type.is_none()
+    /// Whether the edit needs the loaded values: to infer the data type, or
+    /// to check a new sort-by column against them.
+    fn needs_data(&self) -> bool {
+        (self.expression.is_some() && self.data_type.is_none())
+            || matches!(self.sort_by_column, Some(Some(_)))
     }
+}
+
+/// The name of the sort-by column `by` names in `table` (where `column`
+/// is): a column id must be a column of the same table.
+fn sort_by_name(
+    session: &Session,
+    table: &str,
+    column: &str,
+    by: SortByParam,
+) -> Result<String, OpError> {
+    match by {
+        SortByParam::Name(name) => Ok(name),
+        SortByParam::Id(id) => {
+            let document = session.document();
+            let Some(ObjectPath::Column {
+                table: t,
+                column: c,
+            }) = document.locate(ObjectId(id))
+            else {
+                return Err(OpError::not_found(format!("no column with id {id}")));
+            };
+            let other = document
+                .model
+                .as_ref()
+                .and_then(|m| m.tables.get(t))
+                .and_then(|t| Some((t.name.as_str(), t.columns.get(c)?.name.as_str())))
+                .ok_or_else(|| OpError::not_found(format!("no column with id {id}")))?;
+            if names_eq(other.0, table) {
+                Ok(other.1.to_owned())
+            } else {
+                Err(OpError::invalid_params(format!(
+                    "cannot sort {} by {}: a column sorts by a column of its own table",
+                    pbi_model::names::dax_column_ref(table, column),
+                    pbi_model::names::dax_column_ref(other.0, other.1)
+                )))
+            }
+        }
+    }
+}
+
+/// Desktop's sort-by check over the loaded data: at most one value of the
+/// sort-by column for each value of the column.
+fn check_sort_by_data(
+    session: &Session,
+    table: &str,
+    column: &str,
+    sort_by: &str,
+) -> Result<(), OpError> {
+    let sort_by = session
+        .document()
+        .model
+        .as_ref()
+        .and_then(|m| m.table(table)?.column(sort_by))
+        .map_or_else(|| sort_by.to_owned(), |c| c.name.clone());
+    if let Some(conflict) = session.sort_by_conflict(table, column, &sort_by)? {
+        let [a, b] = conflict.sort_values;
+        return Err(OpError::invalid_params(format!(
+            "cannot sort {} by {}: there can't be more than one value in {} for the same value in {} ('{}' has '{a}' and '{b}')",
+            pbi_model::names::dax_column_ref(table, column),
+            pbi_model::names::dax_column_ref(table, &sort_by),
+            pbi_model::names::dax_column_ref(table, &sort_by),
+            pbi_model::names::dax_column_ref(table, column),
+            conflict.value,
+        )));
+    }
+    Ok(())
 }
 
 /// The command that applies `changes` to column `id`, and whether its data
@@ -1627,7 +1790,7 @@ fn update_column(
     changes: ColumnChanges,
 ) -> Result<(SetColumnProperties, bool), OpError> {
     let missing = || OpError::not_found(format!("no column with id {}", id.get()));
-    let (table, name, calculated, current_type, automatic_summary) = {
+    let (table, name, calculated, current_type, automatic_summary, annotations) = {
         let document = session.document();
         let Some(ObjectPath::Column { table, column }) = document.locate(id) else {
             return Err(missing());
@@ -1645,6 +1808,7 @@ fn update_column(
             c.data_type.clone(),
             pbi_model::props::find_annotation(&c.annotations, "SummarizationSetBy")
                 .is_some_and(|v| v.eq_ignore_ascii_case("Automatic")),
+            c.annotations.clone(),
         )
     };
     if (changes.expression.is_some() || changes.data_type.is_some()) && !calculated {
@@ -1673,16 +1837,42 @@ fn update_column(
         }
         (None, None) => (None, false),
     };
-    let summarize_by = data_type
-        .as_ref()
-        .filter(|t| automatic_summary && t.is_numeric() != current_type.is_numeric())
-        .map(|t| {
-            Some(if t.is_numeric() {
-                SummarizeBy::Sum
-            } else {
-                SummarizeBy::None
-            })
-        });
+    let (summarize_by, annotations) = match changes.summarize_by {
+        // Chosen by the user, as Desktop records it.
+        Some(summarize_by) => {
+            let mut annotations = annotations;
+            match annotations
+                .iter_mut()
+                .find(|a| a.name.eq_ignore_ascii_case("SummarizationSetBy"))
+            {
+                Some(a) if a.value == "User" => {}
+                Some(a) => a.value = "User".to_owned(),
+                None => annotations.push(Annotation::new("SummarizationSetBy", "User")),
+            }
+            (Some(summarize_by.map(Into::into)), Some(annotations))
+        }
+        None => (
+            data_type
+                .as_ref()
+                .filter(|t| automatic_summary && t.is_numeric() != current_type.is_numeric())
+                .map(|t| {
+                    Some(if t.is_numeric() {
+                        SummarizeBy::Sum
+                    } else {
+                        SummarizeBy::None
+                    })
+                }),
+            None,
+        ),
+    };
+    let sort_by_column = match changes.sort_by_column {
+        Some(Some(by)) => Some(Some(sort_by_name(session, &table, &name, by)?)),
+        Some(None) => Some(None),
+        None => None,
+    };
+    if let Some(Some(sort_by)) = &sort_by_column {
+        check_sort_by_data(session, &table, &name, sort_by)?;
+    }
     let command = SetColumnProperties {
         column: id,
         expression: changes.expression,
@@ -1692,6 +1882,10 @@ fn update_column(
         display_folder: clearable(changes.display_folder),
         description: clearable(changes.description),
         is_hidden: changes.is_hidden,
+        sort_by_column,
+        data_category: changes.data_category.map(|c| c.map(|c| c.tom().to_owned())),
+        is_key: changes.is_key,
+        annotations,
     };
     if command
         == (SetColumnProperties {
@@ -1700,7 +1894,7 @@ fn update_column(
         })
     {
         return Err(OpError::invalid_params(
-            "give at least one of expression, dataType, formatString, displayFolder, description, isHidden",
+            "give at least one of expression, dataType, formatString, displayFolder, description, isHidden, sortByColumn, summarizeBy, dataCategory, isKey",
         ));
     }
     Ok((command, inferred))
@@ -1768,6 +1962,38 @@ pub struct UpdateColumnParams {
     pub description: Option<String>,
     #[serde(default)]
     pub is_hidden: Option<bool>,
+    /// The column of the same table it sorts by (Desktop's Sort by column),
+    /// by id or by name; `null` or `""` clears it. Like Desktop, it is
+    /// refused when the loaded data has two values of it for one value of
+    /// the column, and when it would make a circular sort-by chain.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Option<SortByParam>")]
+    pub sort_by_column: Option<Option<SortByParam>>,
+    /// How visuals summarize it by default; `null` clears it. Records the
+    /// choice as the user's (`SummarizationSetBy = User`).
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Option<SummarizeByParam>")]
+    pub summarize_by: Option<Option<SummarizeByParam>>,
+    /// What its values are (map roles, links, images); `null` clears it.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Option<DataCategoryParam>")]
+    pub data_category: Option<Option<DataCategoryParam>>,
+    /// Whether it is the table's key (Desktop's Is key); a table has at most
+    /// one.
+    #[serde(default)]
+    pub is_key: Option<bool>,
 }
 
 impl UpdateColumnParams {
@@ -1779,8 +2005,17 @@ impl UpdateColumnParams {
             display_folder: self.display_folder.clone(),
             description: self.description.clone(),
             is_hidden: self.is_hidden,
+            sort_by_column: sort_by_change(self.sort_by_column.clone()),
+            summarize_by: self.summarize_by,
+            data_category: self.data_category,
+            is_key: self.is_key,
         }
     }
+}
+
+/// `""` clears the sort-by column, like `null`.
+fn sort_by_change(by: Option<Option<SortByParam>>) -> Option<Option<SortByParam>> {
+    by.map(|by| by.filter(|b| !matches!(b, SortByParam::Name(n) if n.is_empty())))
 }
 
 impl Command for ModelColumnUpdate {
@@ -1791,7 +2026,7 @@ impl Command for ModelColumnUpdate {
         CommandMeta {
             id: "model.column.update",
             title: "Update a column",
-            summary: "Changes a calculated column's expression or data type, or a column's format, folder, description or visibility; what depends on it is recomputed over the loaded data.",
+            summary: "Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[
@@ -1803,6 +2038,14 @@ impl Command for ModelColumnUpdate {
                     "Format a column",
                     r##"{"docId": "d1", "columnId": 42, "formatString": "#,0.00"}"##,
                 ),
+                (
+                    "Sort month names by month number",
+                    r##"{"docId": "d1", "table": "Date", "column": "Month", "sortByColumn": "Month Number"}"##,
+                ),
+                (
+                    "Don't summarize, a city, not the key",
+                    r##"{"docId": "d1", "table": "Stores", "column": "City", "summarizeBy": "none", "dataCategory": "city", "isKey": false}"##,
+                ),
             ],
             ..BASE
         }
@@ -1810,8 +2053,9 @@ impl Command for ModelColumnUpdate {
 
     async fn run(ws: &Workspace, params: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
         let changes = params.changes();
-        // Inferring the type needs the data: the automatic first load.
-        let entry = if changes.infers_type() {
+        // Inferring the type or checking a sort-by column needs the data:
+        // the automatic first load.
+        let entry = if changes.needs_data() {
             loaded_doc(ws, &params.doc_id, ctx).await?
         } else {
             doc(ws, &params.doc_id)?
@@ -3446,6 +3690,7 @@ impl Command for ModelRelationshipCreate {
         resolve::require_model(&entry)?;
         let session = entry.session();
         let command = create_relationship(session, params.new_relationship());
+        refuse_ambiguous(&session.validate_relationship_edit(&command))?;
         let result = session.execute_document_command(command).await?;
         let id = result
             .events
@@ -3670,6 +3915,7 @@ impl Command for ModelRelationshipUpdate {
         let session = entry.session();
         let id = relationship_target(session, params.relationship_id, params.name.as_deref())?;
         let command = update_relationship(id, params.changes())?;
+        refuse_ambiguous(&session.validate_relationship_edit(&command))?;
         let result = session.execute_document_command(command).await?;
         let relationship = find_relationship(session, id)
             .ok_or_else(|| OpError::internal("the relationship is missing"))?;
@@ -3850,6 +4096,29 @@ pub enum EditOperation {
         description: Option<String>,
         #[serde(default)]
         is_hidden: Option<bool>,
+        #[serde(
+            default,
+            deserialize_with = "present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[schemars(with = "Option<SortByParam>")]
+        sort_by_column: Option<Option<SortByParam>>,
+        #[serde(
+            default,
+            deserialize_with = "present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[schemars(with = "Option<SummarizeByParam>")]
+        summarize_by: Option<Option<SummarizeByParam>>,
+        #[serde(
+            default,
+            deserialize_with = "present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[schemars(with = "Option<DataCategoryParam>")]
+        data_category: Option<Option<DataCategoryParam>>,
+        #[serde(default)]
+        is_key: Option<bool>,
     },
     /// Like `model.column.delete` (without `dryRun`).
     DeleteColumn {
@@ -3984,6 +4253,9 @@ impl Command for DocumentApplyEdits {
                     expression: Some(_),
                     data_type: None,
                     ..
+                } | EditOperation::UpdateColumn {
+                    sort_by_column: Some(Some(_)),
+                    ..
                 } | EditOperation::CreateTable { .. }
                     | EditOperation::UpdateTable {
                         expression: Some(_),
@@ -3996,6 +4268,14 @@ impl Command for DocumentApplyEdits {
         let session = entry.session();
         let mut warnings = Vec::new();
         let mut group = CommandGroup::new(label);
+        let relationships = params.edits.iter().any(|e| {
+            matches!(
+                e,
+                EditOperation::CreateRelationship { .. }
+                    | EditOperation::UpdateRelationship { .. }
+                    | EditOperation::DeleteRelationship { .. }
+            )
+        });
         for edit in params.edits {
             group = match edit {
                 EditOperation::SetMeasureExpression {
@@ -4181,6 +4461,10 @@ impl Command for DocumentApplyEdits {
                     display_folder,
                     description,
                     is_hidden,
+                    sort_by_column,
+                    summarize_by,
+                    data_category,
+                    is_key,
                 } => {
                     let id =
                         column_target(session, column_id, table.as_deref(), column.as_deref())?;
@@ -4191,6 +4475,10 @@ impl Command for DocumentApplyEdits {
                         display_folder,
                         description,
                         is_hidden,
+                        sort_by_column: sort_by_change(sort_by_column),
+                        summarize_by,
+                        data_category,
+                        is_key,
                     };
                     group.with(update_column(session, id, changes)?.0)
                 }
@@ -4265,10 +4553,229 @@ impl Command for DocumentApplyEdits {
                 }),
             };
         }
+        if relationships {
+            refuse_ambiguous(&session.validate_relationship_edit(&group))?;
+        }
         let result = session.execute_document_command(group).await?;
         let mut out = DocumentEditOut::committed(ctx, &entry, &result);
         out.warnings = warnings;
         Ok(out)
+    }
+}
+
+/// A problem `model.relationship.validate` finds.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RelationshipIssueOut {
+    /// `REL001`: the model refuses the edit (a relationship within one
+    /// table, two joining the same columns, two active ones between two
+    /// tables, a missing column, …); `REL002`: an active relationship that
+    /// adds a second active filter path between two tables; `REL003`:
+    /// duplicate values in the loaded data on a one side.
+    pub code: String,
+    pub message: String,
+    /// The relationship it is about (absent for one not created yet).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relationship_id: Option<u64>,
+}
+
+/// `list` as output; `created`: the edit creates the relationship, whose id
+/// is not known before it is applied.
+fn issues(list: &[EditIssue], created: bool) -> Vec<RelationshipIssueOut> {
+    list.iter()
+        .map(|i| RelationshipIssueOut {
+            code: i.code.to_owned(),
+            message: i.message.clone(),
+            relationship_id: i.object.filter(|_| !created).map(ObjectId::get),
+        })
+        .collect()
+}
+
+/// Refuses an edit that adds an ambiguous active filter path (`REL002`);
+/// what the model itself refuses (`REL001`) fails when it runs, with its
+/// own error code.
+fn refuse_ambiguous(check: &RelationshipCheck) -> Result<(), OpError> {
+    let ambiguous: Vec<&EditIssue> = check.errors.iter().filter(|e| e.code != "REL001").collect();
+    if ambiguous.is_empty() {
+        return Ok(());
+    }
+    Err(OpError::invalid_params(
+        ambiguous
+            .iter()
+            .map(|e| e.message.as_str())
+            .collect::<Vec<_>>()
+            .join("; "),
+    )
+    .with_data(json!({"errors": ambiguous.iter().map(|e| json!({"code": e.code, "message": e.message})).collect::<Vec<_>>()})))
+}
+
+/// The relationship edit `model.relationship.validate` checks.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "type",
+    deny_unknown_fields
+)]
+pub enum RelationshipEditParam {
+    /// Like `model.relationship.create`.
+    Create {
+        from: ColumnParam,
+        to: ColumnParam,
+        #[serde(default)]
+        from_cardinality: Option<CardinalityParam>,
+        #[serde(default)]
+        to_cardinality: Option<CardinalityParam>,
+        #[serde(default)]
+        cross_filtering_behavior: Option<CrossFilterParam>,
+        #[serde(default)]
+        is_active: Option<bool>,
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Like `model.relationship.update`.
+    Update {
+        #[serde(default)]
+        relationship_id: Option<u64>,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        from_cardinality: Option<CardinalityParam>,
+        #[serde(default)]
+        to_cardinality: Option<CardinalityParam>,
+        #[serde(default)]
+        cross_filtering_behavior: Option<CrossFilterParam>,
+        #[serde(default)]
+        security_filtering_behavior: Option<SecurityFilterParam>,
+        #[serde(default)]
+        is_active: Option<bool>,
+    },
+    /// Like `model.relationship.delete`.
+    Delete {
+        #[serde(default)]
+        relationship_id: Option<u64>,
+        #[serde(default)]
+        name: Option<String>,
+    },
+}
+
+/// `model.relationship.validate`.
+#[derive(Debug)]
+pub struct ModelRelationshipValidate;
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ValidateRelationshipParams {
+    /// The document id from `doc.open` (`d1`, …).
+    pub doc_id: String,
+    /// The edit to check, as `model.relationship.create`, `.update` or
+    /// `.delete` would make it.
+    pub edit: RelationshipEditParam,
+}
+
+/// Result of `model.relationship.validate`.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RelationshipValidateOut {
+    /// No errors: the edit can be applied (warnings do not stop it).
+    pub valid: bool,
+    /// What stops the edit.
+    pub errors: Vec<RelationshipIssueOut>,
+    /// What the edit would leave to look at.
+    pub warnings: Vec<RelationshipIssueOut>,
+}
+
+impl Command for ModelRelationshipValidate {
+    type Params = ValidateRelationshipParams;
+    type Output = RelationshipValidateOut;
+
+    fn meta() -> CommandMeta {
+        CommandMeta {
+            id: "model.relationship.validate",
+            title: "Validate a relationship edit",
+            summary: "Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys.",
+            category: Category::Edit,
+            examples: &[
+                (
+                    "Activate a second date relationship",
+                    r#"{"docId": "d1", "edit": {"type": "update", "relationshipId": 7, "isActive": true}}"#,
+                ),
+                (
+                    "A new relationship",
+                    r#"{"docId": "d1", "edit": {"type": "create", "from": {"table": "Returns", "column": "Order ID"}, "to": {"table": "Orders", "column": "Order ID"}}}"#,
+                ),
+            ],
+            ..BASE
+        }
+    }
+
+    async fn run(ws: &Workspace, params: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
+        // Duplicate keys are found in the loaded data: the automatic first load.
+        let entry = loaded_doc(ws, &params.doc_id, ctx).await?;
+        resolve::require_model(&entry)?;
+        let session = entry.session();
+        let (check, created) = match params.edit {
+            RelationshipEditParam::Create {
+                from,
+                to,
+                from_cardinality,
+                to_cardinality,
+                cross_filtering_behavior,
+                is_active,
+                name,
+            } => {
+                let command = create_relationship(
+                    session,
+                    NewRelationship {
+                        from,
+                        to,
+                        from_cardinality,
+                        to_cardinality,
+                        cross_filtering_behavior,
+                        is_active,
+                        name,
+                    },
+                );
+                (session.validate_relationship_edit(&command), true)
+            }
+            RelationshipEditParam::Update {
+                relationship_id,
+                name,
+                from_cardinality,
+                to_cardinality,
+                cross_filtering_behavior,
+                security_filtering_behavior,
+                is_active,
+            } => {
+                let id = relationship_target(session, relationship_id, name.as_deref())?;
+                let command = update_relationship(
+                    id,
+                    RelationshipChanges {
+                        from_cardinality,
+                        to_cardinality,
+                        cross_filtering_behavior,
+                        security_filtering_behavior,
+                        is_active,
+                    },
+                )?;
+                (session.validate_relationship_edit(&command), false)
+            }
+            RelationshipEditParam::Delete {
+                relationship_id,
+                name,
+            } => {
+                let id = relationship_target(session, relationship_id, name.as_deref())?;
+                (
+                    session.validate_relationship_edit(&DeleteRelationship { relationship: id }),
+                    false,
+                )
+            }
+        };
+        Ok(RelationshipValidateOut {
+            valid: check.is_valid(),
+            errors: issues(&check.errors, created),
+            warnings: issues(&check.warnings, created),
+        })
     }
 }
 

@@ -90,6 +90,7 @@ pub fn catalog() -> Registry {
         .with::<edit::ModelRelationshipCreate>()
         .with::<edit::ModelRelationshipUpdate>()
         .with::<edit::ModelRelationshipDelete>()
+        .with::<edit::ModelRelationshipValidate>()
         .with::<edit::ModelColumnCreate>()
         .with::<edit::ModelColumnUpdate>()
         .with::<edit::ModelColumnDelete>()

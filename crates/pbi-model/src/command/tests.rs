@@ -1,6 +1,7 @@
 use pretty_assertions::assert_eq;
 
 use super::*;
+use crate::props::Annotation;
 use crate::query::{Condition, FieldExpr};
 use crate::report::Position;
 use crate::semantic::{
@@ -1732,6 +1733,94 @@ fn set_column_properties_patches_calculated_columns_only() {
     .apply(&mut doc)
     .unwrap_err();
     assert!(matches!(err, CommandError::WrongKind { .. }), "{err:?}");
+}
+
+#[test]
+fn set_column_properties_checks_sort_by_and_key() {
+    let mut doc = sample_document();
+    let name = column_id(&doc, "Stores", "Store Name");
+    let rank = column_id(&doc, "Stores", "Region Rank");
+    let key = column_id(&doc, "Stores", "Store ID");
+    assert_round_trip(
+        &mut doc,
+        SetColumnProperties {
+            column: name,
+            sort_by_column: Some(Some("region rank".into())),
+            data_category: Some(Some("Place".into())),
+            is_key: Some(true),
+            annotations: Some(vec![Annotation::new("SummarizationSetBy", "User")]),
+            ..SetColumnProperties::default()
+        },
+        |doc, events| {
+            let c = doc.model.as_ref().unwrap().column("Stores", "Store Name");
+            let c = c.unwrap();
+            // Stored in the sort-by column's own spelling.
+            assert_eq!(c.sort_by_column.as_deref(), Some("Region Rank"));
+            assert_eq!(c.data_category.as_deref(), Some("Place"));
+            assert!(c.is_key);
+            assert_eq!(c.annotations[0].value, "User");
+            assert_eq!(events, [ChangeEvent::ObjectChanged { id: name }]);
+        },
+    );
+
+    let original = doc.clone();
+    let rejected = |doc: &mut Document, command: SetColumnProperties| {
+        let err = command.apply(doc).unwrap_err();
+        let CommandError::Rejected(message) = err else {
+            panic!("expected a rejection, got {err:?}");
+        };
+        message
+    };
+    let message = rejected(
+        &mut doc,
+        SetColumnProperties {
+            column: name,
+            sort_by_column: Some(Some("Order ID".into())),
+            ..SetColumnProperties::default()
+        },
+    );
+    assert!(message.contains("Stores[Order ID]"), "{message}");
+    let message = rejected(
+        &mut doc,
+        SetColumnProperties {
+            column: name,
+            sort_by_column: Some(Some("Store Name".into())),
+            ..SetColumnProperties::default()
+        },
+    );
+    assert!(message.contains("sort by itself"), "{message}");
+    // Region already sorts by Region Rank: Region Rank by Region closes a cycle.
+    let message = rejected(
+        &mut doc,
+        SetColumnProperties {
+            column: rank,
+            sort_by_column: Some(Some("Region".into())),
+            ..SetColumnProperties::default()
+        },
+    );
+    assert!(
+        message.contains("Stores[Region Rank] → Stores[Region] → Stores[Region Rank]"),
+        "{message}"
+    );
+    assert_eq!(doc, original);
+    SetColumnProperties {
+        column: name,
+        is_key: Some(true),
+        ..SetColumnProperties::default()
+    }
+    .apply(&mut doc)
+    .unwrap();
+    let keyed = doc.clone();
+    let message = rejected(
+        &mut doc,
+        SetColumnProperties {
+            column: key,
+            is_key: Some(true),
+            ..SetColumnProperties::default()
+        },
+    );
+    assert!(message.contains("Stores[Store Name]"), "{message}");
+    assert_eq!(doc, keyed);
 }
 
 #[test]
