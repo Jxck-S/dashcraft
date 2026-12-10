@@ -11,13 +11,14 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 - **What:** `pbi-model` `SetColumnProperties` (sort by column, summarize by with
   `SummarizationSetBy = User`, data category, key; one undo step) with the sort-by checks (same
-  table, no circular chain: the LINT019 rule, now shared) and one key per table; renames and
-  deletes follow `sortByColumn`. `pbi-session` `validate.rs`: relationship checks REL001
-  (ambiguous active path, naming the existing path and the new one), REL002 (same table,
-  duplicate), REL003 (duplicate or blank one-side keys in the loaded data, a warning). `pbi-ops`:
+  table, no circular chain: the LINT019 rule, now shared) and one key per table; renames follow
+  `sortByColumn` and deleting a sort-by target is refused. `pbi-session` `validate.rs`:
+  relationship checks REL001 (what the model refuses: same table, duplicate), REL002 (a second
+  active filter path, naming the existing path and the new one), REL003 (duplicate or blank
+  one-side keys in the loaded data, a warning). `pbi-ops`:
   `model.column.update` takes `sortByColumn`, `summarizeBy`, `dataCategory` and `isKey` (sort
   column one value per row over the loaded data), new `model.relationship.validate`, and
-  relationship create and update refuse REL001/REL002. App: `modeling.ts`, the Properties pane's
+  relationship create and update refuse REL002. App: `modeling.ts`, the Properties pane's
   column fields (`PropertyField` select and checkbox modes) and an editable Manage relationships
   dialog (New relationship, Edit, Delete; validate first, errors block, warnings need *Apply
   anyway*). Ground truth: `tmdl-modeling` corpus (11 cases, unrecorded, SKIP). Perf: `P23`
