@@ -1,9 +1,11 @@
 <script lang="ts">
   import { changedValue } from '../lib/editing'
 
-  // One editable Properties pane field (description, display folder, format string). A single-line
-  // field commits on Enter or when it loses focus; a multi-line one on Ctrl+Enter or focus loss.
-  // Esc reverts. Empty text clears the property.
+  // One editable Properties pane field: text (description, display folder, format string), a list
+  // (sort by column, summarize by, data category) or a check box (key). A single-line field
+  // commits on Enter or when it loses focus; a multi-line one on Ctrl+Enter or focus loss; a list
+  // or check box when it changes. Esc reverts. Empty text clears the property. A list or check
+  // box the registry refuses goes back to the property's value and shows the reason.
   let {
     id,
     label,
@@ -11,14 +13,20 @@
     multiline = false,
     mono = false,
     placeholder = '',
+    options = null,
+    checkbox = false,
     oncommit,
   }: {
     id: string
     label: string
+    /** A check box's value is `'true'` or `'false'`; a list's is an option's `value`. */
     value: string | null
     multiline?: boolean
     mono?: boolean
     placeholder?: string
+    /** A list of choices (`''` is the "none" choice) instead of a text field. */
+    options?: { value: string; label: string }[] | null
+    checkbox?: boolean
     /** Applies the new value; resolves an error message, or `null` once it is applied. */
     oncommit: (value: string) => Promise<string | null>
   } = $props()
@@ -37,6 +45,7 @@
     saving = true
     error = await oncommit(next)
     saving = false
+    if (error && (options || checkbox)) draft = value ?? ''
   }
 
   function keydown(event: KeyboardEvent) {
@@ -53,8 +62,40 @@
 </script>
 
 <div class="field">
-  <label for={id}>{label}</label>
-  {#if multiline}
+  {#if !checkbox}<label for={id}>{label}</label>{/if}
+  {#if checkbox}
+    <label class="check" for={id}>
+      <input
+        {id}
+        type="checkbox"
+        checked={draft === 'true'}
+        disabled={saving}
+        aria-invalid={!!error}
+        aria-describedby={error ? `${id}-error` : undefined}
+        onchange={(e) => {
+          draft = e.currentTarget.checked ? 'true' : 'false'
+          void commit()
+        }}
+        onkeydown={keydown}
+      />
+      {label}
+    </label>
+  {:else if options}
+    <select
+      {id}
+      bind:value={draft}
+      disabled={saving}
+      aria-invalid={!!error}
+      aria-describedby={error ? `${id}-error` : undefined}
+      title={`${label}: applies when you choose`}
+      onchange={() => void commit()}
+      onkeydown={keydown}
+    >
+      {#each options as o (o.value)}
+        <option value={o.value}>{o.label}</option>
+      {/each}
+    </select>
+  {:else if multiline}
     <textarea
       {id}
       class:mono
@@ -100,6 +141,7 @@
   }
 
   input,
+  select,
   textarea {
     width: 100%;
     box-sizing: border-box;
@@ -114,9 +156,23 @@
   }
 
   input:focus,
+  select:focus,
   textarea:focus {
     border-color: var(--color-brand);
     outline: 2px solid var(--color-brand);
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--color-text);
+    font-size: 13px;
+  }
+
+  .check input {
+    width: auto;
+    margin: 0;
   }
 
   [aria-invalid='true'] {

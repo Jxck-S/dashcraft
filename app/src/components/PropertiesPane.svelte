@@ -1,4 +1,6 @@
 <script module lang="ts">
+  import type { ColumnField, Option } from '../lib/modeling'
+
   /** The editable properties of the selected measure, column or table (`model.*.update`). */
   export interface PropertyEdit {
     /** The object's id (`details.id`): the fields belong to this object. */
@@ -9,11 +11,24 @@
     formatString?: string | null
     /** Applies one changed field (`''` clears it); resolves an error message or `null`. */
     commit: (field: 'description' | 'displayFolder' | 'formatString', value: string) => Promise<string | null>
+    /** A column's modeling properties (Column tools in Desktop); absent for measures and tables. */
+    column?: ColumnPropertyEdit
+  }
+
+  /** Sort by column, summarize by, data category and key of the selected column (M10.3). */
+  export interface ColumnPropertyEdit {
+    /** Select values (`''` = none or default); `isKey` is `'true'` or `'false'`. */
+    values: Record<ColumnField, string>
+    sortByOptions: Option[]
+    summarizeByOptions: Option[]
+    dataCategoryOptions: Option[]
+    commit: (field: ColumnField, value: string) => Promise<string | null>
   }
 </script>
 
 <script lang="ts">
   import CodeView from './CodeView.svelte'
+  import { COLUMN_FIELD_LABELS } from '../lib/modeling'
   import Icon from './Icon.svelte'
   import PropertyField from './PropertyField.svelte'
   import type { ObjectDetailsDto, ObjectKindDto } from '../lib/bindings'
@@ -37,7 +52,8 @@
   // The edited object's fields replace their read-only rows.
   const editing = $derived(edit && details && edit.id === details.id ? edit : null)
   const EDITED_LABELS = ['Format string', 'Display folder']
-  const properties = $derived(editing ? (details?.properties ?? []).filter((p) => !EDITED_LABELS.includes(p.label)) : (details?.properties ?? []))
+  const edited = $derived(editing?.column ? [...EDITED_LABELS, ...COLUMN_FIELD_LABELS] : EDITED_LABELS)
+  const properties = $derived(editing ? (details?.properties ?? []).filter((p) => !edited.includes(p.label)) : (details?.properties ?? []))
 
   const KIND_LABELS: Record<ObjectKindDto, string> = {
     model: 'Model',
@@ -89,6 +105,13 @@
           {/if}
           {#if editing.formatString !== undefined}
             <PropertyField id="prop-format-string" label="Format string" value={editing.formatString} mono placeholder="None" oncommit={(v) => editing.commit('formatString', v)} />
+          {/if}
+          {#if editing.column}
+            {@const column = editing.column}
+            <PropertyField id="prop-sort-by" label="Sort by column" value={column.values.sortByColumn} options={column.sortByOptions} oncommit={(v) => column.commit('sortByColumn', v)} />
+            <PropertyField id="prop-summarize-by" label="Summarize by" value={column.values.summarizeBy} options={column.summarizeByOptions} oncommit={(v) => column.commit('summarizeBy', v)} />
+            <PropertyField id="prop-data-category" label="Data category" value={column.values.dataCategory} options={column.dataCategoryOptions} oncommit={(v) => column.commit('dataCategory', v)} />
+            <PropertyField id="prop-is-key" label="Key column" value={column.values.isKey} checkbox oncommit={(v) => column.commit('isKey', v)} />
           {/if}
         </div>
       {/key}

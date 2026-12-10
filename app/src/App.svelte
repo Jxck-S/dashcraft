@@ -57,9 +57,10 @@
   } from './lib/backend'
   import { applyProgress, applyReport, newRun, runProgress, stopRun, type RefreshRun } from './lib/data'
   import * as editing from './lib/editing'
+  import * as modeling from './lib/modeling'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut } from './lib/ops'
+  import { ops, type AiPreviewParams, type AiStatusOut, type RelationshipEditParam } from './lib/ops'
   import { buildRibbon, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
@@ -294,7 +295,15 @@
       const c = s.column
       if (c.kind === 'rowNumber') return null
       const commit = (field: PropertyField, value: string) => applyEdits([{ type: 'updateColumn', columnId: c.id, ...fieldPatch(field, value) }], `Change the ${FIELD_NAMES[field]} of column '${c.name}'`)
-      return { id: c.id, description: c.description, displayFolder: c.displayFolder, formatString: c.formatString, commit }
+      const values = { sortByColumn: c.sortByColumn ?? '', summarizeBy: modeling.summarizeByValue(c.summarizeBy), dataCategory: modeling.dataCategoryValue(c.dataCategory), isKey: String(c.isKey) }
+      const column = {
+        values,
+        sortByOptions: modeling.withCurrent(modeling.sortByOptions(s.table, c), values.sortByColumn),
+        summarizeByOptions: modeling.withCurrent(modeling.SUMMARIZE_BY, values.summarizeBy),
+        dataCategoryOptions: modeling.withCurrent(modeling.DATA_CATEGORIES, values.dataCategory),
+        commit: (field: modeling.ColumnField, value: string) => applyEdits([modeling.columnPatch(c.id, field, value)], `Change the ${modeling.COLUMN_FIELD_NAMES[field]} of column '${c.name}'`),
+      }
+      return { id: c.id, description: c.description, displayFolder: c.displayFolder, formatString: c.formatString, commit, column }
     }
     const t = s.table
     const commit = (_field: PropertyField, value: string) => applyEdits([{ type: 'updateTable', tableId: t.id, description: value }], `Change the description of table '${t.name}'`)
@@ -752,6 +761,14 @@
     if (warnings.length > 0) toast('warning', `${label}.${warnings.map((w) => ` Note: ${w}.`).join('')}`)
     await afterEdit()
     return null
+  }
+
+  /** Manage relationships: `model.relationship.validate` of a change before it is applied. */
+  async function validateRelationship(check: RelationshipEditParam): Promise<modeling.Validation | string> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const result = await ops.modelRelationshipValidate({ docId: doc.summary.docId, edit: check })
+    if (!result.ok) return result.error
+    return { errors: result.value.errors.map((i) => i.message), warnings: result.value.warnings.map((i) => i.message) }
   }
 
   /** The formula bar's `Name = expression`: a rename and the new expression as one undo step. */
@@ -2235,7 +2252,16 @@
   {/if}
 
   {#if relationshipsOpen && doc}
-    <RelationshipsDialog relationships={doc.tree.relationships} {selected} onselect={(id) => void select(id)} onclose={() => (relationshipsOpen = false)} />
+    <RelationshipsDialog
+      relationships={doc.tree.relationships}
+      tables={doc.tree.tables}
+      {selected}
+      {canEdit}
+      onselect={(id) => void select(id)}
+      validate={validateRelationship}
+      apply={(edit, label) => applyEdits([edit], label)}
+      onclose={() => (relationshipsOpen = false)}
+    />
   {/if}
 
   {#if suggestOpen && doc}
