@@ -237,7 +237,7 @@
     </form>
     {#snippet footer()}
       <span class="spacer"></span>
-      <button type="submit" form="relationship-editor" class="primary" disabled={e.busy}>{applyLabel}</button>
+      <button type="submit" form="relationship-editor" class="primary" aria-disabled={e.busy}>{applyLabel}</button>
       <button type="button" onclick={() => close(false)}>Cancel</button>
     {/snippet}
   </Modal>
@@ -318,6 +318,7 @@
 
   button.link {
     height: auto;
+    min-height: 24px;
     padding: 0;
     border: none;
     background: transparent;

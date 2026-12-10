@@ -69,7 +69,7 @@
         {id}
         type="checkbox"
         checked={draft === 'true'}
-        disabled={saving}
+        aria-busy={saving}
         aria-invalid={!!error}
         aria-describedby={error ? `${id}-error` : undefined}
         onchange={(e) => {
@@ -84,7 +84,7 @@
     <select
       {id}
       bind:value={draft}
-      disabled={saving}
+      aria-busy={saving}
       aria-invalid={!!error}
       aria-describedby={error ? `${id}-error` : undefined}
       title={`${label}: applies when you choose`}

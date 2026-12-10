@@ -184,7 +184,7 @@ function selectedMeasure(ctx: RibbonContext): { measure: MeasureDto; table: Tabl
 function manageRelationships(ctx: RibbonContext) {
   return button('manage-relationships', 'Manage relationships', 'manageRelationships', {
     enabled: ctx.localModel,
-    title: 'Manage relationships (read-only list)',
+    title: 'Manage relationships: create, edit and delete relationships',
     onclick: ctx.act.manageRelationships,
   })
 }
