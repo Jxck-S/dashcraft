@@ -1594,6 +1594,43 @@ def tmdl_validity_suite() -> dict:
     )
 
 
+def tmdl_modeling_suite() -> dict:
+    """Column and relationship properties that M10's editors check (issue #115): whether the TMDL
+    reader accepts them. DashCraft's edit commands refuse the sort-by, key and relationship
+    cases; the reader may load them, in which case Desktop's engine is the one to refuse."""
+    month_sort = "\t\tsortByColumn: 'Month Number'"
+    month_number = "\t\tsourceColumn: [Month Number]"
+    year = "\tcolumn Year\n\t\tdataType: int64"
+    ship_date = "\tisActive: false\n\tfromColumn: Orders.'Ship Date'"
+    stores_rel = "\tfromColumn: Orders.'Store ID'\n\ttoColumn: Stores.'Store ID'"
+    last_rel = "\tfromColumn: Targets.Month\n\ttoColumn: Date.Date"
+    new_rel = "\n\nrelationship 9d1c0b7e-0000-4000-8000-000000000115\n"
+    edits = [
+        ("sort-by/self", "tables/Date.tmdl", month_sort, "\t\tsortByColumn: Month"),
+        ("sort-by/cycle", "tables/Date.tmdl", month_number, month_number + "\n\t\tsortByColumn: Month"),
+        ("sort-by/other-table", "tables/Date.tmdl", month_sort, "\t\tsortByColumn: Stores.Region"),
+        ("sort-by/not-one-to-one", "tables/Date.tmdl", year, year + "\n\t\tsortByColumn: 'Month Number'"),
+        ("key/second-key-column", "tables/Date.tmdl", year, year + "\n\t\tisKey"),
+        ("data-category/free-text", "tables/Stores.tmdl", "\t\tdataCategory: City", "\t\tdataCategory: Planet"),
+        ("relationship/second-active", "relationships.tmdl", ship_date, "\tfromColumn: Orders.'Ship Date'"),
+        ("relationship/ambiguous-path", "relationships.tmdl", stores_rel,
+         "\tcrossFilteringBehavior: bothDirections\n" + stores_rel),
+        ("relationship/same-table", "relationships.tmdl", last_rel,
+         last_rel + new_rel + "\tisActive: false\n\tfromColumn: Orders.'Store ID'\n\ttoColumn: Orders.'Order ID'"),
+        ("relationship/same-columns", "relationships.tmdl", last_rel,
+         last_rel + new_rel + "\tisActive: false\n\tfromColumn: Orders.'Store ID'\n\ttoColumn: Stores.'Store ID'"),
+        ("relationship/duplicate-one-side-keys", "relationships.tmdl", last_rel,
+         last_rel + new_rel + "\tisActive: false\n\tfromColumn: Customers.State\n\ttoColumn: Stores.State"),
+    ]
+    cases = [{"id": cid, "query": tmdl_spec(file=file, find=find, replace=replace)} for cid, file, find, replace in edits]
+    return tmdl_suite(
+        "tmdl-modeling",
+        "Whether Microsoft's TOM TMDL reader accepts sort-by, key, data category and relationship edits of the Acme Outfitters model",
+        TMDL_ACME,
+        cases,
+    )
+
+
 def render(doc: dict) -> str:
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 
@@ -1619,6 +1656,7 @@ def main() -> int:
         m_functions_suite(),
         tmdl_catalog_suite(),
         tmdl_validity_suite(),
+        tmdl_modeling_suite(),
         *sample_suites(),
     ]
     stale = []

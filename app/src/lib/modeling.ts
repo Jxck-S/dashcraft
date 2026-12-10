@@ -1,0 +1,271 @@
+// Pure helpers of the modeling editors (M10.3 column properties in the Properties pane, M10.6
+// Manage relationships): option lists, the registry edits they make and the labels of their undo
+// steps. No backend calls, so they are unit-tested with `node --test`.
+
+import type { ColumnDto, RelationshipCardinality, RelationshipDto, TableDto } from './bindings.ts'
+import type { DataCategoryParam, EditOperation, RelationshipEditParam, SummarizeByParam } from './ops.gen.ts'
+
+/** A select option of a Properties pane field or the relationship editor. */
+export interface Option {
+  value: string
+  label: string
+}
+
+// -------------------------------------------------------------------------------------------------
+// Column properties
+// -------------------------------------------------------------------------------------------------
+
+/** The column properties the Properties pane's column section edits. */
+export type ColumnField = 'sortByColumn' | 'summarizeBy' | 'dataCategory' | 'isKey'
+
+/** Labels in Desktop's order (Column tools → Summarization); `''` is the default. */
+export const SUMMARIZE_BY: Option[] = [
+  { value: '', label: 'Default' },
+  { value: 'none', label: "Don't summarize" },
+  { value: 'sum', label: 'Sum' },
+  { value: 'average', label: 'Average' },
+  { value: 'min', label: 'Minimum' },
+  { value: 'max', label: 'Maximum' },
+  { value: 'count', label: 'Count' },
+  { value: 'distinctCount', label: 'Count (Distinct)' },
+]
+
+/** Desktop's data categories (Column tools → Data category); `''` is Uncategorized. */
+export const DATA_CATEGORIES: Option[] = [
+  { value: '', label: 'Uncategorized' },
+  { value: 'address', label: 'Address' },
+  { value: 'city', label: 'City' },
+  { value: 'continent', label: 'Continent' },
+  { value: 'country', label: 'Country/Region' },
+  { value: 'county', label: 'County' },
+  { value: 'latitude', label: 'Latitude' },
+  { value: 'longitude', label: 'Longitude' },
+  { value: 'place', label: 'Place' },
+  { value: 'postalCode', label: 'Postal code' },
+  { value: 'stateOrProvince', label: 'State or Province' },
+  { value: 'webUrl', label: 'Web URL' },
+  { value: 'imageUrl', label: 'Image URL' },
+  { value: 'barcode', label: 'Barcode' },
+]
+
+/** The field names of undo labels: `Change the sort by column of column 'Month'`. */
+export const COLUMN_FIELD_NAMES: Record<ColumnField, string> = {
+  sortByColumn: 'sort by column',
+  summarizeBy: 'summarization',
+  dataCategory: 'data category',
+  isKey: 'key',
+}
+
+/** The read-only Properties rows the column section replaces. */
+export const COLUMN_FIELD_LABELS = ['Sort by column', 'Summarize by', 'Data category', 'Key']
+
+/** The model's data category (TOM spelling, `StateOrProvince`) as the select's value. */
+export function dataCategoryValue(category: string | null | undefined): string {
+  if (!category) return ''
+  const value = category.charAt(0).toLowerCase() + category.slice(1)
+  return DATA_CATEGORIES.some((o) => o.value === value) ? value : category
+}
+
+/** The model's summarization (`sum`, `default`, …) as the select's value. */
+export function summarizeByValue(summarizeBy: string | null | undefined): string {
+  return !summarizeBy || summarizeBy === 'default' ? '' : summarizeBy
+}
+
+/**
+ * The options of a select with the current value kept even when the list does not have it (a
+ * category this version does not offer stays visible, not silently replaced).
+ */
+export function withCurrent(options: Option[], current: string): Option[] {
+  return current === '' || options.some((o) => o.value === current) ? options : [...options, { value: current, label: current }]
+}
+
+/** Sort by column: the table's other columns (`''` sorts by the column itself, the default). */
+export function sortByOptions(table: Pick<TableDto, 'columns'>, column: Pick<ColumnDto, 'id'>): Option[] {
+  const others = table.columns.filter((c) => c.id !== column.id && c.kind !== 'rowNumber')
+  return [{ value: '', label: 'None (sort by this column)' }, ...others.map((c) => ({ value: c.name, label: c.name }))]
+}
+
+/** The `updateColumn` edit of one changed field (`''` clears it; Key takes `'true'` / `'false'`). */
+export function columnPatch(columnId: number, field: ColumnField, value: string): EditOperation {
+  switch (field) {
+    case 'sortByColumn':
+      return { type: 'updateColumn', columnId, sortByColumn: value === '' ? null : value }
+    case 'summarizeBy':
+      return { type: 'updateColumn', columnId, summarizeBy: value === '' ? null : (value as SummarizeByParam) }
+    case 'dataCategory':
+      return { type: 'updateColumn', columnId, dataCategory: value === '' ? null : (value as DataCategoryParam) }
+    case 'isKey':
+      return { type: 'updateColumn', columnId, isKey: value === 'true' }
+  }
+}
+
+// -------------------------------------------------------------------------------------------------
+// Relationships
+// -------------------------------------------------------------------------------------------------
+
+/** The cardinalities the relationship editor offers. */
+export type DraftCardinality = Exclude<RelationshipCardinality, 'unknown'>
+
+/** The relationship editor's fields (Create relationship / Edit relationship). */
+export interface RelationshipDraft {
+  fromTable: string
+  fromColumn: string
+  toTable: string
+  toColumn: string
+  cardinality: DraftCardinality
+  crossFilter: 'single' | 'both'
+  active: boolean
+}
+
+export const CARDINALITY_OPTIONS: { value: DraftCardinality; label: string }[] = [
+  { value: 'manyToOne', label: 'Many to one (*:1)' },
+  { value: 'oneToOne', label: 'One to one (1:1)' },
+  { value: 'oneToMany', label: 'One to many (1:*)' },
+  { value: 'manyToMany', label: 'Many to many (*:*)' },
+]
+
+export const CROSS_FILTER_OPTIONS: { value: RelationshipDraft['crossFilter']; label: string }[] = [
+  { value: 'single', label: 'Single' },
+  { value: 'both', label: 'Both' },
+]
+
+/** An empty Create relationship form: many to one, single direction, active. */
+export function newDraft(): RelationshipDraft {
+  return { fromTable: '', fromColumn: '', toTable: '', toColumn: '', cardinality: 'manyToOne', crossFilter: 'single', active: true }
+}
+
+/** The Edit relationship form of an existing relationship. */
+export function draftOf(r: RelationshipDto): RelationshipDraft {
+  return {
+    fromTable: r.fromTable,
+    fromColumn: r.fromColumn,
+    toTable: r.toTable,
+    toColumn: r.toColumn,
+    cardinality: r.cardinality === 'unknown' ? 'manyToOne' : r.cardinality,
+    crossFilter: r.crossFilter === 'both' ? 'both' : 'single',
+    active: r.active,
+  }
+}
+
+/** A relationship's columns as Desktop's list shows them: `Orders[Order Date] → Date[Date]`. */
+export function relationshipLabel(r: Pick<RelationshipDto, 'fromTable' | 'fromColumn' | 'toTable' | 'toColumn'>): string {
+  return `${r.fromTable}[${r.fromColumn}] → ${r.toTable}[${r.toColumn}]`
+}
+
+/** The columns a relationship can join: every column except the internal row number. */
+export function joinableColumns(tables: Pick<TableDto, 'name' | 'columns'>[], table: string): string[] {
+  return tables.find((t) => t.name === table)?.columns.filter((c) => c.kind !== 'rowNumber').map((c) => c.name) ?? []
+}
+
+/** What the form misses before it can be checked, or `null`. */
+export function draftProblem(draft: RelationshipDraft): string | null {
+  if (!draft.fromTable || !draft.fromColumn) return 'Select the first table and column.'
+  if (!draft.toTable || !draft.toColumn) return 'Select the second table and column.'
+  return null
+}
+
+function ends(cardinality: DraftCardinality): { fromCardinality: 'one' | 'many'; toCardinality: 'one' | 'many' } {
+  return {
+    fromCardinality: cardinality === 'oneToOne' || cardinality === 'oneToMany' ? 'one' : 'many',
+    toCardinality: cardinality === 'manyToOne' || cardinality === 'oneToOne' ? 'one' : 'many',
+  }
+}
+
+const crossFiltering = (c: RelationshipDraft['crossFilter']): 'oneDirection' | 'bothDirections' => (c === 'both' ? 'bothDirections' : 'oneDirection')
+
+/** A relationship change as `model.relationship.validate` checks it and `doc.applyEdits` applies it. */
+export interface RelationshipChange {
+  check: RelationshipEditParam
+  edit: EditOperation
+  /** The undo step's label. */
+  label: string
+}
+
+/** Create relationship: the new relationship between the form's columns. */
+export function createChange(draft: RelationshipDraft): RelationshipChange {
+  const from = { table: draft.fromTable, column: draft.fromColumn }
+  const to = { table: draft.toTable, column: draft.toColumn }
+  const fields = { from, to, ...ends(draft.cardinality), crossFilteringBehavior: crossFiltering(draft.crossFilter), isActive: draft.active }
+  return {
+    check: { type: 'create', ...fields },
+    edit: { type: 'createRelationship', ...fields },
+    label: `Create relationship ${relationshipLabel(draft)}`,
+  }
+}
+
+/**
+ * Edit relationship: the changed cardinality, cross-filter direction and state, or `null` when
+ * nothing changed. Turning off both directions also resets the security filter, as Desktop's
+ * dialog does.
+ */
+export function updateChange(r: RelationshipDto, draft: RelationshipDraft): RelationshipChange | null {
+  const before = draftOf(r)
+  const fields: { fromCardinality?: 'one' | 'many'; toCardinality?: 'one' | 'many'; crossFilteringBehavior?: 'oneDirection' | 'bothDirections'; securityFilteringBehavior?: 'oneDirection'; isActive?: boolean } = {}
+  if (draft.cardinality !== before.cardinality || r.cardinality === 'unknown') Object.assign(fields, ends(draft.cardinality))
+  if (draft.crossFilter !== before.crossFilter) {
+    fields.crossFilteringBehavior = crossFiltering(draft.crossFilter)
+    if (draft.crossFilter === 'single') fields.securityFilteringBehavior = 'oneDirection'
+  }
+  if (draft.active !== r.active) fields.isActive = draft.active
+  if (Object.keys(fields).length === 0) return null
+  return {
+    check: { type: 'update', relationshipId: r.id, ...fields },
+    edit: { type: 'updateRelationship', relationshipId: r.id, ...fields },
+    label: `Edit relationship ${relationshipLabel(r)}`,
+  }
+}
+
+/** Delete: the relationship. */
+export function deleteChange(r: RelationshipDto): RelationshipChange {
+  return {
+    check: { type: 'delete', relationshipId: r.id },
+    edit: { type: 'deleteRelationship', relationshipId: r.id },
+    label: `Delete relationship ${relationshipLabel(r)}`,
+  }
+}
+
+/** `model.relationship.validate`'s answer as the editor shows it. */
+export interface Validation {
+  errors: string[]
+  warnings: string[]
+}
+
+/** The editor's next step after a check: show the errors, ask about the warnings, or apply. */
+export function nextStep(validation: Validation, warningsSeen: boolean): 'blocked' | 'confirm' | 'apply' {
+  if (validation.errors.length > 0) return 'blocked'
+  if (validation.warnings.length > 0 && !warningsSeen) return 'confirm'
+  return 'apply'
+}
+
+/** How a Create / Edit / Delete relationship submit ended. */
+export type ChangeOutcome =
+  | { kind: 'failed'; error: string; validation: Validation | null }
+  | { kind: 'blocked'; validation: Validation }
+  | { kind: 'confirm'; validation: Validation; confirmed: string }
+  | { kind: 'applied'; validation: Validation }
+
+/** The key of a change for "these warnings were shown": the same change applied again goes ahead. */
+export function changeKey(change: RelationshipChange): string {
+  return JSON.stringify(change.check)
+}
+
+/**
+ * Submits a relationship change as the Manage relationships dialog does: `validate` first; errors
+ * stop it, warnings are shown once (`confirm`) and the next submit of the same change (`confirmed`
+ * is its key) applies it with `apply`, one undo step.
+ */
+export async function submitChange(
+  change: RelationshipChange,
+  confirmed: string | null,
+  validate: (check: RelationshipEditParam) => Promise<Validation | string>,
+  apply: (edit: EditOperation, label: string) => Promise<string | null>,
+): Promise<ChangeOutcome> {
+  const key = changeKey(change)
+  const validation = await validate(change.check)
+  if (typeof validation === 'string') return { kind: 'failed', error: validation, validation: null }
+  const step = nextStep(validation, confirmed === key)
+  if (step === 'blocked') return { kind: 'blocked', validation }
+  if (step === 'confirm') return { kind: 'confirm', validation, confirmed: key }
+  const error = await apply(change.edit, change.label)
+  return error ? { kind: 'failed', error, validation } : { kind: 'applied', validation }
+}

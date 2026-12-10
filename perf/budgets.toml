@@ -237,3 +237,19 @@ target_ms = 200
 max_ms = 1000
 iterations = 5
 quick_iterations = 2
+
+[[scenario]]
+id = "P23"
+name = "relationship-validate-1m"
+description = """
+Relationship validation at scale, through Registry::execute: model.relationship.validate of \
+a new relationship whose one side is a column of a synthetic 1 000 000-row calculated table \
+(written as model.bim under target/tmp/), alternately unique (no warning) and repeating \
+(the duplicate-key warning); each call dry-runs the edit on a copy of the document, checks \
+the filter paths and scans the one side's encoded column."""
+package = "pbi-ops"
+example = "perf_ops"
+target_ms = 100
+max_ms = 500
+iterations = 10
+quick_iterations = 4

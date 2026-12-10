@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "suite": "tmdl-modeling",
+  "title": "Whether Microsoft's TOM TMDL reader accepts sort-by, key, data category and relationship edits of the Acme Outfitters model",
+  "fixture": "reference/examples/acme-outfitters/AcmeOutfitters.SemanticModel/definition",
+  "requiresTables": [],
+  "cases": [
+    {
+      "id": "sort-by/self",
+      "query": "file: tables/Date.tmdl\nfind: \\t\\tsortByColumn: 'Month Number'\nreplace: \\t\\tsortByColumn: Month\n"
+    },
+    {
+      "id": "sort-by/cycle",
+      "query": "file: tables/Date.tmdl\nfind: \\t\\tsourceColumn: [Month Number]\nreplace: \\t\\tsourceColumn: [Month Number]\\n\\t\\tsortByColumn: Month\n"
+    },
+    {
+      "id": "sort-by/other-table",
+      "query": "file: tables/Date.tmdl\nfind: \\t\\tsortByColumn: 'Month Number'\nreplace: \\t\\tsortByColumn: Stores.Region\n"
+    },
+    {
+      "id": "sort-by/not-one-to-one",
+      "query": "file: tables/Date.tmdl\nfind: \\tcolumn Year\\n\\t\\tdataType: int64\nreplace: \\tcolumn Year\\n\\t\\tdataType: int64\\n\\t\\tsortByColumn: 'Month Number'\n"
+    },
+    {
+      "id": "key/second-key-column",
+      "query": "file: tables/Date.tmdl\nfind: \\tcolumn Year\\n\\t\\tdataType: int64\nreplace: \\tcolumn Year\\n\\t\\tdataType: int64\\n\\t\\tisKey\n"
+    },
+    {
+      "id": "data-category/free-text",
+      "query": "file: tables/Stores.tmdl\nfind: \\t\\tdataCategory: City\nreplace: \\t\\tdataCategory: Planet\n"
+    },
+    {
+      "id": "relationship/second-active",
+      "query": "file: relationships.tmdl\nfind: \\tisActive: false\\n\\tfromColumn: Orders.'Ship Date'\nreplace: \\tfromColumn: Orders.'Ship Date'\n"
+    },
+    {
+      "id": "relationship/ambiguous-path",
+      "query": "file: relationships.tmdl\nfind: \\tfromColumn: Orders.'Store ID'\\n\\ttoColumn: Stores.'Store ID'\nreplace: \\tcrossFilteringBehavior: bothDirections\\n\\tfromColumn: Orders.'Store ID'\\n\\ttoColumn: Stores.'Store ID'\n"
+    },
+    {
+      "id": "relationship/same-table",
+      "query": "file: relationships.tmdl\nfind: \\tfromColumn: Targets.Month\\n\\ttoColumn: Date.Date\nreplace: \\tfromColumn: Targets.Month\\n\\ttoColumn: Date.Date\\n\\nrelationship 9d1c0b7e-0000-4000-8000-000000000115\\n\\tisActive: false\\n\\tfromColumn: Orders.'Store ID'\\n\\ttoColumn: Orders.'Order ID'\n"
+    },
+    {
+      "id": "relationship/same-columns",
+      "query": "file: relationships.tmdl\nfind: \\tfromColumn: Targets.Month\\n\\ttoColumn: Date.Date\nreplace: \\tfromColumn: Targets.Month\\n\\ttoColumn: Date.Date\\n\\nrelationship 9d1c0b7e-0000-4000-8000-000000000115\\n\\tisActive: false\\n\\tfromColumn: Orders.'Store ID'\\n\\ttoColumn: Stores.'Store ID'\n"
+    },
+    {
+      "id": "relationship/duplicate-one-side-keys",
+      "query": "file: relationships.tmdl\nfind: \\tfromColumn: Targets.Month\\n\\ttoColumn: Date.Date\nreplace: \\tfromColumn: Targets.Month\\n\\ttoColumn: Date.Date\\n\\nrelationship 9d1c0b7e-0000-4000-8000-000000000115\\n\\tisActive: false\\n\\tfromColumn: Customers.State\\n\\ttoColumn: Stores.State\n"
+    }
+  ],
+  "language": "tmdl"
+}

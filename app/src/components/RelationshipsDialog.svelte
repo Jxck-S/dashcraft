@@ -1,32 +1,160 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
-  import type { RelationshipDto } from '../lib/bindings'
+  import type { RelationshipDto, TableDto } from '../lib/bindings'
   import { CARDINALITY, CROSS_FILTER, daxColumnRef } from '../lib/model'
+  import {
+    CARDINALITY_OPTIONS,
+    CROSS_FILTER_OPTIONS,
+    createChange,
+    deleteChange,
+    draftOf,
+    draftProblem,
+    joinableColumns,
+    changeKey,
+    newDraft,
+    submitChange,
+    relationshipLabel,
+    updateChange,
+    type RelationshipChange,
+    type RelationshipDraft,
+    type Validation,
+  } from '../lib/modeling'
+  import type { EditOperation, RelationshipEditParam } from '../lib/ops.gen'
   import { NOT_AVAILABLE } from '../lib/shell'
 
-  // Modeling / Home → Manage relationships (read-only): every relationship with its columns,
-  // cardinality, cross-filter direction and state. Selecting one shows it in the Properties pane.
+  // Modeling / Home → Manage relationships: every relationship with its columns, cardinality,
+  // cross-filter direction and state; New, Edit and Delete open a second dialog (as in Desktop)
+  // that checks the change with `model.relationship.validate` first, shows its errors and
+  // warnings, and applies it as one undo step. The list follows the model (undo included).
   let {
     relationships,
+    tables,
     selected,
+    canEdit,
     onselect,
+    validate,
+    apply,
     onclose,
-  }: { relationships: RelationshipDto[]; selected: number | null; onselect: (id: number) => void; onclose: () => void } = $props()
+  }: {
+    relationships: RelationshipDto[]
+    tables: TableDto[]
+    selected: number | null
+    /** Edits need a local model; without one the list is read-only. */
+    canEdit: boolean
+    onselect: (id: number) => void
+    /** `model.relationship.validate`; resolves its errors and warnings, or an error message. */
+    validate: (check: RelationshipEditParam) => Promise<Validation | string>
+    /** Applies one change as one undo step; resolves an error message, or `null`. */
+    apply: (edit: EditOperation, label: string) => Promise<string | null>
+    onclose: () => void
+  } = $props()
+
+  type Mode = 'create' | 'edit' | 'delete'
+  interface Editor {
+    mode: Mode
+    target: RelationshipDto | null
+    draft: RelationshipDraft
+    validation: Validation | null
+    /** The change whose warnings were shown: applying it again goes ahead. */
+    confirmed: string | null
+    error: string | null
+    busy: boolean
+  }
+
+  // svelte-ignore state_referenced_locally
+  let current = $state<number | null>(relationships.some((r) => r.id === selected) ? selected : null)
+  let editor = $state<Editor | null>(null)
+  let newButton = $state<HTMLButtonElement | null>(null)
+  const chosen = $derived(relationships.find((r) => r.id === current) ?? null)
+  const tableNames = $derived(tables.map((t) => t.name))
+
+  const TITLES: Record<Mode, string> = { create: 'Create relationship', edit: 'Edit relationship', delete: 'Delete relationship' }
+  const ENDS = [
+    { side: 'from', legend: 'Many side (from)', table: 'From table', column: 'From column' },
+    { side: 'to', legend: 'One side (to)', table: 'To table', column: 'To column' },
+  ] as const
+
+  function open(mode: Mode) {
+    const target = mode === 'create' ? null : chosen
+    if (!canEdit || (mode !== 'create' && !target)) return
+    editor = { mode, target, draft: target ? draftOf(target) : newDraft(), validation: null, confirmed: null, error: null, busy: false }
+  }
+
+  function change(e: Editor): RelationshipChange | null | string {
+    if (e.mode === 'delete') return e.target ? deleteChange(e.target) : 'The relationship no longer exists.'
+    if (e.mode === 'edit') return e.target ? updateChange(e.target, e.draft) : 'The relationship no longer exists.'
+    return draftProblem(e.draft) ?? createChange(e.draft)
+  }
+
+  async function submit() {
+    const e = editor
+    if (!e || e.busy) return
+    const next = change(e)
+    if (typeof next === 'string') {
+      e.error = next
+      return
+    }
+    if (!next) {
+      close(false)
+      return
+    }
+    e.busy = true
+    e.error = null
+    const outcome = await submitChange(next, e.confirmed, validate, apply)
+    e.busy = false
+    e.validation = outcome.validation
+    if (outcome.kind === 'failed') e.error = outcome.error
+    else if (outcome.kind === 'confirm') e.confirmed = outcome.confirmed
+    else if (outcome.kind === 'applied') close(e.mode === 'delete')
+  }
+
+  function close(deleted: boolean) {
+    editor = null
+    if (deleted) {
+      current = null
+      // The Delete button the dialog came from is disabled now: focus New relationship instead.
+      setTimeout(() => {
+        const active = document.activeElement
+        if (!active || active === document.body || (active as HTMLButtonElement).disabled) newButton?.focus()
+      }, 0)
+    }
+  }
+
+  function setTable(side: 'from' | 'to', table: string) {
+    if (!editor) return
+    if (side === 'from') editor.draft = { ...editor.draft, fromTable: table, fromColumn: '' }
+    else editor.draft = { ...editor.draft, toTable: table, toColumn: '' }
+  }
+
+  function setColumn(side: 'from' | 'to', column: string) {
+    if (!editor) return
+    if (side === 'from') editor.draft = { ...editor.draft, fromColumn: column }
+    else editor.draft = { ...editor.draft, toColumn: column }
+  }
+
+  const applyLabel = $derived.by(() => {
+    const e = editor
+    if (!e) return 'OK'
+    if (e.mode === 'delete') return 'Delete'
+    const next = change(e)
+    return next && typeof next !== 'string' && e.confirmed === changeKey(next) ? 'Apply anyway' : 'OK'
+  })
 </script>
 
-<Modal title="Manage relationships" width={860} {onclose}>
+<Modal title="Manage relationships" width={900} {onclose}>
   {#if relationships.length === 0}
     <p class="muted">The model has no relationships.</p>
   {:else}
     <table>
       <thead>
-        <tr><th>Active</th><th>From: table (column)</th><th>To: table (column)</th><th>Cardinality</th><th>Cross-filter direction</th></tr>
+        <tr><th><span class="sr-only">Selected</span></th><th>Active</th><th>From: table (column)</th><th>To: table (column)</th><th>Cardinality</th><th>Cross-filter direction</th></tr>
       </thead>
       <tbody>
         {#each relationships as r (r.id)}
-          <tr class:selected={selected === r.id} class:inactive={!r.active}>
-            <td><span class="box" class:checked={r.active} aria-label={r.active ? 'Active' : 'Inactive'}>{#if r.active}<Icon name="check" size={10} />{/if}</span></td>
+          <tr class:selected={current === r.id} class:inactive={!r.active} ondblclick={() => ((current = r.id), open('edit'))}>
+            <td><input type="radio" name="relationship" value={r.id} checked={current === r.id} onchange={() => (current = r.id)} aria-label={relationshipLabel(r)} /></td>
+            <td><span class="box" class:checked={r.active} role="img" aria-label={r.active ? 'Active' : 'Inactive'}>{#if r.active}<Icon name="check" size={10} />{/if}</span></td>
             <td><button class="link" onclick={() => onselect(r.id)} title="Show in the Properties pane"><code>{daxColumnRef(r.fromTable, r.fromColumn)}</code></button></td>
             <td><code>{daxColumnRef(r.toTable, r.toColumn)}</code></td>
             <td>{CARDINALITY[r.cardinality].long} ({CARDINALITY[r.cardinality].short})</td>
@@ -37,12 +165,83 @@
     </table>
   {/if}
   {#snippet footer()}
-    <button disabled title={NOT_AVAILABLE}>New relationship</button>
+    <button bind:this={newButton} disabled={!canEdit} title={canEdit ? 'Create a relationship' : 'This document cannot be edited: it has no local model.'} onclick={() => open('create')}>New relationship</button>
+    <button disabled={!canEdit || !chosen} title={chosen ? 'Edit the selected relationship' : 'Select a relationship first'} onclick={() => open('edit')}>Edit</button>
+    <button disabled={!canEdit || !chosen} title={chosen ? 'Delete the selected relationship' : 'Select a relationship first'} onclick={() => open('delete')}>Delete</button>
     <button disabled title={NOT_AVAILABLE}>Autodetect</button>
     <span class="spacer"></span>
     <button class="primary" onclick={onclose}>Close</button>
   {/snippet}
 </Modal>
+
+{#if editor}
+  {@const e = editor}
+  <Modal title={TITLES[e.mode]} width={640} onclose={() => close(false)}>
+    <form
+      id="relationship-editor"
+      aria-busy={e.busy}
+      onsubmit={(event) => {
+        event.preventDefault()
+        void submit()
+      }}
+    >
+      {#if e.mode === 'delete' && e.target}
+        <p>Delete the relationship <code>{relationshipLabel(e.target)}</code>? Visuals and measures that use it may show different results. You can undo it.</p>
+      {:else}
+        <div class="ends">
+          {#each ENDS as end (end.side)}
+            {@const table = end.side === 'from' ? e.draft.fromTable : e.draft.toTable}
+            {@const column = end.side === 'from' ? e.draft.fromColumn : e.draft.toColumn}
+            <fieldset disabled={e.mode === 'edit'}>
+              <legend>{end.legend}</legend>
+              <label for={`rel-${end.side}-table`}>{end.table}</label>
+              <select id={`rel-${end.side}-table`} value={table} onchange={(ev) => setTable(end.side, ev.currentTarget.value)}>
+                <option value="" disabled>Select a table</option>
+                {#each tableNames as name (name)}<option value={name}>{name}</option>{/each}
+              </select>
+              <label for={`rel-${end.side}-column`}>{end.column}</label>
+              <select id={`rel-${end.side}-column`} value={column} onchange={(ev) => setColumn(end.side, ev.currentTarget.value)}>
+                <option value="" disabled>Select a column</option>
+                {#each joinableColumns(tables, table) as name (name)}<option value={name}>{name}</option>{/each}
+              </select>
+            </fieldset>
+          {/each}
+        </div>
+        {#if e.mode === 'edit'}<p class="muted hint">To join other columns, delete this relationship and create a new one.</p>{/if}
+        <div class="options">
+          <label for="rel-cardinality">Cardinality</label>
+          <select id="rel-cardinality" bind:value={e.draft.cardinality}>
+            {#each CARDINALITY_OPTIONS as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+          </select>
+          <label for="rel-cross-filter">Cross-filter direction</label>
+          <select id="rel-cross-filter" bind:value={e.draft.crossFilter}>
+            {#each CROSS_FILTER_OPTIONS as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+          </select>
+          <span></span>
+          <label class="check"><input type="checkbox" bind:checked={e.draft.active} /> Make this relationship active</label>
+        </div>
+      {/if}
+      {#if e.error}<p class="error" role="alert">{e.error}</p>{/if}
+      {#if e.validation && e.validation.errors.length > 0}
+        <div class="issues errors" role="alert">
+          <p><strong>This change cannot be applied:</strong></p>
+          <ul>{#each e.validation.errors as message, i (i)}<li>{message}</li>{/each}</ul>
+        </div>
+      {/if}
+      {#if e.validation && e.validation.errors.length === 0 && e.validation.warnings.length > 0}
+        <div class="issues warnings" role="status">
+          <p><strong>Check before applying:</strong></p>
+          <ul>{#each e.validation.warnings as message, i (i)}<li>{message}</li>{/each}</ul>
+        </div>
+      {/if}
+    </form>
+    {#snippet footer()}
+      <span class="spacer"></span>
+      <button type="submit" form="relationship-editor" class="primary" aria-disabled={e.busy}>{applyLabel}</button>
+      <button type="button" onclick={() => close(false)}>Cancel</button>
+    {/snippet}
+  </Modal>
+{/if}
 
 <style>
   table {
@@ -90,6 +289,15 @@
     background: var(--color-text-muted);
   }
 
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .spacer {
     flex: 1;
   }
@@ -110,6 +318,7 @@
 
   button.link {
     height: auto;
+    min-height: 24px;
     padding: 0;
     border: none;
     background: transparent;
@@ -121,5 +330,108 @@
     border-color: var(--color-brand);
     background: var(--color-brand);
     color: #fff;
+  }
+
+  button.primary:disabled {
+    opacity: 0.6;
+  }
+
+  form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 13px;
+  }
+
+  .ends {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 8px 10px 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 4px;
+  }
+
+  legend {
+    padding: 0 4px;
+    font-weight: 600;
+  }
+
+  .options {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    align-items: center;
+    gap: 6px 12px;
+  }
+
+  label {
+    color: var(--color-text-muted);
+    font-size: 12px;
+  }
+
+  label.check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--color-text);
+    font-size: 13px;
+  }
+
+  select {
+    height: 28px;
+    padding: 0 6px;
+    border: 1px solid var(--color-border-strong);
+    border-bottom-color: var(--color-border-accessible);
+    border-radius: 2px;
+    background: var(--color-pane);
+    color: var(--color-text);
+    font: inherit;
+  }
+
+  select:focus,
+  input:focus-visible {
+    outline: 2px solid var(--color-brand);
+  }
+
+  .hint {
+    margin: 0;
+    font-size: 12px;
+  }
+
+  .error {
+    margin: 0;
+    color: var(--color-danger);
+  }
+
+  .issues {
+    padding: 6px 10px;
+    border-left: 3px solid;
+    border-radius: 2px;
+  }
+
+  .issues p,
+  .issues ul {
+    margin: 0;
+  }
+
+  .issues ul {
+    padding-left: 18px;
+  }
+
+  .issues.errors {
+    border-color: var(--color-danger);
+    color: var(--color-danger);
+  }
+
+  .issues.warnings {
+    border-color: var(--color-text-muted);
+    color: var(--color-text);
   }
 </style>

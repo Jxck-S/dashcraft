@@ -357,6 +357,7 @@ below are proposals; [perf.md](perf.md) rules apply (targets describe what users
 | P20 | `cache-open-10m` (reopen from the local data cache) | M17 | 2000 / 6000 |
 | P21 | `canvas-drag-frame` (move a visual, one frame, in the webview) | M18 | 16 / 33 |
 | P22 | `app-open-first-page` (launch to the first rendered Acme page) | M24 | 2000 / 5000 |
+| P23 | `relationship-validate-1m` (`model.relationship.validate` with a 1M-row one side) | M10 | 100 / 500 |
 
 Baselines are recorded on macOS first; Windows and Linux baselines are added in M31.5.
 
@@ -1347,6 +1348,7 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   formats), data category (address, city, country, postal code, latitude, longitude, web URL,
   image URL, barcode), summarize by, sort by column (refused when not one-to-one, as Desktop),
   hidden, display folder, description, key.
+  *Progress (#115):* `model.column.update` sets summarize by, sort by column (same table, one value per row over the loaded data, no circular chain), data category and key (one per table), each one undo step, and the Properties pane edits them with display folder, description and format string. Open: data type conversion in the app, format presets, hidden in the Properties pane.
 - [ ] **M10.4 Measures.** Every measure property: home table, format presets, display folder,
   description, dynamic format string, KPI settings.
 - [ ] **M10.5 Hierarchies and folders.** Create, edit, reorder and delete hierarchies and levels;
@@ -1355,6 +1357,7 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   one-to-many, many-to-one, many-to-many), cross-filter direction, active flag, security filter in
   both directions; validation of ambiguous active paths and of cardinality against the data;
   the Manage relationships dialog editable; auto-detect on demand and as an option on load.
+  *Progress (#115):* `model.relationship.validate` (ambiguous active paths with both paths named, same-table and duplicate relationships, duplicate one-side keys as a warning), also run by create and update; Manage relationships creates, edits (cardinality, cross-filter direction, active) and deletes, showing the check's errors and warnings first, each change one undo step ([A1–A5](accessibility/m10-modeling.md)). Open: the security-filter option in the dialog (the registry has it), auto-detect (`model.relationship.detect`).
 - [ ] **M10.7 Model view editing.** Drag tables, drag column to column to create a relationship,
   layout tabs (create, rename, delete, add related tables), `diagramLayout.json` written; the
   Model explorer tree (tables, relationships, roles, cultures, perspectives, calculation groups,

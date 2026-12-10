@@ -1340,11 +1340,16 @@ async fn relationship_create_and_delete_through_the_registry() {
         error_code(r.try_run("doc.applyEdits", failing).await),
         OpErrorCode::NotFound
     );
+    // Stores filtering Orders back would give Date a second path to Targets
+    // (through Orders and Stores): Targets[Month] goes inactive with it.
+    let targets_month =
+        relationship(&all, ("Targets", "Month"), ("Date", "Date"))["relationshipId"].clone();
     let grouped = r
         .run(
             "doc.applyEdits",
             json!({"docId": doc, "edits": [
                 {"type": "deleteRelationship", "relationshipId": created_id},
+                {"type": "updateRelationship", "relationshipId": targets_month, "isActive": false},
                 {"type": "createRelationship", "from": end("Orders", "Store ID"), "to": end("Stores", "Store ID"), "crossFilteringBehavior": "bothDirections"}
             ]}),
         )
@@ -1503,7 +1508,18 @@ async fn relationship_update_through_the_registry() {
         4
     );
 
-    // Both ways, with security filters both ways too, in one edit.
+    // Both ways would give Date a second path to Targets (through Orders and
+    // Stores): refused while Targets[Month] is active. Then both ways, with
+    // security filters both ways too, in one edit.
+    let both = json!({"docId": doc, "relationshipId": stores_id, "crossFilteringBehavior": "bothDirections"});
+    assert_eq!(error_code(update(both).await), OpErrorCode::InvalidParams);
+    let targets_month =
+        relationship(&all, ("Targets", "Month"), ("Date", "Date"))["relationshipId"].clone();
+    r.run(
+        "model.relationship.update",
+        json!({"docId": doc, "relationshipId": targets_month, "isActive": false}),
+    )
+    .await;
     let secure = r
         .run(
             "model.relationship.update",
@@ -1519,7 +1535,7 @@ async fn relationship_update_through_the_registry() {
     );
 
     // Undo everything: the original relationships and values.
-    for _ in 0..3 {
+    for _ in 0..4 {
         r.run("doc.undo", json!({"docId": doc})).await;
     }
     let history = r.run("doc.history", json!({"docId": doc})).await;
@@ -4463,4 +4479,458 @@ async fn drill_down_and_up_on_the_example_report() {
         "reset",
     );
     assert!(page["isDefault"].as_bool().unwrap());
+}
+
+fn column<'a>(tables: &'a Value, table_name: &str, name: &str) -> &'a Value {
+    table(&tables["tables"], table_name)["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap_or_else(|| panic!("no column {table_name}[{name}]"))
+}
+
+/// The `.tmdl` file of `table` under a saved project in `dir`.
+fn saved_table(dir: &Path, table: &str) -> String {
+    let model = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|e| e == "SemanticModel"))
+        .unwrap();
+    std::fs::read_to_string(model.join(format!("definition/tables/{table}.tmdl"))).unwrap()
+}
+
+/// M10.3: sortByColumn, summarizeBy, dataCategory and isKey set and clear
+/// through `model.column.update` (and `doc.applyEdits`), each one undo step;
+/// Desktop's sort-by rules are enforced with the column named; renames and
+/// deletes follow the new reference; the saved TMDL carries the properties
+/// and is byte-identical again after undo (issue #115, criteria 1 and 2).
+#[tokio::test(flavor = "multi_thread")]
+async fn column_properties_through_the_registry() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query"}))
+        .await;
+    let update = |params: Value| {
+        let mut params = params;
+        params["docId"] = json!(doc);
+        r.try_run("model.column.update", params)
+    };
+    let undo = || r.run("doc.undo", json!({"docId": doc}));
+    let columns = || r.run("model.tables", json!({"docId": doc}));
+    let lint = || r.run("doc.lint", json!({"docId": doc}));
+    let before = columns().await;
+
+    // Set and clear each property; undo restores it.
+    let cases = [
+        (
+            "Stores",
+            "City",
+            json!({"dataCategory": "place"}),
+            "dataCategory",
+            json!("Place"),
+        ),
+        (
+            "Stores",
+            "City",
+            json!({"dataCategory": null}),
+            "dataCategory",
+            Value::Null,
+        ),
+        (
+            "Stores",
+            "City",
+            json!({"summarizeBy": "count"}),
+            "summarizeBy",
+            json!("count"),
+        ),
+        (
+            "Stores",
+            "Store ID",
+            json!({"isKey": false}),
+            "isKey",
+            json!(false),
+        ),
+    ];
+    for (table_name, name, params, field, want) in &cases {
+        let mut set = params.clone();
+        set["table"] = json!(table_name);
+        set["column"] = json!(name);
+        let out = update(set).await.unwrap();
+        assert_eq!(out["changed"], true, "{out}");
+        let after = columns().await;
+        assert_eq!(column(&after, table_name, name)[*field], *want, "{field}");
+        undo().await;
+        assert_eq!(
+            column(&columns().await, table_name, name),
+            column(&before, table_name, name),
+            "{field}"
+        );
+    }
+    let cleared = update(
+        json!({"table": "Date", "column": "Month", "sortByColumn": null, "summarizeBy": null}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(cleared["changed"], true);
+    let after = columns().await;
+    let month = column(&after, "Date", "Month");
+    assert!(
+        month.get("sortByColumn").is_none() && month.get("summarizeBy").is_none(),
+        "{month}"
+    );
+    undo().await;
+    assert_eq!(
+        column(&columns().await, "Date", "Month"),
+        column(&before, "Date", "Month")
+    );
+    // `""` clears the sort-by column too; a column id sets it.
+    update(json!({"table": "Date", "column": "Month", "sortByColumn": ""}))
+        .await
+        .unwrap();
+    assert!(
+        column(&columns().await, "Date", "Month")
+            .get("sortByColumn")
+            .is_none()
+    );
+    let number_id = r
+        .run(
+            "model.dependencies",
+            json!({"docId": doc, "table": "Date", "column": "Month Number"}),
+        )
+        .await["objectId"]
+        .clone();
+    let by_name =
+        update(json!({"table": "date", "column": "month", "sortByColumn": "month number"}))
+            .await
+            .unwrap();
+    assert_eq!(by_name["changed"], true);
+    assert_eq!(
+        column(&columns().await, "Date", "Month")["sortByColumn"],
+        "Month Number",
+        "stored in the column's own spelling"
+    );
+    undo().await;
+    if let Some(id) = number_id.as_u64() {
+        update(json!({"table": "Date", "column": "Month", "sortByColumn": id}))
+            .await
+            .unwrap();
+        assert_eq!(
+            column(&columns().await, "Date", "Month")["sortByColumn"],
+            "Month Number"
+        );
+        undo().await;
+    }
+    undo().await;
+    assert_eq!(
+        column(&columns().await, "Date", "Month"),
+        column(&before, "Date", "Month")
+    );
+
+    // Refused, with the column named, nothing committed: a column of another
+    // table, one that is not there, itself, two sort values for one value
+    // (Desktop's rule), a circular chain, a second key column.
+    let history = r.run("doc.history", json!({"docId": doc})).await["revision"].clone();
+    for (params, named) in [
+        (
+            json!({"table": "Date", "column": "Month", "sortByColumn": "Store ID"}),
+            "Date[Store ID]",
+        ),
+        (
+            json!({"table": "Date", "column": "Month", "sortByColumn": "Nope"}),
+            "Date[Nope]",
+        ),
+        (
+            json!({"table": "Date", "column": "Month", "sortByColumn": "Month"}),
+            "Date[Month]",
+        ),
+        (
+            json!({"table": "Date", "column": "Month", "sortByColumn": "Year"}),
+            "more than one value in Date[Year] for the same value in Date[Month]",
+        ),
+        (
+            json!({"table": "Date", "column": "Month Number", "sortByColumn": "Month"}),
+            "circular",
+        ),
+        (
+            json!({"table": "Date", "column": "Year", "isKey": true}),
+            "Date[Date]",
+        ),
+    ] {
+        let err = update(params.clone()).await.unwrap_err();
+        assert_eq!(err.code, OpErrorCode::InvalidParams, "{params}");
+        assert!(err.message.contains(named), "{params}: {}", err.message);
+    }
+    let store_id = r
+        .run(
+            "model.dependencies",
+            json!({"docId": doc, "table": "Stores", "column": "Store ID"}),
+        )
+        .await["objectId"]
+        .clone();
+    if let Some(id) = store_id.as_u64() {
+        let err = update(json!({"table": "Date", "column": "Month", "sortByColumn": id}))
+            .await
+            .unwrap_err();
+        assert!(err.message.contains("Stores[Store ID]"), "{}", err.message);
+    }
+    assert_eq!(
+        r.run("doc.history", json!({"docId": doc})).await["revision"],
+        history
+    );
+    assert_eq!(lint().await["summary"]["byRule"].get("LINT019"), None);
+
+    // One `doc.applyEdits` group sets several columns as one undo step.
+    let applied = r
+        .run(
+            "doc.applyEdits",
+            json!({"docId": doc, "label": "Column properties", "edits": [
+                {"type": "updateColumn", "table": "Stores", "column": "City", "summarizeBy": "none"},
+                {"type": "updateColumn", "table": "Stores", "column": "Store Name", "dataCategory": "place"},
+                {"type": "updateColumn", "table": "Stores", "column": "Region", "sortByColumn": "Region Code"}
+            ]}),
+        )
+        .await;
+    assert_eq!(applied["changed"], true, "{applied}");
+    let after = columns().await;
+    assert_eq!(
+        (
+            &column(&after, "Stores", "City")["summarizeBy"],
+            &column(&after, "Stores", "Store Name")["dataCategory"],
+            &column(&after, "Stores", "Region")["sortByColumn"]
+        ),
+        (&json!("none"), &json!("Place"), &json!("Region Code"))
+    );
+    let dir = tmp_dir("pbi-ops-column-props-");
+    let saved = r
+        .run(
+            "doc.saveAs",
+            json!({"docId": doc, "outDir": dir.path().join("set")}),
+        )
+        .await;
+    assert_eq!(saved["warnings"], json!([]), "{saved}");
+    let stores = saved_table(&dir.path().join("set"), "Stores");
+    assert!(stores.contains("\t\tdataCategory: Place\n"), "{stores}");
+    assert!(
+        stores.contains("\t\tannotation SummarizationSetBy = User\n"),
+        "{stores}"
+    );
+    assert!(
+        stores.contains("\t\tsortByColumn: 'Region Code'\n"),
+        "{stores}"
+    );
+    // The rename follows the sort-by reference; a used sort column is not deleted.
+    r.run(
+        "model.object.rename",
+        json!({"docId": doc, "table": "Stores", "column": "Region Code", "newName": "Region Key"}),
+    )
+    .await;
+    assert_eq!(
+        column(&columns().await, "Stores", "Region")["sortByColumn"],
+        "Region Key"
+    );
+    let delete = r
+        .try_run(
+            "model.column.delete",
+            json!({"docId": doc, "table": "Stores", "column": "Region Key"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(delete.message.contains("Region"), "{}", delete.message);
+    undo().await;
+    undo().await;
+    r.run(
+        "doc.saveAs",
+        json!({"docId": doc, "outDir": dir.path().join("undone")}),
+    )
+    .await;
+    let model = reference_root()
+        .join(ACME)
+        .join("AcmeOutfitters.SemanticModel");
+    for name in ["Stores", "Date"] {
+        let source =
+            std::fs::read_to_string(model.join(format!("definition/tables/{name}.tmdl"))).unwrap();
+        assert_eq!(
+            saved_table(&dir.path().join("undone"), name),
+            source,
+            "{name} is byte-identical after undo"
+        );
+    }
+}
+
+/// M10.6: `model.relationship.validate` checks a create, update or delete
+/// without applying it, and the edits refuse what it refuses (issue #115,
+/// criteria 3 and 5): a second active relationship between two tables names
+/// both; a second active filter path names both paths; duplicate one-side
+/// keys only warn, and the edit still applies.
+#[tokio::test(flavor = "multi_thread")]
+async fn relationship_validation_through_the_registry() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query"}))
+        .await;
+    let validate = |edit: Value| {
+        r.run(
+            "model.relationship.validate",
+            json!({"docId": doc, "edit": edit}),
+        )
+    };
+    let all = r.run("model.relationships", json!({"docId": doc})).await;
+    let id = |from: (&str, &str), to: (&str, &str)| {
+        relationship(&all, from, to)["relationshipId"]
+            .as_u64()
+            .unwrap()
+    };
+    let shipped = id(("Orders", "Ship Date"), ("Date", "Date"));
+    let targets = id(("Targets", "Region"), ("Stores", "Region"));
+    let revision =
+        || async { r.run("doc.history", json!({"docId": doc})).await["revision"].clone() };
+
+    // Ship Date while Order Date is active: refused, both relationships named.
+    let ship =
+        validate(json!({"type": "update", "relationshipId": shipped, "isActive": true})).await;
+    assert_eq!(ship["valid"], false, "{ship}");
+    let message = ship["errors"][0]["message"].as_str().unwrap();
+    assert_eq!(ship["errors"][0]["code"], "REL001");
+    assert!(
+        message.contains("Orders[Order Date] → Date[Date]")
+            && message.contains("Orders[Ship Date] → Date[Date]"),
+        "{message}"
+    );
+    let err = r
+        .try_run(
+            "model.relationship.update",
+            json!({"docId": doc, "relationshipId": shipped, "isActive": true}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, OpErrorCode::InvalidParams);
+    assert_eq!(err.message, message);
+
+    // Filtering Stores from Targets too would give Date two active paths to
+    // Orders: refused by validate, update and doc.applyEdits, paths named.
+    let both = json!({"type": "update", "relationshipId": targets, "crossFilteringBehavior": "bothDirections"});
+    let ambiguous = validate(both).await;
+    assert_eq!(
+        (&ambiguous["valid"], &ambiguous["errors"][0]["code"]),
+        (&json!(false), &json!("REL002")),
+        "{ambiguous}"
+    );
+    assert_eq!(ambiguous["errors"][0]["relationshipId"], targets);
+    let message = ambiguous["errors"][0]["message"].as_str().unwrap();
+    assert!(
+        message.contains("'Date' would filter 'Orders' along two active paths")
+            && message.contains("Targets[Month] → Date[Date]")
+            && message.contains("Targets[Region] → Stores[Region]")
+            && message.contains("Orders[Store ID] → Stores[Store ID]")
+            && message.contains("Orders[Order Date] → Date[Date]"),
+        "{message}"
+    );
+    let err = r
+        .try_run(
+            "model.relationship.update",
+            json!({"docId": doc, "relationshipId": targets, "crossFilteringBehavior": "bothDirections"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (err.code, err.message.as_str()),
+        (OpErrorCode::InvalidParams, message)
+    );
+    let err = r
+        .try_run(
+            "doc.applyEdits",
+            json!({"docId": doc, "edits": [{"type": "updateRelationship", "relationshipId": targets, "crossFilteringBehavior": "bothDirections"}]}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.message, message);
+    // In one group with deactivating Order Date it is fine: one undo step.
+    let order_date = id(("Orders", "Order Date"), ("Date", "Date"));
+    let group = r
+        .run(
+            "doc.applyEdits",
+            json!({"docId": doc, "edits": [
+                {"type": "updateRelationship", "relationshipId": order_date, "isActive": false},
+                {"type": "updateRelationship", "relationshipId": targets, "crossFilteringBehavior": "bothDirections"}
+            ]}),
+        )
+        .await;
+    assert_eq!(group["changed"], true, "{group}");
+    r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(
+        r.run("model.relationships", json!({"docId": doc})).await,
+        all
+    );
+
+    // Within one table, the same columns twice, a missing column: refused.
+    for edit in [
+        json!({"type": "create", "from": {"table": "Orders", "column": "Store ID"}, "to": {"table": "Orders", "column": "Order ID"}}),
+        json!({"type": "create", "from": {"table": "Orders", "column": "Store ID"}, "to": {"table": "Stores", "column": "Store ID"}, "isActive": false}),
+        json!({"type": "create", "from": {"table": "Orders", "column": "Nope"}, "to": {"table": "Stores", "column": "Store ID"}}),
+    ] {
+        let out = validate(edit.clone()).await;
+        assert_eq!(
+            (&out["valid"], &out["errors"][0]["code"]),
+            (&json!(false), &json!("REL001")),
+            "{edit}: {out}"
+        );
+        assert!(out["errors"][0].get("relationshipId").is_none());
+    }
+
+    // Many-to-one on Stores[Region], which repeats (four stores in the
+    // West, ...): a warning; the edit still applies.
+    let before = revision().await;
+    let one = json!({"type": "update", "relationshipId": targets, "toCardinality": "one"});
+    let warned = validate(one).await;
+    assert_eq!(
+        (
+            &warned["valid"],
+            &warned["errors"],
+            &warned["warnings"][0]["code"]
+        ),
+        (&json!(true), &json!([]), &json!("REL003")),
+        "{warned}"
+    );
+    assert_eq!(warned["warnings"][0]["relationshipId"], targets);
+    let warning = warned["warnings"][0]["message"].as_str().unwrap();
+    assert!(
+        warning.starts_with("Stores[Region] has 10 duplicate value(s) (for example 'West') on the one side of Targets[Region] → Stores[Region]"),
+        "{warning}"
+    );
+    assert_eq!(revision().await, before, "validate changes nothing");
+    let updated = r
+        .run(
+            "model.relationship.update",
+            json!({"docId": doc, "relationshipId": targets, "toCardinality": "one"}),
+        )
+        .await;
+    assert_eq!(updated["changed"], true, "{updated}");
+    r.run("doc.undo", json!({"docId": doc})).await;
+    // Deleting is valid; an unknown relationship is not found.
+    let delete = validate(json!({"type": "delete", "relationshipId": targets})).await;
+    assert_eq!(
+        (&delete["valid"], &delete["errors"], &delete["warnings"]),
+        (&json!(true), &json!([]), &json!([]))
+    );
+    let missing = r
+        .try_run(
+            "model.relationship.validate",
+            json!({"docId": doc, "edit": {"type": "delete", "name": "nope"}}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(missing.code, OpErrorCode::NotFound);
+    assert_eq!(
+        r.run("model.relationships", json!({"docId": doc})).await,
+        all
+    );
 }

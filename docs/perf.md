@@ -41,7 +41,7 @@ regressed, `2` for usage or build errors.
    | `crates/pbi-dax/examples/perf_dax.rs` | P04, P12, P18 |
    | `crates/pbi-m/examples/perf_m.rs` | P05 |
    | `crates/pbi-vertipaq/examples/perf_vertipaq.rs` | P06 |
-| `crates/pbi-ops/examples/perf_ops.rs` | P09, P10, P11, P13 (through `Registry::execute`, like the app) |
+| `crates/pbi-ops/examples/perf_ops.rs` | P09, P10, P11, P13, P23 (through `Registry::execute`, like the app) |
 
 2. **Build.** `xtask` builds all perf examples with one `cargo build --release` (same
    feature unification on every run; the shared `target/release`). `xtask` itself depends on
@@ -98,6 +98,7 @@ without it.
 | P12 | `dax-complete` | `complete` (the language service behind `dax.complete`) at the end of one of six texts (a measure in brackets, a table argument, a variable in scope, a qualified column, a column argument, a query-defined measure), with the schema built from a model of 20 tables × 20 columns and 2 000 measures, at most 100 items | synthetic | p95 | 20 / 50 |
 | P13 | `tooltip-page-render` | through `Registry::execute`: `canvas.tooltipPage` on the next segment of the Store Performance stacked column chart of the example (refreshed offline from its CSVs): the Store Tooltip page (320 × 240, one card) filtered by the point and the page's slicers, queried and rendered | committed | p95 | 16 / 33 |
 | P18 | `dax-measures-10m` | 5 measures over a 10 000 000-row fact table related to a 1 000-row dimension, each once in an empty filter context (`COUNTROWS`, `SUM`, `CALCULATE` with dimension filter, `CALCULATE` with two fact filters, `SUMX`), exercising shared `Arc<VisibleRows>` memoization; budgets from [DESKTOP-PLAN.md](DESKTOP-PLAN.md) (M17) | synthetic | median | 200 / 1000 |
+| P23 | `relationship-validate-1m` | through `Registry::execute`: `model.relationship.validate` of a new relationship whose one side is a column of a synthetic 1 000 000-row calculated table (`model.bim` under `target/tmp/`), alternately unique (no warning) and repeating (the duplicate-key warning): a dry run of the edit on a copy of the document, the filter-path check and a scan of the one side's encoded column (M10.6) | synthetic | median | 100 / 500 |
 
 Reproduce one scenario by hand (prints its JSON line; progress on stderr):
 
@@ -110,6 +111,7 @@ cargo run --release -p pbi-dax      --example perf_dax      -- --scenario P12 --
 cargo run --release -p pbi-m        --example perf_m        -- --scenario P05
 cargo run --release -p pbi-vertipaq --example perf_vertipaq -- --scenario P06
 cargo run --release -p pbi-ops      --example perf_ops      -- --scenario P09
+cargo run --release -p pbi-ops      --example perf_ops      -- --scenario P23
 ```
 
 `crates/pbi-render/examples/bench_scroll.rs` remains the ad-hoc tool for scrolling any PBIP
@@ -154,6 +156,10 @@ its 20 ms target.
 P18 (10M-row DAX tier) has no baseline entry yet; on the same Windows desktop it measured 419 ms
 (median), over its 200 ms target and within its 1000 ms maximum. The target is the M17 goal for
 compressed columnar storage ([DESKTOP-PLAN.md](DESKTOP-PLAN.md)); it is a known miss until then.
+
+P23 (M10.6 relationship validation) has no baseline entry yet; on the same Windows desktop it
+measured 0.53 ms (median; 0.82 ms for the first call) for validating a relationship against a
+1 000 000-row one side, far within its 100 ms target.
 
 The per-scenario breakdowns (`info`) are in `target/perf/report.json` after a run.
 

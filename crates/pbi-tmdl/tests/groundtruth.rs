@@ -1,5 +1,5 @@
 //! The TMDL language service against Microsoft's TMDL reader (ground-truth suites
-//! `tmdl-catalog` and `tmdl-validity`, ADR-0011).
+//! `tmdl-catalog`, `tmdl-validity` and `tmdl-modeling`, ADR-0011).
 //!
 //! `src/service/catalog.txt` is generated from `reference/groundtruth/recordings/tmdl-catalog.json`
 //! (`DASHCRAFT_BLESS=1 cargo test -p pbi-tmdl --test groundtruth` rewrites it). The recording
@@ -758,7 +758,18 @@ fn diagnostics_match_the_reader_on_every_keyword() {
 /// edit, on the line the reader reported.
 #[test]
 fn diagnostics_match_the_reader_on_edited_models() {
-    let Some(rec) = checked_recording("tmdl-validity") else {
+    check_edited_models("tmdl-validity");
+}
+
+/// The column and relationship edits M10's editors check (sort by, key, data category,
+/// relationships): the language service agrees with the reader on whether the files load.
+#[test]
+fn diagnostics_match_the_reader_on_modeling_edits() {
+    check_edited_models("tmdl-modeling");
+}
+
+fn check_edited_models(suite: &str) {
+    let Some(rec) = checked_recording(suite) else {
         return;
     };
     let mut bench = Workbench::new(
@@ -802,7 +813,7 @@ fn diagnostics_match_the_reader_on_edited_models() {
             }
         }
     }
-    finish("tmdl-validity", &rec, &outcome);
+    finish(suite, &rec, &outcome);
 }
 
 /// Models the reader loads (the examples and fixtures, Desktop's own output) have no errors.

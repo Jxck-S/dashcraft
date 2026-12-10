@@ -7,6 +7,31 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-09
 
+### M10 slice 1: column properties and relationship editors (#115, PR #142)
+
+- **What:** `pbi-model` `SetColumnProperties` (sort by column, summarize by with
+  `SummarizationSetBy = User`, data category, key; one undo step) with the sort-by checks (same
+  table, no circular chain: the LINT019 rule, now shared) and one key per table; renames follow
+  `sortByColumn` and deleting a sort-by target is refused. `pbi-session` `validate.rs`:
+  relationship checks REL001 (what the model refuses: same table, duplicate), REL002 (a second
+  active filter path, naming the existing path and the new one), REL003 (duplicate or blank
+  one-side keys in the loaded data, a warning). `pbi-ops`:
+  `model.column.update` takes `sortByColumn`, `summarizeBy`, `dataCategory` and `isKey` (sort
+  column one value per row over the loaded data), new `model.relationship.validate`, and
+  relationship create and update refuse REL002. App: `modeling.ts`, the Properties pane's
+  column fields (`PropertyField` select and checkbox modes) and an editable Manage relationships
+  dialog (New relationship, Edit, Delete; validate first, errors block, warnings need *Apply
+  anyway*). Ground truth: `tmdl-modeling` corpus (11 cases, unrecorded, SKIP). Perf: `P23`
+  (`relationship-validate-1m`). A11y: `scripts/app-checks/modeling-a11y.mjs`,
+  `docs/accessibility/m10-modeling.md`.
+- **Why:** M10.3 and M10.6 ([DESKTOP-PLAN](DESKTOP-PLAN.md#m10-modeling-core)), issue #115.
+- **Numbers:** registry 136 commands (127 core). `P23` validation over 1M rows 0.53 ms median,
+  0.82 ms first call (budget 500 ms). App node tests 81 (11 new in `modeling.test.ts`),
+  `dashcraft-app` tests 33, `modeling-a11y.mjs` 48 of 48 on Windows / WebView2. Commits 68d6faf
+  (registry), 47eefb1 (perf, ground truth), 2e8c0e5 (app).
+- **Open:** the security-filter option and Autodetect in the dialog, data type and format presets
+  in the Properties pane, recording the `tmdl-modeling` cases on Windows (GT-4, GT-6).
+
 ### Dependabot PR #140: Tauri 2.13 on both sides, Svelte 5.60, Vite 8.4
 
 - **What:** `app/package.json` and `app/package-lock.json` bump `@tauri-apps/api` and

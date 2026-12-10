@@ -1108,6 +1108,152 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// The Properties pane's column fields and the Manage relationships dialog through
+    /// `ops_execute`, as the app drives them: one labelled `doc.applyEdits` step per change, the
+    /// tree follows it and undo restores it; `model.relationship.validate` comes first and its
+    /// errors keep a change from being applied.
+    #[test]
+    fn modeling_editors_through_the_registry() {
+        let Some(acme) = fixture(ACME) else {
+            return;
+        };
+        let (_app, webview) = mock_app(StartupPath::default());
+        let views = open(&webview, &acme.join("AcmeOutfitters.pbip"));
+        let doc = views["summary"]["docId"].clone();
+        let views_of =
+            |doc: &Value| invoke(&webview, "document_views", json!({ "docId": doc })).unwrap();
+        let column_of = |views: &Value, table: &str, column: &str| -> Value {
+            array(&views["tree"], "tables")
+                .iter()
+                .find(|t| t["name"] == table)
+                .and_then(|t| array(t, "columns").iter().find(|c| c["name"] == column))
+                .cloned()
+                .unwrap_or_else(|| panic!("no {table}[{column}]"))
+        };
+        let undo_label = |doc: &Value| {
+            run(&webview, "doc.history", json!({ "docId": doc }))["undoLabel"].clone()
+        };
+
+        // Properties pane: summarize by and data category of Customers[Email].
+        let email = column_of(&views, "Customers", "Email");
+        let label = "Change the data category of column 'Email'";
+        run(
+            &webview,
+            "doc.applyEdits",
+            json!({ "docId": doc, "label": label, "edits": [
+                { "type": "updateColumn", "columnId": email["id"], "dataCategory": "webUrl",
+                  "summarizeBy": "count" }
+            ]}),
+        );
+        let edited = column_of(&views_of(&doc), "Customers", "Email");
+        assert_eq!(
+            (&edited["dataCategory"], &edited["summarizeBy"]),
+            (&json!("WebUrl"), &json!("count")),
+            "{edited}"
+        );
+        assert_eq!(undo_label(&doc), label);
+        run(&webview, "doc.undo", json!({ "docId": doc }));
+        let undone = column_of(&views_of(&doc), "Customers", "Email");
+        assert_eq!(
+            (&undone["dataCategory"], &undone["summarizeBy"]),
+            (&email["dataCategory"], &email["summarizeBy"])
+        );
+
+        // Sort by column: Month sorts by Month Number, so the reverse is a cycle and refused.
+        let month_number = column_of(&views, "Date", "Month Number");
+        assert_eq!(
+            column_of(&views, "Date", "Month")["sortByColumn"],
+            "Month Number"
+        );
+        let refused = ops(
+            &webview,
+            "doc.applyEdits",
+            json!({ "docId": doc, "edits": [
+                { "type": "updateColumn", "columnId": month_number["id"], "sortByColumn": "Month" }
+            ]}),
+        )
+        .unwrap_err();
+        assert_eq!(refused["code"], "invalidParams", "{refused}");
+        assert_eq!(
+            column_of(&views_of(&doc), "Date", "Month Number")["sortByColumn"],
+            Value::Null
+        );
+
+        let relationships = |doc: &Value| array(&views_of(doc)["tree"], "relationships").clone();
+        let before = relationships(&doc);
+        let ship_date = before
+            .iter()
+            .find(|r| r["fromColumn"] == "Ship Date")
+            .cloned()
+            .unwrap();
+        assert_eq!(ship_date["active"], false);
+
+        // Edit relationship: a second active Orders–Date path is an error, nothing is applied.
+        let check =
+            json!({ "type": "update", "relationshipId": ship_date["id"], "isActive": true });
+        let validated = run(
+            &webview,
+            "model.relationship.validate",
+            json!({ "docId": doc, "edit": check }),
+        );
+        assert_eq!(validated["valid"], false, "{validated}");
+        assert!(!array(&validated, "errors").is_empty(), "{validated}");
+        assert_eq!(relationships(&doc), before);
+
+        // Create relationship: validated, then applied as one step; undo removes it.
+        let fields = json!({
+            "from": { "table": "Customers", "column": "Join Date" },
+            "to": { "table": "Date", "column": "Date" },
+            "fromCardinality": "many", "toCardinality": "one",
+            "crossFilteringBehavior": "oneDirection", "isActive": false
+        });
+        let mut check = fields.clone();
+        check["type"] = json!("create");
+        let validated = run(
+            &webview,
+            "model.relationship.validate",
+            json!({ "docId": doc, "edit": check }),
+        );
+        assert_eq!(validated["valid"], true, "{validated}");
+        let mut edit = fields;
+        edit["type"] = json!("createRelationship");
+        let label = "Create relationship Customers[Join Date] → Date[Date]";
+        run(
+            &webview,
+            "doc.applyEdits",
+            json!({ "docId": doc, "label": label, "edits": [edit] }),
+        );
+        let created = relationships(&doc);
+        assert_eq!(created.len(), before.len() + 1);
+        assert!(
+            created.iter().any(|r| r["fromColumn"] == "Join Date"
+                && r["toTable"] == "Date"
+                && r["active"] == false),
+            "{created:?}"
+        );
+        assert_eq!(undo_label(&doc), label);
+        run(&webview, "doc.undo", json!({ "docId": doc }));
+        assert_eq!(relationships(&doc), before);
+
+        // Delete relationship, then undo brings it back with its id.
+        let label = "Delete relationship Orders[Ship Date] → Date[Date]";
+        run(
+            &webview,
+            "doc.applyEdits",
+            json!({ "docId": doc, "label": label, "edits": [
+                { "type": "deleteRelationship", "relationshipId": ship_date["id"] }
+            ]}),
+        );
+        assert_eq!(relationships(&doc).len(), before.len() - 1);
+        run(&webview, "doc.undo", json!({ "docId": doc }));
+        assert_eq!(relationships(&doc), before);
+        run(
+            &webview,
+            "doc.close",
+            json!({ "docId": doc, "discardChanges": true }),
+        );
+    }
+
     /// The example's Overview report connected to a semantic model in the service
     /// (`byConnection`), as a report downloaded from the service is.
     #[test]

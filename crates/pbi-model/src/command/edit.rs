@@ -2,9 +2,13 @@
 
 use std::mem;
 
-use super::{Applied, ChangeEvent, Command, CommandError, CommandGroup, expect_kind, model_mut};
+use super::{
+    Applied, ChangeEvent, Command, CommandError, CommandGroup, expect_kind, model, model_mut,
+};
 use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
+use crate::names::{dax_column_ref, names_eq};
+use crate::props::Annotation;
 use crate::query::Condition;
 #[cfg(doc)]
 use crate::report::Page;
@@ -116,6 +120,13 @@ impl Command for SetMeasureProperties {
 /// unchanged; `Some(None)` clears an optional one. `expression` and
 /// `data_type` apply to calculated columns only (a data column's values and
 /// type come from its query).
+///
+/// Checks (Desktop's model rules; the data checks, such as a sort-by column
+/// having one value per value of the column, are left to the caller):
+/// `sort_by_column` names another column of the same table and does not
+/// close a circular sort-by chain (LINT019), and `is_key` is set on at most
+/// one column of a table. The stored sort-by name is the column's own
+/// spelling. Undo and redo restore the previous state without checks.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SetColumnProperties {
     pub column: ObjectId,
@@ -126,21 +137,88 @@ pub struct SetColumnProperties {
     pub display_folder: Option<Option<String>>,
     pub description: Option<Option<String>>,
     pub is_hidden: Option<bool>,
+    /// The name of a column of the same table.
+    pub sort_by_column: Option<Option<String>>,
+    /// TOM `DataCategory` (`City`, `WebUrl`, …).
+    pub data_category: Option<Option<String>>,
+    pub is_key: Option<bool>,
+    /// Replaces all the column's annotations (e.g. `SummarizationSetBy`).
+    pub annotations: Option<Vec<Annotation>>,
 }
 
-impl Command for SetColumnProperties {
-    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+/// The column the sort-by column of `column` in `table` resolves to, by the
+/// checks of [`SetColumnProperties`].
+fn check_sort_by<'a>(
+    table: &'a Table,
+    column: &str,
+    sort_by: &str,
+) -> Result<&'a str, CommandError> {
+    let Some(target) = table.column(sort_by) else {
+        return Err(CommandError::Rejected(format!(
+            "cannot sort {} by {}: the table has no such column, and a column sorts by a column of its own table",
+            dax_column_ref(&table.name, column),
+            dax_column_ref(&table.name, sort_by),
+        )));
+    };
+    if names_eq(&target.name, column) {
+        return Err(CommandError::Rejected(format!(
+            "column {} cannot sort by itself",
+            dax_column_ref(&table.name, column)
+        )));
+    }
+    if let Some(cycle) = table.sort_by_cycle(column, &target.name) {
+        return Err(CommandError::Rejected(format!(
+            "cannot sort {} by {}: it would make a circular sort-by chain {}",
+            dax_column_ref(&table.name, column),
+            dax_column_ref(&table.name, &target.name),
+            cycle
+                .iter()
+                .map(|c| dax_column_ref(&table.name, c))
+                .collect::<Vec<_>>()
+                .join(" → ")
+        )));
+    }
+    Ok(&target.name)
+}
+
+impl SetColumnProperties {
+    fn patch(&self, doc: &mut Document, check: bool) -> Result<Applied, CommandError> {
         let ObjectPath::Column { table, column } =
             expect_kind(doc, self.column, ObjectKind::Column)?
         else {
             return Err(CommandError::NotFound(self.column));
         };
+        let mut sort_by_column = self.sort_by_column.clone();
+        if check {
+            let t = model(doc)?
+                .tables
+                .get(table)
+                .ok_or(CommandError::NotFound(self.column))?;
+            let c = t
+                .columns
+                .get(column)
+                .ok_or(CommandError::NotFound(self.column))?;
+            if let Some(Some(sort_by)) = &self.sort_by_column {
+                let resolved = check_sort_by(t, &c.name, sort_by)?;
+                sort_by_column = Some(Some(resolved.to_owned()));
+            }
+            if self.is_key == Some(true)
+                && let Some(other) = t.columns.iter().find(|o| o.is_key && o.id != self.column)
+            {
+                return Err(CommandError::Rejected(format!(
+                    "table '{}' already has a key column ({}); a table has at most one key column",
+                    t.name,
+                    dax_column_ref(&t.name, &other.name)
+                )));
+            }
+        }
         let slot = model_mut(doc)?
             .tables
             .get_mut(table)
             .and_then(|t| t.columns.get_mut(column))
             .ok_or(CommandError::NotFound(self.column))?;
-        if (self.expression.is_some() || self.data_type.is_some()) && !slot.is_calculated() {
+        if check && (self.expression.is_some() || self.data_type.is_some()) && !slot.is_calculated()
+        {
             return Err(CommandError::Rejected(format!(
                 "column [{}] is not a calculated column: its values and data type come from its query",
                 slot.name
@@ -163,8 +241,37 @@ impl Command for SetColumnProperties {
             display_folder: swap(&mut slot.display_folder, &self.display_folder, &mut differs),
             description: swap(&mut slot.description, &self.description, &mut differs),
             is_hidden: swap(&mut slot.is_hidden, &self.is_hidden, &mut differs),
+            sort_by_column: swap(&mut slot.sort_by_column, &sort_by_column, &mut differs),
+            data_category: swap(&mut slot.data_category, &self.data_category, &mut differs),
+            is_key: swap(&mut slot.is_key, &self.is_key, &mut differs),
+            annotations: swap(&mut slot.annotations, &self.annotations, &mut differs),
         };
-        Ok(Applied::new(inverse, changed(self.column, differs)))
+        Ok(Applied::new(
+            RestoreColumnProperties(inverse),
+            changed(self.column, differs),
+        ))
+    }
+}
+
+impl Command for SetColumnProperties {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        self.patch(doc, true)
+    }
+
+    fn label(&self) -> String {
+        "Edit column".to_owned()
+    }
+}
+
+/// Inverse of [`SetColumnProperties`]: puts back properties that were
+/// accepted before, without the checks (a model may come with two key
+/// columns in a table; undo restores that as it was).
+#[derive(Debug, Clone, PartialEq)]
+struct RestoreColumnProperties(SetColumnProperties);
+
+impl Command for RestoreColumnProperties {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        self.0.patch(doc, false)
     }
 
     fn label(&self) -> String {

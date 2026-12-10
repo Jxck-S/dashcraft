@@ -118,8 +118,9 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.relationship.create`](#modelrelationshipcreate) | Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data. | M A |
 | [`model.relationship.update`](#modelrelationshipupdate) | Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. | M A |
 | [`model.relationship.delete`](#modelrelationshipdelete) | Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it. | M A |
+| [`model.relationship.validate`](#modelrelationshipvalidate) | Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys. | A |
 | [`model.column.create`](#modelcolumncreate) | Adds a DAX calculated column to a table as one undoable edit, computes it over the loaded data and infers its data type unless dataType is given. | M A |
-| [`model.column.update`](#modelcolumnupdate) | Changes a calculated column's expression or data type, or a column's format, folder, description or visibility; what depends on it is recomputed over the loaded data. | M A |
+| [`model.column.update`](#modelcolumnupdate) | Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed. | M A |
 | [`model.column.delete`](#modelcolumndelete) | Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. | M A |
 | [`model.table.create`](#modeltablecreate) | Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data, and it is computed at once. | M A |
 | [`model.table.update`](#modeltableupdate) | Changes a calculated table's DAX expression, its columns following the result, or a table's description or visibility; the table and what depends on it are recomputed. | M A |
@@ -3488,6 +3489,32 @@ Examples:
 - What uses a relationship: `{"docId":"d1","relationshipId":7,"dryRun":true}`
 - Delete by name: `{"docId":"d1","name":"d0c1e2f3-a4b5-4c6d-8e7f-000000000001"}`
 
+### `model.relationship.validate`
+
+**Validate a relationship edit.** Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys.
+
+_agent-safe; since 0.3.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `edit` | RelationshipEditParam | The edit to check, as `model.relationship.create`, `.update` or `.delete` would make it. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `valid` | boolean | No errors: the edit can be applied (warnings do not stop it). |
+| `errors` | RelationshipIssueOut[] | What stops the edit. |
+| `warnings` | RelationshipIssueOut[] | What the edit would leave to look at. |
+
+Examples:
+
+- Activate a second date relationship: `{"docId":"d1","edit":{"type":"update","relationshipId":7,"isActive":true}}`
+- A new relationship: `{"docId":"d1","edit":{"type":"create","from":{"table":"Returns","column":"Order ID"},"to":{"table":"Orders","column":"Order ID"}}}`
+
 ### `model.column.create`
 
 **Create a calculated column.** Adds a DAX calculated column to a table as one undoable edit, computes it over the loaded data and infers its data type unless dataType is given.
@@ -3529,7 +3556,7 @@ Examples:
 
 ### `model.column.update`
 
-**Update a column.** Changes a calculated column's expression or data type, or a column's format, folder, description or visibility; what depends on it is recomputed over the loaded data.
+**Update a column.** Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -3547,6 +3574,10 @@ Parameters:
 | `displayFolder` (optional) | string \| null | The display folder; empty clears it. |
 | `description` (optional) | string \| null | The description; empty clears it. |
 | `isHidden` (optional) | boolean \| null |  |
+| `sortByColumn` (optional) | SortByParam \| null | The column of the same table it sorts by (Desktop's Sort by column), by id or by name; `null` or `""` clears it. Like Desktop, it is refused when the loaded data has two values of it for one value of the column, and when it would make a circular sort-by chain. |
+| `summarizeBy` (optional) | `"none"` \| `"sum"` \| `"min"` \| `"max"` \| `"count"` \| `"average"` \| `"distinctCount"` \| null | How visuals summarize it by default; `null` clears it. Records the choice as the user's (`SummarizationSetBy = User`). |
+| `dataCategory` (optional) | `"address"` \| `"city"` \| `"continent"` \| `"country"` \| `"county"` \| `"latitude"` \| `"longitude"` \| `"place"` \| `"postalCode"` \| `"stateOrProvince"` \| `"webUrl"` \| `"imageUrl"` \| `"barcode"` \| null | What its values are (map roles, links, images); `null` clears it. |
+| `isKey` (optional) | boolean \| null | Whether it is the table's key (Desktop's Is key); a table has at most one. |
 
 Result:
 
@@ -3567,6 +3598,8 @@ Examples:
 
 - New expression: `{"docId":"d1","table":"Orders","column":"Line Cost","expression":"Orders[Quantity] * RELATED(Products[Unit Cost]) * 1.1"}`
 - Format a column: `{"docId":"d1","columnId":42,"formatString":"#,0.00"}`
+- Sort month names by month number: `{"docId":"d1","table":"Date","column":"Month","sortByColumn":"Month Number"}`
+- Don't summarize, a city, not the key: `{"docId":"d1","table":"Stores","column":"City","summarizeBy":"none","dataCategory":"city","isKey":false}`
 
 ### `model.column.delete`
 

@@ -146,7 +146,7 @@ fn check_table(sink: &mut Sink<'_>, model: &Model, globals: &Globals<'_>, t: &Ta
                         dax_column_ref(&t.name, &c.name)
                     ))),
                 );
-            } else if let Some(cycle) = detect_sort_cycle(t, &c.name, sort_by) {
+            } else if let Some(cycle) = t.sort_by_cycle(&c.name, sort_by) {
                 let cycle_str = cycle
                     .iter()
                     .map(|name| dax_column_ref(&t.name, name))
@@ -224,32 +224,6 @@ fn check_table(sink: &mut Sink<'_>, model: &Model, globals: &Globals<'_>, t: &Ta
 fn column_suggestion(t: &Table, name: &str) -> Option<String> {
     suggest::closest(name, t.columns.iter().map(|c| c.name.as_str()))
         .map(|c| format!("did you mean `{}`?", dax_column_ref(&t.name, c)))
-}
-
-fn detect_sort_cycle<'a>(
-    t: &'a Table,
-    start: &'a str,
-    first_target: &'a str,
-) -> Option<Vec<&'a str>> {
-    let mut path = vec![start, first_target];
-    let mut curr_name = first_target;
-
-    while let Some(curr_col) = t.column(curr_name) {
-        let next_name = curr_col.sort_by_column.as_deref()?;
-        if pbi_model::names_eq(next_name, start) {
-            path.push(start);
-            return Some(path);
-        }
-        if path.iter().any(|&p| pbi_model::names_eq(p, next_name)) {
-            return None;
-        }
-        if path.len() > t.columns.len() {
-            return None;
-        }
-        path.push(next_name);
-        curr_name = next_name;
-    }
-    None
 }
 
 fn query_group(
