@@ -1,7 +1,8 @@
+import json
 import unittest
 from unittest.mock import mock_open, patch
 
-from ci_scope import main, requires_rust
+from ci_scope import main, requires_rust, select_scope
 
 
 class ScopeTests(unittest.TestCase):
@@ -53,6 +54,33 @@ class ScopeTests(unittest.TestCase):
             "app/src/example.ts",
         ]))
 
+    def test_workflow_only_changes_skip_rust_and_app_builds(self):
+        for paths in (
+            [".github/workflows/release.yml"],
+            [".github/workflows/fuzz.yml", "docs/ci.md"],
+            [".github/dependabot.yml"],
+            [".github/actionlint.yaml"],
+        ):
+            with self.subTest(paths=paths):
+                scoped = select_scope(paths, app_exists=True, event_name="pull_request", base_ref="main")
+                self.assertFalse(scoped["rust"])
+                self.assertFalse(scoped["app"])
+
+        # Pure docs without a workflow/config file remain conservative.
+        docs_only = select_scope(["docs/DEVLOG.md"], app_exists=True, event_name="pull_request", base_ref="main")
+        self.assertTrue(docs_only["rust"])
+        self.assertTrue(docs_only["app"])
+
+    def test_os_matrix_tiers_dev_pull_requests_to_ubuntu(self):
+        pr_dev = select_scope(["crates/pbi-dax/src/lib.rs"], app_exists=True, event_name="pull_request", base_ref="dev")
+        self.assertEqual(json.loads(pr_dev["os_matrix"]), ["ubuntu-latest"])
+
+        pr_main = select_scope(["crates/pbi-dax/src/lib.rs"], app_exists=True, event_name="pull_request", base_ref="main")
+        self.assertEqual(json.loads(pr_main["os_matrix"]), ["macos-15", "windows-latest", "ubuntu-latest"])
+
+        push_dev = select_scope(["crates/pbi-dax/src/lib.rs"], app_exists=True, event_name="push", base_ref="")
+        self.assertEqual(json.loads(push_dev["os_matrix"]), ["macos-15", "windows-latest", "ubuntu-latest"])
+
     def test_missing_app_cannot_skip_both_validation_jobs(self):
         output = mock_open()
         with (
@@ -63,7 +91,11 @@ class ScopeTests(unittest.TestCase):
             patch("builtins.print"),
         ):
             main()
-        output().write.assert_called_once_with("rust=true\napp=false\n")
+        written = "".join(call.args[0] for call in output().write.call_args_list)
+        self.assertIn("rust=true\n", written)
+        self.assertIn("app=false\n", written)
+        self.assertIn("fuzz=false\n", written)
+        self.assertIn("os_matrix=", written)
 
 
 if __name__ == "__main__":

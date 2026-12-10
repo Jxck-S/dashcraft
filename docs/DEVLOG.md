@@ -5,6 +5,14 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-10
+
+### CI hardening, `dashcraft-app` tests, `dev` branch support, and `fuzz` pre-checks
+
+- **What:** Pinned every third-party GitHub Action across `.github/workflows/{ci,fuzz,release,screen-reader}.yml` to 40-char commit SHAs; added `dev` branch support in triggers and `rust-cache` `save-if`, tiered PRs targeting `dev` to `ubuntu-latest` via `.github/scripts/ci_scope.py`, and limited `cancel-in-progress` to `pull_request` so back-to-back merges on `main`/`dev` keep their runs and caches; expanded `actionlint` in `detect` to all `.github/workflows/*.yml` (skipping heavy Rust/app builds when only release/fuzz/Dependabot config changes); added `cargo test -p dashcraft-app --locked --no-fail-fast`, `git diff --exit-code -- app/src/lib/bindings.ts`, and Linux `npm audit --audit-level=high` (`continue-on-error: true`) to `app`; added `fuzz-check` (`cargo check --manifest-path fuzz/Cargo.toml --locked --all-targets`) and a `ci-gate` status-aggregator job; synced `docs/ci.md` and `CHANGELOG.md`.
+- **Why:** Close unvalidated blind spots (`app/src-tauri` tests, `release.yml`/`fuzz.yml` linting, `fuzz/` API drift, npm advisories), harden release/CI supply chain, and prepare CI for `dev` branches with a single ruleset-friendly status check.
+- **Numbers:** `actionlint .github/workflows/*.yml` clean (0 warnings/errors across all 4 workflows); `.github/scripts/test_ci_scope.py` 8/8 passing; `cargo check --manifest-path fuzz/Cargo.toml --locked --all-targets` passing.
+
 ## 2026-12-09
 
 ### M10 slice 1: column properties and relationship editors (#115, PR #142)

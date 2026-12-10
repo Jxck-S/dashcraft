@@ -31,7 +31,7 @@ jobs:
       # cargo-fuzz needs nightly (-Zsanitizer); overrides rust-toolchain.toml.
       RUSTUP_TOOLCHAIN: nightly
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # hashFiles() is not available in job-level `if:`, so gate the steps.
       - id: detect
@@ -47,13 +47,13 @@ jobs:
           rustup toolchain install nightly --profile minimal
           rustc --version && cargo --version
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.detect.outputs.fuzz == 'true'
         with:
           workspaces: fuzz -> target
 
       # Grow the corpus across nightly runs (fuzz/corpus is gitignored).
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.detect.outputs.fuzz == 'true'
         with:
           path: fuzz/corpus
@@ -93,7 +93,7 @@ jobs:
 
       - name: Upload crash artifacts
         if: failure() && steps.detect.outputs.fuzz == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-artifacts
           path: fuzz/artifacts
@@ -111,7 +111,7 @@ jobs:
       DASHCRAFT_PROPERTY_STEPS: 10000
       DASHCRAFT_PROPERTY_SEED: ${{ github.run_number }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust toolchain (rust-toolchain.toml)
         shell: bash
@@ -120,7 +120,7 @@ jobs:
           rustup toolchain install || rustup show
           rustc --version && cargo --version
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: property
 
