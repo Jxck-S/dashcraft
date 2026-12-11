@@ -16,9 +16,11 @@ CI runs for every push and pull request to `main` or `dev` and on demand (**Run 
 request when a ruleset requires the `CI gate` check. New pushes cancel an in-flight pull request
 run; pushes to `main` and `dev` are not cancelled, so every merge keeps its run and its cache save.
 
-The workflows support an optional `dev` integration branch (none exists yet): pull requests into
-`dev` run the `rust` and `app` jobs on `ubuntu-latest` only, while pull requests into `main`,
-pushes to `main` or `dev` and manual runs use all three OSes (`os_matrix` from `ci_scope.py`).
+`dev` is the integration branch: feature pull requests go into `dev` and run the `rust` and `app`
+jobs on `ubuntu-latest` only, for faster feedback; `dev` reaches `main` through a `dev` → `main`
+pull request. Pull requests into `main`, pushes to `main` or `dev` and manual runs use all three
+OSes (`os_matrix` from `ci_scope.py`), so a macOS- or Windows-only failure shows up on the push to
+`dev` at the latest.
 
 `detect` lints every workflow with `actionlint`, runs the tests of `.github/scripts/ci_scope.py`,
 and then lets that script pick the build jobs and the OS matrix from the changed paths:
