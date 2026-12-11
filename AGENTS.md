@@ -18,7 +18,11 @@ reimplementation of Power BI Desktop ([ADR-0004](docs/adr/0004-desktop-ready-arc
   the registry, perf budgets, the DashCraft name, more visuals, conditional formatting,
   calculation groups, many-to-many relationships, RLS "View as", 299 DAX functions, and
   milestones M6 (editing and save), M7 (language services, formula bar), M8 (recovery, external
-  changes, diff) and M9 (reading-view parity). Later work is under `[Unreleased]`. Details:
+  changes, diff) and M9 (reading-view parity). `v0.4.0` adds XLSX ingestion and the Applied Steps
+  preview, report canvas authoring and field wells, the column and relationship editors (an M10
+  slice), vector PDF export, maps and ribbon charts, `pbi-locale`, memory caps and undo
+  eviction, Parquet hardening, DataFusion 55.3, Tauri 2.13, CI hardening and the `dev` branch.
+  Later work is under `[Unreleased]`. Details:
   [docs/ROADMAP.md](docs/ROADMAP.md), [CHANGELOG.md](CHANGELOG.md), [docs/GAPS.md](docs/GAPS.md).
 - Product name: **DashCraft** (§10, [ADR-0009](docs/adr/0009-naming-dashcraft.md),
   [ADR-0010](docs/adr/0010-dashcraft-everywhere.md)). The CLI binary is `dashcraft`, the app

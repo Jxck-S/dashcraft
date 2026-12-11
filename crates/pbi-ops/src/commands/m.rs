@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::dax::{
     MAX_COMPLETION_ITEMS, MAX_FORMAT_WIDTH, TextPositionIn, TextPositionOut, default_max_items,
 };
-use super::{BASE, bounded, doc};
+use super::{BASE, SINCE_0_4_0, bounded, doc};
 use crate::command::{Category, Command, CommandMeta};
 use crate::ctx::Ctx;
 use crate::error::OpError;
@@ -876,6 +876,7 @@ impl Command for MPreview {
                 "Preview steps of a query",
                 r#"{"text": "let Source = #table({\"A\"}, {{1}, {2}}), Doubled = Table.AddColumn(Source, \"B\", each [A] * 2) in Doubled", "stepIndex": 0}"#,
             )],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }

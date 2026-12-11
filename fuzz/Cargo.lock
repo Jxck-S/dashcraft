@@ -1962,7 +1962,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "encoding_rs",
  "indexmap",
@@ -1984,7 +1984,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-dax"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "chrono",
@@ -1999,7 +1999,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-engine"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "datafusion",
@@ -2013,11 +2013,11 @@ dependencies = [
 
 [[package]]
 name = "pbi-locale"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "pbi-m"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "bytes",
@@ -2037,7 +2037,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-model"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "indexmap",
  "serde",
@@ -2047,7 +2047,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-pbir"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "encoding_rs",
  "indexmap",
@@ -2059,7 +2059,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-session"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "chrono",
@@ -2084,7 +2084,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-tmdl"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "indexmap",
  "pbi-model",
@@ -2095,7 +2095,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-tmsl"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "encoding_rs",
  "indexmap",
@@ -2107,7 +2107,7 @@ dependencies = [
 
 [[package]]
 name = "pbi-vertipaq"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "arrow",
  "encoding_rs",
