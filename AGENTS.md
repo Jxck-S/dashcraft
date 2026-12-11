@@ -395,3 +395,6 @@ hash once known and anything left open. Keep entries short; details go in the co
 - One commit per milestone or coherent change; imperative subject with a scope or milestone prefix
   (`feat(ops): …`, `perf(render): …`, `docs: …`, `M1: …`).
 - Run the gates of §7 for what you touched first, and include the trailer of rule 16.
+- Branches: open pull requests against `dev` (the default branch; squash-merged); `dev` reaches
+  `main` through a `dev` → `main` pull request merged with a merge commit
+  ([docs/ci.md](docs/ci.md)). Both branches require the `CI gate` check.
