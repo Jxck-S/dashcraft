@@ -4,6 +4,10 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-11 — Excel data, report authoring and modeling editors
+
+Starts authoring in DashCraft: Excel workbooks load through a hardened `.xlsx` reader and `Excel.Workbook`, and the Power Query Editor previews every Applied Step; reports gain pages and visuals that can be added, deleted, retyped, moved and resized on the canvas, with Build Visual field wells; the Properties pane and Manage relationships edit sort-by, summarization, data categories, key columns and relationships with Power BI Desktop's checks (part of DESKTOP-PLAN M10). Also: vector PDF export, offline Natural Earth maps and ribbon charts, culture-aware formatting and parsing (`pbi-locale`), engine memory caps with oldest-undo eviction, hardened Parquet decoding and OS-safe PBIP file names, two new lint rules, DataFusion 55.3, Tauri 2.13, and hardened CI with a `dev` integration branch.
+
 ### Added
 - Vector PDF export (`pbi-render::pdf`, registry command `export.pdf`, and `dashcraft render --pdf` / `--out-dir --format pdf|all`) producing deterministic, searchable multi-page PDF 1.7 documents with subsetted bundled TrueType fonts (`ToUnicode`), vector shapes/arcs, transparency, and embedded images.
 - Ribbon chart (`ribbonChart`) renderer with per-category value ranking, smooth cubic Bézier ribbons connecting stacked segments, series legend, highlights, data labels, selection dimming, and interactive hit targets.
@@ -21,7 +25,7 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 - Linter rule `LINT020` (`MULTIPLE_ACTIVE_RELATIONSHIPS`): flags multiple active relationships between the same pair of tables with Power BI Desktop-aligned error diagnostics (M10.11).
 
 ### Changed
-- CI: every GitHub Action is pinned to a verified commit SHA (Dependabot updates them); `actionlint` covers all workflows; the `app` job runs the `dashcraft-app` tests and fails on stale `bindings.ts` (Linux), plus a non-blocking `npm audit`; a new `fuzz-check` job compiles the fuzz targets; a `CI gate` job aggregates the required jobs, and `ci.yml` now runs for every push and PR to `main` and `dev` (docs-only changes skip the build jobs in `detect`) so the gate always reports; pull requests into an optional `dev` branch run on Ubuntu only; pushes to `main`/`dev` are no longer cancelled by newer pushes.
+- CI: every GitHub Action is pinned to a verified commit SHA (Dependabot updates them); `actionlint` covers all workflows; the `app` job runs the `dashcraft-app` tests and fails on stale `bindings.ts` (Linux), plus a non-blocking `npm audit`; a new `fuzz-check` job compiles the fuzz targets; a `CI gate` job aggregates the required jobs, and `ci.yml` now runs for every push and PR to `main` and `dev` (docs-only changes skip the build jobs in `detect`) so the gate always reports; `dev` is the default integration branch, whose pull requests are squash-merged and run on Ubuntu only, and it reaches `main` through a merge commit; pushes to `main`/`dev` are no longer cancelled by newer pushes.
 
 ### Fixed
 - PBIP/TMDL filename escaping (`pbi-tmdl`, `pbi-core`): Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, and superscript `¹`/`²`/`³` forms, including before extensions; `CON` → `%43ON.tmdl`), leading dots/spaces, and >255-byte component or atomic temp-file paths are escaped and deterministically length-bounded with SHA-256 suffixes across `write_model`, `save_in_place`, and `save_as_project`; saving keeps the existing file name of every table, role, culture and perspective, so files named by Power BI Desktop or an earlier version are edited in place rather than duplicated.

@@ -903,7 +903,7 @@ Examples:
 
 **List visual field wells.** Returns the data roles, limits and measure support of a visual type.
 
-_agent-safe; since 0.3.0._
+_agent-safe; since 0.4.0._
 
 Parameters:
 
@@ -1120,7 +1120,7 @@ Examples:
 
 **Inspect XLSX workbook.** Lists worksheets, defined Excel tables, columns and row estimates inside an .xlsx workbook.
 
-_agent-safe; since 0.3.0._
+_agent-safe; since 0.4.0._
 
 Parameters:
 
@@ -1142,7 +1142,7 @@ Examples:
 
 **Load an XLSX table.** Replaces a table's data with a sheet or table from an .xlsx workbook and recomputes what depends on it.
 
-_mutates the document, long-running, agent-safe; since 0.3.0._
+_mutates the document, long-running, agent-safe; since 0.4.0._
 
 Parameters:
 
@@ -1694,7 +1694,7 @@ Examples:
 
 **Preview M steps.** Extracts ordered let steps from an M query and evaluates the selected step to a bounded table or value preview.
 
-_long-running, agent-safe; since 0.3.0._
+_long-running, agent-safe; since 0.4.0._
 
 Parameters:
 
@@ -2983,7 +2983,7 @@ Examples:
 
 **Export pages to PDF.** Exports one, selected, or all report pages to a deterministic vector PDF (inline base64 or to outputPath); loads data on first use.
 
-_long-running, agent-safe, writes files; since 0.3.0._
+_long-running, agent-safe, writes files; since 0.4.0._
 
 Parameters:
 
@@ -3493,7 +3493,7 @@ Examples:
 
 **Validate a relationship edit.** Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys.
 
-_agent-safe; since 0.3.0._
+_agent-safe; since 0.4.0._
 
 Parameters:
 
@@ -3894,7 +3894,7 @@ Examples:
 
 **Add a visual.** Adds a new visual container to a report page as one undoable edit.
 
-_mutates the document, agent-safe; since 0.3.0._
+_mutates the document, agent-safe; since 0.4.0._
 
 Parameters:
 
@@ -3931,7 +3931,7 @@ Examples:
 
 **Delete a visual.** Removes a visual from a report page as one undoable edit.
 
-_mutates the document, agent-safe; since 0.3.0._
+_mutates the document, agent-safe; since 0.4.0._
 
 Parameters:
 
@@ -3961,7 +3961,7 @@ Examples:
 
 **Change visual type.** Switches a visual's visualType and prunes incompatible wells as one undoable edit.
 
-_mutates the document, agent-safe; since 0.3.0._
+_mutates the document, agent-safe; since 0.4.0._
 
 Parameters:
 
@@ -3994,7 +3994,7 @@ Examples:
 
 **Bind field to visual well.** Adds a model column or measure to a visual's data well as one undoable edit.
 
-_mutates the document, agent-safe; since 0.3.0._
+_mutates the document, agent-safe; since 0.4.0._
 
 Parameters:
 
@@ -4029,7 +4029,7 @@ Examples:
 
 **Remove field from visual well.** Unbinds a field from a visual's data well as one undoable edit.
 
-_mutates the document, agent-safe; since 0.3.0._
+_mutates the document, agent-safe; since 0.4.0._
 
 Parameters:
 
@@ -4063,7 +4063,7 @@ Examples:
 
 **Move or reorder visual field.** Reorders a bound field within its well or moves it across wells as one undoable edit.
 
-_mutates the document, agent-safe; since 0.3.0._
+_mutates the document, agent-safe; since 0.4.0._
 
 Parameters:
 
@@ -4099,7 +4099,7 @@ Examples:
 
 **Add report page.** Adds a new blank page to a report as one undoable edit.
 
-_mutates the document, agent-safe; since 0.3.0._
+_mutates the document, agent-safe; since 0.4.0._
 
 Parameters:
 
@@ -4132,7 +4132,7 @@ Examples:
 
 **Rename report page.** Changes a report page's display name as one undoable edit.
 
-_mutates the document, agent-safe; since 0.3.0._
+_mutates the document, agent-safe; since 0.4.0._
 
 Parameters:
 
@@ -4162,7 +4162,7 @@ Examples:
 
 **Delete report page.** Removes a page from a report as one undoable edit.
 
-_mutates the document, agent-safe; since 0.3.0._
+_mutates the document, agent-safe; since 0.4.0._
 
 Parameters:
 

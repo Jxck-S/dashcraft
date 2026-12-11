@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sets the product version everywhere it is declared: the `[workspace.package] version` in
-# Cargo.toml (every crate inherits it), Cargo.lock, app/package.json, app/package-lock.json and,
-# when it has one, app/src-tauri/tauri.conf.json.
+# Cargo.toml (every crate inherits it), Cargo.lock, fuzz/Cargo.lock, app/package.json,
+# app/package-lock.json and, when it has one, app/src-tauri/tauri.conf.json.
 #
 # Usage: scripts/set-version.sh <version>      e.g. 0.3.0 or 0.3.0-rc.1
 #
@@ -56,5 +56,11 @@ PY
 
 # Refresh the workspace crates' entries in Cargo.lock (registry dependencies stay as locked).
 cargo update --workspace --quiet
+
+# The fuzz workspace locks the same crates by path (CI checks it with --locked); resolving it
+# rewrites only their versions.
+if [ -f fuzz/Cargo.toml ]; then
+  cargo metadata --manifest-path fuzz/Cargo.toml --format-version 1 >/dev/null
+fi
 
 echo "version set to $version"

@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{BASE, doc, loaded_doc};
+use super::{BASE, SINCE_0_4_0, doc, loaded_doc};
 use crate::command::{Category, Command, CommandMeta};
 use crate::ctx::{Ctx, DocChangedEvent, ObjectChange, ObjectChangeKind};
 use crate::dto::RecalculatedOut;
@@ -4705,6 +4705,7 @@ impl Command for ModelRelationshipValidate {
                     r#"{"docId": "d1", "edit": {"type": "create", "from": {"table": "Returns", "column": "Order ID"}, "to": {"table": "Orders", "column": "Order ID"}}}"#,
                 ),
             ],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }

@@ -5,6 +5,27 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-11
+
+### Release v0.4.0
+
+- **What**: version 0.4.0 (`scripts/set-version.sh`: `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`,
+  `app/package.json`, `app/package-lock.json`); the script now also refreshes `fuzz/Cargo.lock`,
+  whose path entries CI's `fuzz-check` reads with `--locked`. CHANGELOG `[Unreleased]` moved
+  under `[0.4.0]` with a summary (no repeated sections or duplicates to merge); new empty
+  `[Unreleased]`. The 15 commands added after v0.3.0 (`data.inspectXlsx`, `data.loadXlsx`,
+  `m.preview`, `export.pdf`, `model.relationship.validate`, `report.visual.{wells,add,delete,
+  changeType,addField,removeField,moveField}`, `report.page.{add,rename,delete}`) say
+  `since 0.4.0` (`pbi-ops` `SINCE_0_4_0`; they inherited 0.3.0) and `docs/COMMANDS.md` is
+  regenerated. Release status in README, AGENTS.md §1, ROADMAP (v0.4.0 row and an "In v0.4.0"
+  table) and the MCP example's `serverInfo.version`.
+- **Why**: 28 first-parent commits since v0.3.0: Excel ingestion and the Applied Steps preview,
+  report canvas authoring and field wells, the first M10 modeling editors, PDF export, maps and
+  ribbon charts, `pbi-locale`, memory caps, Parquet hardening, dependency updates and CI
+  hardening with the `dev` branch.
+- **Numbers**: 127 `pbi-ops` commands (112 in v0.3.0) plus the `ai.*` commands; 26 changelog
+  entries in the 0.4.0 section; `cargo test --locked --no-fail-fast` 1,777 passed, 0 failed.
+
 ## 2026-12-10
 
 ### PR #143: CI hardening, `dashcraft-app` tests, fuzz pre-check, CI gate
