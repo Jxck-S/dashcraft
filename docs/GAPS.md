@@ -4,14 +4,11 @@ Where DashCraft stands against Power BI Desktop, area by area, so agents and mai
 weakest areas first ([AGENTS.md](../AGENTS.md#8-picking-work-and-definition-of-done)). Numbers come
 from the code and the tests, not from estimates; "unknown" means nobody has measured it.
 
-As of **2026-10-23**, after the RLS "View as" commands and dialog. Re-scored in this pass: the
-scatter, funnel, gauge, treemap and waterfall visuals, calculation groups, many-to-many
-relationships and RLS, DAX 218 → 294 functions, AI in the app, conditional formatting and dynamic
-format strings, scatter tooltips; the test fixtures (the synthetic Acme Outfitters example and the
-MIT-licensed Microsoft samples) and render verification: no golden images exist, so visuals checked
-by synthetic tests, Acme render snapshots and expected-value asserts score at most 3 (§5) and §7
-scores the golden images themselves. The previous pass (2026-10-22, after the perf baseline and the
-rename) scored the one-pass group-by, MCP, the AI layer and the app on the registry.
+Status reviewed **2026-12-11**, after v0.4.0. This targeted refresh reconciles the M8/M9 milestone
+status and updates the current interaction and baseline summaries from merged work and recorded
+evidence. It does not re-score every capability; row scores and area averages remain as recorded
+unless a dated update below says otherwise. Test fixtures remain the synthetic Acme Outfitters
+example and the MIT-licensed Microsoft samples; no golden images are committed.
 
 Update **2026-11-05**: Desktop ground truth ([ADR-0011](adr/0011-desktop-ground-truth.md)) re-scored
 the DAX differential-testing and `FORMAT` rows; the other rows keep their scores, now backed by the
@@ -93,6 +90,8 @@ Update **2026-12-08** (`pbi-locale`, [ADR-0017](adr/0017-cultures-and-regional-s
 
 Update **2026-12-09** (M10 slice 1, #115): column properties (sort by column, summarize by, data category, key) through `model.column.update` and the Properties pane, `model.relationship.validate` and an editable Manage relationships dialog added evidence to the §9 registry and editing rows and the §10 Model view, modeling and accessibility rows (A1–A5 pass for both surfaces); no score change: the modeling row still lacks the new measure, column and table editors and data type and format presets, and the editing row still lacks data column delete and hierarchy level edits.
 
+Update **2026-12-11**: M8 recovery, external-change handling and semantic diff are complete. The hosted A6 run (2026-12-01, [run 46584858520](https://github.com/Jxck-S/dashcraft/actions/runs/46584858520)) passes all 47 required NVDA steps; VoiceOver (33 passed, 7 missed, 4 informational notes) and Orca (27 passed, 16 missed, 1 informational note) complete the journey with their informational misses recorded, and the Narrator UI Automation checks pass. This meets ADR-0030's A6 rule. M9.1–M9.11 feature work is shipped, but its acceptance criterion 6 still needs the M9-specific screen-reader journey; see [DESKTOP-PLAN M9](DESKTOP-PLAN.md#m9-reading-view-parity). Range and relative-date slicers are implemented (§6); their remaining picker and rounding differences are narrower fidelity gaps, not missing capability.
+
 ## How to read it
 
 - **Status**: ✅ done (behaves like Power BI for this capability, within the documented limits) ·
@@ -114,7 +113,7 @@ Update **2026-12-09** (M10 slice 1, #115): column properties (sort by column, su
 | 3 | [DAX](#3-dax) | 3.8 | 5 / 6 / 0 | Financial, `INFO.*` and visual-calculation functions; exact auto-exist; relationship overrides in `RELATED`/`SUMMARIZE` |
 | 4 | [Engine features](#4-engine-features) | 3.4 | 9 / 3 / 4 | Object-level security, self-referencing relationships, incremental refresh |
 | 5 | [Visuals](#5-visuals) | 2.5 | 17 / 7 / 5 | No visual checked against a Power BI render yet; conditional formats of headers/titles/cards and per-legend chart colors, Analytics pane, small multiples; maps' custom shapes, zoom and unresolved-location list |
-| 6 | [Interactions](#6-interactions) | 2.2 | 7 / 6 / 6 | Range and relative-date slicers |
+| 6 | [Interactions](#6-interactions) | 3.4 | 10 / 6 / 1 | Filter-pane editing; documented bookmark and highlight limitations; remaining Desktop fidelity checks |
 | 7 | [Rendering fidelity](#7-rendering-fidelity) | 3.2 | 4 / 0 / 2 | No golden images (Power BI exports of the Acme Outfitters pages); DIN font |
 | 8 | [Performance](#8-performance) | 4.6 | 12 / 1 / 1 | No app-open or webview canvas-latency scenarios; P09–P13, P18 not in the baseline yet |
 | 9 | [Command registry, MCP, AI](#9-command-registry-mcp-ai) | 3.4 | 8 / 3 / 1 | Broader editing commands |
@@ -301,7 +300,7 @@ Source: [VISUALS.md "Interaction summary"](VISUALS.md#interaction-summary), ADR-
 | Synced slicers (`syncGroup`), `selfFilter` | ✅ | 4 | a selection, clear or Clear all slicers in one slicer is copied to every slicer of its sync group over the same fields, on any page and hidden or not (`synced_slicers_share_their_selection_across_pages` in `crates/pbi-ops/tests/canvas.rs`, `synced_slicers_share_a_group_and_fields` in `pbi_render::query::interaction`); `filterChanges: false` opts out; `general.selfFilter` narrows the slicer's own items only (`a_self_filter_narrows_only_its_own_visual` in `crates/pbi-render/tests/query_visuals.rs`) | The Sync slicers pane (M20.5) |
 | Range-slider drag, relative-date pickers | ✅ | 4 | `canvas.setRange` and `canvas.setRelativeDate`; `canvas.render` returns the slider and relative controls; relative conditions resolve against the session clock (`range_slicers_filter_between_bounds`, `relative_date_slicers_follow_the_session_clock` in `crates/pbi-ops/tests/canvas.rs`, `pbi_render::query::relative` tests); the app drags the handles, edits the bounds and shows the pickers (`app/tests/slicerRange.test.ts`) | Date-picker calendar popup; Desktop's exact relative-time rounding |
 | Filters pane: view cards (hidden, locked) | 🟡 | 3 | app Filters pane | Editing filter cards |
-| Relative-date and measure filters at report/page level | 🟢 | 4 | relative date and time filters apply at every level against the session clock (`report_page_and_visual_filters_with_warnings` in `crates/pbi-render/tests/query_visuals.rs`); measure filters of the report and page filter each visual's rows and Top N applies at every level; query reduction (Apply buttons on slicers, "Apply all slicers", cross-highlighting off) defers or limits interactions (`query_reduction_and_page_measure_filters`, `apply_all_slicers_button_defers_selections` in `crates/pbi-ops/tests/canvas.rs`) | Measure filters on matrices; the filter pane's Apply button (M20.1); checks against Desktop |
+| Relative-date and measure filters at report/page level | ✅ | 4 | relative date and time filters apply at every level against the session clock (`report_page_and_visual_filters_with_warnings` in `crates/pbi-render/tests/query_visuals.rs`); measure filters of the report and page filter each visual's rows and Top N applies at every level; query reduction (Apply buttons on slicers, "Apply all slicers", cross-highlighting off) defers or limits interactions (`query_reduction_and_page_measure_filters`, `apply_all_slicers_button_defers_selections` in `crates/pbi-ops/tests/canvas.rs`) | Measure filters on matrices; the filter pane's Apply button (M20.1); checks against Desktop |
 | Visual header menus (focus mode, show as table, sort, export), right-click menus | 🟡 | 3 | `canvas.focus`, `canvas.showAsTable`, `canvas.setSpotlight`, `canvas.sortVisual`, `canvas.contextMenu` and `export.visualData` (`visual_header_focus_sort_spotlight_copy_and_export` in `crates/pbi-ops/tests/canvas.rs`; `maximize_bookmarks_and_focus_mode_fill_the_page` in `crates/pbi-render/tests/visuals_basics.rs`, `export_summarized_and_underlying_data` in `crates/pbi-render/tests/query_visuals.rs`); the app's visual header and right-click menu | Analyze entries (M23.7), Include / Exclude, export to XLSX, Desktop's focus margins; underlying data picks the first field's table |
 | Q&A | ❌ | 0 | "not available" | After the AI layer |
 | Persisting selections (save with the report, bookmarks) | 🟡 | 3 | `report.state.persist` saves applied slicer selections and bookmark-changed filters into PBIR reports as one undoable edit; the app runs it before Save | Legacy layouts, cross-filter and drill state, Desktop-checked JSON |

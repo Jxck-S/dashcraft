@@ -26,14 +26,15 @@ The [scheduled run on `0958fd8`](https://github.com/Jxck-S/dashcraft/actions/run
 ran the journey before the Compare announcement change. S36 was informational and cleared the
 speech log after the dialog opened. The table records what the reports captured.
 
-| Reader | M8 results on `0958fd8` |
+| Reader | M8 results ([run 46584858520](https://github.com/Jxck-S/dashcraft/actions/runs/46584858520), 2026-12-01) |
 |---|---|
-| NVDA, WebView2 | 11 steps passed. S36 did not capture the comparison result. |
-| VoiceOver, WKWebView | 8 steps passed. S36 and S44 had informational misses. S40 did not capture the edit announcement and S41 reported focus on the banner. |
-| Orca, WebKitGTK | 7 steps passed. S36 had an informational miss. S33, S39, S40 and S43 missed announcements. |
-| Narrator, WebView2 | Uses the UI Automation tree per ADR-0030. The M8 tree checks were added after this run. |
+| NVDA, WebView2 | 47 passed, 0 failed. All required steps pass and gate CI. |
+| VoiceOver, WKWebView | 33 passed, 7 missed, 4 informational notes. The journey reaches S44; misses are informational under ADR-0030. |
+| Orca, WebKitGTK | 27 passed, 16 missed, 1 informational note. The journey reaches S44; misses are informational under ADR-0030. |
+| Narrator, WebView2 | UI Automation checks S34a, S37a and S42a pass in the Windows run. |
 
-Compare now keeps a live region mounted and updates it after the dialog takes focus. The
-visible legend also describes the snippet when it receives focus. S36 keeps the speech captured
-since the dialog opened and requires NVDA to say the count. A6 completion depends on the
-updated hosted runs and UI Automation evidence.
+Compare keeps a live region mounted and updates it after the dialog takes focus. The visible
+legend also describes the snippet when it receives focus. S36 keeps the speech captured since the
+dialog opened and requires NVDA to say the count. A6 passes under ADR-0030: the required NVDA
+steps pass, informational-reader misses are recorded above, and Narrator's UI Automation checks
+pass.

@@ -37,35 +37,32 @@ publishing). Only behaviour is described here: no text, code, icons or images ar
 
 ## Current baseline
 
-What exists after M0–M5 (`v0.1.0`, `v0.2.0`) and the unreleased work, from [GAPS.md](GAPS.md)
-(scores as of 2026-10-23, 0 = nothing, 5 = complete and verified) and the
-[CHANGELOG](../CHANGELOG.md).
+What exists through `v0.4.0` and the work recorded through 2026-12-11, from [GAPS.md](GAPS.md)
+(targeted status refresh; 0 = nothing, 5 = complete and verified) and the
+[CHANGELOG](../CHANGELOG.md). The GAPS averages below match the area scores currently recorded
+there; this table is an orientation, not a claim that every remaining gap has been re-scored.
 
 | Area | What exists | GAPS avg |
 |---|---|---|
-| File formats | Content detection and safe containers; readers for PBIP (TMDL or `model.bim`, PBIR and PBIR-Legacy), PBIX (report, model, VertiPaq data), PBIT, `.abf`, `.pbi/cache.abf`, Power Pivot, VPAX, RDL outline, mashups, `.pbiviz`/`.mez`/`.pqx` metadata; writers: TMDL (byte-identical), TMSL, PBIR, `save_as_pbip`, `export_pbit`. No PBIX writer, bookmarks only kept; PBIR report-level measures (`reportExtensions.json`) typed, renamed and written back | 3.1 |
-| M | Full grammar, lazy evaluator, 336 library names, `AzureStorage.Blobs` offline through the blob map; every other data source unsupported by policy | 3.1 |
-| DAX | Parser, printer, evaluator with filter and row context, context transition, BLANK; 294 functions (271 supported, 23 partial); calculation groups; security functions; differential tests against Desktop (2,242 recorded queries, ADR-0011) | 3.9 |
-| Engine | Arrow store, DataFusion SQL, one-to-many, one-to-one and limited many-to-many relationships, filter propagation, RLS "View as", calculation groups, one-pass group-by, cancellable refresh | 3.4 |
-| Visuals | Text box, shapes, buttons, cards, KPI, slicers, table, matrix, pie/donut, bar/column variants, line/area/combos, scatter, funnel, gauge, treemap, waterfall; conditional formatting of tables, matrices and chart colors; dynamic format strings. Placeholders for image, maps, ribbon, AI and custom visuals | 2.1 |
-| Interactions | Slicers, cross-filter per `visualInteractions`, tooltips, navigation and clear-all buttons, scrolling, matrix expand; no highlight, drill, drillthrough, bookmarks, synced slicers | 1.6 |
-| Rendering fidelity | Deterministic SVG and PNG with bundled fonts, render snapshots of every Acme page, 39 card values asserted; no golden images | 3.2 |
-| Performance | `cargo xtask perf`, eight scenarios P01–P08, all within target | 4.9 |
-| Registry, MCP, AI | `pbi-ops` with 71 commands including measure create, update and delete, relationship create, update and delete, calculated column create and delete, calculated table create, table delete, hierarchy create and delete, save and Save As, object dependents, measure editing, DAX-aware rename, descriptions, visual move and resize, grouped edits and history, `run`, `serve`, `mcp`; opt-in `pbi-ai` with 9 `ai.*` commands | 2.8 |
-| App UX | Desktop-style shell: ribbon, view rail, panes, Report (interactive reading), Table, Model (read-only diagram), DAX query, TMDL (read-only) views, View as, opt-in AI; editing commands shown disabled | 1.4 |
+| File formats | Content detection and safe containers; PBIP, PBIX, PBIT, TMDL, TMSL, PBIR and legacy readers/writers; bookmarks and report-level measures are read and used; PBIP save and PBIT export. No PBIX writer; remaining format gaps are tracked in GAPS | 3.5 |
+| M | Full grammar and lazy evaluator, 387 library names (384 of Desktop's 941 functions), offline `AzureStorage.Blobs` via the blob map, `.xlsx` ingestion and Applied Steps preview; other external sources remain unsupported by policy | 3.4 |
+| DAX | Parser, printer and evaluator with filter/row context, context transition and BLANK; 299 catalogued functions, calculation groups, security functions and Desktop differential tests (2,259 cases, ADR-0011); remaining parity gaps are tracked in GAPS | 3.8 |
+| Engine | Arrow store and DataFusion 55.3 SQL; filter propagation, limited many-to-many relationships, RLS "View as", calculation groups, cancellable refresh and memory caps; object-level security and incremental refresh remain open | 3.4 |
+| Visuals | 29 visual types across charts, cards, grids, maps and ribbon charts; images and conditional formatting are supported. Visual-formatting and render-fidelity gaps remain; no Power BI golden images are committed | 2.5 |
+| Interactions | Cross-filter and highlight, drill and drillthrough, report-page tooltips, bookmarks, synced and range slicers, visual menus, and reading-state persistence; known fidelity limits and M20 filter-pane editing remain | 3.4 |
+| Rendering fidelity | Deterministic SVG, PNG and vector PDF with bundled fonts, snapshots of every Acme page, and all 39 expected card values asserted; no Power BI golden images are committed | 3.2 |
+| Performance | `cargo xtask perf` budgets with baseline scenarios and additional edit, refresh, DAX-scale and relationship-validation scenarios; see [perf.md](perf.md) for what is and is not in the baseline | 4.6 |
+| Registry, MCP, AI | `pbi-ops` with 127 core commands plus 9 opt-in AI commands; CLI, RPC, MCP and app adapters; undoable model/report editing and save commands. Broader editing and agent-client verification remain | 3.4 |
+| App UX | Desktop-style shell and interactive Report/Table/Model/DAX/TMDL views; report pages and visuals are editable, and column properties and relationships have editors. Full model, format-pane and Power Query editing remain | 2.0 |
 | Platform and packaging | CI on macOS, Windows, Linux; dmg, msi, nsis, AppImage, deb; unsigned; no auto-update | 2.7 |
-| Security and fuzzing | No `unsafe`, caps and zip-slip guards, 15 fuzz targets, `cargo-deny`; legal review of ADR-0003 pending | 3.1 |
+| Security and fuzzing | No `unsafe`, bounded readers and containers, 20 fuzz targets, `cargo-deny` and hardened CI; the legal review of ADR-0003 and further security gaps remain | 3.3 |
 
-Editing foundation already in the libraries but not exposed: `pbi-model` commands
-(`SetMeasureExpression`, `SetDescription`, `SetVisualPosition`, `RenameTable`/`RenameColumn`/
-`RenameMeasure` with structured-reference rewriting, `CommandGroup`, `ReplaceObjects`), `History`
-with undo, redo and a save point, `ChangeEvent`s, and the PBIP and PBIT writers.
+The M6 editing foundation is exposed through the registry and app: model edits, undo/redo,
+revisioned state, PBIP save and Save As, plus report-page and visual authoring. M10 continues the
+modeling work; see its remaining steps below.
 
-The document state is held in several places today: `OpenedDocument::document` (what the reader
-returned, with the TMDL CST and typed PBIR sources the writers consume), `Session::base_model` (a
-copy of the model), the session model with derived columns, the engine snapshots (and a second
-engine under "View as"), and the `pbi-ops` `DocEntry` with a data generation and a per-document
-lock. M6 replaces this with one revisioned state ([ADR-0012](#new-adrs-required)).
+The revisioned document state is authoritative ([ADR-0012](#new-adrs-required)); sessions and
+engine snapshots provide query state for that revision rather than competing editable copies.
 
 ## Guiding principles
 
@@ -1053,6 +1050,12 @@ error-heavy text; hover texts must be original.
 
 ## M8: Recovery, external changes and semantic diff
 
+**Status: Complete.** M8.1–M8.3 and all four acceptance criteria are complete. Recovery journals
+each revision-changing command instead of using a configurable periodic interval; this shipped
+per-edit behavior is the accepted implementation. A6 passes under
+[ADR-0030](adr/0030-screen-readers-in-ci.md); the informational VoiceOver and Orca misses remain
+recorded in [the M8 accessibility notes](accessibility/m8-recovery-and-compare.md).
+
 **Goal.** Unsaved work survives crashes, and files changed by other tools (Git, editors, Desktop)
 are detected, compared and reconciled safely.
 
@@ -1062,9 +1065,9 @@ version; compare two versions of a project.
 
 **Scope**
 
-- [ ] **M8.1 Autosave and recovery.** A periodic journal of unsaved transactions in the user data
+- [x] **M8.1 Autosave and recovery.** A journal of unsaved transactions in the user data
   folder (never in the project); on the next open, a recovery prompt (restore, open saved,
-  discard); Options, Auto recovery settings (interval, location shown, off).
+  discard); Options, Auto recovery settings (location shown, on or off).
   *Progress:* headless part done: `pbi_ops::recovery` journals every revision-changing command of
   an unsaved document (JSON lines in the user data folder, opt-in per workspace; save, reload and
   close delete it) and `doc.recovery.list`, `doc.recovery.restore` (reopen and replay, stopping at
@@ -1077,7 +1080,7 @@ version; compare two versions of a project.
   `app/src-tauri/src/lib.rs`, `scripts/app-checks/recovery.mjs`: 29 checks on Windows, A1 to A5 and the IBM checker clean for Document recovery; Open saved opens the file as saved and keeps the edits for the next start).
   The A6 journey covers crash, restart and Restore
   ([M8 accessibility notes](accessibility/m8-recovery-and-compare.md)).
-- [ ] **M8.2 External changes.** Watch the open project's files; a notification bar offers Reload,
+- [x] **M8.2 External changes.** Watch the open project's files; a notification bar offers Reload,
   Keep mine or Compare; `doc.status` reports changes for headless callers; Save refuses to
   overwrite newer external changes unless forced.
   *Progress:* headless part done: `doc.status`, `doc.externalChanges` and `doc.reload`
@@ -1093,7 +1096,7 @@ version; compare two versions of a project.
   requests, so the server's own saves are never reported (`crates/pbi-ops/tests/rpc.rs`,
   `mcp.rs`). The A6 journey covers the bar announcement, Compare and Reload
   ([M8 accessibility notes](accessibility/m8-recovery-and-compare.md)).
-- [ ] **M8.3 Semantic diff.** `doc.diff` between the in-memory revision and the files on disk, or
+- [x] **M8.3 Semantic diff.** `doc.diff` between the in-memory revision and the files on disk, or
   between two documents or folders: objects added, removed and changed, with TMDL and PBIR
   snippets; the Compare view in the app.
   *Progress:* headless part done: `pbi_core::diff_documents` and `doc.diff` (against disk,
@@ -1138,6 +1141,11 @@ version; compare two versions of a project.
 journal compatibility across versions.
 
 ## M9: Reading view parity
+
+**Status: Feature scope shipped; milestone acceptance remains open.** M9.1–M9.11 are implemented,
+but acceptance criterion 6's M9-specific screen-reader journey for the Bookmarks pane, visual
+menus/focus mode/show-as-table, and slicer controls is not yet in
+`scripts/app-checks/screen-reader.mjs`. Add and verify that journey before marking M9 complete.
 
 **Goal.** Every interaction and report feature a reader meets in Desktop's reading view or the
 service works on existing reports.
@@ -1310,7 +1318,8 @@ measures), `pbi-ops` (`canvas.*`), `dashcraft-app`.
 4. Images in the samples' and Acme's resources render; `image` is no longer a placeholder type.
 5. P13 within target; P01–P08 do not regress.
 6. Accessibility checklist A1–A6 passes for the Bookmarks pane, header and context menus, focus
-   mode, show as table and the slicer pickers.
+   mode, show as table and the slicer pickers. **Open:** M9-specific screen-reader steps have not
+   yet been added to the CI script.
 7. Where local golden images exist, pages with applied bookmarks reach SSIM at least 0.85 (GT-3).
 
 **Tests.** Synthetic DataView tests for highlights and drill; `canvas.*` command tests; render
