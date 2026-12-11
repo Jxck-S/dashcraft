@@ -4,6 +4,10 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ## [Unreleased]
 
+### Changed
+- Documentation: reconcile M8 completion, record M9's remaining accessibility acceptance item,
+  and refresh milestone and gap summaries through v0.4.0.
+
 ## [0.4.0] — 2026-12-11 — Excel data, report authoring and modeling editors
 
 Starts authoring in DashCraft: Excel workbooks load through a hardened `.xlsx` reader and `Excel.Workbook`, and the Power Query Editor previews every Applied Step; reports gain pages and visuals that can be added, deleted, retyped, moved and resized on the canvas, with Build Visual field wells; the Properties pane and Manage relationships edit sort-by, summarization, data categories, key columns and relationships with Power BI Desktop's checks (part of DESKTOP-PLAN M10). Also: vector PDF export, offline Natural Earth maps and ribbon charts, culture-aware formatting and parsing (`pbi-locale`), engine memory caps with oldest-undo eviction, hardened Parquet decoding and OS-safe PBIP file names, two new lint rules, DataFusion 55.3, Tauri 2.13, and hardened CI with a `dev` integration branch.
