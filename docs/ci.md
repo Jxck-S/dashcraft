@@ -16,11 +16,17 @@ CI runs for every push and pull request to `main` or `dev` and on demand (**Run 
 request when a ruleset requires the `CI gate` check. New pushes cancel an in-flight pull request
 run; pushes to `main` and `dev` are not cancelled, so every merge keeps its run and its cache save.
 
-`dev` is the integration branch: feature pull requests go into `dev` and run the `rust` and `app`
-jobs on `ubuntu-latest` only, for faster feedback; `dev` reaches `main` through a `dev` → `main`
-pull request. Pull requests into `main`, pushes to `main` or `dev` and manual runs use all three
-OSes (`os_matrix` from `ci_scope.py`), so a macOS- or Windows-only failure shows up on the push to
+`dev` is the integration branch and the repository's default branch: feature pull requests
+(Dependabot's included) go into `dev`, are squash-merged, and run the `rust` and `app` jobs on
+`ubuntu-latest` only, for faster feedback. `dev` reaches `main` through a `dev` → `main` pull
+request merged with a **merge commit**, not a squash, so the two branches keep a shared history.
+Pull requests into `main`, pushes to `main` or `dev` and manual runs use all three OSes
+(`os_matrix` from `ci_scope.py`), so a macOS- or Windows-only failure shows up on the push to
 `dev` at the latest.
+
+The ruleset "main and dev: CI gate" protects both branches: the `CI gate` check must pass, and
+force pushes and deletion are blocked; repository admins can bypass it. Merged head branches are
+deleted automatically.
 
 `detect` lints every workflow with `actionlint`, runs the tests of `.github/scripts/ci_scope.py`,
 and then lets that script pick the build jobs and the OS matrix from the changed paths:
