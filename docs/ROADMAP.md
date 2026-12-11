@@ -2,7 +2,7 @@
 
 Milestones M0–M5 and their work items. Fixtures and their expected values are described in [AGENTS.md §7](../AGENTS.md#fixtures-and-expected-values). Architecture decisions are in [`docs/adr/`](adr/).
 
-**Gate:** Phase 1 (Data Explorer) is tagged `v0.1.0` after M2, before Phase 2 (Report Renderer) work is merged. Phase 2 (M3–M4 plus M5 formats and docs) ships as `v0.2.0`, and the work after it through DESKTOP-PLAN M6–M9 as `v0.3.0` ([CHANGELOG](../CHANGELOG.md)).
+**Gate:** Phase 1 (Data Explorer) is tagged `v0.1.0` after M2, before Phase 2 (Report Renderer) work is merged. Phase 2 (M3–M4 plus M5 formats and docs) ships as `v0.2.0`, the work after it through DESKTOP-PLAN M6–M9 as `v0.3.0`, and the next wave (Excel data, report authoring, the first M10 modeling editors) as `v0.4.0` ([CHANGELOG](../CHANGELOG.md)).
 
 Legend: `[x]` done, `[ ]` not done. Item IDs match the work-tracking IDs used in sessions.
 
@@ -13,7 +13,20 @@ Legend: `[x]` done, `[ ]` not done. Item IDs match the work-tracking IDs used in
 | v0.1.0 (2026-10-21) | Phase 1, Data Explorer: readers, model tree, M and DAX engines, data grid, exports, linter, CLI | Released |
 | v0.2.0 (2026-10-22) | Phase 2, Report Renderer: visual queries, built-in visuals, SVG/PNG output, `render`, golden-image tooling, interactive canvas in a Power BI Desktop-style app. M5: the remaining [FORMATS.md](../FORMATS.md) formats, docs, installers and the release workflow ([docs/packaging.md](packaging.md)) | Released; installers are unsigned until signing certificates exist |
 | v0.3.0 (2026-11-12) | The work below: command registry, automation and MCP, opt-in AI, the app on the registry, more visuals and engine features; [DESKTOP-PLAN](DESKTOP-PLAN.md) M6 (editable document state and save), M7 (language services, formula bar, `dashcraft lsp`), M8 (recovery, external changes, semantic diff) and M9 (reading-view parity) | Released; installers unsigned; M8's [A6 evidence](accessibility/m8-recovery-and-compare.md) is tracked separately |
-| Unreleased | Work in `main` after v0.3.0 ([CHANGELOG.md](../CHANGELOG.md) `[Unreleased]`) | Not tagged yet |
+| v0.4.0 (2026-12-11) | Excel (`.xlsx`) ingestion and the Power Query Applied Steps preview; report canvas authoring and Build Visual field wells; the column properties and relationship editors (first [M10](DESKTOP-PLAN.md#m10-modeling-core) slice); vector PDF export; offline maps and ribbon charts; cultures (`pbi-locale`); memory caps and undo eviction; Parquet and PBIP file-name hardening; DataFusion 55.3 and Tauri 2.13; hardened CI and the `dev` branch | Released; installers unsigned |
+| Unreleased | Work in `dev` after v0.4.0 ([CHANGELOG.md](../CHANGELOG.md) `[Unreleased]`) | Not tagged yet |
+
+### In v0.4.0
+
+| Theme | What landed |
+|---|---|
+| Excel and Power Query | A hardened pure-Rust `.xlsx` reader, `Excel.Workbook` in M and `data.inspectXlsx` / `data.loadXlsx`; `m.preview` and the Power Query Editor's **Applied Steps** with a bounded data preview per step (parts of [M14](DESKTOP-PLAN.md#m14-power-query-editor-core) and [M16](DESKTOP-PLAN.md#m16-get-data-local-connectors-and-m-library)) |
+| Report authoring | Add, delete, retype, move and resize visuals on the canvas (keyboard included), Build Visual field wells, page add, rename and delete, saved into PBIR (`report.visual.*`, `report.page.*`; part of [M18](DESKTOP-PLAN.md#m18-report-authoring-canvas-pages-and-pbir-creation)) |
+| Modeling editors (M10 slice) | Column properties (sort by column, summarize by, data category, key) and Manage relationships with `model.relationship.validate`, with Power BI Desktop's checks; lint rules `LINT019` and `LINT020` |
+| Export and visuals | Deterministic, searchable vector PDF export (`export.pdf`, `render --pdf`); offline Natural Earth maps (`map`, `filledMap`, `shapeMap`, `azureMap`, [ADR-0021](adr/0021-offline-geodata.md)) and `ribbonChart` |
+| Cultures | The layer-0 `pbi-locale` crate: 39 cultures for formatting, parsing, casing and collation in DAX, M and the renderer ([ADR-0017](adr/0017-cultures-and-regional-settings.md)) |
+| Engine | Live memory accounting, DAX memory budgets and oldest-undo eviction under a session memory cap; shared visibility memo; `P18` (10M-row DAX) and `P23` perf scenarios; hardened `Parquet.Document`; OS-safe PBIP/TMDL file names |
+| Dependencies and CI | DataFusion 55.3, Arrow 59.3, resvg 0.50, Tauri 2.13; actions pinned by SHA, `actionlint`, a fuzz-target check, the `CI gate` and the `dev` integration branch ([ci.md](ci.md)) |
 
 ### In v0.3.0
 

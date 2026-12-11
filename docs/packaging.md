@@ -269,8 +269,8 @@ function names, so it is not enabled.
 ## Release workflow
 
 1. `scripts/set-version.sh <ver>` sets the version in `Cargo.toml` (`[workspace.package]`),
-   `Cargo.lock`, `app/package.json`, `app/package-lock.json` and, if it has one,
-   `tauri.conf.json`.
+   `Cargo.lock`, `fuzz/Cargo.lock`, `app/package.json`, `app/package-lock.json` and, if it has
+   one, `tauri.conf.json`.
 2. Move the CHANGELOG `[Unreleased]` entries under `## [<ver>] — <date> — <title>`.
 3. Run `scripts/license-inventory.py` and commit (CI warns if you forget).
 4. Start the release, either way:

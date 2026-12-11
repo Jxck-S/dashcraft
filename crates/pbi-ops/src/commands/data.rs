@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::workspace::{SourceParam, source_name};
-use super::{BASE, DocParams, bounded, doc, loaded_doc};
+use super::{BASE, DocParams, SINCE_0_4_0, bounded, doc, loaded_doc};
 use crate::command::{Category, Command, CommandMeta};
 use crate::ctx::Ctx;
 use crate::dto::{DerivedColumnOut, RefreshOut, ResultColumnOut, TableRefreshOut};
@@ -648,6 +648,7 @@ impl Command for DataInspectXlsx {
             summary: "Lists worksheets, defined Excel tables, columns and row estimates inside an .xlsx workbook.",
             category: Category::Data,
             examples: &[("Inspect a workbook", r#"{"path": "data/sales.xlsx"}"#)],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }
@@ -708,6 +709,7 @@ impl Command for DataLoadXlsx {
                 "Load Orders sheet",
                 r#"{"docId": "d1", "table": "Orders", "path": "data/sales.xlsx", "options": {"item": "Orders"}}"#,
             )],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }

@@ -15,7 +15,7 @@ use super::render::{
     MAX_INLINE_BYTES, RenderedPageInfo, SlicerOut, SlicerParam, VisualCounts, VisualStatusOut,
     apply_slicer_param, interaction_state, slicer_out_list, visuals_out,
 };
-use super::{BASE, loaded_doc, millis};
+use super::{BASE, SINCE_0_4_0, loaded_doc, millis};
 use crate::command::{Category, Command, CommandMeta};
 use crate::ctx::Ctx;
 use crate::dto::RefreshCounts;
@@ -109,6 +109,7 @@ impl Command for ExportPdf {
                     r#"{"docId": "d1", "report": "Overview", "allPages": true, "outputPath": "target/tmp/overview.pdf", "overwrite": true}"#,
                 ),
             ],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }

@@ -34,6 +34,9 @@ use crate::workspace::{DocEntry, Workspace};
 /// Version that introduced the v1 catalog.
 pub const SINCE: &str = "0.3.0";
 
+/// Version that added the commands registered after the v1 catalog shipped.
+pub const SINCE_0_4_0: &str = "0.4.0";
+
 /// Defaults of [`CommandMeta`]: agent-safe, read-only, quick.
 pub(crate) const BASE: CommandMeta = CommandMeta {
     id: "",

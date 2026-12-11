@@ -176,15 +176,17 @@ Installers for macOS, Windows and Linux are built by the release workflow
 
 > [!IMPORTANT]
 > DashCraft is mainly a **viewer** today. It opens, refreshes, queries and renders Power BI
-> files, and makes a first set of undoable edits (tables, columns, measures, relationships,
-> renames, descriptions, visual position and size) that it saves back to PBIP projects; report
-> authoring, the modeling editors and Power Query editing are not there yet. The goal is a full
-> Rust reimplementation of Power BI Desktop.
+> files, and makes a growing set of undoable edits that it saves back to PBIP projects: tables,
+> columns and their properties, measures, relationships, renames and descriptions, and report
+> pages and visuals with their field wells. The full modeling editors, the Format pane and Power
+> Query editing are not there yet. The goal is a full Rust reimplementation of Power BI Desktop.
 
 - **Released:** v0.1.0 (Data Explorer), v0.2.0 (Report Renderer, remaining formats,
-  installers) and v0.3.0 (editing and save, language services and the formula bar, recovery
-  and external changes, reading-view parity); later work is in `main` under `[Unreleased]` in
-  the [CHANGELOG](CHANGELOG.md).
+  installers), v0.3.0 (editing and save, language services and the formula bar, recovery
+  and external changes, reading-view parity) and v0.4.0 (Excel data and the Applied Steps
+  preview, report authoring and field wells, column and relationship editors, PDF export, maps
+  and ribbon charts, cultures); later work is in `dev` under `[Unreleased]` in the
+  [CHANGELOG](CHANGELOG.md).
 - **Where it stands:** each area is scored 0–5 against Power BI Desktop in
   [docs/GAPS.md](docs/GAPS.md). The viewer scores 3–5; editing, modeling and Power Query, 0–1.
 - **Where it is going:** milestones M6 to M31, from editable documents to 1.0, in

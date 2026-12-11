@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::edit::{DocumentEditOut, visual_target};
-use super::{BASE, doc};
+use super::{BASE, SINCE_0_4_0, doc};
 use crate::command::{Category, Command, CommandMeta};
 use crate::ctx::Ctx;
 use crate::error::OpError;
@@ -259,6 +259,7 @@ impl Command for ReportVisualWells {
                 "Clustered column chart wells",
                 r#"{"visualType": "clusteredColumnChart"}"#,
             )],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }
@@ -327,6 +328,7 @@ impl Command for ReportVisualAdd {
                 "Add a column chart",
                 r#"{"docId": "d1", "page": "1", "visualType": "clusteredColumnChart", "x": 40, "y": 40, "width": 400, "height": 280}"#,
             )],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }
@@ -421,6 +423,7 @@ impl Command for ReportVisualDelete {
                 "Delete a visual",
                 r#"{"docId": "d1", "page": "1", "visual": "f7a9c9413fef68532313"}"#,
             )],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }
@@ -476,6 +479,7 @@ impl Command for ReportVisualChangeType {
                 "Switch to pie chart",
                 r#"{"docId": "d1", "page": "1", "visual": "v1", "visualType": "pieChart"}"#,
             )],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }
@@ -546,6 +550,7 @@ impl Command for ReportVisualAddField {
                 "Add column to axis",
                 r#"{"docId": "d1", "page": "1", "visual": "v1", "role": "Category", "field": "Sales[Region]"}"#,
             )],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }
@@ -612,6 +617,7 @@ impl Command for ReportVisualRemoveField {
                 "Remove first Category field",
                 r#"{"docId": "d1", "page": "1", "visual": "v1", "role": "Category", "index": 0}"#,
             )],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }
@@ -683,6 +689,7 @@ impl Command for ReportVisualMoveField {
                 "Move first Y field to index 1",
                 r#"{"docId": "d1", "page": "1", "visual": "v1", "role": "Y", "index": 0, "toIndex": 1}"#,
             )],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }
@@ -758,6 +765,7 @@ impl Command for ReportPageAdd {
             category: Category::Edit,
             mutates_document: true,
             examples: &[("Add a page", r#"{"docId": "d1", "displayName": "Details"}"#)],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }
@@ -845,6 +853,7 @@ impl Command for ReportPageRename {
                 "Rename first page",
                 r#"{"docId": "d1", "page": "1", "displayName": "Summary"}"#,
             )],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }
@@ -897,6 +906,7 @@ impl Command for ReportPageDelete {
             category: Category::Edit,
             mutates_document: true,
             examples: &[("Delete page 2", r#"{"docId": "d1", "page": "2"}"#)],
+            since: SINCE_0_4_0,
             ..BASE
         }
     }
