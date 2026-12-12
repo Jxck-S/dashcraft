@@ -7,6 +7,15 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-11
 
+### M10.3 column Properties pane
+
+- **What:** Added calculated-column type selection, format presets alongside custom strings, and
+  hidden state via existing undoable column edits. Unsupported source types remain read-only.
+- **Why:** Complete the bounded M10.3 Properties pane slice without changing engine semantics.
+- **Numbers:** Six type choices and ten format choices; app unit tests 83 pass, `dashcraft-app`
+  tests 33 pass, `scripts/app-checks/modeling-a11y.mjs` 51 passed, 0 failed (Windows, WebView2).
+  Source-column conversion and richer formatting controls remain open.
+
 ### Milestone status and documentation refresh
 
 - **What**: Updated the roadmap and plan to mark M8 complete, record M9.1–M9.11 as shipped while

@@ -12,7 +12,7 @@ import { installChecker, requireChecker } from './a11y.mjs'
 import { CTRL, js, launch, openProperties, reporter, sleep, title } from './cdp.mjs'
 
 requireChecker()
-const columnFields = '.field:has(> #prop-sort-by), .field:has(> #prop-summarize-by), .field:has(> #prop-data-category), .field:has(#prop-is-key)'
+const columnFields = '.field:has(> #prop-format-preset), .field:has(> #prop-data-type), .field:has(#prop-hidden), .field:has(> #prop-sort-by), .field:has(> #prop-summarize-by), .field:has(> #prop-data-category), .field:has(#prop-is-key)'
 const manage = `[role="dialog"][aria-label="Manage relationships"]`
 const editor = `[role="dialog"][aria-label$=" relationship"]`
 
@@ -78,14 +78,14 @@ try {
   // A2: Tab order and focus rings.
   await focus('#prop-format-string')
   const order = []
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     await tab()
     order.push(await focused())
   }
   const names = order.map((f) => f?.name).join(', ')
-  check('A2 Tab goes Format string, Sort by column, Summarize by, Data category, Key column', names === 'Sort by column, Summarize by, Data category, Key column', names)
+  check('A2 Tab skips the source type and reaches Hidden and the other column fields', names === 'Hidden, Sort by column, Summarize by, Data category, Key column', names)
   const keyRing = { name: 'Key column', ...(await evaluate(`__a11y.ring(document.querySelector('#prop-is-key'))`)) }
-  const rings = [...order.slice(0, 3), keyRing]
+  const rings = [...order.slice(0, 4), keyRing]
   for (const r of rings) console.log(`  focus ring ${r?.name}: ${r?.outline}, ${r?.ratio}:1`)
   check('A2 focus rings at least 2 px and 3:1', rings.every((r) => r?.ok && r.ratio >= 3))
 
@@ -97,6 +97,14 @@ try {
   await press('z', 'KeyZ', 90, '', CTRL)
   check('A1 Ctrl+Z undoes it', await waitFor(`!${title}.includes('*') && document.querySelector('#prop-summarize-by').value !== 'count'`, 5000))
 
+  await focus('#prop-hidden')
+  await space()
+  check('A1 Hidden toggles and remains focused', await waitFor(`${title}.includes('*') && document.querySelector('#prop-hidden').checked && document.activeElement?.id === 'prop-hidden'`, 5000))
+  await press('z', 'KeyZ', 90, '', CTRL)
+  check('A1 Ctrl+Z restores visibility', await waitFor(`!${title}.includes('*') && !document.querySelector('#prop-hidden').checked`, 5000))
+
+  check('A3 source column type is disabled with an explanation', await evaluate(`(() => { const e = document.querySelector('#prop-data-type'); return e.disabled && !!document.getElementById(e.getAttribute('aria-describedby'))?.textContent })()`))
+
   // A1: Space toggles Key column; Customers has a key already, so the refusal shows in place.
   await focus('#prop-is-key')
   await space()
@@ -106,8 +114,8 @@ try {
   check('A3 the refusal is tied to the check box', await evaluate(`(() => { const e = document.querySelector('#prop-is-key'); const ids = (e.getAttribute('aria-describedby') ?? '').split(' '); return ids.some((id) => id && document.getElementById(id)?.getAttribute('role') === 'alert') })()`))
 
   // A3: names, the checker and UI Automation.
-  const fieldNames = await evaluate(`[...document.querySelectorAll('#prop-sort-by, #prop-summarize-by, #prop-data-category, #prop-is-key')].map((e) => e.tagName.toLowerCase() + ':' + (__a11y.name(e) || '?'))`)
-  check('A3 every column field has an accessible name', fieldNames.length === 4 && fieldNames.every((n) => !n.endsWith(':?')), fieldNames.join(', '))
+  const fieldNames = await evaluate(`[...document.querySelectorAll('#prop-format-preset, #prop-data-type, #prop-hidden, #prop-sort-by, #prop-summarize-by, #prop-data-category, #prop-is-key')].map((e) => e.tagName.toLowerCase() + ':' + (__a11y.name(e) || '?'))`)
+  check('A3 every column field has an accessible name', fieldNames.length === 7 && fieldNames.every((n) => !n.endsWith(':?')), fieldNames.join(', '))
   await checker('column fields', columnFields)
   uia(['Sort by column'])
   await sleep(1500)

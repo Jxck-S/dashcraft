@@ -295,9 +295,12 @@
       const c = s.column
       if (c.kind === 'rowNumber') return null
       const commit = (field: PropertyField, value: string) => applyEdits([{ type: 'updateColumn', columnId: c.id, ...fieldPatch(field, value) }], `Change the ${FIELD_NAMES[field]} of column '${c.name}'`)
-      const values = { sortByColumn: c.sortByColumn ?? '', summarizeBy: modeling.summarizeByValue(c.summarizeBy), dataCategory: modeling.dataCategoryValue(c.dataCategory), isKey: String(c.isKey) }
+      const values = { dataType: c.dataType, isHidden: String(c.hidden), sortByColumn: c.sortByColumn ?? '', summarizeBy: modeling.summarizeByValue(c.summarizeBy), dataCategory: modeling.dataCategoryValue(c.dataCategory), isKey: String(c.isKey) }
       const column = {
         values,
+        dataTypeOptions: modeling.withCurrent(modeling.DATA_TYPES, values.dataType),
+        dataTypeDisabledReason: c.kind === 'calculated' ? null : 'Data type comes from the source query; only calculated columns can be changed here.',
+        formatPresetOptions: modeling.formatPresetOptions(c.formatString),
         sortByOptions: modeling.withCurrent(modeling.sortByOptions(s.table, c), values.sortByColumn),
         summarizeByOptions: modeling.withCurrent(modeling.SUMMARIZE_BY, values.summarizeBy),
         dataCategoryOptions: modeling.withCurrent(modeling.DATA_CATEGORIES, values.dataCategory),
@@ -756,7 +759,10 @@
     if (!canEdit) return 'This document cannot be edited: it has no local model.'
     const result = await backend.applyEdits(edits, label)
     if (!result.ok) return result.error
-    const warnings = result.value.warnings ?? []
+    const warnings = [...(result.value.warnings ?? [])]
+    if (edits.some((edit) => edit.type === 'updateColumn' && edit.dataType != null)) {
+      warnings.push(...modeling.conversionWarnings(result.value.recalculated ?? []))
+    }
     status = { message: label, isError: false }
     if (warnings.length > 0) toast('warning', `${label}.${warnings.map((w) => ` Note: ${w}.`).join('')}`)
     await afterEdit()

@@ -15,6 +15,7 @@
     placeholder = '',
     options = null,
     checkbox = false,
+    disabledReason = null,
     oncommit,
   }: {
     id: string
@@ -27,6 +28,7 @@
     /** A list of choices (`''` is the "none" choice) instead of a text field. */
     options?: { value: string; label: string }[] | null
     checkbox?: boolean
+    disabledReason?: string | null
     /** Applies the new value; resolves an error message, or `null` once it is applied. */
     oncommit: (value: string) => Promise<string | null>
   } = $props()
@@ -68,10 +70,11 @@
       <input
         {id}
         type="checkbox"
+        disabled={!!disabledReason}
         checked={draft === 'true'}
         aria-busy={saving}
         aria-invalid={!!error}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={error ? `${id}-error` : disabledReason ? `${id}-reason` : undefined}
         onchange={(e) => {
           draft = e.currentTarget.checked ? 'true' : 'false'
           void commit()
@@ -84,9 +87,10 @@
     <select
       {id}
       bind:value={draft}
+      disabled={!!disabledReason}
       aria-busy={saving}
       aria-invalid={!!error}
-      aria-describedby={error ? `${id}-error` : undefined}
+      aria-describedby={error ? `${id}-error` : disabledReason ? `${id}-reason` : undefined}
       title={`${label}: applies when you choose`}
       onchange={() => void commit()}
       onkeydown={keydown}
@@ -126,6 +130,7 @@
     />
   {/if}
   {#if error}<p class="error" id={`${id}-error`} role="alert">{error}</p>{/if}
+  {#if disabledReason}<p class="reason" id={`${id}-reason`}>{disabledReason}</p>{/if}
 </div>
 
 <style>
@@ -187,6 +192,12 @@
   .error {
     margin: 0;
     color: var(--color-danger);
+    font-size: 12px;
+  }
+
+  .reason {
+    margin: 0;
+    color: var(--color-text-muted);
     font-size: 12px;
   }
 </style>
