@@ -19,6 +19,9 @@
   export interface ColumnPropertyEdit {
     /** Select values (`''` = none or default); `isKey` is `'true'` or `'false'`. */
     values: Record<ColumnField, string>
+    dataTypeOptions: Option[]
+    dataTypeDisabledReason: string | null
+    formatPresetOptions: Option[]
     sortByOptions: Option[]
     summarizeByOptions: Option[]
     dataCategoryOptions: Option[]
@@ -104,10 +107,15 @@
             <PropertyField id="prop-display-folder" label="Display folder" value={editing.displayFolder} placeholder="None" oncommit={(v) => editing.commit('displayFolder', v)} />
           {/if}
           {#if editing.formatString !== undefined}
+            {#if editing.column}
+              <PropertyField id="prop-format-preset" label="Format preset" value={editing.formatString} options={editing.column.formatPresetOptions} oncommit={(v) => editing.commit('formatString', v)} />
+            {/if}
             <PropertyField id="prop-format-string" label="Format string" value={editing.formatString} mono placeholder="None" oncommit={(v) => editing.commit('formatString', v)} />
           {/if}
           {#if editing.column}
             {@const column = editing.column}
+            <PropertyField id="prop-data-type" label="Data type" value={column.values.dataType} options={column.dataTypeOptions} disabledReason={column.dataTypeDisabledReason} oncommit={(v) => column.commit('dataType', v)} />
+            <PropertyField id="prop-hidden" label="Hidden" value={column.values.isHidden} checkbox oncommit={(v) => column.commit('isHidden', v)} />
             <PropertyField id="prop-sort-by" label="Sort by column" value={column.values.sortByColumn} options={column.sortByOptions} oncommit={(v) => column.commit('sortByColumn', v)} />
             <PropertyField id="prop-summarize-by" label="Summarize by" value={column.values.summarizeBy} options={column.summarizeByOptions} oncommit={(v) => column.commit('summarizeBy', v)} />
             <PropertyField id="prop-data-category" label="Data category" value={column.values.dataCategory} options={column.dataCategoryOptions} oncommit={(v) => column.commit('dataCategory', v)} />

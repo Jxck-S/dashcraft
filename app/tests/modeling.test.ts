@@ -7,13 +7,17 @@ import { test } from 'node:test'
 import type { RelationshipDto } from '../src/lib/bindings.ts'
 import {
   DATA_CATEGORIES,
+  DATA_TYPES,
+  FORMAT_PRESETS,
   SUMMARIZE_BY,
   columnPatch,
+  conversionWarnings,
   createChange,
   dataCategoryValue,
   deleteChange,
   draftOf,
   draftProblem,
+  formatPresetOptions,
   joinableColumns,
   newDraft,
   nextStep,
@@ -49,6 +53,9 @@ test('sort by column lists the other columns of the table and None', () => {
 })
 
 test('each column field becomes one updateColumn edit; empty clears it', () => {
+  assert.deepEqual(columnPatch(2, 'dataType', 'double'), { type: 'updateColumn', columnId: 2, dataType: 'double' })
+  assert.deepEqual(columnPatch(2, 'isHidden', 'true'), { type: 'updateColumn', columnId: 2, isHidden: true })
+  assert.deepEqual(columnPatch(2, 'isHidden', 'false'), { type: 'updateColumn', columnId: 2, isHidden: false })
   assert.deepEqual(columnPatch(2, 'sortByColumn', 'Month Number'), { type: 'updateColumn', columnId: 2, sortByColumn: 'Month Number' })
   assert.deepEqual(columnPatch(2, 'sortByColumn', ''), { type: 'updateColumn', columnId: 2, sortByColumn: null })
   assert.deepEqual(columnPatch(2, 'summarizeBy', 'distinctCount'), { type: 'updateColumn', columnId: 2, summarizeBy: 'distinctCount' })
@@ -57,6 +64,22 @@ test('each column field becomes one updateColumn edit; empty clears it', () => {
   assert.deepEqual(columnPatch(2, 'dataCategory', ''), { type: 'updateColumn', columnId: 2, dataCategory: null })
   assert.deepEqual(columnPatch(2, 'isKey', 'true'), { type: 'updateColumn', columnId: 2, isKey: true })
   assert.deepEqual(columnPatch(2, 'isKey', 'false'), { type: 'updateColumn', columnId: 2, isKey: false })
+})
+
+test('type and format selections preserve unknown and custom values', () => {
+  assert.deepEqual(withCurrent(DATA_TYPES, 'variant').at(-1), { value: 'variant', label: 'variant' })
+  assert.equal(formatPresetOptions(null), FORMAT_PRESETS)
+  assert.equal(formatPresetOptions('0.00%'), FORMAT_PRESETS)
+  assert.deepEqual(formatPresetOptions('custom format').at(-1), { value: 'custom format', label: 'Custom' })
+})
+
+test('type conversion reports failed recalculations, including dependants', () => {
+  const outcomes = [
+    { objectId: 1, table: 'Orders', column: 'Amount', durationMs: 1, status: { state: 'ok' } },
+    { objectId: 2, table: 'Orders', column: 'Converted', durationMs: 1, status: { state: 'error', message: 'Cannot convert' } },
+    { objectId: 3, table: 'Totals', durationMs: 1, status: { state: 'error' } },
+  ]
+  assert.deepEqual(conversionWarnings(outcomes), ['Orders[Converted]: Cannot convert', 'Totals: Recalculation failed; values are unavailable.'])
 })
 
 test('model spellings map to the select values, unknown ones stay visible', () => {

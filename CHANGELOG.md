@@ -4,6 +4,9 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ## [Unreleased]
 
+### Added
+- Column Properties pane: calculated-column data types, format presets and hidden state, using undoable registry edits; source-column types remain query-defined.
+
 ### Changed
 - Documentation: reconcile M8 completion, record M9's remaining accessibility acceptance item,
   and refresh milestone and gap summaries through v0.4.0.

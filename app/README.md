@@ -262,7 +262,10 @@ results and DTOs. Locations below refer to the Desktop shell above.
     Alt+PgUp PgDn scroll.
   - **Properties pane**: Description (tables, columns, measures), Display folder and Format string
     (columns, measures). Enter commits (Ctrl+Enter in Description), as does leaving the field;
-    Esc cancels; an empty field clears the property.
+    Esc cancels; an empty field clears the property. Columns also offer format presets and a Hidden
+    check box. Data type changes are available for calculated columns; source and calculated-table
+    column types come from their source and cannot be changed here. A conversion that cannot be
+    recalculated is reported as a warning.
   - **Undo / Redo**: Quick Access Toolbar or Ctrl/⌘+Z, Ctrl/⌘+Y (Ctrl/⌘+Shift+Z); the tooltips
     name the step (`doc.history`). In a text field these keys undo its typing instead.
   - **Save** (Quick Access Toolbar, File → Save, Ctrl/⌘+S): writes only the changed files into the

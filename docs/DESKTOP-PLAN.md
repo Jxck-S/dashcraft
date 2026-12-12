@@ -1357,7 +1357,12 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   formats), data category (address, city, country, postal code, latitude, longitude, web URL,
   image URL, barcode), summarize by, sort by column (refused when not one-to-one, as Desktop),
   hidden, display folder, description, key.
-  *Progress (#115):* `model.column.update` sets summarize by, sort by column (same table, one value per row over the loaded data, no circular chain), data category and key (one per table), each one undo step, and the Properties pane edits them with display folder, description and format string. Open: data type conversion in the app, format presets, hidden in the Properties pane.
+  *Progress (#115):* The Properties pane edits sort by, summarize by, data category, key,
+  hidden, description, display folder and custom or preset format strings. Calculated columns
+  also offer data type changes through `model.column.update`, which recalculates loaded values.
+  Source and calculated-table columns cannot change type through this command; their selector
+  explains the restriction. Open: source-column conversion, a calculated-column creation UI,
+  and richer format controls (currency selection and configurable decimal places).
 - [ ] **M10.4 Measures.** Every measure property: home table, format presets, display folder,
   description, dynamic format string, KPI settings.
 - [ ] **M10.5 Hierarchies and folders.** Create, edit, reorder and delete hierarchies and levels;
