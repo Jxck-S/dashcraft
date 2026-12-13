@@ -6,6 +6,11 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ### Added
 - Format pane, slice 1 (DESKTOP-PLAN M19): a visual formatting property catalog (`pbi_pbir::format_catalog`, `pbi_render::formatting`) for the title, subtitle, background, border, visual header and padding of every visual and the legend, axes, gridlines, data labels and colors of bar, column, line, pie and donut charts, card text, and table and matrix grid, headers, values and totals; registry commands `report.visual.formatCatalog`, `report.visual.setProperty` and `report.visual.resetProperty` (undoable, Desktop's literal and theme-color encoding, saved through `save_in_place`, which now also writes `visualContainerObjects`); and editable Visual and General tabs with search, typed editors, theme color swatches, bundled-font pickers and per-property Reset in the app's Format visual pane.
+- Column Properties pane: calculated-column data types, format presets and hidden state, using undoable registry edits; source-column types remain query-defined.
+
+### Changed
+- Documentation: reconcile M8 completion, record M9's remaining accessibility acceptance item,
+  and refresh milestone and gap summaries through v0.4.0.
 
 ## [0.4.0] — 2026-12-11 — Excel data, report authoring and modeling editors
 

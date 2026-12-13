@@ -3,7 +3,7 @@
 // steps. No backend calls, so they are unit-tested with `node --test`.
 
 import type { ColumnDto, RelationshipCardinality, RelationshipDto, TableDto } from './bindings.ts'
-import type { DataCategoryParam, EditOperation, RelationshipEditParam, SummarizeByParam } from './ops.gen.ts'
+import type { DataCategoryParam, DataTypeParam, EditOperation, RecalculatedOut, RelationshipEditParam, SummarizeByParam } from './ops.gen.ts'
 
 /** A select option of a Properties pane field or the relationship editor. */
 export interface Option {
@@ -16,7 +16,45 @@ export interface Option {
 // -------------------------------------------------------------------------------------------------
 
 /** The column properties the Properties pane's column section edits. */
-export type ColumnField = 'sortByColumn' | 'summarizeBy' | 'dataCategory' | 'isKey'
+export type ColumnField = 'dataType' | 'isHidden' | 'sortByColumn' | 'summarizeBy' | 'dataCategory' | 'isKey'
+
+export const DATA_TYPES: Option[] = [
+  { value: 'string', label: 'Text' },
+  { value: 'int64', label: 'Whole number' },
+  { value: 'double', label: 'Decimal number' },
+  { value: 'decimal', label: 'Fixed decimal' },
+  { value: 'dateTime', label: 'Date/time' },
+  { value: 'boolean', label: 'True/false' },
+]
+
+/** Presets write ordinary format strings; custom strings remain editable. */
+export const FORMAT_PRESETS: Option[] = [
+  { value: '', label: 'None' },
+  { value: '0', label: 'Whole number' },
+  { value: '0.00', label: 'Decimal (2 places)' },
+  { value: '#,##0', label: 'Thousands separator' },
+  { value: '#,##0.00', label: 'Thousands separator (2 places)' },
+  { value: '$#,##0.00', label: 'Currency ($)' },
+  { value: '0%', label: 'Percent' },
+  { value: '0.00%', label: 'Percent (2 places)' },
+  { value: 'yyyy-MM-dd', label: 'Date (ISO)' },
+  { value: 'yyyy-MM-dd HH:mm:ss', label: 'Date and time (ISO)' },
+]
+
+export function formatPresetOptions(format: string | null): Option[] {
+  const current = format ?? ''
+  return FORMAT_PRESETS.some((o) => o.value === current)
+    ? FORMAT_PRESETS
+    : [...FORMAT_PRESETS, { value: current, label: 'Custom' }]
+}
+
+/** A committed type change can leave a calculated column or dependent without values. */
+export function conversionWarnings(recalculated: RecalculatedOut[]): string[] {
+  return recalculated.filter((r) => r.status.state === 'error').map((r) => {
+    const name = r.column ? `${r.table}[${r.column}]` : r.table
+    return `${name}: ${r.status.message ?? 'Recalculation failed; values are unavailable.'}`
+  })
+}
 
 /** Labels in Desktop's order (Column tools → Summarization); `''` is the default. */
 export const SUMMARIZE_BY: Option[] = [
@@ -50,6 +88,8 @@ export const DATA_CATEGORIES: Option[] = [
 
 /** The field names of undo labels: `Change the sort by column of column 'Month'`. */
 export const COLUMN_FIELD_NAMES: Record<ColumnField, string> = {
+  dataType: 'data type',
+  isHidden: 'visibility',
   sortByColumn: 'sort by column',
   summarizeBy: 'summarization',
   dataCategory: 'data category',
@@ -57,7 +97,7 @@ export const COLUMN_FIELD_NAMES: Record<ColumnField, string> = {
 }
 
 /** The read-only Properties rows the column section replaces. */
-export const COLUMN_FIELD_LABELS = ['Sort by column', 'Summarize by', 'Data category', 'Key']
+export const COLUMN_FIELD_LABELS = ['Data type', 'Hidden', 'Sort by column', 'Summarize by', 'Data category', 'Key']
 
 /** The model's data category (TOM spelling, `StateOrProvince`) as the select's value. */
 export function dataCategoryValue(category: string | null | undefined): string {
@@ -88,6 +128,10 @@ export function sortByOptions(table: Pick<TableDto, 'columns'>, column: Pick<Col
 /** The `updateColumn` edit of one changed field (`''` clears it; Key takes `'true'` / `'false'`). */
 export function columnPatch(columnId: number, field: ColumnField, value: string): EditOperation {
   switch (field) {
+    case 'dataType':
+      return { type: 'updateColumn', columnId, dataType: value as DataTypeParam }
+    case 'isHidden':
+      return { type: 'updateColumn', columnId, isHidden: value === 'true' }
     case 'sortByColumn':
       return { type: 'updateColumn', columnId, sortByColumn: value === '' ? null : value }
     case 'summarizeBy':

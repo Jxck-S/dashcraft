@@ -33,6 +33,25 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-11
 
+### M10.3 column Properties pane
+
+- **What:** Added calculated-column type selection, format presets alongside custom strings, and
+  hidden state via existing undoable column edits. Unsupported source types remain read-only.
+- **Why:** Complete the bounded M10.3 Properties pane slice without changing engine semantics.
+- **Numbers:** Six type choices and ten format choices; app unit tests 83 pass, `dashcraft-app`
+  tests 33 pass, `scripts/app-checks/modeling-a11y.mjs` 51 passed, 0 failed (Windows, WebView2).
+  Source-column conversion and richer formatting controls remain open.
+
+### Milestone status and documentation refresh
+
+- **What**: Updated the roadmap and plan to mark M8 complete, record M9.1–M9.11 as shipped while
+  leaving M9 acceptance open for its missing screen-reader journey, and align the baseline and gap
+  summaries with v0.4.0. Refreshed M8 A6 notes from hosted run 46584858520.
+- **Why**: M8/M9 completion and the M10 baseline were stale or inconsistent across the roadmap, plan and scorecard.
+- **Numbers**: M8 NVDA 47 passed; VoiceOver 33 passed, 7 missed and 4 notes; Orca 27 passed, 16
+  missed and 1 note. The VoiceOver and Orca misses are informational under ADR-0030. M9 A6 remains
+  unimplemented.
+
 ### Release v0.4.0
 
 - **What**: version 0.4.0 (`scripts/set-version.sh`: `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`,
