@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { activeCoverage, colorHex, coverageKey, coverageOf, enumIndex, enumPlaceholder, formatSections, isSatisfied, shade, shownValue, uncoveredCards } from '../src/lib/formatPane.ts'
+import { activeCoverage, colorHex, coverageKey, coverageOf, createEditQueue, enumIndex, enumPlaceholder, formatSections, isSatisfied, shade, shownValue, uncoveredCards } from '../src/lib/formatPane.ts'
 
 const p = (id: string, extra: Record<string, unknown> = {}) => {
   const [object, property] = id.split('.')
@@ -111,4 +111,33 @@ test('enumIndex matches text case-insensitively and enumPlaceholder names unlist
   assert.equal(enumPlaceholder(undefined), 'Auto')
   assert.equal(enumPlaceholder('Sideways'), 'Sideways (not listed)')
   assert.equal(enumPlaceholder(3), '3 (not listed)')
+})
+test('createEditQueue runs an edit queued during another one, in order, after a failure too', async () => {
+  const log: string[] = []
+  const pending: number[] = []
+  const errors: unknown[] = []
+  const q = createEditQueue(
+    (n) => pending.push(n),
+    (e) => errors.push(e),
+  )
+  let release!: () => void
+  const first = q.run(async () => {
+    log.push('font size start')
+    await new Promise<void>((r) => (release = r))
+    log.push('font size end')
+    throw new Error('rejected')
+  })
+  // The switch click lands while the font-size edit is still in flight.
+  const second = q.run(async () => {
+    log.push('switch')
+  })
+  await Promise.resolve()
+  assert.equal(q.pending, 2)
+  assert.deepEqual(log, ['font size start'])
+  release()
+  await Promise.all([first, second])
+  assert.deepEqual(log, ['font size start', 'font size end', 'switch'])
+  assert.equal(q.pending, 0)
+  assert.deepEqual(pending, [1, 2, 1, 0])
+  assert.equal(errors.length, 1, 'the failure is reported, not swallowed')
 })

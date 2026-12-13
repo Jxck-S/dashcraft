@@ -31,7 +31,7 @@ contrast, and `uia.ps1` for the UI Automation tree that Narrator reads.
 ```sh
 (cd app && npx tauri build --debug --no-bundle)
 npm install --prefix target/tmp/a11y --no-save accessibility-checker-engine
-node scripts/app-checks/format-pane-a11y.mjs     # 35 passed, 0 failed
+node scripts/app-checks/format-pane-a11y.mjs     # 38 passed, 0 failed
 ```
 
 The script focuses the *Sales by category* clustered column chart on the canvas, selects it with
@@ -54,7 +54,10 @@ tab open (124 and 159 controls).
 The checks found six faults, all fixed before this record:
 
 - **Focus lost while applying.** Every editor was disabled while its edit applied, which dropped
-  keyboard focus to the page. Editors now stay enabled; a repeat while busy is ignored.
+  keyboard focus to the page. Editors now stay enabled, and an edit made while another is in
+  flight (a blur commits a font size, then Space toggles a switch) is queued and applied in order
+  instead of being dropped (a first fix ignored it, which left the switch showing a value that was
+  never stored; the check now covers this case).
 - **Focus lost after Reset.** Reset disables itself once the property is cleared; focus now
   moves to the property's editor.
 - **Search box.** It was wrapped in a `<label>` with no text (`label_content_exists`), and the

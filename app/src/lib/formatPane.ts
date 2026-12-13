@@ -151,3 +151,37 @@ export function shade(hex: string, percent: number): string {
   })
   return `#${ch.map((c) => c.toString(16).padStart(2, '0')).join('').toUpperCase()}`
 }
+
+/**
+ * Runs edits one at a time, in the order they were queued. An edit queued while another is in
+ * flight (a blur commits a field, then a click toggles a switch) waits instead of being dropped,
+ * and a failing edit does not stop the ones after it.
+ */
+export interface EditQueue {
+  run(task: () => Promise<void>): Promise<void>
+  /** Edits queued or in flight. */
+  readonly pending: number
+}
+
+export function createEditQueue(onchange?: (pending: number) => void, onerror?: (error: unknown) => void): EditQueue {
+  let tail: Promise<void> = Promise.resolve()
+  let pending = 0
+  return {
+    run(task) {
+      pending += 1
+      onchange?.(pending)
+      const next = tail
+        .then(task)
+        .catch((e: unknown) => onerror?.(e))
+        .finally(() => {
+          pending -= 1
+          onchange?.(pending)
+        })
+      tail = next
+      return next
+    },
+    get pending() {
+      return pending
+    },
+  }
+}

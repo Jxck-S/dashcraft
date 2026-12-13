@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { ops, type FormatCatalogOut, type FormatPropertyOut, type JsonValue } from '../../lib/ops'
-  import { colorHex, coverageKey, coverageOf, enumIndex, enumPlaceholder, formatSections, isSatisfied, shownValue, type FormatCoverage } from '../../lib/formatPane'
+  import { colorHex, coverageKey, coverageOf, createEditQueue, enumIndex, enumPlaceholder, formatSections, isSatisfied, shownValue, type FormatCoverage } from '../../lib/formatPane'
 
   // Editable Format pane (M19 slice 1): sections generated from `report.visual.formatCatalog`,
   // one typed editor per property, each change one undoable `report.visual.setProperty` /
@@ -37,6 +37,15 @@
   let catalog = $state.raw<FormatCatalogOut | null>(null)
   let error = $state<string | null>(null)
   let busy = $state(false)
+  // Editors stay enabled while an edit is in flight (disabling them loses keyboard focus), so
+  // later edits queue behind it instead of being dropped.
+  const edits = createEditQueue(
+    (n) => (busy = n > 0),
+    (e) => {
+      onstatus?.(e instanceof Error ? e.message : String(e), true)
+      void load()
+    },
+  )
   let open = $state<Record<string, boolean>>({})
   let seq = 0
 
@@ -66,22 +75,22 @@
 
   const sections = $derived(catalog ? formatSections(catalog.properties, tab, search) : [])
 
-  async function apply(p: FormatPropertyOut, value: JsonValue | undefined, selector?: JsonValue) {
-    if (!canEdit || busy) return
-    busy = true
-    try {
+  function apply(p: FormatPropertyOut, value: JsonValue | undefined, selector?: JsonValue): Promise<void> {
+    if (!canEdit) return Promise.resolve()
+    return edits.run(async () => {
+      if (!canEdit) return load()
       const common = { ...target, object: p.object, property: p.property, ...(selector !== undefined ? { selector } : {}) }
       const r = value === undefined ? await ops.reportVisualResetProperty(common) : await ops.reportVisualSetProperty({ ...common, value })
       if (!r.ok) {
         onstatus?.(r.error, true)
+        // The control already shows the rejected value: reload so it shows the stored one.
+        await load()
         return
       }
       onstatus?.(`${value === undefined ? 'Reset' : 'Set'} ${p.section} ${p.label}`, false)
       await onedited?.()
       await load()
-    } finally {
-      busy = false
-    }
+    })
   }
 
   function commitNumber(p: FormatPropertyOut, input: HTMLInputElement) {
@@ -159,6 +168,7 @@
   </div>
 {/snippet}
 
+{#if busy}<span class="format-busy" hidden></span>{/if}
 {#if error}
   <p class="error" role="alert">{error}</p>
 {:else if !catalog}
@@ -194,7 +204,7 @@
                   <button
                     type="button"
                     class="reset"
-                    disabled={!canEdit || busy || (p.value == null && !p.unrecognized)}
+                    disabled={!canEdit || (p.value == null && !p.unrecognized)}
                     aria-label={`Reset ${s.title} ${p.label}`}
                     title="Reset to default"
                     onclick={() => void resetAndRefocus(p)}
@@ -276,7 +286,7 @@
                         <button
                           type="button"
                           class="reset"
-                          disabled={!canEdit || busy || ser.value == null}
+                          disabled={!canEdit || ser.value == null}
                           aria-label={`Reset ${p.label} of ${ser.label}`}
                           onclick={() => void apply(p, undefined, ser.selector)}
                         >Reset</button>

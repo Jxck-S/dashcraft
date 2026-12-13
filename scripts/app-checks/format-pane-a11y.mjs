@@ -36,7 +36,7 @@ try {
   const focus = (selector) => evaluate(`(document.querySelector(${js(selector)})?.focus(), document.activeElement === document.querySelector(${js(selector)}))`)
   const focused = () => evaluate('__a11y.focused()')
   const dirty = `${title}.includes('*')`
-  const idle = `!document.querySelector('${pane} select:disabled, ${pane} input[role="switch"]:disabled')`
+  const idle = `!document.querySelector('${pane} .format-busy')`
   const checker = async (surface, scope) => {
     const issues = await evaluate(`__a11y.check(${js(scope)})`)
     const violations = issues.filter((i) => i.level === 'VIOLATION/FAIL')
@@ -133,6 +133,30 @@ try {
   await waitFor(idle, 5000)
   await undo()
   check('A1 Ctrl+Z twice undoes the reset and the edit', await waitFor(`!${dirty}`, 5000))
+  await waitFor(idle, 5000)
+
+  // A1: an edit made while another is in flight is queued, not dropped (the blur commits the
+  // font size, the Space on the Text wrap switch lands before that edit returns).
+  const shownBefore = await evaluate(`document.querySelector('#fmt-title-titleWrap').checked`)
+  // The row's Reset is enabled only once the edit is stored (a dropped edit still looks toggled).
+  const wrapStored = `!!document.querySelector('#fmt-title-titleWrap').closest('.row')?.querySelector('.reset:not(:disabled)')`
+  check('A1 Text wrap starts unset', !(await evaluate(wrapStored)))
+  await focus('#fmt-title-fontSize')
+  await evaluate(`document.activeElement.select?.(), true`)
+  await type('16')
+  await focus('#fmt-title-titleWrap')
+  await space()
+  await waitFor(`!!document.querySelector('${pane} .format-busy')`, 1000)
+  await waitFor(idle, 8000)
+  check(
+    'A1 a switch toggled during a font-size edit is applied too',
+    await waitFor(`document.querySelector('#fmt-title-fontSize').value === '16' && document.querySelector('#fmt-title-titleWrap').checked === ${!shownBefore} && !!document.querySelector('button[aria-label="Reset Title Font size"]:not(:disabled)') && ${wrapStored}`, 5000),
+  )
+  await evaluate(`document.activeElement?.blur(), true`)
+  await undo()
+  await waitFor(idle, 5000)
+  await undo()
+  check('A1 Ctrl+Z twice undoes both edits', await waitFor(`!${dirty} && document.querySelector('#fmt-title-titleWrap').checked === ${shownBefore}`, 5000))
   await waitFor(idle, 5000)
 
   // A1: a theme swatch with Enter.
