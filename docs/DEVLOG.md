@@ -7,7 +7,24 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-13
 
-### M19 slice 1: Format pane for core visual properties (uncommitted)
+### M19 slice 1 completion: review fixes, remaining descriptors, accessibility, perf (58cda4f, 9903991, 6aa9980, 1d1d65a)
+
+- **What**: review fixes (legend positions `LeftCenter`/`RightCenter`; enum selects show a
+  placeholder for an unlisted value; read-only cards filtered per `object.property` and selector,
+  not per object; coverage reset when the selected visual changes); subtitle drawing
+  (`layout/mod.rs`), card and new-card `labelDisplayUnits` (`card.rs`), visual header formatting
+  through `canvas.render`'s new `header` (`VisualHeaderOut`, app hover toolbar); a test that a
+  format edit re-renders a cached visual; Format pane focus, label, group-name and target-size
+  fixes found by the new `scripts/app-checks/format-pane-a11y.mjs`; an informational M19
+  screen-reader journey; perf scenario P24 `format-property-rerender`.
+- **Why**: PR #152 review and issue #151 acceptance criteria.
+- **Numbers**: 101 of 101 descriptors implemented (was 94); a11y check 35 passed, 0 failed
+  (Windows 11, WebView2 158); P24 median 14.5 ms (target 50), P09 55.3 ms in the same run
+  (over its 50 ms target, under max 150; no Windows baseline); render snapshots unchanged.
+- **Open**: A6 screen-reader run (NVDA/Guidepup not installed here), GT-6 Desktop-open check and
+  ground truth (need Power BI Desktop), the pane reloads the catalog twice per edit.
+
+### M19 slice 1: Format pane for core visual properties (e1707b3)
 
 - **What**: `pbi_pbir::format_catalog` (101 hand-written descriptors: object, property, value
   type, default, selector, requires, status, visual types) and `objects::{set_property,

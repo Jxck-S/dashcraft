@@ -292,32 +292,36 @@ Every other type renders as a placeholder box with the type and bound fields: `d
 
 The editable Format pane and the `report.visual.formatCatalog`, `report.visual.setProperty` and
 `report.visual.resetProperty` commands use one property catalog (`pbi_pbir::format_catalog`, read
-through `pbi_render::formatting`): 101 descriptors, **94 implemented (93 %)**, 7 planned. Each
+through `pbi_render::formatting`): 101 descriptors, **101 implemented (100 %)**, 0 planned. Each
 records its object, property, value type, built-in default, selector (`none` or per measure) and
 the visual types it applies to. `crates/pbi-render/tests/format_catalog.rs` renders every
 descriptor on the Acme Outfitters visuals of each type: an *implemented* one must change the SVG
 of the type (a few data-dependent cases, listed in the test with their reason, must change another
-type with the same renderer instead), a *planned* one must change nothing. Planned properties are
-saved and round-tripped but not drawn; the pane marks them "Not drawn yet". No descriptor is a
-non-goal in this slice.
+type with the same renderer instead), a *planned* one must change nothing. The visual header is
+the one *app-drawn* family: static renders (SVG, PNG, PDF) never draw Desktop's hover header, so
+its properties reach the app's hover toolbar through the `header` field of `canvas.render`
+(`crates/pbi-ops/tests/format.rs` checks it); `visualHeader.show` = off hides that toolbar in
+reading view, while authoring keeps it so the visual stays editable. A planned property would be
+saved and round-tripped but not drawn (the pane would mark it "Not drawn yet"); none is left. No
+descriptor is a non-goal in this slice.
 
 | Family | Visual types | Properties (object.property) | Status |
 |---|---|---|---|
 | Title | all 13 | `title.show`, `text`, `fontFamily`, `fontSize`, `bold`, `fontColor`, `background`, `alignment`, `titleWrap` | implemented |
-| Subtitle | all 13 | `subTitle.show`, `text` | planned (subtitles are not drawn) |
+| Subtitle | all 13 | `subTitle.show`, `text` | implemented (one line under the title in the theme's `label` text class, the title's alignment; the content moves down) |
 | Background | all 13 | `background.show`, `color`, `transparency` | implemented |
 | Border | all 13 | `border.show`, `color`, `width`, `radius` | implemented |
-| Visual header | all 13 | `visualHeader.show`, `background`, `foreground` | planned (not drawn in static renders) |
+| Visual header | all 13 | `visualHeader.show`, `background`, `foreground` | implemented, app-drawn (the hover toolbar; not drawn in static renders) |
 | Padding | all 13 | `padding.top`, `right`, `bottom`, `left` (`top` applies when the title is hidden: the title band replaces it) | implemented |
 | Axes | bar, column, line | `categoryAxis.*` and `valueAxis.*`: `show`, `labelColor`, `fontFamily`, `fontSize`, `showAxisTitle`, `titleText`, `titleColor`, `titleFontSize`; `valueAxis.start`, `end` | implemented |
 | Gridlines | bar, column, line | `valueAxis.gridlineShow`, `gridlineColor`, `gridlineThickness`, `gridlineStyle` | implemented |
 | Colors | bar, column, line | `dataPoint.defaultColor` (single series), `dataPoint.fill` per measure (`{"metadata": queryRef}`) | implemented |
-| Legend | bar, column, line, pie, donut | `legend.show`, `position`, `fontFamily`, `fontSize`, `labelColor`, `showTitle`, `titleText` | implemented |
+| Legend | bar, column, line, pie, donut | `legend.show`, `position` (all eight positions, `LeftCenter` and `RightCenter` included), `fontFamily`, `fontSize`, `labelColor`, `showTitle`, `titleText` | implemented |
 | Data labels | bar, column, line, pie, donut | `labels.show`, `color`, `fontFamily`, `fontSize`, `labelDisplayUnits`, `labelPrecision` (an explicit color now also applies to labels inside bars) | implemented |
 | Card text | `card` | `labels.fontFamily`, `fontSize`, `color`; `categoryLabels.show`, `fontFamily`, `fontSize`, `color` | implemented |
-| Card text | `card` | `labels.labelDisplayUnits` | planned (the value uses the measure's format string) |
+| Card text | `card` | `labels.labelDisplayUnits` | implemented (Auto keeps the measure's formatted text; a fixed unit scales the value) |
 | Card text | `cardVisual` | `value.fontFamily`, `fontSize`, `fontColor`; `label.show`, `fontFamily`, `fontSize`, `fontColor` | implemented |
-| Card text | `cardVisual` | `value.labelDisplayUnits` | planned (as for `card`) |
+| Card text | `cardVisual` | `value.labelDisplayUnits` | implemented (as for `card`) |
 | Table grid | `tableEx`, `pivotTable` | `grid.gridHorizontal`, `gridHorizontalColor`, `gridVertical`, `gridVerticalColor`, `rowPadding`, `textSize` | implemented |
 | Column headers | `tableEx`, `pivotTable` | `columnHeaders.fontFamily`, `fontSize`, `fontColor`, `backColor` | implemented |
 | Values | `tableEx`, `pivotTable` | `values.fontFamily`, `fontSize`, `fontColorPrimary`, `backColorPrimary` | implemented |

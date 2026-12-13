@@ -355,6 +355,7 @@ below are proposals; [perf.md](perf.md) rules apply (targets describe what users
 | P21 | `canvas-drag-frame` (move a visual, one frame, in the webview) | M18 | 16 / 33 |
 | P22 | `app-open-first-page` (launch to the first rendered Acme page) | M24 | 2000 / 5000 |
 | P23 | `relationship-validate-1m` (`model.relationship.validate` with a 1M-row one side) | M10 | 100 / 500 |
+| P24 | `format-property-rerender` (`report.visual.setProperty` of a chart title color, re-render the Executive Summary page) | M19 | 50 / 150 |
 
 Baselines are recorded on macOS first; Windows and Linux baselines are added in M31.5.
 
@@ -2055,6 +2056,8 @@ canvas), copy formatting with the format painter, and see each change rendered.
 
 **Tests.** Descriptor coverage tests against the inventory; behaviour tests per family; PBIR
 round-trips; app tests of the editors.
+
+**Status.** Slice 1 (PR #152): catalog of 101 descriptors for the 13 Acme visual types, all implemented and behaviour-tested; `report.visual.{formatCatalog,setProperty,resetProperty}`; editable Visual and General tabs; A1–A5 checked on Windows ([m19-format-pane.md](accessibility/m19-format-pane.md)); perf P24. Open: other visual types, page and report format, per-category settings, M19.4, M19.5, A6, criterion 4 (GT-6).
 
 **Depends on.** M18. **Blocked by.** GT-6 for criterion 4. **Size.** XL.
 
