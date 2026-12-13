@@ -5,6 +5,32 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-13
+
+### M19 slice 1: Format pane for core visual properties (uncommitted)
+
+- **What**: `pbi_pbir::format_catalog` (101 hand-written descriptors: object, property, value
+  type, default, selector, requires, status, visual types) and `objects::{set_property,
+  remove_property, property_for}` plus Desktop literal encoders; `pbi_render::formatting`
+  (effective values through the theme, bundled-font check, theme swatches); registry commands
+  `report.visual.formatCatalog`, `report.visual.setProperty`, `report.visual.resetProperty`
+  (`pbi-ops` `commands/format.rs`, `since 0.5.0`, one `ReplaceObjects` undo step per edit);
+  `save_in_place` now writes `visualContainerObjects` (it refused visuals whose container
+  formatting changed); explicit data-label colors now apply inside bars (`bar.rs`); app
+  `FormatPane.svelte` + `lib/formatPane.ts` inside the Format visual tab (read-only cards stay
+  for objects outside the catalog).
+- **Why**: DESKTOP-PLAN M19 (slice 1 of M19.1/M19.2/M19.3/M19.6); GAPS §10 "visual formatting
+  object editors".
+- **Numbers**: 94 of 101 descriptors implemented (93 %), 7 planned (subtitle 2, visual header 3,
+  card display units 2); `format_catalog.rs` renders every descriptor on up to 4 Acme visuals per
+  type (14 families verified, 5 data-dependent exemptions listed in the test), 2 tests, about
+  42 s; `pbi-ops` `tests/format.rs` 3 tests, among them more than 300 property values set on all
+  13 Acme visual types, saved, reopened and read back equal; `pbi-pbir` 4 and `pbi-render` 2 new
+  unit tests; app `tests/formatPane.test.ts` 3 tests.
+- **Open**: accessibility run (`docs/accessibility/m19-format-pane.md`, not run), Desktop-open
+  check (GT-6, Windows), perf scenario for setProperty + re-render, other visual types, page and
+  report formatting.
+
 ## 2026-12-11
 
 ### Release v0.4.0

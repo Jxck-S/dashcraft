@@ -4,6 +4,9 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ## [Unreleased]
 
+### Added
+- Format pane, slice 1 (DESKTOP-PLAN M19): a visual formatting property catalog (`pbi_pbir::format_catalog`, `pbi_render::formatting`) for the title, subtitle, background, border, visual header and padding of every visual and the legend, axes, gridlines, data labels and colors of bar, column, line, pie and donut charts, card text, and table and matrix grid, headers, values and totals; registry commands `report.visual.formatCatalog`, `report.visual.setProperty` and `report.visual.resetProperty` (undoable, Desktop's literal and theme-color encoding, saved through `save_in_place`, which now also writes `visualContainerObjects`); and editable Visual and General tabs with search, typed editors, theme color swatches, bundled-font pickers and per-property Reset in the app's Format visual pane.
+
 ## [0.4.0] — 2026-12-11 — Excel data, report authoring and modeling editors
 
 Starts authoring in DashCraft: Excel workbooks load through a hardened `.xlsx` reader and `Excel.Workbook`, and the Power Query Editor previews every Applied Step; reports gain pages and visuals that can be added, deleted, retyped, moved and resized on the canvas, with Build Visual field wells; the Properties pane and Manage relationships edit sort-by, summarization, data categories, key columns and relationships with Power BI Desktop's checks (part of DESKTOP-PLAN M10). Also: vector PDF export, offline Natural Earth maps and ribbon charts, culture-aware formatting and parsing (`pbi-locale`), engine memory caps with oldest-undo eviction, hardened Parquet decoding and OS-safe PBIP file names, two new lint rules, DataFusion 55.3, Tauri 2.13, and hardened CI with a `dev` integration branch.

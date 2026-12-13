@@ -39,6 +39,7 @@
 pub mod bookmarks;
 pub mod convert;
 pub mod error;
+pub mod format_catalog;
 pub mod json;
 pub mod legacy;
 pub mod objects;

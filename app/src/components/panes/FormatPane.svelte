@@ -1,0 +1,437 @@
+<script lang="ts">
+  import { ops, type FormatCatalogOut, type FormatPropertyOut, type JsonValue } from '../../lib/ops'
+  import { colorHex, formatSections, isSatisfied, shownValue } from '../../lib/formatPane'
+
+  // Editable Format pane (M19 slice 1): sections generated from `report.visual.formatCatalog`,
+  // one typed editor per property, each change one undoable `report.visual.setProperty` /
+  // `resetProperty` edit. Planned properties are kept in the file but not drawn yet.
+  let {
+    docId,
+    reportName = null,
+    pageName,
+    visualName,
+    /** Changes whenever the visual may have changed (selection, edits, undo): reloads the catalog. */
+    refreshKey,
+    tab,
+    search = '',
+    canEdit = false,
+    onsupported,
+    onedited,
+    onstatus,
+  }: {
+    docId: string
+    reportName?: string | null
+    pageName: string
+    visualName: string
+    refreshKey: unknown
+    tab: 'visual' | 'general'
+    search?: string
+    canEdit?: boolean
+    /** Reports the objects the catalog covers (`null`: the visual type has no catalog). */
+    onsupported?: (objects: Set<string> | null) => void
+    onedited?: () => Promise<void> | void
+    onstatus?: (message: string, isError?: boolean) => void
+  } = $props()
+
+  let catalog = $state.raw<FormatCatalogOut | null>(null)
+  let error = $state<string | null>(null)
+  let busy = $state(false)
+  let open = $state<Record<string, boolean>>({})
+  let seq = 0
+
+  const target = $derived({ docId, report: reportName ?? undefined, page: pageName, visual: visualName })
+
+  async function load() {
+    const mine = ++seq
+    const r = await ops.reportVisualFormatCatalog(target)
+    if (mine !== seq) return
+    if (r.ok) {
+      catalog = r.value
+      error = null
+      onsupported?.(r.value.supported ? new Set(r.value.properties.map((p) => p.object)) : null)
+    } else {
+      catalog = null
+      error = r.error
+      onsupported?.(null)
+    }
+  }
+
+  $effect(() => {
+    void refreshKey
+    void target
+    void load()
+  })
+
+  const sections = $derived(catalog ? formatSections(catalog.properties, tab, search) : [])
+
+  async function apply(p: FormatPropertyOut, value: JsonValue | undefined, selector?: JsonValue) {
+    if (!canEdit || busy) return
+    busy = true
+    try {
+      const common = { ...target, object: p.object, property: p.property, ...(selector !== undefined ? { selector } : {}) }
+      const r = value === undefined ? await ops.reportVisualResetProperty(common) : await ops.reportVisualSetProperty({ ...common, value })
+      if (!r.ok) {
+        onstatus?.(r.error, true)
+        return
+      }
+      onstatus?.(`${value === undefined ? 'Reset' : 'Set'} ${p.section} ${p.label}`, false)
+      await onedited?.()
+      await load()
+    } finally {
+      busy = false
+    }
+  }
+
+  function commitNumber(p: FormatPropertyOut, input: HTMLInputElement) {
+    const text = input.value.trim()
+    if (text === '') return void apply(p, undefined)
+    const n = Number(text)
+    if (!Number.isFinite(n)) {
+      onstatus?.(`${p.label}: not a number`, true)
+      return
+    }
+    void apply(p, n)
+  }
+
+  function commitHex(p: FormatPropertyOut, text: string, selector?: JsonValue) {
+    const t = text.trim()
+    if (!/^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(t)) {
+      onstatus?.(`${p.label}: use a #RRGGBB color`, true)
+      return
+    }
+    void apply(p, t.startsWith('#') ? t : `#${t}`, selector)
+  }
+
+  const fid = (p: FormatPropertyOut, suffix = '') => `fmt-${p.id.replace(/[^A-Za-z0-9]/g, '-')}${suffix}`
+</script>
+
+{#snippet colorEditor(p: FormatPropertyOut, value: JsonValue | null | undefined, label: string, selector?: JsonValue)}
+  {@const hex = colorHex(value, catalog?.themeColors ?? [])}
+  <div class="color" role="group" aria-label={label}>
+    <div class="swatches">
+      {#each catalog?.themeColors ?? [] as c (c.colorId)}
+        {@const selected = typeof value === 'object' && value !== null && !Array.isArray(value) && value.themeColor === c.colorId}
+        <button
+          type="button"
+          class="swatch-btn"
+          class:selected
+          style:background={c.hex}
+          disabled={!canEdit || busy}
+          aria-label={`${label}: ${c.label} (${c.hex})`}
+          aria-pressed={selected}
+          title={`${c.label} ${c.hex}`}
+          onclick={() => void apply(p, { themeColor: c.colorId, percent: 0 }, selector)}
+        ></button>
+      {/each}
+    </div>
+    <div class="hex-row">
+      <input
+        type="color"
+        value={hex ?? '#000000'}
+        disabled={!canEdit || busy}
+        aria-label={`${label}: custom color`}
+        onchange={(e) => commitHex(p, (e.currentTarget as HTMLInputElement).value, selector)}
+      />
+      <input
+        class="hex"
+        type="text"
+        value={hex ?? ''}
+        placeholder="Auto"
+        spellcheck="false"
+        disabled={!canEdit || busy}
+        aria-label={`${label}: hex color`}
+        onchange={(e) => commitHex(p, (e.currentTarget as HTMLInputElement).value, selector)}
+      />
+    </div>
+  </div>
+{/snippet}
+
+{#if error}
+  <p class="error" role="alert">{error}</p>
+{:else if !catalog}
+  <p class="hint">Loading…</p>
+{:else if catalog.supported}
+  {#each sections as s (s.key)}
+    <details class="card" open={search.trim() !== '' || open[s.key]} ontoggle={(e) => (open[s.key] = (e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>{s.title}</summary>
+      <div class="rows">
+        {#each s.properties as p (p.id)}
+          {@const value = shownValue(p)}
+          {#if isSatisfied(p, catalog?.properties ?? [])}
+            <div class="row" class:planned={p.status === 'planned'}>
+              <div class="head">
+                {#if p.kind === 'color'}
+                  <span class="name">{p.label}</span>
+                {:else}
+                  <label for={fid(p)}>{p.label}</label>
+                {/if}
+                {#if p.status === 'planned'}<span class="badge" title="Saved in the report; DashCraft does not draw it yet">Not drawn yet</span>{/if}
+                {#if p.selector === 'none'}
+                  <button
+                    type="button"
+                    class="reset"
+                    disabled={!canEdit || busy || (p.value == null && !p.unrecognized)}
+                    aria-label={`Reset ${s.title} ${p.label}`}
+                    title="Reset to default"
+                    onclick={() => void apply(p, undefined)}
+                  >Reset</button>
+                {/if}
+              </div>
+              {#if p.unrecognized}
+                <p class="note" id={fid(p, '-note')}>Set by an expression (kept as it is).</p>
+              {/if}
+              {#if p.kind === 'bool'}
+                <input
+                  id={fid(p)}
+                  type="checkbox"
+                  role="switch"
+                  checked={value === true}
+                  disabled={!canEdit || busy}
+                  onchange={(e) => void apply(p, (e.currentTarget as HTMLInputElement).checked)}
+                />
+              {:else if p.kind === 'number' || p.kind === 'integer' || p.kind === 'fontSize'}
+                <input
+                  id={fid(p)}
+                  type="number"
+                  min={p.min ?? undefined}
+                  max={p.max ?? undefined}
+                  step={p.kind === 'number' ? 'any' : 1}
+                  value={typeof value === 'number' ? value : ''}
+                  placeholder="Auto"
+                  disabled={!canEdit || busy}
+                  onchange={(e) => commitNumber(p, e.currentTarget as HTMLInputElement)}
+                />
+              {:else if p.kind === 'text'}
+                <input
+                  id={fid(p)}
+                  type="text"
+                  value={typeof value === 'string' ? value : ''}
+                  placeholder="Auto"
+                  disabled={!canEdit || busy}
+                  onchange={(e) => {
+                    const t = (e.currentTarget as HTMLInputElement).value
+                    void apply(p, t === '' ? undefined : t)
+                  }}
+                />
+              {:else if p.kind === 'enum'}
+                <select
+                  id={fid(p)}
+                  disabled={!canEdit || busy}
+                  onchange={(e) => {
+                    const i = (e.currentTarget as HTMLSelectElement).selectedIndex
+                    const o = p.options?.[i]
+                    if (o) void apply(p, o.value)
+                  }}
+                >
+                  {#each p.options ?? [] as o, i (i)}
+                    <option selected={o.value === value || (typeof o.value === 'string' && typeof value === 'string' && o.value.toLowerCase() === value.toLowerCase())}>{o.label}</option>
+                  {/each}
+                </select>
+              {:else if p.kind === 'fontFamily'}
+                {@const family = typeof value === 'string' ? value : null}
+                {@const fonts = catalog?.fonts ?? []}
+                <select
+                  id={fid(p)}
+                  disabled={!canEdit || busy}
+                  aria-describedby={p.fontWarning ? fid(p, '-warn') : undefined}
+                  onchange={(e) => {
+                    const v = (e.currentTarget as HTMLSelectElement).value
+                    if (v) void apply(p, v)
+                  }}
+                >
+                  {#if !family}<option value="" selected>Auto (theme)</option>{/if}
+                  {#if family && !fonts.some((f) => f.toLowerCase() === family.toLowerCase())}
+                    <option value="" selected>{family} (substitute font)</option>
+                  {/if}
+                  {#each fonts as f (f)}
+                    <option value={f} selected={family?.toLowerCase() === f.toLowerCase()}>{f}</option>
+                  {/each}
+                </select>
+                {#if p.fontWarning}<p class="warn" id={fid(p, '-warn')}>⚠ {p.fontWarning}</p>{/if}
+              {:else if p.kind === 'color'}
+                {#if p.selector === 'perMeasure'}
+                  {#each p.series ?? [] as ser, i (i)}
+                    <div class="series">
+                      <div class="head">
+                        <span>{ser.label}</span>
+                        <button
+                          type="button"
+                          class="reset"
+                          disabled={!canEdit || busy || ser.value == null}
+                          aria-label={`Reset ${p.label} of ${ser.label}`}
+                          onclick={() => void apply(p, undefined, ser.selector)}
+                        >Reset</button>
+                      </div>
+                      {@render colorEditor(p, ser.value, `${p.label} of ${ser.label}`, ser.selector)}
+                    </div>
+                  {:else}
+                    <p class="note">Add a measure to set series colors.</p>
+                  {/each}
+                {:else}
+                  {@render colorEditor(p, value, p.label)}
+                {/if}
+              {/if}
+            </div>
+          {/if}
+        {/each}
+      </div>
+    </details>
+  {:else}
+    <p class="hint">{search.trim() ? 'No matching settings.' : 'No settings on this tab.'}</p>
+  {/each}
+{/if}
+
+<style>
+  .card {
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  summary {
+    padding: 8px 2px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  summary:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid var(--color-focus, var(--color-brand));
+    outline-offset: 1px;
+  }
+
+  .rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 2px 4px 10px 8px;
+    font-size: 12px;
+  }
+
+  .row {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .head label,
+  .head .name,
+  .series .head span:first-child {
+    flex: 1;
+    color: var(--color-text-muted);
+  }
+
+  .badge {
+    padding: 0 4px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 3px;
+    color: var(--color-text-muted);
+    font-size: 10px;
+  }
+
+  .reset {
+    padding: 0 4px;
+    border: none;
+    background: transparent;
+    color: var(--color-link, var(--color-brand));
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  .reset:disabled {
+    color: var(--color-text-subtle);
+    cursor: default;
+  }
+
+  input[type='text'],
+  input[type='number'],
+  select {
+    height: 24px;
+    min-width: 0;
+    padding: 0 6px;
+    border: 1px solid var(--color-border-strong);
+    border-bottom-color: var(--color-border-accessible, var(--color-border-strong));
+    border-radius: 3px;
+    background: var(--color-surface, transparent);
+    color: var(--color-text);
+    font-size: 12px;
+  }
+
+  input[type='checkbox'] {
+    align-self: flex-start;
+  }
+
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+
+  .swatch-btn {
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 2px;
+    cursor: pointer;
+  }
+
+  .swatch-btn.selected {
+    outline: 2px solid var(--color-text);
+    outline-offset: 1px;
+  }
+
+  .hex-row {
+    display: flex;
+    gap: 4px;
+    margin-top: 4px;
+  }
+
+  .hex-row input[type='color'] {
+    width: 28px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--color-border-strong);
+  }
+
+  .hex {
+    flex: 1;
+  }
+
+  .series {
+    margin: 2px 0 4px;
+  }
+
+  .note,
+  .warn {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: 11px;
+  }
+
+  .warn {
+    color: var(--color-warning-text, var(--color-text));
+  }
+
+  .planned .head label {
+    font-style: italic;
+  }
+
+  .hint {
+    margin: 10px 0;
+    color: var(--color-text-subtle);
+    font-size: 12px;
+    font-style: italic;
+  }
+
+  .error {
+    color: var(--color-danger);
+    font-size: 12px;
+  }
+</style>

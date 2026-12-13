@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from '../Icon.svelte'
+  import FormatPane from './FormatPane.svelte'
   import * as backend from '../../lib/backend'
   import type { FormatCardDto, PageDto, VisualDto, VisualFormatDto } from '../../lib/bindings'
   import { buildWellRows, nextVisualPlacement, rovingGridIndex } from '../../lib/canvasEdit'
@@ -189,6 +190,9 @@
     )
   }
 
+  // Objects the editable catalog covers (`null`: this visual type has no catalog yet).
+  let catalogObjects = $state.raw<Set<string> | null>(null)
+
   $effect(() => {
     const id = visual?.id ?? null
     const wanted = tab === 'format'
@@ -217,7 +221,9 @@
       }))
       .filter((c) => c.entries.length > 0)
   }
-  const shownCards = $derived(format ? cards(formatTab === 'visual' ? format.visual : format.general) : [])
+  const shownCards = $derived(
+    format ? cards(formatTab === 'visual' ? format.visual : format.general).filter((c) => !catalogObjects?.has(c.name)) : [],
+  )
 </script>
 
 <div class="viz">
@@ -392,6 +398,24 @@
           <button role="tab" aria-selected={formatTab === 'visual'} class:active={formatTab === 'visual'} onclick={() => (formatTab = 'visual')}>Visual</button>
           <button role="tab" aria-selected={formatTab === 'general'} class:active={formatTab === 'general'} onclick={() => (formatTab = 'general')}>General</button>
         </div>
+        {#if docId && page && !visual.isGroup}
+          <FormatPane
+            {docId}
+            {reportName}
+            pageName={page.name}
+            visualName={visual.name}
+            refreshKey={visual}
+            tab={formatTab}
+            {search}
+            {canEdit}
+            onsupported={(objects) => (catalogObjects = objects)}
+            onedited={() => onedited?.()}
+            {onstatus}
+          />
+          {#if catalogObjects && shownCards.length > 0}
+            <h4 class="other-head">Other formatting (read-only)</h4>
+          {/if}
+        {/if}
         {#if formatError}
           <p class="error">{formatError}</p>
         {:else if !format}
@@ -424,7 +448,9 @@
               {/each}
             </details>
           {:else}
-            <p class="hint">{q ? 'No matching settings.' : formatTab === 'visual' ? 'No visual formatting set: the theme defaults apply.' : 'No general formatting set.'}</p>
+            {#if !catalogObjects}
+              <p class="hint">{q ? 'No matching settings.' : formatTab === 'visual' ? 'No visual formatting set: the theme defaults apply.' : 'No general formatting set.'}</p>
+            {/if}
           {/each}
         {/if}
       {/if}
@@ -870,6 +896,12 @@
 
   .page-head {
     margin-top: 12px;
+  }
+
+  .other-head {
+    margin: 14px 0 2px;
+    color: var(--color-text-muted);
+    font-size: 12px;
   }
 
   .error {
