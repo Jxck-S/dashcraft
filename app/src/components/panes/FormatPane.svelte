@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { ops, type FormatCatalogOut, type FormatPropertyOut, type JsonValue } from '../../lib/ops'
   import { colorHex, coverageKey, coverageOf, enumIndex, enumPlaceholder, formatSections, isSatisfied, shownValue, type FormatCoverage } from '../../lib/formatPane'
 
@@ -104,6 +105,16 @@
   }
 
   const fid = (p: FormatPropertyOut, suffix = '') => `fmt-${p.id.replace(/[^A-Za-z0-9]/g, '-')}${suffix}`
+
+  // A Reset button disables itself once the property is cleared: keep keyboard focus in the
+  // pane by moving it to the property's editor.
+  async function resetAndRefocus(p: FormatPropertyOut) {
+    await apply(p, undefined)
+    await tick()
+    const a = document.activeElement
+    if (a && a !== document.body && !(a instanceof HTMLButtonElement && a.disabled)) return
+    ;(document.getElementById(fid(p)) ?? document.getElementById(fid(p, '-hex')))?.focus()
+  }
 </script>
 
 {#snippet colorEditor(p: FormatPropertyOut, value: JsonValue | null | undefined, label: string, selector?: JsonValue)}
@@ -117,7 +128,7 @@
           class="swatch-btn"
           class:selected
           style:background={c.hex}
-          disabled={!canEdit || busy}
+          disabled={!canEdit}
           aria-label={`${label}: ${c.label} (${c.hex})`}
           aria-pressed={selected}
           title={`${c.label} ${c.hex}`}
@@ -129,17 +140,18 @@
       <input
         type="color"
         value={hex ?? '#000000'}
-        disabled={!canEdit || busy}
+        disabled={!canEdit}
         aria-label={`${label}: custom color`}
         onchange={(e) => commitHex(p, (e.currentTarget as HTMLInputElement).value, selector)}
       />
       <input
         class="hex"
+        id={selector === undefined ? fid(p, '-hex') : undefined}
         type="text"
         value={hex ?? ''}
         placeholder="Auto"
         spellcheck="false"
-        disabled={!canEdit || busy}
+        disabled={!canEdit}
         aria-label={`${label}: hex color`}
         onchange={(e) => commitHex(p, (e.currentTarget as HTMLInputElement).value, selector)}
       />
@@ -161,7 +173,18 @@
           {#if isSatisfied(p, catalog?.properties ?? [])}
             <div class="row" class:planned={p.status === 'planned'}>
               <div class="head">
-                {#if p.kind === 'color'}
+                {#if p.kind === 'bool'}
+                  <!-- Check box first, then its label (the order screen readers and the checker expect). -->
+                  <input
+                    id={fid(p)}
+                    type="checkbox"
+                    role="switch"
+                    checked={value === true}
+                    disabled={!canEdit}
+                    onchange={(e) => void apply(p, (e.currentTarget as HTMLInputElement).checked)}
+                  />
+                  <label for={fid(p)}>{p.label}</label>
+                {:else if p.kind === 'color'}
                   <span class="name">{p.label}</span>
                 {:else}
                   <label for={fid(p)}>{p.label}</label>
@@ -174,7 +197,7 @@
                     disabled={!canEdit || busy || (p.value == null && !p.unrecognized)}
                     aria-label={`Reset ${s.title} ${p.label}`}
                     title="Reset to default"
-                    onclick={() => void apply(p, undefined)}
+                    onclick={() => void resetAndRefocus(p)}
                   >Reset</button>
                 {/if}
               </div>
@@ -182,14 +205,7 @@
                 <p class="note" id={fid(p, '-note')}>Set by an expression (kept as it is).</p>
               {/if}
               {#if p.kind === 'bool'}
-                <input
-                  id={fid(p)}
-                  type="checkbox"
-                  role="switch"
-                  checked={value === true}
-                  disabled={!canEdit || busy}
-                  onchange={(e) => void apply(p, (e.currentTarget as HTMLInputElement).checked)}
-                />
+                <!-- drawn in the head -->
               {:else if p.kind === 'number' || p.kind === 'integer' || p.kind === 'fontSize'}
                 <input
                   id={fid(p)}
@@ -199,7 +215,7 @@
                   step={p.kind === 'number' ? 'any' : 1}
                   value={typeof value === 'number' ? value : ''}
                   placeholder="Auto"
-                  disabled={!canEdit || busy}
+                  disabled={!canEdit}
                   onchange={(e) => commitNumber(p, e.currentTarget as HTMLInputElement)}
                 />
               {:else if p.kind === 'text'}
@@ -208,7 +224,7 @@
                   type="text"
                   value={typeof value === 'string' ? value : ''}
                   placeholder="Auto"
-                  disabled={!canEdit || busy}
+                  disabled={!canEdit}
                   onchange={(e) => {
                     const t = (e.currentTarget as HTMLInputElement).value
                     void apply(p, t === '' ? undefined : t)
@@ -218,7 +234,7 @@
                 {@const current = enumIndex(p, value)}
                 <select
                   id={fid(p)}
-                  disabled={!canEdit || busy}
+                  disabled={!canEdit}
                   onchange={(e) => {
                     const v = (e.currentTarget as HTMLSelectElement).value
                     const o = v === '' ? undefined : p.options?.[Number(v)]
@@ -235,7 +251,7 @@
                 {@const fonts = catalog?.fonts ?? []}
                 <select
                   id={fid(p)}
-                  disabled={!canEdit || busy}
+                  disabled={!canEdit}
                   aria-describedby={p.fontWarning ? fid(p, '-warn') : undefined}
                   onchange={(e) => {
                     const v = (e.currentTarget as HTMLSelectElement).value
@@ -271,7 +287,7 @@
                     <p class="note">Add a measure to set series colors.</p>
                   {/each}
                 {:else}
-                  {@render colorEditor(p, value, p.label)}
+                  {@render colorEditor(p, value, `${s.title} ${p.label}`)}
                 {/if}
               {/if}
             </div>
@@ -339,6 +355,8 @@
   }
 
   .reset {
+    min-width: 24px;
+    min-height: 24px;
     padding: 0 4px;
     border: none;
     background: transparent;
@@ -367,7 +385,7 @@
   }
 
   input[type='checkbox'] {
-    align-self: flex-start;
+    margin: 0;
   }
 
   .swatches {
@@ -377,8 +395,8 @@
   }
 
   .swatch-btn {
-    width: 18px;
-    height: 18px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 1px solid var(--color-border-strong);
     border-radius: 2px;

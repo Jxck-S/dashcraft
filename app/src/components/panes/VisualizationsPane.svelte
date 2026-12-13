@@ -381,10 +381,10 @@
     </div>
   {:else}
     <div class="format">
-      <label class="search">
+      <div class="search">
         <Icon name="search" size={14} />
         <input type="search" placeholder="Search" bind:value={search} aria-label="Search format settings" />
-      </label>
+      </div>
       {#if !visual}
         {#if page}
           <h4 class="page-head">Format page</h4>
@@ -813,6 +813,11 @@
     border: 1px solid var(--color-border-strong);
     border-radius: 4px;
     color: var(--color-text-muted);
+  }
+
+  .search:focus-within {
+    outline: 2px solid var(--color-focus, var(--color-brand));
+    outline-offset: 1px;
   }
 
   .search input {
