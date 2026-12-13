@@ -2,7 +2,95 @@
 // `report.visual.formatCatalog` properties into sections, search, dependent properties and
 // the value an editor shows.
 
-import type { FormatPropertyOut, JsonValue, ThemeColorOut } from './ops.gen.ts'
+import type { FormatCatalogOut, FormatPropertyOut, JsonValue, ThemeColorOut } from './ops.gen.ts'
+
+/** The `objects` entries the editable catalog of one visual covers. */
+export interface FormatCoverage {
+  /** `page|visual` the catalog was loaded for. */
+  key: string
+  /** `object.property` set without a selector. */
+  plain: Set<string>
+  /** `object.property` → the measure query refs (`{"metadata": …}` selectors) it edits. */
+  perMeasure: Map<string, Set<string>>
+}
+
+/** The key of a visual for [`FormatCoverage.key`]. */
+export const coverageKey = (page: string, visual: string): string => `${page}|${visual}`
+
+/** What the catalog of a supported visual covers (`null` for a type without a catalog). */
+export function coverageOf(key: string, catalog: FormatCatalogOut): FormatCoverage | null {
+  if (!catalog.supported) return null
+  const plain = new Set<string>()
+  const perMeasure = new Map<string, Set<string>>()
+  for (const p of catalog.properties) {
+    const id = `${p.object}.${p.property}`
+    if (p.selector === 'none') {
+      plain.add(id)
+      continue
+    }
+    const refs = perMeasure.get(id) ?? new Set<string>()
+    for (const s of p.series ?? []) {
+      const ref = s.selector && typeof s.selector === 'object' && !Array.isArray(s.selector) ? s.selector.metadata : undefined
+      if (typeof ref === 'string') refs.add(ref)
+    }
+    perMeasure.set(id, refs)
+  }
+  return { key, plain, perMeasure }
+}
+
+/** A read-only Format card (`FormatCardDto` of the app bindings), structurally. */
+export interface ReadOnlyCard {
+  name: string
+  entries: { selector: string | null; properties: { tooltip: string | null }[] }[]
+}
+
+/** `true` when the editable catalog edits this entry property (raw name in `tooltip`). */
+function covered(coverage: FormatCoverage, object: string, selector: string | null, property: string | null): boolean {
+  if (property == null) return false
+  const id = `${object}.${property}`
+  if (selector == null) return coverage.plain.has(id)
+  // Only a measure selector alone (`metadata: Orders.Total Sales`) maps to a per-measure editor.
+  const m = /^metadata: (.*)$/.exec(selector)
+  if (!m || m[1].includes(', ')) return false
+  return coverage.perMeasure.get(id)?.has(m[1]) ?? false
+}
+
+/**
+ * The read-only cards minus what the editable catalog covers, per `object.property` and selector:
+ * a card stays while it has an entry property the catalog does not edit (`labels.labelPosition`,
+ * `dataPoint` colors per category, …). No coverage: every card.
+ */
+export function uncoveredCards<C extends ReadOnlyCard>(cards: C[], coverage: FormatCoverage | null): C[] {
+  if (!coverage) return cards
+  return cards
+    .map(
+      (c) =>
+        ({
+          ...c,
+          entries: c.entries
+            .map((e) => ({ ...e, properties: e.properties.filter((p) => !covered(coverage, c.name, e.selector, p.tooltip)) }))
+            .filter((e) => e.properties.length > 0),
+        }) as C,
+    )
+    .filter((c) => c.entries.length > 0)
+}
+
+/** The coverage to apply for the visual on show: only the one loaded for it, while the Format pane is shown. */
+export function activeCoverage(coverage: FormatCoverage | null, key: string | null, mounted: boolean): FormatCoverage | null {
+  return mounted && key != null && coverage?.key === key ? coverage : null
+}
+
+/** Index of `value` in an enum property's options (text case-insensitive), or -1. */
+export function enumIndex(p: FormatPropertyOut, value: JsonValue | undefined): number {
+  return (p.options ?? []).findIndex(
+    (o) => o.value === value || (typeof o.value === 'string' && typeof value === 'string' && o.value.toLowerCase() === value.toLowerCase()),
+  )
+}
+
+/** The placeholder of an enum list whose value is not one of its options: `Auto`, or the stored value. */
+export function enumPlaceholder(value: JsonValue | undefined): string {
+  return value == null ? 'Auto' : `${typeof value === 'string' ? value : JSON.stringify(value)} (not listed)`
+}
 
 export interface FormatSection {
   /** `object` + section title (unique per tab). */

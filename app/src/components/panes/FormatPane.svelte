@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ops, type FormatCatalogOut, type FormatPropertyOut, type JsonValue } from '../../lib/ops'
-  import { colorHex, formatSections, isSatisfied, shownValue } from '../../lib/formatPane'
+  import { colorHex, coverageKey, coverageOf, enumIndex, enumPlaceholder, formatSections, isSatisfied, shownValue, type FormatCoverage } from '../../lib/formatPane'
 
   // Editable Format pane (M19 slice 1): sections generated from `report.visual.formatCatalog`,
   // one typed editor per property, each change one undoable `report.visual.setProperty` /
@@ -27,8 +27,8 @@
     tab: 'visual' | 'general'
     search?: string
     canEdit?: boolean
-    /** Reports the objects the catalog covers (`null`: the visual type has no catalog). */
-    onsupported?: (objects: Set<string> | null) => void
+    /** Reports what the catalog covers (`null`: the visual type has no catalog, or it failed to load). */
+    onsupported?: (coverage: FormatCoverage | null) => void
     onedited?: () => Promise<void> | void
     onstatus?: (message: string, isError?: boolean) => void
   } = $props()
@@ -43,12 +43,13 @@
 
   async function load() {
     const mine = ++seq
+    const key = coverageKey(pageName, visualName)
     const r = await ops.reportVisualFormatCatalog(target)
     if (mine !== seq) return
     if (r.ok) {
       catalog = r.value
       error = null
-      onsupported?.(r.value.supported ? new Set(r.value.properties.map((p) => p.object)) : null)
+      onsupported?.(coverageOf(key, r.value))
     } else {
       catalog = null
       error = r.error
@@ -214,17 +215,19 @@
                   }}
                 />
               {:else if p.kind === 'enum'}
+                {@const current = enumIndex(p, value)}
                 <select
                   id={fid(p)}
                   disabled={!canEdit || busy}
                   onchange={(e) => {
-                    const i = (e.currentTarget as HTMLSelectElement).selectedIndex
-                    const o = p.options?.[i]
+                    const v = (e.currentTarget as HTMLSelectElement).value
+                    const o = v === '' ? undefined : p.options?.[Number(v)]
                     if (o) void apply(p, o.value)
                   }}
                 >
+                  {#if current < 0}<option value="" selected>{enumPlaceholder(value)}</option>{/if}
                   {#each p.options ?? [] as o, i (i)}
-                    <option selected={o.value === value || (typeof o.value === 'string' && typeof value === 'string' && o.value.toLowerCase() === value.toLowerCase())}>{o.label}</option>
+                    <option value={String(i)} selected={i === current}>{o.label}</option>
                   {/each}
                 </select>
               {:else if p.kind === 'fontFamily'}

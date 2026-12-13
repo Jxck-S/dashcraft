@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { colorHex, formatSections, isSatisfied, shade, shownValue } from '../src/lib/formatPane.ts'
+import { activeCoverage, colorHex, coverageKey, coverageOf, enumIndex, enumPlaceholder, formatSections, isSatisfied, shade, shownValue, uncoveredCards } from '../src/lib/formatPane.ts'
 
 const p = (id: string, extra: Record<string, unknown> = {}) => {
   const [object, property] = id.split('.')
@@ -50,4 +50,65 @@ test('colorHex resolves hex and theme colors', () => {
   assert.equal(colorHex(null, theme), null)
   assert.equal(shade('#808080', -0.5), '#404040')
   assert.equal(shade('#000000', 1), '#FFFFFF')
+})
+
+const catalog = (properties: unknown[], supported = true) => ({ visualType: 'lineChart', supported, fonts: [], themeColors: [], properties }) as never
+
+test('uncoveredCards drops covered properties, keeps uncovered entries and dataPoint selectors', () => {
+  const coverage = coverageOf(
+    coverageKey('p', 'v'),
+    catalog([
+      p('legend.show'),
+      p('labels.color'),
+      p('dataPoint.fill', { selector: 'perMeasure', series: [{ label: 'Sales', selector: { metadata: 'Sum(Orders.Sales)' } }] }),
+    ]),
+  )
+  const prop = (name: string) => ({ label: name, value: 'x', tooltip: name, mono: false })
+  const cards = [
+    { name: 'legend', label: 'Legend', entries: [{ selector: null, properties: [prop('show')] }] },
+    { name: 'labels', label: 'Data labels', entries: [{ selector: null, properties: [prop('color'), prop('labelPosition')] }] },
+    {
+      name: 'dataPoint',
+      label: 'Data colors',
+      entries: [
+        { selector: 'metadata: Sum(Orders.Sales)', properties: [prop('fill')] },
+        { selector: 'metadata: Sum(Orders.Cost)', properties: [prop('fill')] },
+        { selector: 'data: [Region = West]', properties: [prop('fill')] },
+      ],
+    },
+  ]
+  const shown = uncoveredCards(cards, coverage)
+  assert.deepEqual(
+    shown.map((c) => [c.name, c.entries.map((e) => [e.selector, e.properties.map((x) => x.tooltip)])]),
+    [
+      ['labels', [[null, ['labelPosition']]]],
+      [
+        'dataPoint',
+        [
+          ['metadata: Sum(Orders.Cost)', ['fill']],
+          ['data: [Region = West]', ['fill']],
+        ],
+      ],
+    ],
+  )
+  assert.equal(uncoveredCards(cards, null), cards)
+  assert.equal(coverageOf('k', catalog([], false)), null)
+})
+
+test('activeCoverage only applies to the visual it was loaded for while the pane is mounted', () => {
+  const c = coverageOf(coverageKey('p', 'v'), catalog([p('legend.show')]))
+  assert.equal(activeCoverage(c, coverageKey('p', 'v'), true), c)
+  assert.equal(activeCoverage(c, coverageKey('p', 'group1'), true), null)
+  assert.equal(activeCoverage(c, coverageKey('p', 'v'), false), null)
+  assert.equal(activeCoverage(c, null, true), null)
+})
+
+test('enumIndex matches text case-insensitively and enumPlaceholder names unlisted values', () => {
+  const pos = p('legend.position', { kind: 'enum', options: [{ value: 'Top', label: 'Top' }, { value: 'RightCenter', label: 'Right center' }] })
+  assert.equal(enumIndex(pos, 'rightcenter'), 1)
+  assert.equal(enumIndex(pos, 'Sideways'), -1)
+  assert.equal(enumIndex(pos, undefined), -1)
+  assert.equal(enumPlaceholder(undefined), 'Auto')
+  assert.equal(enumPlaceholder('Sideways'), 'Sideways (not listed)')
+  assert.equal(enumPlaceholder(3), '3 (not listed)')
 })

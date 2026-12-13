@@ -352,11 +352,19 @@ const LEGEND_POSITIONS: &[EnumOption] = &[
     },
     EnumOption {
         value: EnumValue::Text("Left"),
-        label: "Left",
+        label: "Left top",
+    },
+    EnumOption {
+        value: EnumValue::Text("LeftCenter"),
+        label: "Left center",
     },
     EnumOption {
         value: EnumValue::Text("Right"),
-        label: "Right",
+        label: "Right top",
+    },
+    EnumOption {
+        value: EnumValue::Text("RightCenter"),
+        label: "Right center",
     },
 ];
 

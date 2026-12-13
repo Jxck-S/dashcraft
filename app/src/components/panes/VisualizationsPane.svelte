@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from '../Icon.svelte'
   import FormatPane from './FormatPane.svelte'
+  import { activeCoverage, coverageKey, uncoveredCards, type FormatCoverage } from '../../lib/formatPane'
   import * as backend from '../../lib/backend'
   import type { FormatCardDto, PageDto, VisualDto, VisualFormatDto } from '../../lib/bindings'
   import { buildWellRows, nextVisualPlacement, rovingGridIndex } from '../../lib/canvasEdit'
@@ -190,8 +191,12 @@
     )
   }
 
-  // Objects the editable catalog covers (`null`: this visual type has no catalog yet).
-  let catalogObjects = $state.raw<Set<string> | null>(null)
+  // What the editable catalog covers, for the visual it was loaded for (`null`: no catalog).
+  let loadedCoverage = $state.raw<FormatCoverage | null>(null)
+  const formatMounted = $derived(!!docId && !!page && !!visual && !visual.isGroup)
+  const catalogCoverage = $derived(
+    activeCoverage(loadedCoverage, page && visual ? coverageKey(page.name, visual.name) : null, formatMounted),
+  )
 
   $effect(() => {
     const id = visual?.id ?? null
@@ -222,7 +227,7 @@
       .filter((c) => c.entries.length > 0)
   }
   const shownCards = $derived(
-    format ? cards(formatTab === 'visual' ? format.visual : format.general).filter((c) => !catalogObjects?.has(c.name)) : [],
+    format ? uncoveredCards(cards(formatTab === 'visual' ? format.visual : format.general), catalogCoverage) : [],
   )
 </script>
 
@@ -408,11 +413,11 @@
             tab={formatTab}
             {search}
             {canEdit}
-            onsupported={(objects) => (catalogObjects = objects)}
+            onsupported={(coverage) => (loadedCoverage = coverage)}
             onedited={() => onedited?.()}
             {onstatus}
           />
-          {#if catalogObjects && shownCards.length > 0}
+          {#if catalogCoverage && shownCards.length > 0}
             <h4 class="other-head">Other formatting (read-only)</h4>
           {/if}
         {/if}
@@ -448,7 +453,7 @@
               {/each}
             </details>
           {:else}
-            {#if !catalogObjects}
+            {#if !catalogCoverage}
               <p class="hint">{q ? 'No matching settings.' : formatTab === 'visual' ? 'No visual formatting set: the theme defaults apply.' : 'No general formatting set.'}</p>
             {/if}
           {/each}
