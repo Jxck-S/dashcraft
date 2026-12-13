@@ -11,7 +11,9 @@
 //! [`PropertyDescriptor::status`] says whether the renderer honours the
 //! property: `pbi-render`'s `format_catalog` tests render every descriptor
 //! on the Acme Outfitters example and fail when an implemented descriptor
-//! does not change the render, or a planned one does.
+//! does not change the render, or a planned one does. The visual header
+//! (`visualHeader`) is drawn by the app's canvas, not by static renders;
+//! `pbi-ops` tests that the canvas page reports it.
 //!
 //! The descriptors are DashCraft's own, written by hand from the PBIR
 //! formatting object names (clean-room rule): no generated or copied
@@ -106,7 +108,8 @@ impl Family {
 /// Renderer support of a descriptor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Status {
-    /// The renderer draws it (checked by `pbi-render`'s tests).
+    /// The renderer draws it (checked by `pbi-render`'s tests), or the app's
+    /// canvas for the visual header (checked by `pbi-ops`' tests).
     Implemented,
     /// Stored and round-tripped, but the renderer ignores it for now.
     Planned,
@@ -236,11 +239,6 @@ impl PropertyDescriptor {
 
     pub fn applies_to(&self, visual_type: &str) -> bool {
         self.visual_types.contains(&visual_type)
-    }
-
-    const fn planned(mut self) -> Self {
-        self.status = Status::Planned;
-        self
     }
 
     const fn requires(mut self, property: &'static str, value: bool) -> Self {
@@ -814,8 +812,7 @@ const GENERAL: [PropertyDescriptor; 25] = [
         F::Subtitle,
         K::Bool,
         B(false),
-    )
-    .planned(),
+    ),
     g(
         "Subtitle",
         "subTitle",
@@ -825,8 +822,7 @@ const GENERAL: [PropertyDescriptor; 25] = [
         K::Text,
         Auto,
     )
-    .requires("show", true)
-    .planned(),
+    .requires("show", true),
     g(
         "Background",
         "background",
@@ -902,8 +898,7 @@ const GENERAL: [PropertyDescriptor; 25] = [
         F::VisualHeader,
         K::Bool,
         Auto,
-    )
-    .planned(),
+    ),
     g(
         "Visual header",
         "visualHeader",
@@ -913,8 +908,7 @@ const GENERAL: [PropertyDescriptor; 25] = [
         K::Color,
         Auto,
     )
-    .requires("show", true)
-    .planned(),
+    .requires("show", true),
     g(
         "Visual header",
         "visualHeader",
@@ -924,8 +918,7 @@ const GENERAL: [PropertyDescriptor; 25] = [
         K::Color,
         Auto,
     )
-    .requires("show", true)
-    .planned(),
+    .requires("show", true),
     g(
         "Padding",
         "padding",
@@ -1091,8 +1084,7 @@ const CARDS: [PropertyDescriptor; 16] = [
         K::Enum(DISPLAY_UNITS),
         N(0.0),
         CARD_TYPES,
-    )
-    .planned(),
+    ),
     d(
         "Category label",
         "categoryLabels",
@@ -1175,8 +1167,7 @@ const CARDS: [PropertyDescriptor; 16] = [
         K::Enum(DISPLAY_UNITS),
         N(0.0),
         NEW_CARD_TYPES,
-    )
-    .planned(),
+    ),
     d(
         "Label",
         "label",

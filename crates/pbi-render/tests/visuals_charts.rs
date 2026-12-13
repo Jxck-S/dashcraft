@@ -145,6 +145,7 @@ fn frame(w: f64, h: f64) -> VisualFrame {
         padding: Insets::ZERO,
         radius: 0.0,
         title: None,
+        subtitle: None,
         background: None,
         border: None,
         drop_shadow: None,

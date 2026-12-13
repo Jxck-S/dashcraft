@@ -110,6 +110,7 @@ fn set(v: &mut Visual, d: &PropertyDescriptor, selector: Option<&Value>, value: 
 /// the context a few properties need to be visible at all:
 /// - `title.titleWrap`: a title too long for one line;
 /// - `padding.top`: no title (the title band replaces the top padding);
+/// - `subTitle.show`: a subtitle text (an empty subtitle draws nothing);
 /// - `dataPoint.*`: no `Series` field (series values have their own colors).
 fn baseline(v: &Visual, d: &PropertyDescriptor) -> Visual {
     let mut out = v.clone();
@@ -125,6 +126,12 @@ fn baseline(v: &Visual, d: &PropertyDescriptor) -> Visual {
             ),
         ),
         ("padding", "top") => set(&mut out, general("title", "show"), None, &FormatValue::Bool(false)),
+        ("subTitle", "show") => set(
+            &mut out,
+            general("subTitle", "text"),
+            None,
+            &FormatValue::Text("Probe subtitle".into()),
+        ),
         ("dataPoint", "defaultColor") => {
             // `defaultColor` applies to a single series: one measure, no Series field.
             out.projections.retain(|p| p.role != "Series");
@@ -155,11 +162,22 @@ fn baseline(v: &Visual, d: &PropertyDescriptor) -> Visual {
     out
 }
 
-/// Probe values to try: one different from the current value, or both
-/// booleans when the current one is automatic.
+/// Probe values to try: one different from the current value, both
+/// booleans when the current one is automatic, or every other option of
+/// a list (`Auto` or `None` display units draw the same text).
 fn probes(d: &PropertyDescriptor, current: Option<&FormatValue>) -> Vec<FormatValue> {
     if d.kind == ValueKind::Bool && current.is_none() {
         return vec![FormatValue::Bool(true), FormatValue::Bool(false)];
+    }
+    if let ValueKind::Enum(options) = d.kind {
+        return options
+            .iter()
+            .map(|o| match o.value {
+                EnumValue::Text(t) => FormatValue::Text(t.to_owned()),
+                EnumValue::Number(n) => FormatValue::Number(n),
+            })
+            .filter(|v| Some(v) != current)
+            .collect();
     }
     vec![probe(d, current)]
 }
@@ -281,6 +299,11 @@ const DATA_DEPENDENT: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// Objects the app's interactive canvas draws, not static renders: they
+/// must not change the SVG (`pbi-ops`' `visual_header_formatting_reaches_the_canvas`
+/// checks that the canvas reports them).
+const APP_DRAWN: &[&str] = &["visualHeader"];
+
 fn exempt(vt: &str, id: &str) -> bool {
     DATA_DEPENDENT.iter().any(|(t, p, _)| {
         *t == vt
@@ -306,6 +329,15 @@ fn every_descriptor_status_matches_the_renderer() {
                 continue;
             };
             let changed = list.iter().any(|t| changes(session, t, d));
+            if APP_DRAWN.contains(&d.object) {
+                if changed {
+                    failures.push(format!(
+                        "{vt}: app-drawn {} changes the static render",
+                        d.id()
+                    ));
+                }
+                continue;
+            }
             changed_somewhere |= changed;
             if !changed && d.status == Status::Implemented && exempt(vt, &d.id()) {
                 exempted.push(*vt);
@@ -391,4 +423,151 @@ fn resetting_restores_the_render() {
         render_alone(session, report, &theme, &t.page, &edited),
         original
     );
+}
+
+/// Renders `visual` alone and returns the text of its SVG.
+fn render_with(session: &Session, t: &Target, edit: impl FnOnce(&mut Visual)) -> String {
+    let report = &session.document().reports[t.report];
+    let theme = theme(session, t.report);
+    let mut v = t.visual.clone();
+    edit(&mut v);
+    render_alone(session, report, &theme, &t.page, &v)
+}
+
+#[test]
+fn subtitle_draws_under_the_title_and_moves_the_content_down() {
+    let Some(session) = acme() else { return };
+    let targets = targets(session);
+    let t = &targets["clusteredColumnChart"][0];
+    let general = |o: &str, p: &str| find("clusteredColumnChart", o, p).unwrap();
+    let text = FormatValue::Text("Probe subtitle".into());
+    let plain = render_with(session, t, |_| {});
+    let hidden = render_with(session, t, |v| {
+        set(v, general("subTitle", "text"), None, &text)
+    });
+    assert_eq!(hidden, plain, "subTitle.text without subTitle.show");
+    let empty = render_with(session, t, |v| {
+        set(
+            v,
+            general("subTitle", "show"),
+            None,
+            &FormatValue::Bool(true),
+        );
+    });
+    assert_eq!(empty, plain, "an empty subtitle draws nothing");
+    let shown = render_with(session, t, |v| {
+        set(
+            v,
+            general("subTitle", "show"),
+            None,
+            &FormatValue::Bool(true),
+        );
+        set(v, general("subTitle", "text"), None, &text);
+    });
+    assert!(shown.contains("Probe subtitle"), "subtitle text drawn");
+    assert_ne!(shown, plain);
+}
+
+#[test]
+fn card_display_units_scale_the_callout() {
+    let Some(session) = acme() else { return };
+    let targets = targets(session);
+    for (vt, object) in [("card", "labels"), ("cardVisual", "value")] {
+        let Some(list) = targets.get(vt) else {
+            panic!("no Acme {vt}");
+        };
+        let d = find(vt, object, "labelDisplayUnits").unwrap();
+        let scaled = list.iter().any(|t| {
+            let plain = render_with(session, t, |_| {});
+            let thousands = render_with(session, t, |v| {
+                set(v, d, None, &FormatValue::Number(1000.0));
+            });
+            let none = render_with(session, t, |v| set(v, d, None, &FormatValue::Number(1.0)));
+            thousands != plain
+                && thousands.contains("K<")
+                && none
+                    == render_with(session, t, |v| {
+                        set(v, d, None, &FormatValue::Number(0.0));
+                    })
+        });
+        assert!(
+            scaled,
+            "{vt}: {object}.labelDisplayUnits = K scales a value"
+        );
+    }
+}
+
+#[test]
+fn the_visual_cache_rerenders_a_visual_after_a_format_edit() {
+    use pbi_render::query::QueryLimits;
+    use pbi_render::visuals::{
+        PageViewState, VisualCache, query_page_data, render_interactive_page_cached,
+    };
+    let Some(session) = acme() else { return };
+    let targets = targets(session);
+    let t = &targets["clusteredColumnChart"][0];
+    let report = &session.document().reports[t.report];
+    let theme = theme(session, t.report);
+    let env = QueryEnv::from_session(session);
+    let state = InteractionState::default();
+    let data = query_page_data(&env, report, &t.page, &state, &QueryLimits::default());
+    let opts = PageRenderOptions::default();
+    let view = PageViewState::new();
+    let cache = VisualCache::new();
+    let render = |page: &Page| {
+        let cached = render_interactive_page_cached(
+            report,
+            page,
+            &theme,
+            &state,
+            &opts,
+            &view,
+            &data,
+            Some(&cache),
+        );
+        let fresh =
+            render_interactive_page_cached(report, page, &theme, &state, &opts, &view, &data, None);
+        let svg = to_svg(&cached.page.scene, &SvgOptions::default());
+        assert_eq!(svg, to_svg(&fresh.page.scene, &SvgOptions::default()));
+        (svg, cached.reused)
+    };
+    let (before, _) = render(&t.page);
+    let (warm, reused) = render(&t.page);
+    assert_eq!(warm, before);
+    assert!(
+        reused.contains(&t.visual.name),
+        "warm render reuses the visual"
+    );
+    // `objects` and `visualContainerObjects` are part of the fingerprint.
+    for (object, property, value) in [
+        (
+            "title",
+            "fontColor",
+            FormatValue::Color(ColorValue::Hex("#D10A7E".into())),
+        ),
+        (
+            "border",
+            "color",
+            FormatValue::Color(ColorValue::Hex("#1A2B3C".into())),
+        ),
+    ] {
+        let mut page = t.page.clone();
+        let v = page
+            .visuals
+            .iter_mut()
+            .find(|v| v.name == t.visual.name)
+            .unwrap();
+        if object == "border" {
+            let show = find(&v.visual_type, "border", "show").unwrap();
+            set(v, show, None, &FormatValue::Bool(true));
+        }
+        let d = find(&v.visual_type, object, property).unwrap();
+        set(v, d, None, &value);
+        let (after, reused) = render(&page);
+        assert_ne!(after, before, "{object}.{property} changes the page");
+        assert!(
+            !reused.contains(&t.visual.name),
+            "{object}.{property}: the edited visual is rendered again"
+        );
+    }
 }

@@ -11,7 +11,7 @@
   import type { IconName } from '../../lib/icons'
   import type { MenuItem } from '../../lib/shell'
   import { visualKind } from '../../lib/visuals'
-  import { applyMoveDelta, applyResizeDelta, keyboardEdit, nudgeDeltaForKey, type ResizeHandle, type VisualRect } from '../../lib/canvasEdit'
+  import { applyMoveDelta, applyResizeDelta, headerShown, keyboardEdit, nudgeDeltaForKey, type ResizeHandle, type VisualRect } from '../../lib/canvasEdit'
   import { handleX, parseRangeInput, periodFor, rangeBound, rangeText, relativePeriods, step, valueAt } from '../../lib/slicerRange'
   import type { RangeBound, RangeOut, RelativeAnchorArg, RelativeOut, RelativePeriodArg } from '../../lib/ops'
 
@@ -523,9 +523,16 @@
   const header = $derived.by(() => {
     for (const name of [hoverVisual, selectedName]) {
       const info = name ? visualInfo.get(name) : undefined
-      if (!info?.rect || !hasHeader(info.name)) continue
+      if (!info?.rect || !hasHeader(info.name) || !headerShown(info.header, canEdit)) continue
       const w = ((info.drill ? DRILL_BUTTONS.length : 0) + 2) * 22
-      return { visual: info.name, drill: info.drill ?? null, x: info.rect.x + info.rect.width - w - 4, y: info.rect.y + 2 }
+      return {
+        visual: info.name,
+        drill: info.drill ?? null,
+        x: info.rect.x + info.rect.width - w - 4,
+        y: info.rect.y + 2,
+        background: info.header?.background ?? null,
+        foreground: info.header?.foreground ?? null,
+      }
     }
     return null
   })
@@ -1095,7 +1102,15 @@
       {#if header}
         {@const h = header}
         {@const focused = rendered?.focus?.visual === h.visual}
-        <div class="chrome-control drill-header" role="toolbar" aria-label="Visual header" style:left={px(h.x)} style:top={px(h.y)}>
+        <div
+          class="chrome-control drill-header"
+          role="toolbar"
+          aria-label="Visual header"
+          style:left={px(h.x)}
+          style:top={px(h.y)}
+          style:--header-bg={h.background}
+          style:--header-fg={h.foreground}
+        >
           {#if h.drill}
             {@const levels = h.drill}
             {#each DRILL_BUTTONS as b (b.action)}
@@ -1499,8 +1514,8 @@
     padding: 0;
     border: none;
     border-radius: 2px;
-    background: rgb(255 255 255 / 0.85);
-    color: #605e5c;
+    background: var(--header-bg, rgb(255 255 255 / 0.85));
+    color: var(--header-fg, #605e5c);
     cursor: pointer;
   }
 
@@ -1539,8 +1554,8 @@
     padding: 0;
     border: none;
     border-radius: 2px;
-    background: rgb(255 255 255 / 0.85);
-    color: #605e5c;
+    background: var(--header-bg, rgb(255 255 255 / 0.85));
+    color: var(--header-fg, #605e5c);
     cursor: pointer;
   }
 

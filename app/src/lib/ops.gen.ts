@@ -763,6 +763,8 @@ export interface CanvasVisualOut {
    * (`canvas.sortVisual`); absent for visuals that do not sort.
    */
   sort?: VisualSortOut | null
+  /** The visual header's formatting (`visualHeader`); absent for groups. */
+  header?: VisualHeaderOut | null
 }
 
 export interface CanvasVisualParams {
@@ -5802,6 +5804,22 @@ export interface VisualEditOut {
   visual: string
   visualType: string
   fields: BoundFieldOut[]
+}
+
+/**
+ * A visual header's formatting (`visualHeader`): the hover toolbar with
+ * Focus mode, drill and More options.
+ */
+export interface VisualHeaderOut {
+  /**
+   * `visualHeader.show`: `false` hides the header in reading view
+   * (authoring keeps it, as Desktop does).
+   */
+  show: boolean
+  /** Background color (`#RRGGBB`). */
+  background?: string | null
+  /** Icon color (`#RRGGBB`). */
+  foreground?: string | null
 }
 
 export interface VisualOut {

@@ -167,6 +167,25 @@ pub struct CanvasVisualOut {
     /// (`canvas.sortVisual`); absent for visuals that do not sort.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort: Option<VisualSortOut>,
+    /// The visual header's formatting (`visualHeader`); absent for groups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<VisualHeaderOut>,
+}
+
+/// A visual header's formatting (`visualHeader`): the hover toolbar with
+/// Focus mode, drill and More options.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct VisualHeaderOut {
+    /// `visualHeader.show`: `false` hides the header in reading view
+    /// (authoring keeps it, as Desktop does).
+    pub show: bool,
+    /// Background color (`#RRGGBB`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    /// Icon color (`#RRGGBB`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foreground: Option<String>,
 }
 
 /// Sort direction.
@@ -1546,6 +1565,17 @@ fn page_dto(
             sort: page
                 .visual(&v.name)
                 .and_then(|visual| visual_sort(visual, &job.state)),
+            header: page
+                .visual(&v.name)
+                .filter(|visual| !visual.is_group())
+                .map(|visual| {
+                    let h = pbi_render::layout::visual_header(theme, visual);
+                    VisualHeaderOut {
+                        show: h.show,
+                        background: h.background.map(|c| c.to_hex()),
+                        foreground: h.foreground.map(|c| c.to_hex()),
+                    }
+                }),
         })
         .collect();
     let apply_button = QueryReduction::of(report).slicer_apply_button;

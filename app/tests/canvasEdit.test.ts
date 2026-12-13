@@ -4,6 +4,7 @@ import {
   applyMoveDelta,
   applyResizeDelta,
   buildWellRows,
+  headerShown,
   keyboardEdit,
   nextVisualPlacement,
   nudgeDeltaForKey,
@@ -99,4 +100,11 @@ test('keyboardEdit moves with arrows and resizes with Alt+arrows inside the page
   assert.equal(keyboardEdit('ArrowUp', plain, { ...rect, y: 0 }, page), null)
   assert.equal(keyboardEdit('ArrowLeft', { shiftKey: false, altKey: true }, { ...rect, width: 24 }, page), null)
   assert.equal(keyboardEdit('Tab', plain, rect, page), null)
+})
+
+test('headerShown hides a header turned off in reading view only', () => {
+  assert.equal(headerShown({ show: true }, false), true)
+  assert.equal(headerShown({ show: false }, false), false)
+  assert.equal(headerShown({ show: false }, true), true)
+  assert.equal(headerShown(null, false), true)
 })

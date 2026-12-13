@@ -153,7 +153,7 @@ async fn catalog_of_a_visual_type_without_a_document() {
     assert_eq!(border["tab"], "general");
     assert_eq!(border["default"], false);
     assert_eq!(prop(&out, "dataPoint.fill")["selector"], "perMeasure");
-    assert_eq!(prop(&out, "subTitle.show")["status"], "planned");
+    assert_eq!(prop(&out, "subTitle.show")["status"], "implemented");
     assert!(out["fonts"].as_array().unwrap().contains(&json!("Calibri")));
     assert_eq!(out["themeColors"][2]["hex"], "#118DFF");
     let slicer = r
@@ -169,6 +169,53 @@ async fn catalog_of_a_visual_type_without_a_document() {
         .await
         .unwrap_err();
     assert_eq!(err.code, OpErrorCode::InvalidParams);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn visual_header_formatting_reaches_the_canvas() {
+    let Some((_dir, pbip)) = acme_copy("format-header-") else {
+        return;
+    };
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let (report, page, visual, _) = visuals(&r, &doc)
+        .await
+        .into_iter()
+        .find(|(_, _, _, t)| t == "clusteredColumnChart")
+        .unwrap();
+    let at = json!({"docId": doc, "report": report, "page": page});
+    let header = |page: &Value| {
+        page["visuals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == visual.as_str())
+            .unwrap()["header"]
+            .clone()
+    };
+    let before = r.run("canvas.render", at.clone()).await;
+    assert_eq!(header(&before), json!({"show": true}));
+    for (property, value) in [
+        ("show", json!(false)),
+        ("background", json!("#1A2B3C")),
+        ("foreground", json!("#D10A7E")),
+    ] {
+        let mut p = at.clone();
+        p.as_object_mut().unwrap().extend(
+            json!({"visual": visual, "object": "visualHeader", "property": property, "value": value})
+                .as_object()
+                .unwrap()
+                .clone(),
+        );
+        r.run("report.visual.setProperty", p).await;
+    }
+    let after = r.run("canvas.render", at.clone()).await;
+    assert_eq!(
+        header(&after),
+        json!({"show": false, "background": "#1A2B3C", "foreground": "#D10A7E"})
+    );
+    // Static renders do not draw the header: the SVG is unchanged.
+    assert_eq!(after["svg"], before["svg"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

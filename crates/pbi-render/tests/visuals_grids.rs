@@ -85,6 +85,7 @@ fn frame(v: &Visual, content: Rect) -> VisualFrame {
         padding: Insets::ZERO,
         radius: 0.0,
         title: None,
+        subtitle: None,
         background: None,
         border: None,
         drop_shadow: None,
