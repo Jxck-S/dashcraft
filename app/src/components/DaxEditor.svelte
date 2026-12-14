@@ -146,9 +146,14 @@
     variable: 'parameter',
   }
 
-  /** Lets the parent move focus here (after a failed commit). */
-  export function focus() {
-    editor?.focus()
+  /** Lets the parent move focus here (after a failed commit); `'end'` puts the caret after the text. */
+  export function focus(at?: 'end') {
+    if (!editor) return
+    editor.focus()
+    if (at === 'end') {
+      editor.setSelectionRange(value.length, value.length)
+      caret = value.length
+    }
   }
 
   onMount(() => {

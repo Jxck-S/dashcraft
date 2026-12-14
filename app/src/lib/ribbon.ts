@@ -5,6 +5,7 @@
 
 import type { BlobMapDto, ColumnDto, MeasureDto, ReportThemeDto, TableDto } from './bindings'
 import { dataTypeLabel } from './data'
+import { newColumnBlocker } from './modeling'
 import { button, field, group, small, stack, type MenuItem, type RibbonGroup, type RibbonTab, type ViewId, type ZoomMode } from './shell'
 
 /** The model object selected in the Data pane, for the contextual tabs. */
@@ -40,6 +41,8 @@ export interface RibbonActions {
   aiOptions: () => void
   /** Modeling → View as: the "View as roles" dialog. */
   viewAs: () => void
+  /** New column: a calculated column of `table`, written in the formula bar. */
+  newColumn: (table: TableDto) => void
 }
 
 export interface RibbonContext {
@@ -189,6 +192,18 @@ function manageRelationships(ctx: RibbonContext) {
   })
 }
 
+/** New column: a calculated column of `table` (Table view: the table shown; else the Data pane selection's). */
+function newColumn(ctx: RibbonContext, table: TableDto | null = ctx.view === 'table' ? ctx.table : (ctx.selection?.table ?? null)) {
+  const blocker = newColumnBlocker(table, ctx.hasBackend && ctx.localModel)
+  return button('new-column', 'New column', 'newColumn', {
+    enabled: blocker === null,
+    title: blocker ?? `Add a calculated column to '${table?.name}': write its DAX formula in the formula bar`,
+    onclick: () => {
+      if (table) ctx.act.newColumn(table)
+    },
+  })
+}
+
 /** Security: Manage roles (not available) and View as (row-level security, `security.viewAs`). */
 function security(ctx: RibbonContext): RibbonGroup {
   const { roles, active, label } = ctx.security
@@ -297,7 +312,7 @@ function modelingTab(ctx: RibbonContext): RibbonTab {
         'Calculations',
         off('new-measure', 'New measure', 'newMeasure'),
         off('quick-measure', 'Quick measure', 'quickMeasure'),
-        off('new-column', 'New column', 'newColumn'),
+        newColumn(ctx),
         off('new-table', 'New table', 'newTable'),
         off('calculation-group', 'Calculation group', 'calcGroup'),
       ),
@@ -449,7 +464,7 @@ function columnTools(ctx: RibbonContext, c: { name: string; dataType: string; fo
     group('sort', 'Sort', off('sort-by-column', 'Sort by column', 'sortByColumn')),
     group('groups', 'Groups', off('data-groups', 'Data groups', 'dataGroups')),
     group('relationships', 'Relationships', manageRelationships(ctx)),
-    group('calculations', 'Calculations', off('new-column', 'New column', 'newColumn')),
+    group('calculations', 'Calculations', newColumn(ctx)),
   ]
   if (ctx.view === 'table') {
     const text = c.dataType === 'string' && !c.derived
@@ -474,7 +489,7 @@ function tableTools(ctx: RibbonContext, t: TableDto): RibbonTab {
     group('structure', 'Structure', field('name', 'Name', t.name, { icon: 'tag', width: 170 })),
     group('calendars', 'Calendars', off('mark-date-table', 'Mark as date table', 'markDateTable')),
     group('relationships', 'Relationships', manageRelationships(ctx)),
-    group('calculations', 'Calculations', off('new-measure', 'New measure', 'newMeasure'), off('quick-measure', 'Quick measure', 'quickMeasure'), off('new-column', 'New column', 'newColumn'), off('new-table', 'New table', 'newTable')),
+    group('calculations', 'Calculations', off('new-measure', 'New measure', 'newMeasure'), off('quick-measure', 'Quick measure', 'quickMeasure'), newColumn(ctx, t), off('new-table', 'New table', 'newTable')),
   ]
   if (ctx.view === 'table') {
     const remote = t.kind === 'remote'

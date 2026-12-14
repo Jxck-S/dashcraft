@@ -1,6 +1,7 @@
 // Tests of the modeling editors' pure helpers (src/lib/modeling.ts): the Properties pane's column
-// fields (sort by column, summarize by, data category, key) and the Manage relationships dialog's
-// create, edit and delete flows. Run by `npm run check`.
+// fields (sort by column, summarize by, data category, key), the new calculated column's name and
+// checks, and the Manage relationships dialog's create, edit and delete flows. Run by
+// `npm run check`.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -19,6 +20,9 @@ import {
   draftProblem,
   formatPresetOptions,
   joinableColumns,
+  newColumnBlocker,
+  newColumnError,
+  newColumnName,
   newDraft,
   nextStep,
   sortByOptions,
@@ -93,6 +97,30 @@ test('model spellings map to the select values, unknown ones stay visible', () =
   assert.equal(summarizeByValue(null), '')
   assert.equal(summarizeByValue('sum'), 'sum')
   assert.ok(SUMMARIZE_BY.some((o) => o.value === 'none' && o.label === "Don't summarize"))
+})
+
+test('a new column takes the first free "Column" name, skipping columns and measures', () => {
+  const named = (...names: string[]) => names.map((name, i) => ({ id: i, name })) as never[]
+  assert.equal(newColumnName({ columns: named('Date', 'Amount'), measures: [] }), 'Column')
+  assert.equal(newColumnName({ columns: named('column'), measures: named('Column 2') }), 'Column 3')
+  assert.equal(newColumnName({ columns: named('Column', 'Column 3'), measures: [] }), 'Column 2')
+})
+
+test('new column refuses calculation groups, remote tables and models that cannot be edited', () => {
+  const table = (kind: string) => ({ name: 'T', kind }) as never
+  assert.equal(newColumnBlocker(table('regular'), true), null)
+  assert.equal(newColumnBlocker(table('calculatedTable'), true), null)
+  assert.match(newColumnBlocker(table('calculationGroup'), true) ?? '', /calculation group/)
+  assert.match(newColumnBlocker(table('remote'), true) ?? '', /not available offline/)
+  assert.match(newColumnBlocker(null, true) ?? '', /Select a table/)
+  assert.match(newColumnBlocker(table('regular'), false) ?? '', /local model/)
+})
+
+test('a type that cannot be inferred is explained without the dataType parameter', () => {
+  const failure = "the data type of 'Orders'[Column] cannot be inferred (its table has no rows loaded or every value is blank): give dataType"
+  assert.doesNotMatch(newColumnError(failure), /dataType/)
+  assert.match(newColumnError(failure), /Refresh the table's data/)
+  assert.equal(newColumnError('the expression does not parse: x'), 'the expression does not parse: x')
 })
 
 test('the relationship form needs a column on both sides and lists joinable columns', () => {

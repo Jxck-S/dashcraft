@@ -1,6 +1,7 @@
-// Pure helpers of the modeling editors (M10.3 column properties in the Properties pane, M10.6
-// Manage relationships): option lists, the registry edits they make and the labels of their undo
-// steps. No backend calls, so they are unit-tested with `node --test`.
+// Pure helpers of the modeling editors (M10.3 column properties in the Properties pane and the new
+// calculated column of the formula bar, M10.6 Manage relationships): option lists, the registry
+// edits they make and the labels of their undo steps. No backend calls, so they are unit-tested
+// with `node --test`.
 
 import type { ColumnDto, RelationshipCardinality, RelationshipDto, TableDto } from './bindings.ts'
 import type { DataCategoryParam, DataTypeParam, EditOperation, RecalculatedOut, RelationshipEditParam, SummarizeByParam } from './ops.gen.ts'
@@ -141,6 +142,38 @@ export function columnPatch(columnId: number, field: ColumnField, value: string)
     case 'isKey':
       return { type: 'updateColumn', columnId, isKey: value === 'true' }
   }
+}
+
+// -------------------------------------------------------------------------------------------------
+// New calculated column
+// -------------------------------------------------------------------------------------------------
+
+/**
+ * The name a new column starts with: "Column", else "Column 2", "Column 3", … the first that no
+ * column or measure of the table has (case-insensitive, as DAX names are).
+ */
+export function newColumnName(table: Pick<TableDto, 'columns' | 'measures'>): string {
+  const taken = new Set([...table.columns, ...table.measures].map((o) => o.name.toLowerCase()))
+  if (!taken.has('column')) return 'Column'
+  let n = 2
+  while (taken.has(`column ${n}`)) n++
+  return `Column ${n}`
+}
+
+/** Why "New column" cannot add a calculated column to `table`, or `null` when it can. */
+export function newColumnBlocker(table: Pick<TableDto, 'name' | 'kind'> | null, editable: boolean): string | null {
+  if (!editable) return 'New column needs a document with a local model'
+  if (!table) return 'Select a table or one of its fields in the Data pane first'
+  if (table.kind === 'calculationGroup') return `'${table.name}' is a calculation group: it cannot have calculated columns`
+  if (table.kind === 'remote') return `'${table.name}' is not available offline: a calculated column cannot be computed`
+  return null
+}
+
+/** A failed `model.column.create` in the formula bar's words (it has no data type field). */
+export function newColumnError(error: string): string {
+  return error.includes('give dataType')
+    ? "The new column's data type cannot be inferred: its table has no rows loaded or every value is blank. Refresh the table's data or change the expression."
+    : error
 }
 
 // -------------------------------------------------------------------------------------------------

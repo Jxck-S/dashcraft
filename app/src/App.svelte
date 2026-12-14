@@ -166,8 +166,11 @@
   let question = $state.raw<{ title: string; text: string[]; choices: Choice[]; resolve: (id: string | null) => void } | null>(null)
   let stepping = false
 
-  /** The formula bar's object: a measure, a calculated column or a calculated table. */
-  type Formula = { id: number; target: 'measure' | 'column' | 'table'; name: string; expression: string; kind: string }
+  /** The formula bar's object: a measure, a calculated column or a calculated table, or the new column not created yet. */
+  type Formula = { id: number; target: 'measure' | 'column' | 'table' | 'newColumn'; name: string; expression: string; kind: string }
+  /** New column: the table and the starting name, until the formula bar commits (`model.column.create`) or cancels. */
+  let newColumn = $state.raw<{ key: number; table: string; name: string } | null>(null)
+  let newColumnSeq = 0
   type PropertyField = Parameters<PropertyEdit['commit']>[0]
   const FIELD_NAMES: Record<PropertyField, string> = { description: 'description', displayFolder: 'display folder', formatString: 'format string' }
 
@@ -260,6 +263,8 @@
 
   const formula = $derived.by((): Formula | null => {
     if (activeView !== 'report' && activeView !== 'table') return null
+    // Negative ids: a new column never shares a model object's formula bar instance.
+    if (newColumn) return { id: -newColumn.key, target: 'newColumn', name: newColumn.name, expression: '', kind: 'Calculated column' }
     const s = selection
     if (s?.kind === 'measure') return { id: s.measure.id, target: 'measure', name: s.measure.name, expression: s.measure.expression, kind: 'Measure' }
     if (s?.kind === 'column' && s.column.kind === 'calculated' && s.column.expression != null) {
@@ -402,6 +407,7 @@
         explainMeasure: (m, t) => explainMeasure(m, t),
         aiOptions: () => openAiOptions(),
         viewAs: () => (viewAsOpen = true),
+        newColumn: (t) => startNewColumn(t),
       },
     }),
   )
@@ -555,6 +561,7 @@
 
   function resetViews() {
     selected = null
+    newColumn = null
     lastTableId = null
     details = null
     detailsError = null
@@ -781,6 +788,7 @@
   async function commitFormula(text: string): Promise<string | null> {
     const f = formula
     if (!f) return 'Select a measure, calculated column or calculated table first.'
+    if (f.target === 'newColumn') return commitNewColumn(text)
     const parsed = editing.parseFormula(text)
     if (!parsed.ok) return parsed.error
     const before = editing.parseFormula(editing.formulaText(f.name, f.expression))
@@ -799,6 +807,50 @@
     if (edits.length === 0) return null
     const what = f.kind.toLowerCase()
     return applyEdits(edits, renamed && edits.length === 1 ? `Rename ${what} '${f.name}'` : `Edit ${what} '${f.name}'`)
+  }
+
+  /**
+   * New column (Modeling, Table tools, Column tools, Data pane): the formula bar opens on
+   * `Column = ` for `table`, in the Table view unless the Report view shows it. Nothing is created
+   * until the formula commits.
+   */
+  function startNewColumn(table: TableDto) {
+    const blocker = modeling.newColumnBlocker(table, canEdit)
+    if (blocker) {
+      status = { message: blocker, isError: true }
+      return
+    }
+    if (activeView !== 'report' && activeView !== 'table') setView('table')
+    void select(table.id)
+    newColumn = { key: ++newColumnSeq, table: table.name, name: modeling.newColumnName(table) }
+  }
+
+  /** Creates the new column of the formula bar (`model.column.create`, one undo step) and selects it. */
+  async function commitNewColumn(text: string): Promise<string | null> {
+    const pending = newColumn
+    if (!pending || !doc) return 'Choose New column again: the column to create is gone.'
+    if (!canEdit) return 'This document cannot be edited: it has no local model.'
+    const parsed = editing.parseFormula(text)
+    if (!parsed.ok) return parsed.error
+    const docId = doc.summary.docId
+    const result = await ops.modelColumnCreate({ docId, table: pending.table, name: parsed.name, expression: parsed.expression })
+    if (!result.ok) return modeling.newColumnError(result.error)
+    if (docId !== doc?.summary.docId) return null
+    const label = `Create column '${result.value.name}'`
+    status = { message: label, isError: false }
+    const warnings = modeling.conversionWarnings(result.value.recalculated ?? [])
+    if (warnings.length > 0) toast('warning', `${label}.${warnings.map((w) => ` Note: ${w}.`).join('')}`)
+    // Selected away while it was being created: keep that selection.
+    if (newColumn?.key !== pending.key) {
+      await afterEdit()
+      return null
+    }
+    // `afterEdit` selects it once the views list it: the formula bar goes from the pending
+    // column to the created one without closing in between.
+    selected = result.value.columnId
+    await afterEdit()
+    if (newColumn?.key === pending.key) newColumn = null
+    return null
   }
 
   async function reportEdited(opts?: { selectVisual?: string }) {
@@ -1199,6 +1251,8 @@
   function setView(view: ViewId) {
     activeView = view
     backstage = null
+    // Only the Report and Table views have the formula bar.
+    if (view !== 'report' && view !== 'table') newColumn = null
     if (view === 'tmdl') void loadTmdl()
   }
 
@@ -1211,6 +1265,8 @@
 
   async function select(id: number) {
     selected = id
+    // Selecting another object drops a new column that was not committed.
+    newColumn = null
     const owner = owners.get(id)
     if (owner) {
       lastTableId = owner.id
@@ -1486,6 +1542,8 @@
       const s = statuses.find((x) => x.name === t.name)
       items.push(
         ...properties(t.id),
+        newColumnItem(t),
+        { separator: true, label: '' },
         { label: 'Refresh data', icon: 'refresh', enabled: canRefresh && !refreshing && t.kind !== 'remote', onclick: () => void startRefresh([t.name]) },
         { label: 'Load CSV manually…', icon: 'csv', enabled: (s?.canLoadCsv ?? false) && backend.hasBackend && !refreshing, onclick: () => (csvTarget = { table: t.name, reason: reasonOf(t.name) }) },
         { label: 'View data', icon: 'data', onclick: () => showTable(t.name) },
@@ -1514,6 +1572,7 @@
       const c = target.field.item
       items.push(
         ...properties(c.id),
+        newColumnItem(target.table),
         { label: 'View data', icon: 'data', onclick: () => showTable(target.table.name) },
         { separator: true, label: '' },
         { header: true, label: 'Quick queries' },
@@ -1523,6 +1582,12 @@
       items.push(...properties(target.field.item.id))
     }
     return items
+  }
+
+  /** "New column" of the Data pane context menu: a calculated column of `table`. */
+  function newColumnItem(table: TableDto): MenuItem {
+    const blocker = modeling.newColumnBlocker(table, canEdit)
+    return { label: 'New column', icon: 'newColumn', enabled: blocker === null, title: blocker ?? `Add a calculated column to '${table.name}'`, onclick: () => startNewColumn(table) }
   }
 
   /** "Properties" for the Data pane context menu (the Model view always shows the pane). */
@@ -2065,6 +2130,8 @@
         explain={formula.kind === 'Measure' ? measureExplain : null}
         oncommit={canEdit ? commitFormula : null}
         service={canEdit ? backend.daxService : null}
+        pending={formula.target === 'newColumn'}
+        oncancel={() => (newColumn = null)}
       />
     {/key}
   {/if}
