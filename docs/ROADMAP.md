@@ -26,7 +26,7 @@ Legend: `[x]` done, `[ ]` not done. Item IDs match the work-tracking IDs used in
 | Export and visuals | Deterministic, searchable vector PDF export (`export.pdf`, `render --pdf`); offline Natural Earth maps (`map`, `filledMap`, `shapeMap`, `azureMap`, [ADR-0021](adr/0021-offline-geodata.md)) and `ribbonChart` |
 | Cultures | The layer-0 `pbi-locale` crate: 39 cultures for formatting, parsing, casing and collation in DAX, M and the renderer ([ADR-0017](adr/0017-cultures-and-regional-settings.md)) |
 | Engine | Live memory accounting, DAX memory budgets and oldest-undo eviction under a session memory cap; shared visibility memo; `P18` (10M-row DAX) and `P23` perf scenarios; hardened `Parquet.Document`; OS-safe PBIP/TMDL file names |
-| Dependencies and CI | DataFusion 55.3, Arrow 59.3, resvg 0.50, Tauri 2.13; actions pinned by SHA, `actionlint`, a fuzz-target check, the `CI gate` and the `dev` integration branch ([ci.md](ci.md)) |
+| Dependencies and CI | DataFusion 55.3, Arrow 59.3, resvg 0.51, Tauri 2.13; actions pinned by SHA, `actionlint`, a fuzz-target check, the `CI gate` and the `dev` integration branch ([ci.md](ci.md)) |
 
 ### In v0.3.0
 

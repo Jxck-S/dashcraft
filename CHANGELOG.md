@@ -11,6 +11,7 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 ### Changed
 - Documentation: reconcile M8 completion, record M9's remaining accessibility acceptance item,
   and refresh milestone and gap summaries through v0.4.0.
+- Dependencies: resvg and usvg 0.51.0 for PNG rasterization (fonts and `<image>` resolution move to usvg's new `Resolvers`); bundled-font and offline image-loading policies are unchanged and rendered PNGs are byte-identical.
 
 ## [0.4.0] — 2026-12-11 — Excel data, report authoring and modeling editors
 

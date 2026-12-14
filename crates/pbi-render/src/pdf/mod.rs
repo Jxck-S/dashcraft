@@ -29,7 +29,7 @@ use read_fonts::{FontRef, TableProvider};
 use crate::images::{
     MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE, limits_for, looks_like_svg,
 };
-use crate::png::{MAX_PIXELS, MAX_SIDE, usvg_options};
+use crate::png::{MAX_PIXELS, MAX_SIDE, usvg_options, usvg_resolvers};
 use crate::scene::{Color, Scene};
 use crate::text::{BundledFace, FontBook};
 
@@ -620,7 +620,7 @@ fn decode_bytes_to_rgb_alpha(bytes: &[u8], svg_scale: f32) -> Option<DecodedImag
 }
 
 fn rasterize_svg_rgb_alpha(bytes: &[u8], scale: f32) -> Option<DecodedImage> {
-    let tree = usvg::Tree::from_data(bytes, &usvg_options()).ok()?;
+    let tree = usvg::Tree::from_data(bytes, &usvg_options(), &usvg_resolvers()).ok()?;
     let size = tree.size();
     let px = |v: f32| -> Option<u32> {
         let p = (v * scale).ceil();
