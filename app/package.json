@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json && npm run test",
-    "test": "node --test tests/markdown.test.ts tests/editing.test.ts tests/daxEditor.test.ts tests/focus.test.ts tests/lineDiff.test.ts tests/drillthrough.test.ts tests/slicerRange.test.ts tests/powerQuery.test.ts tests/canvasEdit.test.ts tests/modeling.test.ts",
+    "test": "node --test tests/markdown.test.ts tests/editing.test.ts tests/daxEditor.test.ts tests/focus.test.ts tests/lineDiff.test.ts tests/drillthrough.test.ts tests/slicerRange.test.ts tests/powerQuery.test.ts tests/canvasEdit.test.ts tests/modeling.test.ts tests/formatPane.test.ts",
     "tauri": "tauri",
     "bindings": "cargo test -p dashcraft-app --lib export_bindings",
     "gen:ops": "node scripts/gen-ops.mjs --write",
@@ -19,11 +19,11 @@
     "@tauri-apps/plugin-dialog": "^2.9.0"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tauri-apps/cli": "^2.13.0",
     "@tsconfig/svelte": "^5.0.9",
     "@types/node": "^26.6.11",
-    "svelte": "^5.60.0",
+    "svelte": "^5.60.2",
     "svelte-check": "^4.7.9",
     "typescript": "~6.0.3",
     "vite": "^8.4.1"

@@ -1119,6 +1119,7 @@ fn expected_reports(renamed: &[Report], current: &Document) -> Vec<Report> {
                     v.projections = cv.projections.clone();
                     v.sort = cv.sort.clone();
                     v.objects = cv.objects.clone();
+                    v.container_objects = cv.container_objects.clone();
                     visuals.push(v);
                 }
                 page.visuals = visuals;
@@ -1204,7 +1205,8 @@ fn check_reports(expected: &[Report], current: &[Report]) -> Result<(), CoreErro
 }
 
 /// The baseline report sources with `renames` applied and the visual
-/// positions, visual `objects` and filter definitions of `expected`
+/// positions, visual `objects` and `visualContainerObjects` and filter
+/// definitions of `expected`
 /// (`renamed`: the baseline reports with the renames applied).
 fn sync_reports(
     baseline: &OpenedDocument,
@@ -1506,6 +1508,15 @@ fn sync_existing_visual(
             .as_mut()
             .ok_or_else(|| missing(format!("the configuration of visual `{}`", av.name)))?;
         vj.objects = (!av.objects.is_null()).then(|| av.objects.clone());
+    }
+    if bv.container_objects != av.container_objects {
+        let vj = pbir_visual
+            .visual
+            .visual
+            .as_mut()
+            .ok_or_else(|| missing(format!("the configuration of visual `{}`", av.name)))?;
+        vj.visual_container_objects =
+            (!av.container_objects.is_null()).then(|| av.container_objects.clone());
     }
     if bv.filters != av.filters {
         patch_filters(

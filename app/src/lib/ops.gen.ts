@@ -763,6 +763,8 @@ export interface CanvasVisualOut {
    * (`canvas.sortVisual`); absent for visuals that do not sort.
    */
   sort?: VisualSortOut | null
+  /** The visual header's formatting (`visualHeader`); absent for groups. */
+  header?: VisualHeaderOut | null
 }
 
 export interface CanvasVisualParams {
@@ -3029,6 +3031,128 @@ export interface FocusOut {
   showAsTable: boolean
 }
 
+/** Result of `report.visual.formatCatalog`. */
+export interface FormatCatalogOut {
+  visualType: string
+  /** The visual (absent when only `visualType` was given). */
+  visual?: string | null
+  /** `false` for visual types outside this slice (no properties). */
+  supported: boolean
+  /** Font families drawn with a matching bundled font. */
+  fonts: string[]
+  /** Theme color swatches (ids for `{"themeColor": id}`). */
+  themeColors: ThemeColorOut[]
+  properties: FormatPropertyOut[]
+}
+
+export interface FormatCatalogParams {
+  /** The document; required with `visual`. */
+  docId?: string | null
+  report?: string | null
+  page?: string | null
+  /**
+   * The visual's name: adds its values, the effective values and the
+   * report theme's colors.
+   */
+  visual?: string | null
+  /** A PBIR visual type, when no visual is given. */
+  visualType?: string | null
+}
+
+/** Result of `report.visual.setProperty` and `report.visual.resetProperty`. */
+export interface FormatEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  page: string
+  visual: string
+  /** `object.property`. */
+  id: string
+  /** The value set on the visual now (absent after a reset). */
+  value?: JsonValue
+}
+
+/** One choice of an enumeration property. */
+export interface FormatOptionOut {
+  /** The value to pass to `report.visual.setProperty` (text or number). */
+  value: JsonValue
+  label: string
+}
+
+/**
+ * One formatting property of `report.visual.formatCatalog`.
+ * 
+ * Values are JSON: booleans, numbers, text, and colors as `"#RRGGBB"` or
+ * `{"themeColor": id, "percent": p}` (id `0` white, `1` black, `2`–`9`
+ * the theme's first data colors; percent −1 to 1 darkens or lightens).
+ */
+export interface FormatPropertyOut {
+  /** `object.property`. */
+  id: string
+  /** `visual` or `general` (Format pane tab). */
+  tab: string
+  /** Section shown in the pane (`Title`, `Legend`, `Y-axis`, …). */
+  section: string
+  object: string
+  property: string
+  label: string
+  /** `objects` or `visualContainerObjects`. */
+  scope: string
+  /**
+   * `bool`, `number`, `integer`, `text`, `color`, `fontSize`,
+   * `fontFamily` or `enum`.
+   */
+  kind: string
+  /** Choices of an `enum` property. */
+  options?: FormatOptionOut[]
+  min?: number | null
+  max?: number | null
+  /** `none` or `perMeasure` (then see `series`). */
+  selector: string
+  requires?: FormatRequiresOut | null
+  /**
+   * `implemented` (the renderer draws it) or `planned` (kept in the file,
+   * not drawn yet).
+   */
+  status: string
+  family: string
+  /** Built-in default (absent: automatic, from the theme or the data). */
+  default?: JsonValue
+  /** The value set on the visual (absent: not set, the default applies). */
+  value?: JsonValue
+  /**
+   * The visual sets the property in a form the pane does not edit (a
+   * conditional-formatting expression): it is kept as it is.
+   */
+  unrecognized?: boolean
+  /**
+   * The value the renderer uses (the visual's, else the theme's, else the
+   * built-in default; absent when automatic).
+   */
+  effective?: JsonValue
+  /** A font family the renderer draws with a substitute. */
+  fontWarning?: string | null
+  /** `perMeasure` properties: one entry per measure of the visual. */
+  series?: FormatSeriesOut[]
+}
+
+/** A property another one depends on (`show`, `showAxisTitle`, …). */
+export interface FormatRequiresOut {
+  property: string
+  value: boolean
+}
+
+/** The value of a per-measure property for one measure of the visual. */
+export interface FormatSeriesOut {
+  /** The measure's label. */
+  label: string
+  /** The selector to pass to `setProperty` / `resetProperty`. */
+  selector: JsonValue
+  /** The value set on the visual, if any (see `FormatPropertyOut.value`). */
+  value?: JsonValue
+}
+
 export interface GenerateMeasureOut {
   /** Suggested measure name. */
   name: string
@@ -4781,6 +4905,17 @@ export interface ReportVisualsOut {
   visuals: VisualOut[]
 }
 
+export interface ResetPropertyParams {
+  docId: string
+  report?: string | null
+  page?: string | null
+  visual: string
+  object: string
+  property: string
+  /** For `perMeasure` properties: the measure's selector. */
+  selector?: JsonValue
+}
+
 export interface ResizeVisualParams {
   /** The document id from `doc.open` (`d1`, …). */
   docId: string
@@ -4943,6 +5078,28 @@ export interface SetObjectDescriptionParams {
   measure?: string | null
   /** The description; absent, `null` or empty clears it. */
   text?: string | null
+}
+
+export interface SetPropertyParams {
+  docId: string
+  report?: string | null
+  page?: string | null
+  visual: string
+  /** Formatting object (`title`, `legend`, `valueAxis`, …). */
+  object: string
+  /** Property of the object (`show`, `fontSize`, …). */
+  property: string
+  /**
+   * The value: boolean, number, text, or a color (`"#RRGGBB"` or
+   * `{"themeColor": id, "percent": p}`), as listed by
+   * `report.visual.formatCatalog`.
+   */
+  value: JsonValue
+  /**
+   * For `perMeasure` properties: the measure's selector from the catalog
+   * (`{"metadata": "Sum(Sales.Amount)"}`).
+   */
+  selector?: JsonValue
 }
 
 export interface SettingsSetOut {
@@ -5220,6 +5377,14 @@ export interface TextPositionOut {
   line: number
   /** 1-based column, in characters. */
   column: number
+}
+
+/** A theme color swatch. */
+export interface ThemeColorOut {
+  colorId: number
+  /** `#RRGGBB` in the report's theme. */
+  hex: string
+  label: string
 }
 
 export interface TmdlCompleteOut {
@@ -5641,6 +5806,22 @@ export interface VisualEditOut {
   fields: BoundFieldOut[]
 }
 
+/**
+ * A visual header's formatting (`visualHeader`): the hover toolbar with
+ * Focus mode, drill and More options.
+ */
+export interface VisualHeaderOut {
+  /**
+   * `visualHeader.show`: `false` hides the header in reading view
+   * (authoring keeps it, as Desktop does).
+   */
+  show: boolean
+  /** Background color (`#RRGGBB`). */
+  background?: string | null
+  /** Icon color (`#RRGGBB`). */
+  foreground?: string | null
+}
+
 export interface VisualOut {
   /** Internal name (PBIR folder name / ID). */
   name: string
@@ -5896,6 +6077,12 @@ export interface OpsCommands {
   'report.visual.removeField': { params: RemoveVisualFieldParams; output: VisualEditOut }
   /** Reorders a bound field within its well or moves it across wells as one undoable edit. */
   'report.visual.moveField': { params: MoveVisualFieldParams; output: VisualEditOut }
+  /** Returns the Format pane properties of a visual (or visual type): type, default, selector, renderer status, and the visual's current and effective values. */
+  'report.visual.formatCatalog': { params: FormatCatalogParams; output: FormatCatalogOut }
+  /** Sets one Format pane property of a visual (in objects or visualContainerObjects, as Desktop encodes it) as one undoable edit. */
+  'report.visual.setProperty': { params: SetPropertyParams; output: FormatEditOut }
+  /** Removes one Format pane property from a visual so the theme or built-in default applies, as one undoable edit. */
+  'report.visual.resetProperty': { params: ResetPropertyParams; output: FormatEditOut }
   /** Adds a new blank page to a report as one undoable edit. */
   'report.page.add': { params: AddPageParams; output: PageEditOut }
   /** Changes a report page's display name as one undoable edit. */
@@ -6124,6 +6311,9 @@ export const OPS_META = {
   'report.visual.addField': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'report.visual.removeField': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'report.visual.moveField': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'report.visual.formatCatalog': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'report.visual.setProperty': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'report.visual.resetProperty': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'report.page.add': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'report.page.rename': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'report.page.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -6323,6 +6513,12 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     reportVisualRemoveField: (params: RemoveVisualFieldParams, options?: O) => run('report.visual.removeField', params, options),
     /** Reorders a bound field within its well or moves it across wells as one undoable edit. */
     reportVisualMoveField: (params: MoveVisualFieldParams, options?: O) => run('report.visual.moveField', params, options),
+    /** Returns the Format pane properties of a visual (or visual type): type, default, selector, renderer status, and the visual's current and effective values. */
+    reportVisualFormatCatalog: (params: FormatCatalogParams = {}, options?: O) => run('report.visual.formatCatalog', params, options),
+    /** Sets one Format pane property of a visual (in objects or visualContainerObjects, as Desktop encodes it) as one undoable edit. */
+    reportVisualSetProperty: (params: SetPropertyParams, options?: O) => run('report.visual.setProperty', params, options),
+    /** Removes one Format pane property from a visual so the theme or built-in default applies, as one undoable edit. */
+    reportVisualResetProperty: (params: ResetPropertyParams, options?: O) => run('report.visual.resetProperty', params, options),
     /** Adds a new blank page to a report as one undoable edit. */
     reportPageAdd: (params: AddPageParams, options?: O) => run('report.page.add', params, options),
     /** Changes a report page's display name as one undoable edit. */

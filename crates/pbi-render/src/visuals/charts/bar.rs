@@ -560,7 +560,7 @@ fn place_label_h(
     if w + 8.0 > len {
         return;
     }
-    let st = inside_style(style, bar);
+    let st = inside_label_style(labels, bar);
     let (x, anchor) = if !outside_first || pos == "insidecenter" {
         ((xa + xb) / 2.0, TextAnchor::Middle)
     } else if pos == "insidebase" {
@@ -575,6 +575,16 @@ fn place_label_h(
         (xb + 4.0, TextAnchor::Start)
     };
     g.text(x, baseline, text.to_owned(), st, anchor);
+}
+
+/// The style of a label inside a bar: the label color when the visual or
+/// theme sets one, else a color contrasting with the bar.
+fn inside_label_style(labels: &DataLabels, bar: Color) -> TextStyle {
+    if labels.explicit_color {
+        labels.style.clone()
+    } else {
+        inside_style(&labels.style, bar)
+    }
 }
 
 pub(super) fn inside_style(style: &TextStyle, bar: Color) -> TextStyle {
@@ -704,7 +714,7 @@ pub fn render_column(cc: &ChartCtx<'_>, stacking: Stacking, combo: bool) -> Grou
                 } else {
                     (ya + yb) / 2.0
                 };
-                (cy, inside_style(&labels.style, color))
+                (cy, inside_label_style(&labels, color))
             } else {
                 continue;
             };

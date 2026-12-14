@@ -7,6 +7,7 @@ pub mod data;
 pub mod dax;
 pub mod edit;
 pub mod export;
+pub mod format;
 pub mod inspect;
 pub mod lint;
 pub mod m;
@@ -36,6 +37,9 @@ pub const SINCE: &str = "0.3.0";
 
 /// Version that added the commands registered after the v1 catalog shipped.
 pub const SINCE_0_4_0: &str = "0.4.0";
+
+/// Version that ships the commands added after 0.4.0 (unreleased).
+pub const SINCE_0_5_0: &str = "0.5.0";
 
 /// Defaults of [`CommandMeta`]: agent-safe, read-only, quick.
 pub(crate) const BASE: CommandMeta = CommandMeta {
@@ -112,6 +116,9 @@ pub fn catalog() -> Registry {
         .with::<report_edit::ReportVisualAddField>()
         .with::<report_edit::ReportVisualRemoveField>()
         .with::<report_edit::ReportVisualMoveField>()
+        .with::<format::ReportVisualFormatCatalog>()
+        .with::<format::ReportVisualSetProperty>()
+        .with::<format::ReportVisualResetProperty>()
         .with::<report_edit::ReportPageAdd>()
         .with::<report_edit::ReportPageRename>()
         .with::<report_edit::ReportPageDelete>()

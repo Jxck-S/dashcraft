@@ -342,3 +342,27 @@ fn push_arrow(g: &mut Group, cx: f64, cy: f64, size: f64, color: Color, down: bo
     }
     g.push(PathNode::new(b.build()).fill(Paint::solid(color)));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::formatting::{EnumValue, ValueKind, find};
+    use std::collections::HashSet;
+
+    #[test]
+    fn format_catalog_lists_every_legend_position() {
+        let d = find("lineChart", "legend", "position").expect("legend.position");
+        let ValueKind::Enum(options) = d.kind else {
+            panic!("legend.position is not an enum");
+        };
+        let parsed: HashSet<LegendPosition> = options
+            .iter()
+            .map(|o| match o.value {
+                EnumValue::Text(t) => LegendPosition::parse(t),
+                EnumValue::Number(_) => panic!("numeric legend position"),
+            })
+            .collect();
+        assert_eq!(parsed.len(), options.len(), "two options draw the same");
+        assert_eq!(parsed.len(), 8, "the renderer draws 8 positions");
+    }
+}

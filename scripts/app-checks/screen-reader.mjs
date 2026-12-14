@@ -1,5 +1,5 @@
 // A6: drives the debug app with a real screen reader through Guidepup (MIT) and checks what it
-// says for the M6 editing, M7 formula-bar and M8 external changes and recovery journeys: NVDA on
+// says for the M6 editing, M7 formula-bar, M8 external changes and recovery, and M19 Format pane journeys: NVDA on
 // Windows, VoiceOver on macOS, Orca on Linux. Narrator has no automation API; its evidence stays the UI Automation tree
 // (`uia.ps1`, `editing-a11y.mjs`). Meant for the `screen-reader` CI workflow, which installs
 // Guidepup and configures the runner (`npx @guidepup/setup`); it takes over the keyboard and the
@@ -419,6 +419,48 @@ async function journey() {
     await settle(6000)
   }, /Restored 1 unsaved edit/)
   await step('S44', 'A1 the title marks the restored edit unsaved', 'title', title, DIRTY, { required: false })
+
+  // M19: the Format pane of a chart, from the keyboard. Informational (required: false) until a
+  // CI run has recorded what each reader says here.
+  const m19 = { required: false }
+  await step('S45', 'A2 Tab reaches a chart on the canvas by its name and type', `${SEARCH}, Tab ×n`, async () => {
+    await press(SEARCH)
+    return `${await tabUntil(/column chart/i, 150)} Tab presses`
+  }, /column chart/i, m19)
+  await step('S46', 'A1 Enter selects it; Tab reaches Format visual', 'Enter, Tab ×n', async () => {
+    await press('Enter')
+    await settle(1500)
+    return `${await tabUntil(/Format visual/, 80)} Tab presses`
+  }, /Format visual/, m19)
+  await step('S47', 'A1 Enter opens the Format pane; Tab reaches the General tab', 'Enter, Tab ×n', async () => {
+    await press('Enter')
+    await settle(1500)
+    return `${await tabUntil(/General/, 6)} Tab presses`
+  }, /General.*tab|tab.*General/i, m19)
+  await step('S48', 'A1 Enter selects General; Tab reaches the collapsed Title section', 'Enter, Tab ×n', async () => {
+    await press('Enter')
+    await settle(1000)
+    return `${await tabUntil(/Title/, 6)} Tab presses`
+  }, /Title.*collapsed|collapsed.*Title/i, m19)
+  await step('S49', 'A1 Enter expands it; Tab reaches the Show switch with its state', 'Enter, Tab', async () => {
+    await press('Enter')
+    await settle(1000)
+    await press('Tab')
+  }, /Show.*(switch|toggle|check)|(switch|toggle|check).*Show/i, m19)
+  await step('S50', 'A1 Space toggles it and the edit is announced', 'Space', async () => {
+    await press('Space')
+    await settle(1500)
+  }, /Set Title Show|\b(off|not checked|unchecked|on|checked)\b/i, m19)
+  await step('S51', 'A1 undo announces what it undid', `${MOD}+z`, async () => {
+    await press(`${MOD}+z`)
+    await settle(1000)
+  }, /Undid/, m19)
+  if (win) await step('S51a', 'A3 the Format pane is exposed to Narrator', 'UI Automation', () => uia({
+    'Search format settings': 'Edit',
+    General: 'TabItem',
+    'Horizontal alignment': 'ComboBox',
+    'Title Text color': 'Group',
+  }), null, m19)
 }
 
 /**

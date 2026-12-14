@@ -253,3 +253,20 @@ target_ms = 100
 max_ms = 500
 iterations = 10
 quick_iterations = 4
+
+[[scenario]]
+id = "P24"
+name = "format-property-rerender"
+description = """
+Format pane edit, then re-render, through Registry::execute like the app: \
+report.visual.setProperty sets the title color of a clustered column chart on the Executive \
+Summary page of the Acme Outfitters example's Overview report (refreshed offline from its CSVs \
+through blob-map.json; the color alternates, so every step changes the visual), then \
+canvas.render re-renders the page (14 visuals; only the edited visual misses the cache)."""
+package = "pbi-ops"
+example = "perf_ops"
+data = "committed"
+target_ms = 50
+max_ms = 150
+iterations = 15
+quick_iterations = 5
