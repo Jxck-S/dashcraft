@@ -22,6 +22,8 @@ reimplementation of Power BI Desktop ([ADR-0004](docs/adr/0004-desktop-ready-arc
   preview, report canvas authoring and field wells, the column and relationship editors (an M10
   slice), vector PDF export, maps and ribbon charts, `pbi-locale`, memory caps and undo
   eviction, Parquet hardening, DataFusion 55.3, Tauri 2.13, CI hardening and the `dev` branch.
+  `v0.5.0` adds the first Format pane slice (M19: 101 formatting properties of 13 visual types)
+  and the M10.3 column editor (calculated-column data types, format presets, hidden).
   Later work is under `[Unreleased]`. Details:
   [docs/ROADMAP.md](docs/ROADMAP.md), [CHANGELOG.md](CHANGELOG.md), [docs/GAPS.md](docs/GAPS.md).
 - Product name: **DashCraft** (§10, [ADR-0009](docs/adr/0009-naming-dashcraft.md),

@@ -7,6 +7,22 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-14
 
+### Release v0.5.0
+
+- **What**: version 0.5.0 (`scripts/set-version.sh`: `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`,
+  `app/package.json`, `app/package-lock.json`). CHANGELOG `[Unreleased]` moved under `[0.5.0]`
+  with a summary and a line for the ureq, walkdir, read-fonts and Svelte bumps; new empty
+  `[Unreleased]`. The three Format pane commands already say `since 0.5.0`, so
+  `docs/COMMANDS.md` is unchanged. Release status in README, AGENTS.md §1, ROADMAP (v0.5.0 row,
+  an "In v0.5.0" table, and the "In v0.4.0" table back to resvg 0.50, which #155 had bumped) and
+  the MCP example's `serverInfo.version`; the npm section of `THIRD_PARTY_NOTICES.md` picks up
+  Svelte 5.60.2.
+- **Why**: 8 first-parent commits since v0.4.0 (#149–#158): the M19 Format pane slice 1, the
+  M10.3 column editor, the milestone docs reconciliation and dependency updates.
+- **Numbers**: 130 `pbi-ops` commands (127 in v0.4.0) plus the `ai.*` commands; `cargo test
+  --locked --no-fail-fast` 1,796 passed, 0 failed (Windows); `cargo xtask perf --quick`: 13 ok,
+  3 over target (P05, P09, P18), 0 over max.
+
 ### Dependabot PR #155: resvg and usvg 0.51.0
 
 - **What:** The `resvg` and `usvg` requirements go from 0.50.0 to 0.51.0. usvg 0.51 drops the
