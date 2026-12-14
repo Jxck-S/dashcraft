@@ -192,6 +192,9 @@ pub struct VisualFrame {
     pub radius: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<TitleBox>,
+    /// The subtitle under the title (`subTitle`; shown only with text).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<TitleBox>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<Paint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -520,12 +523,7 @@ fn frame(theme: &ThemeResolver, v: &Visual, outer: Rect, hidden: bool) -> Visual
         .then(|| drop_shadow(&c))
         .filter(|s| s.opacity > 0.0);
 
-    let header = VisualHeader {
-        show: !v.is_group() && c.bool("visualHeader", "show").unwrap_or(false),
-        background: c.color("visualHeader", "background"),
-        foreground: c.color("visualHeader", "foreground"),
-        border: c.color("visualHeader", "border"),
-    };
+    let header = header_of(v, &c);
 
     let border_w = border.as_ref().map_or(0.0, |b| b.width);
     let inner = outer.inset_uniform(border_w);
@@ -540,7 +538,17 @@ fn frame(theme: &ThemeResolver, v: &Visual, outer: Rect, hidden: bool) -> Visual
     } else {
         title_box(theme, v, &c, inner, padding)
     };
-    let top_offset = title.as_ref().map_or(padding.top, |t| t.rect.height);
+    let title_h = title.as_ref().map_or(0.0, |t| t.rect.height);
+    let subtitle = if v.is_group() {
+        None
+    } else {
+        subtitle_box(&c, inner, padding, title_h, title.as_ref())
+    };
+    let top_offset = match (&title, &subtitle) {
+        (None, None) => padding.top,
+        (_, Some(s)) => s.rect.bottom() - inner.y,
+        (Some(t), None) => t.rect.height,
+    };
     let content = Rect::new(
         inner.x + padding.left,
         inner.y + top_offset,
@@ -565,11 +573,28 @@ fn frame(theme: &ThemeResolver, v: &Visual, outer: Rect, hidden: bool) -> Visual
         padding,
         radius,
         title,
+        subtitle,
         background,
         border,
         drop_shadow,
         header,
         hidden,
+    }
+}
+
+/// The visual header of `v` (`visualHeader`: shown by default except on
+/// text boxes, shapes, buttons and images; never on groups). Static renders
+/// do not draw it; the app's canvas shows it on hover and selection.
+pub fn visual_header(theme: &ThemeResolver, v: &Visual) -> VisualHeader {
+    header_of(v, &theme.visual(v).container())
+}
+
+fn header_of(v: &Visual, c: &crate::theme::PropLookup<'_>) -> VisualHeader {
+    VisualHeader {
+        show: !v.is_group() && c.bool("visualHeader", "show").unwrap_or(false),
+        background: c.color("visualHeader", "background"),
+        foreground: c.color("visualHeader", "foreground"),
+        border: c.color("visualHeader", "border"),
     }
 }
 
@@ -681,6 +706,52 @@ fn title_box(
         alignment,
         wrap,
         background,
+        lines: layout.lines,
+    })
+}
+
+/// The subtitle band (`subTitle.show` with non-empty `subTitle.text`), under
+/// the title or at the top of the container; the `label` text class, the
+/// title's alignment unless `subTitle.alignment` is set, one line.
+fn subtitle_box(
+    c: &crate::theme::PropLookup<'_>,
+    inner: Rect,
+    padding: Insets,
+    title_h: f64,
+    title: Option<&TitleBox>,
+) -> Option<TitleBox> {
+    if !c.bool("subTitle", "show").unwrap_or(false) {
+        return None;
+    }
+    let text = c
+        .text("subTitle", "text")
+        .filter(|t| !t.trim().is_empty())?;
+    let style = c.text_style("subTitle", "label");
+    let alignment = c
+        .text("subTitle", "alignment")
+        .map(|a| TextAlign::parse(&a))
+        .or_else(|| title.map(|t| t.alignment))
+        .unwrap_or(TextAlign::Left);
+    let width = (inner.width - padding.left - padding.right).max(0.0);
+    let layout = FontBook::shared().measure_with(
+        &text,
+        &style,
+        &MeasureOptions {
+            max_width: Some(width),
+            wrap: false,
+            max_lines: Some(1),
+            ellipsis: true,
+        },
+    );
+    let room = (inner.height - title_h).max(0.0);
+    let height = layout.height.max(style.line_height()).min(room);
+    Some(TitleBox {
+        rect: Rect::new(inner.x + padding.left, inner.y + title_h, width, height),
+        text,
+        style,
+        alignment,
+        wrap: false,
+        background: None,
         lines: layout.lines,
     })
 }

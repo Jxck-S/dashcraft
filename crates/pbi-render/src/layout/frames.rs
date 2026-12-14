@@ -179,7 +179,7 @@ pub fn frame_group(frame: &VisualFrame, content: Option<Group>) -> Group {
         }
         None => {}
     }
-    if let Some(title) = &frame.title {
+    for title in frame.title.iter().chain(frame.subtitle.iter()) {
         if let Some(bg) = title.background {
             g.push(RectNode::new(title.rect).fill(bg));
         }

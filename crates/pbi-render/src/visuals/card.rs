@@ -2,7 +2,10 @@
 //! basic `kpi`. (owner: visuals-basics)
 //!
 //! Values are the DataView's formatted text ([`CellValue::formatted`]);
-//! BLANK shows `(Blank)`. Query errors never reach these renderers (see
+//! BLANK shows `(Blank)`. An explicit display unit (`labels.labelDisplayUnits`
+//! on the legacy card, `value.labelDisplayUnits` on the new card; `None`, K,
+//! M, bn, T) scales numbers as data labels do, with `labelPrecision`
+//! decimals; `Auto` keeps the formatted text. Query errors never reach these renderers (see
 //! [`super::common::error_content`]).
 //!
 //! # `cardVisual` (new card)
@@ -76,7 +79,10 @@ use crate::scene::{
 use crate::text::TextStyle;
 use crate::theme::PropLookup;
 
+use pbi_locale::Culture;
+
 use super::VisualCtx;
+use super::charts::format::{DisplayUnit, NumberStyle, data_label_in};
 use super::common::{data_view, display_value, ellipsize, family_metrics, text_node, text_width};
 
 /// Tiles shown at most (untrusted-input guard).
@@ -115,17 +121,72 @@ fn label_of(dv: &DataView, idx: usize) -> String {
         .unwrap_or_default()
 }
 
+/// Display units of a card's values (`labelDisplayUnits`, `labelPrecision`):
+/// `None` for `Auto`, which keeps the DataView's formatted text.
+#[derive(Debug, Clone, Copy)]
+struct ValueUnits {
+    unit: DisplayUnit,
+    precision: Option<usize>,
+}
+
+impl ValueUnits {
+    fn from_objects(o: &PropLookup<'_>, object: &str) -> Option<Self> {
+        let unit = DisplayUnit::from_setting(o.number(object, "labelDisplayUnits"))?;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let precision = o
+            .number(object, "labelPrecision")
+            .filter(|p| p.is_finite())
+            .map(|p| p.clamp(0.0, 10.0) as usize);
+        Some(Self { unit, precision })
+    }
+}
+
+/// A value's text: the formatted text, or the number scaled to `units`.
+fn value_text(dv: &DataView, meta: usize, cell: &CellValue, units: Option<ValueUnits>) -> String {
+    let Some(u) = units else {
+        return display_value(cell);
+    };
+    let Some(v) = cell
+        .raw
+        .is_numeric()
+        .then(|| cell.raw.as_f64())
+        .flatten()
+        .filter(|v| v.is_finite())
+    else {
+        return display_value(cell);
+    };
+    let culture = Culture::for_dax(dv.culture());
+    let format = cell
+        .format
+        .as_deref()
+        .or_else(|| dv.meta(meta).and_then(|m| m.format_string.as_deref()));
+    let style = NumberStyle::from_format_in(format, culture);
+    data_label_in(
+        v,
+        &cell.formatted,
+        v.abs(),
+        &style,
+        Some(u.unit),
+        u.precision,
+        culture,
+    )
+}
+
 /// The tiles of a card's DataView (single value, one-row table, table with
 /// category columns, or categorical data).
 pub fn card_tiles(dv: &DataView) -> Vec<CardTile> {
+    card_tiles_in(dv, None)
+}
+
+fn card_tiles_in(dv: &DataView, units: Option<ValueUnits>) -> Vec<CardTile> {
     let mut out = Vec::new();
     match dv.kind {
         DataViewKind::Single => {
             let idx = dv.metadata.iter().position(|m| m.is_measure).unwrap_or(0);
-            let value = dv
-                .single
-                .as_ref()
-                .map_or_else(|| crate::dataview::BLANK_LABEL.to_owned(), display_value);
+            let value = dv.single.as_ref().map_or_else(
+                || crate::dataview::BLANK_LABEL.to_owned(),
+                |c| value_text(dv, idx, c, units),
+            );
             out.push(CardTile {
                 value,
                 label: label_of(dv, idx),
@@ -201,7 +262,7 @@ pub fn card_tiles(dv: &DataView) -> Vec<CardTile> {
                 for (i, m) in &vals {
                     if let Some(c) = row.get(*i) {
                         out.push(CardTile {
-                            value: display_value(c),
+                            value: value_text(dv, *m, c, units),
                             label: label_of(dv, *m),
                             header: header.clone(),
                             references: references.clone(),
@@ -228,7 +289,7 @@ pub fn card_tiles(dv: &DataView) -> Vec<CardTile> {
                 for v in &cat.values {
                     if let Some(c) = v.values.get(row) {
                         out.push(CardTile {
-                            value: display_value(c),
+                            value: value_text(dv, v.meta_idx, c, units),
                             label: label_of(dv, v.meta_idx),
                             header: header.clone(),
                             references: Vec::new(),
@@ -300,12 +361,12 @@ fn line_at(
 
 fn new_card(ctx: &VisualCtx<'_>) -> Option<Group> {
     let dv = data_view(ctx)?;
-    let tiles = card_tiles(dv);
+    let o = ctx.theme.visual(ctx.visual).objects();
+    let tiles = card_tiles_in(dv, ValueUnits::from_objects(&o, "value"));
     let area = ctx.frame.content;
     if tiles.is_empty() || area.width <= 0.0 || area.height <= 0.0 {
         return None;
     }
-    let o = ctx.theme.visual(ctx.visual).objects();
     let outer = padding(&o, "layout", 12.0);
     let gap = o.number("layout", "cellPadding").unwrap_or(12.0).max(0.0);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -650,12 +711,14 @@ fn tile_text(ctx: &VisualCtx<'_>, g: &mut Group, tile: &CardTile, inner: Rect, s
 
 fn legacy_card(ctx: &VisualCtx<'_>) -> Option<Group> {
     let dv = data_view(ctx)?;
-    let tile = card_tiles(dv).into_iter().next()?;
+    let o = ctx.theme.visual(ctx.visual).objects();
+    let tile = card_tiles_in(dv, ValueUnits::from_objects(&o, "labels"))
+        .into_iter()
+        .next()?;
     let c = ctx.frame.content;
     if c.width <= 0.0 || c.height <= 0.0 {
         return None;
     }
-    let o = ctx.theme.visual(ctx.visual).objects();
     let mut value = o.text_style("labels", "callout");
     let label = o.text_style("categoryLabels", "largeLightLabel");
     let show_label = o.bool("categoryLabels", "show").unwrap_or(true) && !tile.label.is_empty();

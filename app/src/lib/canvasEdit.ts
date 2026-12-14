@@ -167,3 +167,18 @@ export function rovingGridIndex(key: string, current: number, count: number, col
       return null
   }
 }
+
+/** A visual header's formatting (`CanvasVisualOut.header`), structurally. */
+export interface HeaderFormat {
+  show: boolean
+  background?: string | null
+  foreground?: string | null
+}
+
+/**
+ * Whether the hover toolbar of a visual shows: `visualHeader.show` off hides it in reading view,
+ * authoring keeps it (as Desktop does). No header formatting: shown.
+ */
+export function headerShown(header: HeaderFormat | null | undefined, canEdit: boolean): boolean {
+  return !header || header.show || canEdit
+}

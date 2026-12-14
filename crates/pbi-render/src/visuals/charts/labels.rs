@@ -171,6 +171,10 @@ pub struct DataLabels {
     pub parts: LabelParts,
     /// Decimals of percentages (`percentageLabelPrecision`, default 2).
     pub percent_decimals: usize,
+    /// The visual or its theme sets the label color (`color` /
+    /// `labelColor`): labels inside bars keep it instead of the automatic
+    /// contrasting color.
+    pub explicit_color: bool,
 }
 
 impl DataLabels {
@@ -179,9 +183,11 @@ impl DataLabels {
     pub fn read(props: &VisualProps<'_>, default_show: bool) -> Self {
         let o = props.objects();
         let mut style = o.text_style("labels", "smallLightLabel");
-        if let Some(c) = o.color("labels", "labelColor") {
+        let label_color = o.color("labels", "labelColor");
+        if let Some(c) = label_color {
             style.color = c;
         }
+        let explicit_color = label_color.is_some() || o.color("labels", "color").is_some();
         let precision = o
             .number("labels", "labelPrecision")
             .filter(|p| *p >= 0.0)
@@ -200,6 +206,7 @@ impl DataLabels {
                 .number("labels", "percentageLabelPrecision")
                 .filter(|p| *p >= 0.0)
                 .map_or(2, |p| p.min(10.0) as usize),
+            explicit_color,
         }
     }
 }

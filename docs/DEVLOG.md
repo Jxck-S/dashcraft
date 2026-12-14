@@ -5,6 +5,50 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-13
+
+### M19 slice 1 completion: review fixes, remaining descriptors, accessibility, perf (58cda4f, 9903991, 6aa9980, 1d1d65a)
+
+- **What**: review fixes (legend positions `LeftCenter`/`RightCenter`; enum selects show a
+  placeholder for an unlisted value; read-only cards filtered per `object.property` and selector,
+  not per object; coverage reset when the selected visual changes); subtitle drawing
+  (`layout/mod.rs`), card and new-card `labelDisplayUnits` (`card.rs`), visual header formatting
+  through `canvas.render`'s new `header` (`VisualHeaderOut`, app hover toolbar); a test that a
+  format edit re-renders a cached visual; Format pane focus, label, group-name and target-size
+  fixes found by the new `scripts/app-checks/format-pane-a11y.mjs` (edits made while one is in
+  flight are queued in order, `createEditQueue`, rather than dropped); an informational M19
+  screen-reader journey; perf scenario P24 `format-property-rerender`.
+- **Why**: PR #152 review and issue #151 acceptance criteria.
+- **Numbers**: 101 of 101 descriptors implemented (was 94); a11y check 38 passed, 0 failed
+  (Windows 11, WebView2 158); P24 median 14.5 ms (target 50), P09 55.3 ms in the same run
+  (over its 50 ms target, under max 150; no Windows baseline); render snapshots unchanged.
+- **Open**: A6 screen-reader run (NVDA/Guidepup not installed here), GT-6 Desktop-open check and
+  ground truth (need Power BI Desktop), the pane reloads the catalog twice per edit.
+
+### M19 slice 1: Format pane for core visual properties (e1707b3)
+
+- **What**: `pbi_pbir::format_catalog` (101 hand-written descriptors: object, property, value
+  type, default, selector, requires, status, visual types) and `objects::{set_property,
+  remove_property, property_for}` plus Desktop literal encoders; `pbi_render::formatting`
+  (effective values through the theme, bundled-font check, theme swatches); registry commands
+  `report.visual.formatCatalog`, `report.visual.setProperty`, `report.visual.resetProperty`
+  (`pbi-ops` `commands/format.rs`, `since 0.5.0`, one `ReplaceObjects` undo step per edit);
+  `save_in_place` now writes `visualContainerObjects` (it refused visuals whose container
+  formatting changed); explicit data-label colors now apply inside bars (`bar.rs`); app
+  `FormatPane.svelte` + `lib/formatPane.ts` inside the Format visual tab (read-only cards stay
+  for objects outside the catalog).
+- **Why**: DESKTOP-PLAN M19 (slice 1 of M19.1/M19.2/M19.3/M19.6); GAPS §10 "visual formatting
+  object editors".
+- **Numbers**: 94 of 101 descriptors implemented (93 %), 7 planned (subtitle 2, visual header 3,
+  card display units 2); `format_catalog.rs` renders every descriptor on up to 4 Acme visuals per
+  type (14 families verified, 5 data-dependent exemptions listed in the test), 2 tests, about
+  42 s; `pbi-ops` `tests/format.rs` 3 tests, among them more than 300 property values set on all
+  13 Acme visual types, saved, reopened and read back equal; `pbi-pbir` 4 and `pbi-render` 2 new
+  unit tests; app `tests/formatPane.test.ts` 3 tests.
+- **Open**: accessibility run (`docs/accessibility/m19-format-pane.md`, not run), Desktop-open
+  check (GT-6, Windows), perf scenario for setProperty + re-render, other visual types, page and
+  report formatting.
+
 ## 2026-12-11
 
 ### M10.3 column Properties pane

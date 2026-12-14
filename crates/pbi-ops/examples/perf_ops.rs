@@ -11,6 +11,8 @@
 //!   turn; `canvas.tooltipPage` queries and renders the Store Tooltip page for each.
 //! - P23 `relationship-validate-1m`: `model.relationship.validate` of a relationship whose one
 //!   side is a synthetic 1 000 000-row table (the duplicate-key scan of M10.6).
+//! - P24 `format-property-rerender`: `report.visual.setProperty` of a chart's title color on the
+//!   Executive Summary page (the Format pane's edit), then re-render the page on the canvas.
 
 #[path = "../../../perf/harness.rs"]
 mod harness;
@@ -37,6 +39,7 @@ fn main() -> ExitCode {
             ("P11", refresh_acme_end_to_end),
             ("P13", tooltip_page_render),
             ("P23", relationship_validate_1m),
+            ("P24", format_property_rerender),
         ],
     )
 }
@@ -153,6 +156,65 @@ fn edit_measure_requery(args: &Args) -> Result<Outcome, String> {
         let edited = ms_since(t);
         let t = Instant::now();
         ops.canvas(&doc, report, page)?;
+        if i >= args.warmup {
+            edit_ms.push(edited);
+            render_ms.push(ms_since(t));
+        }
+        Ok(())
+    })?;
+    Ok(Outcome::ok(samples)
+        .with("svg_bytes", svg_bytes)
+        .with("edit_median_ms", median(&mut edit_ms))
+        .with("render_median_ms", median(&mut render_ms)))
+}
+
+fn format_property_rerender(args: &Args) -> Result<Outcome, String> {
+    let (pbip, blob_map) = match acme(args) {
+        Ok(paths) => paths,
+        Err(skip) => return Ok(skip),
+    };
+    let ops = Ops::new()?;
+    let doc = ops.open(&pbip, Some(&blob_map))?;
+    ops.refresh(&doc)?;
+    let (report, page) = ("Overview", "Executive Summary");
+    let visuals = ops.run(
+        "report.visuals",
+        json!({ "docId": doc, "report": report, "page": page }),
+    )?;
+    let visual = visuals["visuals"]
+        .as_array()
+        .and_then(|vs| {
+            vs.iter()
+                .find(|v| v["visualType"] == "clusteredColumnChart")
+                .or_else(|| vs.iter().find(|v| v["visualType"] != "group"))
+        })
+        .and_then(|v| v["name"].as_str())
+        .ok_or("report.visuals: no visual on Executive Summary")?
+        .to_owned();
+    let svg_bytes = ops.canvas(&doc, Some(report), Some(page))?;
+    let (mut edit_ms, mut render_ms) = (Vec::new(), Vec::new());
+    let samples = sample(args.warmup, args.iterations, |i| {
+        let color = if i.is_multiple_of(2) {
+            "#D10A7E"
+        } else {
+            "#1A2B3C"
+        };
+        let t = Instant::now();
+        ops.run(
+            "report.visual.setProperty",
+            json!({
+                "docId": doc,
+                "report": report,
+                "page": page,
+                "visual": visual,
+                "object": "title",
+                "property": "fontColor",
+                "value": color,
+            }),
+        )?;
+        let edited = ms_since(t);
+        let t = Instant::now();
+        ops.canvas(&doc, Some(report), Some(page))?;
         if i >= args.warmup {
             edit_ms.push(edited);
             render_ms.push(ms_since(t));
