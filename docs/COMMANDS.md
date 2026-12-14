@@ -137,6 +137,9 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`report.visual.addField`](#reportvisualaddfield) | Adds a model column or measure to a visual's data well as one undoable edit. | M A |
 | [`report.visual.removeField`](#reportvisualremovefield) | Unbinds a field from a visual's data well as one undoable edit. | M A |
 | [`report.visual.moveField`](#reportvisualmovefield) | Reorders a bound field within its well or moves it across wells as one undoable edit. | M A |
+| [`report.visual.formatCatalog`](#reportvisualformatcatalog) | Returns the Format pane properties of a visual (or visual type): type, default, selector, renderer status, and the visual's current and effective values. | A |
+| [`report.visual.setProperty`](#reportvisualsetproperty) | Sets one Format pane property of a visual (in objects or visualContainerObjects, as Desktop encodes it) as one undoable edit. | M A |
+| [`report.visual.resetProperty`](#reportvisualresetproperty) | Removes one Format pane property from a visual so the theme or built-in default applies, as one undoable edit. | M A |
 | [`report.page.add`](#reportpageadd) | Adds a new blank page to a report as one undoable edit. | M A |
 | [`report.page.rename`](#reportpagerename) | Changes a report page's display name as one undoable edit. | M A |
 | [`report.page.delete`](#reportpagedelete) | Removes a page from a report as one undoable edit. | M A |
@@ -922,6 +925,38 @@ Result:
 Examples:
 
 - Clustered column chart wells: `{"visualType":"clusteredColumnChart"}`
+
+### `report.visual.formatCatalog`
+
+**List visual formatting properties.** Returns the Format pane properties of a visual (or visual type): type, default, selector, renderer status, and the visual's current and effective values.
+
+_agent-safe; since 0.5.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` (optional) | string \| null | The document; required with `visual`. |
+| `report` (optional) | string \| null |  |
+| `page` (optional) | string \| null |  |
+| `visual` (optional) | string \| null | The visual's name: adds its values, the effective values and the report theme's colors. |
+| `visualType` (optional) | string \| null | A PBIR visual type, when no visual is given. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `visualType` | string |  |
+| `visual`? | string \| null | The visual (absent when only `visualType` was given). |
+| `supported` | boolean | `false` for visual types outside this slice (no properties). |
+| `fonts` | string[] | Font families drawn with a matching bundled font. |
+| `themeColors` | ThemeColorOut[] | Theme color swatches (ids for `{"themeColor": id}`). |
+| `properties` | FormatPropertyOut[] |  |
+
+Examples:
+
+- Properties of a visual: `{"docId":"d1","page":"1","visual":"f7a9c9413fef68532313"}`
+- Properties of a visual type: `{"visualType":"clusteredColumnChart"}`
 
 ## Lint
 
@@ -4094,6 +4129,79 @@ Result:
 Examples:
 
 - Move first Y field to index 1: `{"docId":"d1","page":"1","visual":"v1","role":"Y","index":0,"toIndex":1}`
+
+### `report.visual.setProperty`
+
+**Set a visual formatting property.** Sets one Format pane property of a visual (in objects or visualContainerObjects, as Desktop encodes it) as one undoable edit.
+
+_mutates the document, agent-safe; since 0.5.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string |  |
+| `report` (optional) | string \| null |  |
+| `page` (optional) | string \| null |  |
+| `visual` | string |  |
+| `object` | string | Formatting object (`title`, `legend`, `valueAxis`, …). |
+| `property` | string | Property of the object (`show`, `fontSize`, …). |
+| `value` | any | The value: boolean, number, text, or a color (`"#RRGGBB"` or `{"themeColor": id, "percent": p}`), as listed by `report.visual.formatCatalog`. |
+| `selector` (optional) | any | For `perMeasure` properties: the measure's selector from the catalog (`{"metadata": "Sum(Sales.Amount)"}`). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `page` | string |  |
+| `visual` | string |  |
+| `id` | string | `object.property`. |
+| `value`? | any | The value set on the visual now (absent after a reset). |
+
+Examples:
+
+- Show the border: `{"docId":"d1","page":"1","visual":"f7a9c9413fef68532313","object":"border","property":"show","value":true}`
+- Legend at the bottom: `{"docId":"d1","page":"1","visual":"v1","object":"legend","property":"position","value":"Bottom"}`
+- Theme color for the title: `{"docId":"d1","page":"1","visual":"v1","object":"title","property":"fontColor","value":{"themeColor":2,"percent":-0.25}}`
+
+### `report.visual.resetProperty`
+
+**Reset a visual formatting property.** Removes one Format pane property from a visual so the theme or built-in default applies, as one undoable edit.
+
+_mutates the document, agent-safe; since 0.5.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string |  |
+| `report` (optional) | string \| null |  |
+| `page` (optional) | string \| null |  |
+| `visual` | string |  |
+| `object` | string |  |
+| `property` | string |  |
+| `selector` (optional) | any | For `perMeasure` properties: the measure's selector. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `page` | string |  |
+| `visual` | string |  |
+| `id` | string | `object.property`. |
+| `value`? | any | The value set on the visual now (absent after a reset). |
+
+Examples:
+
+- Reset the title font size: `{"docId":"d1","page":"1","visual":"v1","object":"title","property":"fontSize"}`
 
 ### `report.page.add`
 

@@ -142,8 +142,12 @@ pub(crate) fn looks_like_svg(bytes: &[u8]) -> bool {
 }
 
 fn decode_svg(bytes: &[u8]) -> Result<ImageResource, ImageError> {
-    let tree = usvg::Tree::from_data(bytes, &crate::png::usvg_options())
-        .map_err(|e| ImageError::Invalid(e.to_string()))?;
+    let tree = usvg::Tree::from_data(
+        bytes,
+        &crate::png::usvg_options(),
+        &crate::png::usvg_resolvers(),
+    )
+    .map_err(|e| ImageError::Invalid(e.to_string()))?;
     let size = tree.size();
     let (w, h) = (f64::from(size.width()), f64::from(size.height()));
     if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {

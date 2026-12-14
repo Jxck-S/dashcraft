@@ -2,7 +2,7 @@
 
 Milestones M0–M5 and their work items. Fixtures and their expected values are described in [AGENTS.md §7](../AGENTS.md#fixtures-and-expected-values). Architecture decisions are in [`docs/adr/`](adr/).
 
-**Gate:** Phase 1 (Data Explorer) is tagged `v0.1.0` after M2, before Phase 2 (Report Renderer) work is merged. Phase 2 (M3–M4 plus M5 formats and docs) ships as `v0.2.0`, the work after it through DESKTOP-PLAN M6–M9 as `v0.3.0`, and the next wave (Excel data, report authoring, the first M10 modeling editors) as `v0.4.0` ([CHANGELOG](../CHANGELOG.md)).
+**Gate:** Phase 1 (Data Explorer) is tagged `v0.1.0` after M2, before Phase 2 (Report Renderer) work is merged. Phase 2 (M3–M4 plus M5 formats and docs) ships as `v0.2.0`, the work after it through DESKTOP-PLAN M6–M9 as `v0.3.0`, the next wave (Excel data, report authoring, the first M10 modeling editors) as `v0.4.0`, and the first Format pane slice with the M10.3 column editor as `v0.5.0` ([CHANGELOG](../CHANGELOG.md)).
 
 Legend: `[x]` done, `[ ]` not done. Item IDs match the work-tracking IDs used in sessions.
 
@@ -14,7 +14,16 @@ Legend: `[x]` done, `[ ]` not done. Item IDs match the work-tracking IDs used in
 | v0.2.0 (2026-10-22) | Phase 2, Report Renderer: visual queries, built-in visuals, SVG/PNG output, `render`, golden-image tooling, interactive canvas in a Power BI Desktop-style app. M5: the remaining [FORMATS.md](../FORMATS.md) formats, docs, installers and the release workflow ([docs/packaging.md](packaging.md)) | Released; installers are unsigned until signing certificates exist |
 | v0.3.0 (2026-11-12) | The work below: command registry, automation and MCP, opt-in AI, the app on the registry, more visuals and engine features; [DESKTOP-PLAN](DESKTOP-PLAN.md) M6 (editable document state and save), M7 (language services, formula bar, `dashcraft lsp`), M8 (recovery, external changes, semantic diff) and M9 (reading-view parity) | Released; installers unsigned; M8's [A6 evidence](accessibility/m8-recovery-and-compare.md) is tracked separately |
 | v0.4.0 (2026-12-11) | Excel (`.xlsx`) ingestion and the Power Query Applied Steps preview; report canvas authoring and Build Visual field wells; the column properties and relationship editors (first [M10](DESKTOP-PLAN.md#m10-modeling-core) slice); vector PDF export; offline maps and ribbon charts; cultures (`pbi-locale`); memory caps and undo eviction; Parquet and PBIP file-name hardening; DataFusion 55.3 and Tauri 2.13; hardened CI and the `dev` branch | Released; installers unsigned |
-| Unreleased | Work in `dev` after v0.4.0 ([CHANGELOG.md](../CHANGELOG.md) `[Unreleased]`) | Not tagged yet |
+| v0.5.0 (2026-12-14) | The first [M19](DESKTOP-PLAN.md#m19-format-pane-and-visual-property-descriptors) Format pane slice (101 formatting properties for 13 visual types, editable Visual and General tabs); the M10.3 column editor (calculated-column data types, format presets, hidden); resvg/usvg 0.51, ureq 3.6, walkdir 3, read-fonts 0.46 | Released; installers unsigned |
+| Unreleased | Work in `dev` after v0.5.0 ([CHANGELOG.md](../CHANGELOG.md) `[Unreleased]`) | Not tagged yet |
+
+### In v0.5.0
+
+| Theme | What landed |
+|---|---|
+| Format pane (M19 slice 1) | A catalog of 101 formatting property descriptors for 13 visual types (`pbi_pbir::format_catalog`, `pbi_render::formatting`), all drawn by the renderer; `report.visual.{formatCatalog,setProperty,resetProperty}` as undoable edits saved into PBIR (including `visualContainerObjects`); editable Visual and General tabs with search, typed editors, theme colors, bundled fonts and per-property Reset; perf scenario `P24` |
+| Column editor (M10.3) | The Properties pane edits calculated-column data types, format presets and the hidden state through undoable registry edits |
+| Dependencies | resvg and usvg 0.51 (PNGs byte-identical), ureq 3.6 (rustls on aws-lc-rs), walkdir 3, read-fonts 0.46, Svelte 5.60 |
 
 ### In v0.4.0
 
@@ -136,8 +145,8 @@ for 1.0.
 
 - [x] [M6](DESKTOP-PLAN.md#m6-editable-document-state-and-save): editable document state and save (one revisioned state, atomic undoable edits through the registry and MCP, Save/Save As PBIP). Complete; the screen-reader runs (A6) run in CI ([ADR-0030](adr/0030-screen-readers-in-ci.md)).
 - [x] [M7](DESKTOP-PLAN.md#m7-language-foundation): language foundation. DAX language service (`dax.diagnostics`, `dax.signatureHelp`, `dax.hover`, `dax.complete`, `dax.tokens`, `dax.references`, M7.1) and formatter (`dax.format`, M7.2); M language service and formatter on Power BI Desktop's M library catalog, with the library grown to 384 of Desktop's 941 functions and checked against its mashup engine (`m.diagnostics`, `m.hover`, `m.signatureHelp`, `m.complete`, `m.format`, M7.3); TMDL language service and formatter checked against Microsoft's TMDL reader (`tmdl.diagnostics`, `tmdl.complete`, `tmdl.hover`, `tmdl.format`, M7.4); formula bar IntelliSense with Desktop's formula editor keys (M7.5); `dashcraft lsp` for external editors (M7.6). Complete; the screen-reader runs (A6) run in CI ([ADR-0030](adr/0030-screen-readers-in-ci.md)).
-- [ ] [M8](DESKTOP-PLAN.md#m8-recovery-external-changes-and-semantic-diff): recovery, external changes and semantic diff.
-- [ ] [M9](DESKTOP-PLAN.md#m9-reading-view-parity): reading view parity (highlight, drill, drillthrough, bookmarks, tooltip pages, synced slicers, header menus, images).
+- [x] [M8](DESKTOP-PLAN.md#m8-recovery-external-changes-and-semantic-diff): recovery, external changes and semantic diff. Complete; the per-edit recovery journal replaces the planned interval-based journal, and A6 passes under [ADR-0030](adr/0030-screen-readers-in-ci.md).
+- [ ] [M9](DESKTOP-PLAN.md#m9-reading-view-parity): M9.1–M9.11 feature work shipped (highlight, drill, drillthrough, bookmarks, tooltip pages, synced and range slicers, header menus, images); milestone acceptance remains open for the M9-specific A6 screen-reader journey (DESKTOP-PLAN acceptance criterion 6).
 - [ ] [M10](DESKTOP-PLAN.md#m10-modeling-core): modeling core (tables, columns, measures, Enter data, hierarchies, relationships, Model and Table view editing). First slice (#115): column properties (sort by column, summarize by, data category, key) and the relationships editor with `model.relationship.validate` (parts of M10.3 and M10.6; [A1–A5](accessibility/m10-modeling.md)).
 - [ ] [M11](DESKTOP-PLAN.md#m11-advanced-modeling-and-security): advanced modeling and security (calculation groups, field and what-if parameters, roles, RLS, OLS, perspectives, translations, synonyms).
 - [ ] [M12](DESKTOP-PLAN.md#m12-dax-and-tmdl-authoring-views): DAX and TMDL authoring views (DAX query view and TMDL view editing, dependency views, quick measures).
@@ -148,6 +157,7 @@ for 1.0.
 - [ ] [M17](DESKTOP-PLAN.md#m17-data-engine-at-scale): data engine at scale (compressed multithreaded storage, 10M+ rows, data cache, incremental refresh, aggregations).
 - [ ] [M18](DESKTOP-PLAN.md#m18-report-authoring-canvas-pages-and-pbir-creation): report authoring: canvas, pages and PBIR creation.
 - [ ] [M19](DESKTOP-PLAN.md#m19-format-pane-and-visual-property-descriptors): Format pane and visual property descriptors.
+  - Slice 1 (in progress, not ticked): property catalog of 101 descriptors for 13 visual types (all 101 implemented, the visual header app-drawn; part of M19.1/M19.2), `report.visual.{formatCatalog,setProperty,resetProperty}`, editable Visual and General tabs (part of M19.3, no page or report formatting yet), behaviour tests per family (part of M19.6). Accessibility A1–A5 checked on Windows (`scripts/app-checks/format-pane-a11y.mjs`, [m19-format-pane.md](accessibility/m19-format-pane.md)); perf P24 `format-property-rerender`. Open: other visual types, page and report formatting, per-category colors, `fx` dialogs, format painter, the A6 screen-reader run, the Desktop-open check (GT-6).
 - [ ] [M20](DESKTOP-PLAN.md#m20-report-authoring-filters-interactions-bookmarks-themes-mobile): report authoring: filters, interactions, bookmarks, themes, mobile layout, visual calculations.
 - [ ] [M21](DESKTOP-PLAN.md#m21-standard-visuals-completeness): standard visuals completeness (ribbon chart, Analytics pane, small multiples, newer slicers, conditional formatting).
 - [ ] [M22](DESKTOP-PLAN.md#m22-maps-and-geodata): maps and geodata (offline).
@@ -171,16 +181,17 @@ The items below predate the plan; each is annotated with the plan step that now 
   - Desktop-canonical TMDL and PBIR output to validate the writers byte for byte (→ M26.1, GT-4).
   - [x] Desktop opens DashCraft's PBIP and PBIT output and computes the same values: PBIP 643/643 cases, PBIT 642/643 (Desktop resets one custom date format on template import); two PBIT writer bugs fixed (→ GT-6).
 - [x] Editing and saving PBIP (→ M6.2–M6.8; editors in M10): the command layer (`pbi-model::command`, undo/redo, change events) and the PBIP writers exist; the registry now edits measure expressions, creates, updates and deletes measures (deletes list their dependents first; `model.dependencies` lists them for any table, column, measure, hierarchy or relationship), creates, updates and deletes relationships (filters follow at once; saved updates match Power BI Desktop), creates and updates calculated columns (computed at once, data type inferred) and calculated tables (columns and types from the result), recalculates what an edit reaches without a refresh, creates and deletes hierarchies, and deletes calculated columns and tables (a table with its relationships and role filters; undo restores the loaded data), renames tables, columns, measures and M queries with DAX and M rewriting, report-level measures included (`model.object.rename`), sets descriptions and moves or resizes visuals, all undoable on a revisioned session document, `doc.save` writes the edits into the opened PBIP project (only changed files; conflicts with external changes), and `doc.saveAs` writes a new PBIP project from any source and continues there; new measures get a random `lineageTag` where the model uses lineage tags; committed edits send `doc/changed` notifications over `serve` and MCP; the app edits through them (M6.8: formula bar, Properties pane, Save, Undo and Redo in the Quick Access Toolbar, Ctrl+S/Z/Y, unsaved marker and close prompt). After the same edits, the saved TMDL equals Power BI Desktop's byte for byte apart from new identifiers and two listed deviations (GT-4 s24). Moved on: data column delete (with M editing, M14.7 and M14.9) and hierarchy level edits (M10.5); the screen-reader runs (A6) run in CI (ADR-0030); the full editors come in M10.
-- [ ] Highlight interactions (`HighlightFilter` highlighting instead of filtering; highlight values in DataViews) (→ M9.1; bar and column charts done, pies, donuts, treemaps, funnels and combos next).
-- [ ] Bookmarks and drillthrough (read `bookmarks/*.json`, apply bookmark state, drillthrough pages and filters); report-page tooltips (→ M9.5, M9.4, M9.3).
+- [x] Highlight interactions (`HighlightFilter` and default highlighting; highlight values in DataViews) (→ M9.1; supported chart types are implemented, with remaining geometry and combo-line fidelity tracked in [GAPS.md](GAPS.md#6-interactions)).
+- [x] Bookmarks and drillthrough (read and apply bookmark state, drillthrough pages and filters); report-page tooltips (→ M9.5, M9.4, M9.3; remaining unsupported bookmark states are documented in [GAPS.md](GAPS.md#6-interactions)).
 - [ ] Pie and donut slice separators: adjacent slices with the same color (a conditional color, or repeated `dataPoint` colors) merge into one wedge; draw the service's thin separators between slices (→ M21.8).
 - [ ] Conditional formats of column headers, totals, titles, card callouts, gauges and KPIs (reported "not applied" today, [VISUALS.md](VISUALS.md#conditional-formatting)) (→ M21.7).
 - [ ] Per-legend conditional chart colors (a measure colors each legend value) and conditional colors of line, area, combo, waterfall and gauge charts (→ M21.7).
 - [ ] Expression-based titles and other `fx` text properties (titles, subtitles, button text from a measure) (→ M21.7).
 - [x] Synced slicers (`syncGroup`): selections copied across the sync group (→ M9.6).
-- [ ] Draggable range / relative-date slicers (→ M9.7).
+- [x] Draggable range / relative-date slicers (→ M9.7; Desktop's exact relative-time rounding and calendar popup remain in GAPS).
 - [ ] DIN- and Calibri-metric fonts under a permissive license, to close the remaining golden-image gaps (→ M31.6).
-- [ ] Report-level measures (`reportExtensions.json`), `image` visuals and more visual types (maps, `ribbonChart`, AI visuals); scatter play-axis animation (→ M9.9, M22, M21.1, M23.2–M23.5, M21.8).
+- [x] Report-level measures (`reportExtensions.json`), `image` visuals, offline maps and `ribbonChart` (→ M9.9, M22, M21.1).
+- [ ] AI visuals and scatter play-axis animation (→ M23.2–M23.5, M21.8).
 - [ ] Object-level security; RLS role filters that read other secured tables (→ M11.5, M11.4).
 - [ ] Fabric remote mode for `byConnection` reports (optional; device-code auth, credentials in the OS keychain) (→ M30.4).
 - Out of scope: DirectQuery live execution; publishing to the Power BI service in v1; writing PBIX; executing custom visuals, R/Python visuals or custom connectors (→ [non-goals](DESKTOP-PLAN.md#explicit-non-goals); writing PBIX is reconsidered only in the optional, legal-gated M27, custom visuals only in the optional, ADR-gated M29, publishing only in the optional M30.5).

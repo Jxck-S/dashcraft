@@ -10,7 +10,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use usvg::ImageHrefResolver;
+use usvg::{FontdbResolver, ImageHrefResolver};
 
 use crate::scene::{Color, Scene};
 use crate::svg::{SvgOptions, to_svg};
@@ -108,27 +108,33 @@ pub fn render_rgba(scene: &Scene, opts: &PngOptions) -> Result<RgbaImage, PngErr
     })
 }
 
-/// The bundled-only font database, shared across renders.
-fn fontdb() -> Arc<usvg::fontdb::Database> {
-    static DB: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
-    DB.get_or_init(|| Arc::new(usvg_database())).clone()
+/// The bundled-only font resolver, shared across renders.
+fn font_resolver() -> &'static FontdbResolver {
+    static RESOLVER: OnceLock<FontdbResolver> = OnceLock::new();
+    RESOLVER.get_or_init(|| FontdbResolver::new(|| Arc::new(usvg_database())))
 }
 
-/// usvg options: bundled fonts only, `data:` images only.
-pub(crate) fn usvg_options() -> usvg::Options<'static> {
+/// usvg options: the bundled default family.
+pub(crate) fn usvg_options() -> usvg::Options {
     usvg::Options {
         font_family: FAMILY.to_owned(),
-        fontdb: fontdb(),
-        image_href_resolver: ImageHrefResolver {
-            resolve_data: ImageHrefResolver::default_data_resolver(),
-            resolve_string: Box::new(|_, _| None),
-        },
         ..usvg::Options::default()
     }
 }
 
+/// usvg resolvers: bundled fonts only, `data:` images only.
+pub(crate) fn usvg_resolvers() -> usvg::Resolvers<'static> {
+    usvg::Resolvers {
+        image_href: ImageHrefResolver {
+            resolve_data: ImageHrefResolver::default_data_resolver(),
+            resolve_string: Box::new(|_, _, _| None),
+        },
+        font: font_resolver(),
+    }
+}
+
 fn rasterize(svg: &str, opts: &PngOptions) -> Result<tiny_skia::Pixmap, PngError> {
-    let tree = usvg::Tree::from_str(svg, &usvg_options())?;
+    let tree = usvg::Tree::from_str(svg, &usvg_options(), &usvg_resolvers())?;
     let size = tree.size();
     let scale = opts.scale;
     let bad = || PngError::Size {

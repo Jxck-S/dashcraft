@@ -5,7 +5,103 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-14
+
+### Release v0.5.0
+
+- **What**: version 0.5.0 (`scripts/set-version.sh`: `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`,
+  `app/package.json`, `app/package-lock.json`). CHANGELOG `[Unreleased]` moved under `[0.5.0]`
+  with a summary and a line for the ureq, walkdir, read-fonts and Svelte bumps; new empty
+  `[Unreleased]`. The three Format pane commands already say `since 0.5.0`, so
+  `docs/COMMANDS.md` is unchanged. Release status in README, AGENTS.md §1, ROADMAP (v0.5.0 row,
+  an "In v0.5.0" table, and the "In v0.4.0" table back to resvg 0.50, which #155 had bumped) and
+  the MCP example's `serverInfo.version`; the npm section of `THIRD_PARTY_NOTICES.md` picks up
+  Svelte 5.60.2.
+- **Why**: 8 first-parent commits since v0.4.0 (#149–#158): the M19 Format pane slice 1, the
+  M10.3 column editor, the milestone docs reconciliation and dependency updates.
+- **Numbers**: 130 `pbi-ops` commands (127 in v0.4.0) plus the `ai.*` commands; `cargo test
+  --locked --no-fail-fast` 1,796 passed, 0 failed (Windows); `cargo xtask perf --quick`: 13 ok,
+  3 over target (P05, P09, P18), 0 over max.
+
+### Dependabot PR #155: resvg and usvg 0.51.0
+
+- **What:** The `resvg` and `usvg` requirements go from 0.50.0 to 0.51.0. usvg 0.51 drops the
+  lifetime, `fontdb` and `image_href_resolver` from `Options` and takes a third `&Resolvers`
+  argument in `Tree::from_str`/`from_data`; image string resolvers get the resolvers as a third
+  argument. `pbi-render`'s `png` module now keeps a shared `FontdbResolver` over the bundled-only
+  database and exposes `usvg_resolvers()` (data-URI images only) next to `usvg_options()`, used by
+  PNG rasterization, SVG image decoding and PDF SVG-image rasterization; tests pass
+  `Resolvers::default()`. `Cargo.lock` keeps `read-fonts` 0.46 (now a direct dependency on
+  `dev`) beside usvg's 0.47 and adds `filtra`; the Rust section of `THIRD_PARTY_NOTICES.md` is
+  regenerated (it also picks up `dev`'s `ureq` 3.6 and `walkdir` 3.1 bumps).
+- **Why:** Keep up with upstream rendering fixes (Dependabot).
+- **Numbers:** The 8 Acme Outfitters pages render to byte-identical PNGs before and after;
+  `pbi-render` tests and the 9 render snapshots pass unchanged; goldens SKIP (no local images).
+
+## 2026-12-13
+
+### M19 slice 1 completion: review fixes, remaining descriptors, accessibility, perf (58cda4f, 9903991, 6aa9980, 1d1d65a)
+
+- **What**: review fixes (legend positions `LeftCenter`/`RightCenter`; enum selects show a
+  placeholder for an unlisted value; read-only cards filtered per `object.property` and selector,
+  not per object; coverage reset when the selected visual changes); subtitle drawing
+  (`layout/mod.rs`), card and new-card `labelDisplayUnits` (`card.rs`), visual header formatting
+  through `canvas.render`'s new `header` (`VisualHeaderOut`, app hover toolbar); a test that a
+  format edit re-renders a cached visual; Format pane focus, label, group-name and target-size
+  fixes found by the new `scripts/app-checks/format-pane-a11y.mjs` (edits made while one is in
+  flight are queued in order, `createEditQueue`, rather than dropped); an informational M19
+  screen-reader journey; perf scenario P24 `format-property-rerender`.
+- **Why**: PR #152 review and issue #151 acceptance criteria.
+- **Numbers**: 101 of 101 descriptors implemented (was 94); a11y check 38 passed, 0 failed
+  (Windows 11, WebView2 158); P24 median 14.5 ms (target 50), P09 55.3 ms in the same run
+  (over its 50 ms target, under max 150; no Windows baseline); render snapshots unchanged.
+- **Open**: A6 screen-reader run (NVDA/Guidepup not installed here), GT-6 Desktop-open check and
+  ground truth (need Power BI Desktop), the pane reloads the catalog twice per edit.
+
+### M19 slice 1: Format pane for core visual properties (e1707b3)
+
+- **What**: `pbi_pbir::format_catalog` (101 hand-written descriptors: object, property, value
+  type, default, selector, requires, status, visual types) and `objects::{set_property,
+  remove_property, property_for}` plus Desktop literal encoders; `pbi_render::formatting`
+  (effective values through the theme, bundled-font check, theme swatches); registry commands
+  `report.visual.formatCatalog`, `report.visual.setProperty`, `report.visual.resetProperty`
+  (`pbi-ops` `commands/format.rs`, `since 0.5.0`, one `ReplaceObjects` undo step per edit);
+  `save_in_place` now writes `visualContainerObjects` (it refused visuals whose container
+  formatting changed); explicit data-label colors now apply inside bars (`bar.rs`); app
+  `FormatPane.svelte` + `lib/formatPane.ts` inside the Format visual tab (read-only cards stay
+  for objects outside the catalog).
+- **Why**: DESKTOP-PLAN M19 (slice 1 of M19.1/M19.2/M19.3/M19.6); GAPS §10 "visual formatting
+  object editors".
+- **Numbers**: 94 of 101 descriptors implemented (93 %), 7 planned (subtitle 2, visual header 3,
+  card display units 2); `format_catalog.rs` renders every descriptor on up to 4 Acme visuals per
+  type (14 families verified, 5 data-dependent exemptions listed in the test), 2 tests, about
+  42 s; `pbi-ops` `tests/format.rs` 3 tests, among them more than 300 property values set on all
+  13 Acme visual types, saved, reopened and read back equal; `pbi-pbir` 4 and `pbi-render` 2 new
+  unit tests; app `tests/formatPane.test.ts` 3 tests.
+- **Open**: accessibility run (`docs/accessibility/m19-format-pane.md`, not run), Desktop-open
+  check (GT-6, Windows), perf scenario for setProperty + re-render, other visual types, page and
+  report formatting.
+
 ## 2026-12-11
+
+### M10.3 column Properties pane
+
+- **What:** Added calculated-column type selection, format presets alongside custom strings, and
+  hidden state via existing undoable column edits. Unsupported source types remain read-only.
+- **Why:** Complete the bounded M10.3 Properties pane slice without changing engine semantics.
+- **Numbers:** Six type choices and ten format choices; app unit tests 83 pass, `dashcraft-app`
+  tests 33 pass, `scripts/app-checks/modeling-a11y.mjs` 51 passed, 0 failed (Windows, WebView2).
+  Source-column conversion and richer formatting controls remain open.
+
+### Milestone status and documentation refresh
+
+- **What**: Updated the roadmap and plan to mark M8 complete, record M9.1–M9.11 as shipped while
+  leaving M9 acceptance open for its missing screen-reader journey, and align the baseline and gap
+  summaries with v0.4.0. Refreshed M8 A6 notes from hosted run 46584858520.
+- **Why**: M8/M9 completion and the M10 baseline were stale or inconsistent across the roadmap, plan and scorecard.
+- **Numbers**: M8 NVDA 47 passed; VoiceOver 33 passed, 7 missed and 4 notes; Orca 27 passed, 16
+  missed and 1 note. The VoiceOver and Orca misses are informational under ADR-0030. M9 A6 remains
+  unimplemented.
 
 ### Release v0.4.0
 

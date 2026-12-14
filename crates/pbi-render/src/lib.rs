@@ -9,6 +9,7 @@
 pub mod conditional;
 pub mod dataview;
 pub(crate) mod fingerprint;
+pub mod formatting;
 pub mod golden;
 pub mod images;
 pub mod layout;

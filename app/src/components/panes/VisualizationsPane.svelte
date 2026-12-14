@@ -1,5 +1,7 @@
 <script lang="ts">
   import Icon from '../Icon.svelte'
+  import FormatPane from './FormatPane.svelte'
+  import { activeCoverage, coverageKey, uncoveredCards, type FormatCoverage } from '../../lib/formatPane'
   import * as backend from '../../lib/backend'
   import type { FormatCardDto, PageDto, VisualDto, VisualFormatDto } from '../../lib/bindings'
   import { buildWellRows, nextVisualPlacement, rovingGridIndex } from '../../lib/canvasEdit'
@@ -189,6 +191,13 @@
     )
   }
 
+  // What the editable catalog covers, for the visual it was loaded for (`null`: no catalog).
+  let loadedCoverage = $state.raw<FormatCoverage | null>(null)
+  const formatMounted = $derived(!!docId && !!page && !!visual && !visual.isGroup)
+  const catalogCoverage = $derived(
+    activeCoverage(loadedCoverage, page && visual ? coverageKey(page.name, visual.name) : null, formatMounted),
+  )
+
   $effect(() => {
     const id = visual?.id ?? null
     const wanted = tab === 'format'
@@ -217,7 +226,9 @@
       }))
       .filter((c) => c.entries.length > 0)
   }
-  const shownCards = $derived(format ? cards(formatTab === 'visual' ? format.visual : format.general) : [])
+  const shownCards = $derived(
+    format ? uncoveredCards(cards(formatTab === 'visual' ? format.visual : format.general), catalogCoverage) : [],
+  )
 </script>
 
 <div class="viz">
@@ -370,10 +381,10 @@
     </div>
   {:else}
     <div class="format">
-      <label class="search">
+      <div class="search">
         <Icon name="search" size={14} />
         <input type="search" placeholder="Search" bind:value={search} aria-label="Search format settings" />
-      </label>
+      </div>
       {#if !visual}
         {#if page}
           <h4 class="page-head">Format page</h4>
@@ -392,6 +403,24 @@
           <button role="tab" aria-selected={formatTab === 'visual'} class:active={formatTab === 'visual'} onclick={() => (formatTab = 'visual')}>Visual</button>
           <button role="tab" aria-selected={formatTab === 'general'} class:active={formatTab === 'general'} onclick={() => (formatTab = 'general')}>General</button>
         </div>
+        {#if docId && page && !visual.isGroup}
+          <FormatPane
+            {docId}
+            {reportName}
+            pageName={page.name}
+            visualName={visual.name}
+            refreshKey={visual}
+            tab={formatTab}
+            {search}
+            {canEdit}
+            onsupported={(coverage) => (loadedCoverage = coverage)}
+            onedited={() => onedited?.()}
+            {onstatus}
+          />
+          {#if catalogCoverage && shownCards.length > 0}
+            <h4 class="other-head">Other formatting (read-only)</h4>
+          {/if}
+        {/if}
         {#if formatError}
           <p class="error">{formatError}</p>
         {:else if !format}
@@ -424,7 +453,9 @@
               {/each}
             </details>
           {:else}
-            <p class="hint">{q ? 'No matching settings.' : formatTab === 'visual' ? 'No visual formatting set: the theme defaults apply.' : 'No general formatting set.'}</p>
+            {#if !catalogCoverage}
+              <p class="hint">{q ? 'No matching settings.' : formatTab === 'visual' ? 'No visual formatting set: the theme defaults apply.' : 'No general formatting set.'}</p>
+            {/if}
           {/each}
         {/if}
       {/if}
@@ -784,6 +815,11 @@
     color: var(--color-text-muted);
   }
 
+  .search:focus-within {
+    outline: 2px solid var(--color-focus, var(--color-brand));
+    outline-offset: 1px;
+  }
+
   .search input {
     flex: 1;
     min-width: 0;
@@ -870,6 +906,12 @@
 
   .page-head {
     margin-top: 12px;
+  }
+
+  .other-head {
+    margin: 14px 0 2px;
+    color: var(--color-text-muted);
+    font-size: 12px;
   }
 
   .error {

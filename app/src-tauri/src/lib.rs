@@ -1159,6 +1159,56 @@ mod tests {
             (&email["dataCategory"], &email["summarizeBy"])
         );
 
+        // The pane writes format presets as strings and visibility through the same edit path.
+        let label = "Change the visibility of column 'Email'";
+        run(
+            &webview,
+            "doc.applyEdits",
+            json!({ "docId": doc, "label": label, "edits": [
+                { "type": "updateColumn", "columnId": email["id"], "isHidden": true, "formatString": "0.00%" }
+            ]}),
+        );
+        let edited = column_of(&views_of(&doc), "Customers", "Email");
+        assert_eq!(
+            (&edited["hidden"], &edited["formatString"]),
+            (&json!(true), &json!("0.00%"))
+        );
+        assert_eq!(undo_label(&doc), label);
+        run(&webview, "doc.undo", json!({ "docId": doc }));
+        let undone = column_of(&views_of(&doc), "Customers", "Email");
+        assert_eq!(
+            (&undone["hidden"], &undone["formatString"]),
+            (&email["hidden"], &email["formatString"])
+        );
+
+        // A calculated column accepts a type edit; a source column refuses it.
+        let calculated = column_of(&views, "Customers", "Lifetime Sales");
+        run(
+            &webview,
+            "doc.applyEdits",
+            json!({ "docId": doc, "edits": [
+                { "type": "updateColumn", "columnId": calculated["id"], "dataType": "string" }
+            ]}),
+        );
+        assert_eq!(
+            column_of(&views_of(&doc), "Customers", "Lifetime Sales")["dataType"],
+            "string"
+        );
+        run(&webview, "doc.undo", json!({ "docId": doc }));
+        assert_eq!(
+            column_of(&views_of(&doc), "Customers", "Lifetime Sales")["dataType"],
+            calculated["dataType"]
+        );
+        let refused = ops(
+            &webview,
+            "doc.applyEdits",
+            json!({ "docId": doc, "edits": [
+                { "type": "updateColumn", "columnId": email["id"], "dataType": "int64" }
+            ]}),
+        )
+        .unwrap_err();
+        assert_eq!(refused["code"], "invalidParams", "{refused}");
+
         // Sort by column: Month sorts by Month Number, so the reverse is a cycle and refused.
         let month_number = column_of(&views, "Date", "Month Number");
         assert_eq!(
@@ -1454,6 +1504,47 @@ mod tests {
             json!({ "docId": doc, "report": overview["name"] }),
         );
         assert_eq!(array(&filters["filters"], "filters").len(), 1, "{filters}");
+
+        // A type edit converts loaded calculated values; undo restores the original values.
+        let calculated = array(
+            array(&views["tree"], "tables")
+                .iter()
+                .find(|t| t["name"] == "Customers")
+                .unwrap(),
+            "columns",
+        )
+        .iter()
+        .find(|c| c["name"] == "Lifetime Sales")
+        .unwrap();
+        let page = || {
+            run(
+                &webview,
+                "data.page",
+                json!({ "docId": doc, "table": "Customers", "limit": 1 }),
+            )
+        };
+        let before = page();
+        let index = array(&before, "columns")
+            .iter()
+            .position(|c| c["name"] == "Lifetime Sales")
+            .unwrap();
+        let original = before["rows"][0][index].clone();
+        assert!(original.is_number(), "{original}");
+        let changed = run(
+            &webview,
+            "doc.applyEdits",
+            json!({ "docId": doc, "edits": [
+                { "type": "updateColumn", "columnId": calculated["id"], "dataType": "string" }
+            ]}),
+        );
+        assert!(
+            array(&changed, "recalculated")
+                .iter()
+                .any(|r| { r["objectId"] == calculated["id"] && r["status"]["state"] == "ok" })
+        );
+        assert!(page()["rows"][0][index].is_string());
+        run(&webview, "doc.undo", json!({ "docId": doc }));
+        assert_eq!(page()["rows"][0][index], original);
     }
 
     #[test]
