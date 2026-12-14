@@ -2,7 +2,7 @@
 
 Milestones M0–M5 and their work items. Fixtures and their expected values are described in [AGENTS.md §7](../AGENTS.md#fixtures-and-expected-values). Architecture decisions are in [`docs/adr/`](adr/).
 
-**Gate:** Phase 1 (Data Explorer) is tagged `v0.1.0` after M2, before Phase 2 (Report Renderer) work is merged. Phase 2 (M3–M4 plus M5 formats and docs) ships as `v0.2.0`, the work after it through DESKTOP-PLAN M6–M9 as `v0.3.0`, and the next wave (Excel data, report authoring, the first M10 modeling editors) as `v0.4.0` ([CHANGELOG](../CHANGELOG.md)).
+**Gate:** Phase 1 (Data Explorer) is tagged `v0.1.0` after M2, before Phase 2 (Report Renderer) work is merged. Phase 2 (M3–M4 plus M5 formats and docs) ships as `v0.2.0`, the work after it through DESKTOP-PLAN M6–M9 as `v0.3.0`, the next wave (Excel data, report authoring, the first M10 modeling editors) as `v0.4.0`, and the first Format pane slice with the M10.3 column editor as `v0.5.0` ([CHANGELOG](../CHANGELOG.md)).
 
 Legend: `[x]` done, `[ ]` not done. Item IDs match the work-tracking IDs used in sessions.
 
@@ -14,7 +14,16 @@ Legend: `[x]` done, `[ ]` not done. Item IDs match the work-tracking IDs used in
 | v0.2.0 (2026-10-22) | Phase 2, Report Renderer: visual queries, built-in visuals, SVG/PNG output, `render`, golden-image tooling, interactive canvas in a Power BI Desktop-style app. M5: the remaining [FORMATS.md](../FORMATS.md) formats, docs, installers and the release workflow ([docs/packaging.md](packaging.md)) | Released; installers are unsigned until signing certificates exist |
 | v0.3.0 (2026-11-12) | The work below: command registry, automation and MCP, opt-in AI, the app on the registry, more visuals and engine features; [DESKTOP-PLAN](DESKTOP-PLAN.md) M6 (editable document state and save), M7 (language services, formula bar, `dashcraft lsp`), M8 (recovery, external changes, semantic diff) and M9 (reading-view parity) | Released; installers unsigned; M8's [A6 evidence](accessibility/m8-recovery-and-compare.md) is tracked separately |
 | v0.4.0 (2026-12-11) | Excel (`.xlsx`) ingestion and the Power Query Applied Steps preview; report canvas authoring and Build Visual field wells; the column properties and relationship editors (first [M10](DESKTOP-PLAN.md#m10-modeling-core) slice); vector PDF export; offline maps and ribbon charts; cultures (`pbi-locale`); memory caps and undo eviction; Parquet and PBIP file-name hardening; DataFusion 55.3 and Tauri 2.13; hardened CI and the `dev` branch | Released; installers unsigned |
-| Unreleased | Work in `dev` after v0.4.0 ([CHANGELOG.md](../CHANGELOG.md) `[Unreleased]`) | Not tagged yet |
+| v0.5.0 (2026-12-14) | The first [M19](DESKTOP-PLAN.md#m19-format-pane-and-visual-property-descriptors) Format pane slice (101 formatting properties for 13 visual types, editable Visual and General tabs); the M10.3 column editor (calculated-column data types, format presets, hidden); resvg/usvg 0.51, ureq 3.6, walkdir 3, read-fonts 0.46 | Released; installers unsigned |
+| Unreleased | Work in `dev` after v0.5.0 ([CHANGELOG.md](../CHANGELOG.md) `[Unreleased]`) | Not tagged yet |
+
+### In v0.5.0
+
+| Theme | What landed |
+|---|---|
+| Format pane (M19 slice 1) | A catalog of 101 formatting property descriptors for 13 visual types (`pbi_pbir::format_catalog`, `pbi_render::formatting`), all drawn by the renderer; `report.visual.{formatCatalog,setProperty,resetProperty}` as undoable edits saved into PBIR (including `visualContainerObjects`); editable Visual and General tabs with search, typed editors, theme colors, bundled fonts and per-property Reset; perf scenario `P24` |
+| Column editor (M10.3) | The Properties pane edits calculated-column data types, format presets and the hidden state through undoable registry edits |
+| Dependencies | resvg and usvg 0.51 (PNGs byte-identical), ureq 3.6 (rustls on aws-lc-rs), walkdir 3, read-fonts 0.46, Svelte 5.60 |
 
 ### In v0.4.0
 
@@ -26,7 +35,7 @@ Legend: `[x]` done, `[ ]` not done. Item IDs match the work-tracking IDs used in
 | Export and visuals | Deterministic, searchable vector PDF export (`export.pdf`, `render --pdf`); offline Natural Earth maps (`map`, `filledMap`, `shapeMap`, `azureMap`, [ADR-0021](adr/0021-offline-geodata.md)) and `ribbonChart` |
 | Cultures | The layer-0 `pbi-locale` crate: 39 cultures for formatting, parsing, casing and collation in DAX, M and the renderer ([ADR-0017](adr/0017-cultures-and-regional-settings.md)) |
 | Engine | Live memory accounting, DAX memory budgets and oldest-undo eviction under a session memory cap; shared visibility memo; `P18` (10M-row DAX) and `P23` perf scenarios; hardened `Parquet.Document`; OS-safe PBIP/TMDL file names |
-| Dependencies and CI | DataFusion 55.3, Arrow 59.3, resvg 0.51, Tauri 2.13; actions pinned by SHA, `actionlint`, a fuzz-target check, the `CI gate` and the `dev` integration branch ([ci.md](ci.md)) |
+| Dependencies and CI | DataFusion 55.3, Arrow 59.3, resvg 0.50, Tauri 2.13; actions pinned by SHA, `actionlint`, a fuzz-target check, the `CI gate` and the `dev` integration branch ([ci.md](ci.md)) |
 
 ### In v0.3.0
 

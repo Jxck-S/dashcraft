@@ -94,6 +94,8 @@ Update **2026-12-11**: M8 recovery, external-change handling and semantic diff a
 
 Update **2026-12-11** (M10.3): the Properties pane edits column visibility, format presets and calculated-column data types through existing registry edits. Source-column type conversion and richer format controls remain open; the modeling score is unchanged.
 
+Update **2026-12-13** (M19 slice 1, #152): the Format pane edits 101 formatting properties of 13 visual types through `report.visual.{formatCatalog,setProperty,resetProperty}`, all drawn by the renderer; evidence is in the §10 report editing row. Other visual types, page and report formatting, `fx` dialogs and the format painter remain open.
+
 ## How to read it
 
 - **Status**: ✅ done (behaves like Power BI for this capability, within the documented limits) ·

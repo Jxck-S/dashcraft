@@ -4,6 +4,10 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-14 — Format pane and column editor
+
+Starts the Format pane (DESKTOP-PLAN M19, slice 1): 101 formatting properties of 13 visual types are listed by a catalog, drawn by the renderer and edited as undoable, saved changes in the app's Visual and General tabs. The Properties pane gains calculated-column data types, format presets and the hidden toggle (M10.3). Also: resvg/usvg 0.51, ureq 3.6, walkdir 3 and read-fonts 0.46.
+
 ### Added
 - Format pane, slice 1 (DESKTOP-PLAN M19): a visual formatting property catalog (`pbi_pbir::format_catalog`, `pbi_render::formatting`) for the title, subtitle, background, border, visual header and padding of every visual and the legend, axes, gridlines, data labels and colors of bar, column, line, pie and donut charts, card text, and table and matrix grid, headers, values and totals; registry commands `report.visual.formatCatalog`, `report.visual.setProperty` and `report.visual.resetProperty` (undoable, Desktop's literal and theme-color encoding, saved through `save_in_place`, which now also writes `visualContainerObjects`); and editable Visual and General tabs with search, typed editors, theme color swatches, bundled-font pickers and per-property Reset in the app's Format visual pane. All 101 properties are implemented: subtitles are drawn, card display units scale the value, the visual header's show and colors reach the app's hover toolbar (`canvas.render` `header`), and the legend position list includes Left center and Right center; perf scenario P24 `format-property-rerender`.
 - Column Properties pane: calculated-column data types, format presets and hidden state, using undoable registry edits; source-column types remain query-defined.
@@ -12,6 +16,7 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 - Documentation: reconcile M8 completion, record M9's remaining accessibility acceptance item,
   and refresh milestone and gap summaries through v0.4.0.
 - Dependencies: resvg and usvg 0.51.0 for PNG rasterization (fonts and `<image>` resolution move to usvg's new `Resolvers`); bundled-font and offline image-loading policies are unchanged and rendered PNGs are byte-identical.
+- Dependencies: ureq 3.6 (its rustls now uses the aws-lc-rs crypto provider; `pbi-ai` only), walkdir 3.1, read-fonts 0.46, and Svelte 5.60.2 with `@sveltejs/vite-plugin-svelte` in the app.
 
 ## [0.4.0] — 2026-12-11 — Excel data, report authoring and modeling editors
 

@@ -1358,7 +1358,7 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   formats), data category (address, city, country, postal code, latitude, longitude, web URL,
   image URL, barcode), summarize by, sort by column (refused when not one-to-one, as Desktop),
   hidden, display folder, description, key.
-  *Progress (#115):* The Properties pane edits sort by, summarize by, data category, key,
+  *Progress (#115, #150):* The Properties pane edits sort by, summarize by, data category, key,
   hidden, description, display folder and custom or preset format strings. Calculated columns
   also offer data type changes through `model.column.update`, which recalculates loaded values.
   Source and calculated-table columns cannot change type through this command; their selector
