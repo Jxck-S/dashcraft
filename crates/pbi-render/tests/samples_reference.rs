@@ -97,7 +97,7 @@ fn check_sample(id: &str) {
         );
         assert!(rendered.scene.width > 0.0 && rendered.scene.height > 0.0);
         let svg = to_svg(&rendered.scene, &SvgOptions::default());
-        usvg::Tree::from_str(&svg, &usvg::Options::default())
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
             .unwrap_or_else(|e| panic!("{what}: SVG does not parse: {e}"));
         let failed = rendered
             .visuals

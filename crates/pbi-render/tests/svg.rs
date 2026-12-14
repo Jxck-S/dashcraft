@@ -103,7 +103,8 @@ fn deterministic_sorted_and_escaped() {
         .collect();
     assert_eq!(hits, ["v%7C1|visual", "v%7C1|dataPoint|0|2"]);
     assert_eq!(HitId::decode(hits[1]), Some(HitId::data_point("v|1", 0, 2)));
-    usvg::Tree::from_str(&svg, &usvg::Options::default()).expect("usvg parses");
+    usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
+        .expect("usvg parses");
 }
 
 #[test]
@@ -127,7 +128,12 @@ fn font_faces_are_declared_only_when_requested() {
     );
     assert!(embedded.contains("font-weight:600;src:url(data:font/ttf;base64,AAEAAA"));
     roxmltree::Document::parse(&embedded).expect("well-formed XML");
-    usvg::Tree::from_str(&embedded, &usvg::Options::default()).expect("usvg parses");
+    usvg::Tree::from_str(
+        &embedded,
+        &usvg::Options::default(),
+        &usvg::Resolvers::default(),
+    )
+    .expect("usvg parses");
 }
 
 #[test]
@@ -161,7 +167,9 @@ fn page_frames_svg_is_well_formed_and_stable() {
             "FitToPage at 1920×1080"
         );
         assert!(svg.contains(&format!(">{title}</text>")), "{title}");
-        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).expect("usvg parses");
+        let tree =
+            usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
+                .expect("usvg parses");
         assert_eq!(tree.size().width(), 1920.0);
         assert_eq!(tree.size().height(), 1080.0);
     }

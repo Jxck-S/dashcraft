@@ -5,6 +5,23 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-14
+
+### Dependabot PR #155: resvg and usvg 0.51.0
+
+- **What:** The `resvg` and `usvg` requirements go from 0.50.0 to 0.51.0. usvg 0.51 drops the
+  lifetime, `fontdb` and `image_href_resolver` from `Options` and takes a third `&Resolvers`
+  argument in `Tree::from_str`/`from_data`; image string resolvers get the resolvers as a third
+  argument. `pbi-render`'s `png` module now keeps a shared `FontdbResolver` over the bundled-only
+  database and exposes `usvg_resolvers()` (data-URI images only) next to `usvg_options()`, used by
+  PNG rasterization, SVG image decoding and PDF SVG-image rasterization; tests pass
+  `Resolvers::default()`. `Cargo.lock` keeps `read-fonts` 0.46 (now a direct dependency on
+  `dev`) beside usvg's 0.47 and adds `filtra`; the Rust section of `THIRD_PARTY_NOTICES.md` is
+  regenerated (it also picks up `dev`'s `ureq` 3.6 and `walkdir` 3.1 bumps).
+- **Why:** Keep up with upstream rendering fixes (Dependabot).
+- **Numbers:** The 8 Acme Outfitters pages render to byte-identical PNGs before and after;
+  `pbi-render` tests and the 9 render snapshots pass unchanged; goldens SKIP (no local images).
+
 ## 2026-12-13
 
 ### M19 slice 1 completion: review fixes, remaining descriptors, accessibility, perf (58cda4f, 9903991, 6aa9980, 1d1d65a)
