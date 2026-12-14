@@ -94,7 +94,11 @@ try {
   await sleep(300)
   const saved = readFileSync(tmdl, 'utf8')
   check('Orders.tmdl has the calculated column', /\n\tcolumn Column = Orders\[Quantity\] \* 2\r?\n/.test(saved))
-  check('its data type was inferred', /column Column = [^\n]*\r?\n(\t\t[^\n]*\r?\n)*?\t\tdataType: int64/.test(saved))
+  const lines = saved.split(/\r?\n/)
+  const start = lines.findIndex((l) => l.startsWith('\tcolumn Column = '))
+  const body = []
+  for (let i = start + 1; start >= 0 && i < lines.length && lines[i].startsWith('\t\t'); i++) body.push(lines[i])
+  check('its data type was inferred', body.includes('\t\tdataType: int64'), body.join(' | '))
 } catch (e) {
   check('no error', false, e.message)
 } finally {
