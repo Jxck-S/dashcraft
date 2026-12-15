@@ -8,7 +8,9 @@
   // table is selected: `Name = expression`. With `oncommit` it is editable, with DAX IntelliSense
   // (DaxEditor: colours, suggestions, parameter info, descriptions, squiggles, Shift+Alt+F
   // format): Enter or ✓ commits (the name and the expression as one undo step), Shift+Enter
-  // starts a new line, Esc or ✕ cancels. Without it (no local model) it is read-only.
+  // starts a new line, Esc or ✕ cancels. Without it (no local model) it is read-only. `pending`:
+  // an object not created yet (New column): it takes the focus, commits unchanged text (to show
+  // why it is incomplete) and Esc or ✕ calls `oncancel`.
   let {
     name,
     expression,
@@ -16,6 +18,8 @@
     explain = null,
     oncommit = null,
     service = null,
+    pending = false,
+    oncancel = null,
   }: {
     name: string
     expression: string
@@ -26,6 +30,10 @@
     oncommit?: ((text: string) => Promise<string | null>) | null
     /** The DAX language services of the editable formula. */
     service?: DaxService | null
+    /** The formula of an object that is created on commit. */
+    pending?: boolean
+    /** Drops the pending object (Esc or ✕). */
+    oncancel?: (() => void) | null
   } = $props()
 
   let expanded = $state(false)
@@ -41,16 +49,31 @@
   })
   const lines = $derived((oncommit ? draft : text).split('\n'))
   const changed = $derived(draft !== text)
+  const active = $derived(changed || pending)
   const rows = $derived(expanded ? Math.min(Math.max(lines.length, 3), 14) : 1)
   const errorId = `formula-error-${Math.random().toString(36).slice(2)}`
 
+  // A pending object's formula takes the focus once, the caret after `Name = `.
+  let focused = false
+  $effect(() => {
+    if (!pending || !oncommit || focused || !editor) return
+    focused = true
+    editor.focus('end')
+  })
+
   function cancel() {
+    // A commit on its way cannot be taken back here (undo can).
+    if (saving) return
+    if (pending) {
+      oncancel?.()
+      return
+    }
     draft = text
     error = null
   }
 
   async function commit() {
-    if (!oncommit || saving || !changed) return
+    if (!oncommit || saving || !active) return
     saving = true
     const failure = await oncommit(draft)
     saving = false
@@ -69,7 +92,7 @@
       void commit()
     } else if (event.key === 'Enter' && event.shiftKey && !expanded) {
       expanded = true
-    } else if (event.key === 'Escape' && (changed || error)) {
+    } else if (event.key === 'Escape' && (active || error)) {
       event.preventDefault()
       event.stopPropagation()
       cancel()
@@ -82,8 +105,8 @@
 </script>
 
 <div class="formula-bar" class:expanded class:editable={!!oncommit} title={oncommit ? undefined : `${kind} (read-only)`}>
-  <button class="icon-btn" disabled={!oncommit || !changed || saving} onclick={cancel} title={oncommit ? 'Cancel (Esc)' : `${kind} (read-only)`} aria-label="Cancel"><Icon name="close" size={16} /></button>
-  <button class="icon-btn" disabled={!oncommit || !changed || saving} onclick={() => void commit()} title={oncommit ? 'Commit (Enter)' : `${kind} (read-only)`} aria-label="Commit"><Icon name="check" size={16} /></button>
+  <button class="icon-btn" disabled={!oncommit || !active || saving} onclick={cancel} title={oncommit ? 'Cancel (Esc)' : `${kind} (read-only)`} aria-label="Cancel"><Icon name="close" size={16} /></button>
+  <button class="icon-btn" disabled={!oncommit || !active || saving} onclick={() => void commit()} title={oncommit ? 'Commit (Enter)' : `${kind} (read-only)`} aria-label="Commit"><Icon name="check" size={16} /></button>
   {#if oncommit}
     <div class="editor-wrap">
       <DaxEditor

@@ -4,6 +4,9 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ## [Unreleased]
 
+### Added
+- New column (M10.3): Modeling, Table tools and Column tools → **New column** and the Data pane's table and column menus open the formula bar on `Column = ` (then `Column 2`, …) for the table; Enter creates the calculated column through `model.column.create` (computed at once, data type inferred, one undo step) and selects it, Esc drops it. Calculation groups, remote tables and read-only models refuse it with the reason; without loaded rows the bar asks for a refresh first (`scripts/app-checks/new-column.mjs`).
+
 ## [0.5.0] — 2026-12-14 — Format pane and column editor
 
 Starts the Format pane (DESKTOP-PLAN M19, slice 1): 101 formatting properties of 13 visual types are listed by a catalog, drawn by the renderer and edited as undoable, saved changes in the app's Visual and General tabs. The Properties pane gains calculated-column data types, format presets and the hidden toggle (M10.3). Also: resvg/usvg 0.51, ureq 3.6, walkdir 3 and read-fonts 0.46.

@@ -7,6 +7,26 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-14
 
+### M10.3: New column in the app
+
+- **What**: app only (`app/`), on the existing `model.column.create`. Modeling, Table tools and
+  Column tools → **New column** and the Data pane's table and column menus open the formula bar
+  on `Column = ` (`Column 2`, … when taken, case-insensitive over the table's columns and
+  measures) with the caret at the end. Enter creates the calculated column (computed at once,
+  type inferred, one undo step) and selects it, Esc or selecting anything else drops it.
+  `lib/modeling.ts` gains `newColumnName`, `newColumnBlocker` (no local model, calculation
+  group, remote table) and `newColumnError`; `FormulaBar.svelte` gains a `pending` mode
+  (commit and cancel enabled before any change, focus on open); `DaxEditor.svelte`'s
+  `focus('end')`; `lib/ribbon.ts` enables the button with the blocker as the tooltip; new
+  WebView2 check `scripts/app-checks/new-column.mjs`.
+- **Why**: DESKTOP-PLAN M10.3 listed "a calculated-column creation UI" as open; GAPS §10
+  modeling row.
+- **Numbers**: app unit tests 91 → 94 (`app/tests/modeling.test.ts`); `new-column.mjs` 23 of 23
+  checks pass (context menu, focus, empty and taken names refused, no-data hint, refresh,
+  create, select, QAT Undo, `Column 2`, Esc, calculation group refused, saved TMDL typed
+  `int64`). Open: a PBIP without a data cache opens with no rows and the type is inferred from
+  values, so the bar asks for a refresh first; Desktop types the formula statically.
+
 ### Release v0.5.0
 
 - **What**: version 0.5.0 (`scripts/set-version.sh`: `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`,

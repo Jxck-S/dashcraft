@@ -1362,8 +1362,13 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   hidden, description, display folder and custom or preset format strings. Calculated columns
   also offer data type changes through `model.column.update`, which recalculates loaded values.
   Source and calculated-table columns cannot change type through this command; their selector
-  explains the restriction. Open: source-column conversion, a calculated-column creation UI,
-  and richer format controls (currency selection and configurable decimal places).
+  explains the restriction. **New column** (Modeling, Table tools, Column tools and
+  the Data pane menus) opens the formula bar on `Column = ` for the table and creates the
+  calculated column through `model.column.create` on Enter, one undo step
+  (`scripts/app-checks/new-column.mjs`). Open: source-column conversion, inferring a new
+  column's type from its expression when the table has no rows loaded (Desktop types the formula;
+  DashCraft infers from the computed values and asks for a refresh), and richer format controls
+  (currency selection and configurable decimal places).
 - [ ] **M10.4 Measures.** Every measure property: home table, format presets, display folder,
   description, dynamic format string, KPI settings.
 - [ ] **M10.5 Hierarchies and folders.** Create, edit, reorder and delete hierarchies and levels;
