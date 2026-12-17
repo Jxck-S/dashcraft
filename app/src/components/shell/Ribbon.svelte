@@ -92,7 +92,7 @@
       else if (c.kind === 'field' && c.options && c.onchange) {
         const change = c.onchange
         items.push({ header: true, label: c.label }, ...c.options.map((o): MenuItem => ({ label: o.label, checked: o.value === c.value, onclick: () => change(o.value) })))
-      } else if (c.kind === 'field') items.push({ label: `${c.label}: ${c.value}`, icon: c.icon, enabled: false, title: 'Read-only' })
+      } else if (c.kind === 'field') items.push({ label: `${c.label}: ${c.value}`, icon: c.icon, enabled: false, title: c.oncommit ? 'Widen the window to edit it' : 'Read-only' })
       else items.push({ label: `Theme: ${c.theme?.customTheme ?? c.theme?.name ?? c.theme?.baseTheme ?? 'Default'}`, icon: 'themeGallery', enabled: false })
     }
     return items
@@ -268,6 +268,35 @@
                       <option value={o.value}>{o.label}</option>
                     {/each}
                   </select>
+                </label>
+              {:else if c.kind === 'field' && c.oncommit}
+                {@const commit = c.oncommit}
+                <label class="field" title={c.title ?? c.label}>
+                  {#if c.icon}<Icon name={c.icon} size={16} />{/if}
+                  <span class="field-label">{c.label}</span>
+                  <!-- Shows the model's value again after a commit: a change shows once it is applied, a refused one never. -->
+                  <input
+                    value={c.value}
+                    spellcheck="false"
+                    autocomplete="off"
+                    style:width={`${c.width ?? 150}px`}
+                    aria-label={c.label}
+                    onkeydown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        e.currentTarget.blur()
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault()
+                        e.currentTarget.value = c.value
+                        e.currentTarget.blur()
+                      }
+                    }}
+                    onblur={(e) => {
+                      const next = e.currentTarget.value.trim()
+                      e.currentTarget.value = c.value
+                      if (next !== '' && next !== c.value) commit(next)
+                    }}
+                  />
                 </label>
               {:else if c.kind === 'field'}
                 <label class="field" title={c.title ?? `${c.label}: ${c.value} (read-only)`}>

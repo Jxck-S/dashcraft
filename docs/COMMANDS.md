@@ -122,7 +122,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.relationship.validate`](#modelrelationshipvalidate) | Checks a relationship create, update or delete without applying it (model rules, ambiguous paths, duplicate or blank one-side keys); suggests a cardinality from the data. | A |
 | [`model.relationship.detect`](#modelrelationshipdetect) | Finds relationships as Desktop's Autodetect: same-named columns, one side unique and non-blank in the loaded data, no ambiguous path; apply creates them as one undo step. | M A |
 | [`model.column.create`](#modelcolumncreate) | Adds a DAX calculated column to a table as one undoable edit, computes it over the loaded data and infers its data type unless dataType is given. | M A |
-| [`model.column.update`](#modelcolumnupdate) | Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed. | M A |
+| [`model.column.update`](#modelcolumnupdate) | Changes a column's expression, type (converting loaded data), format, folder, description, visibility, sort-by column, summarization, category or key flag; dependants are recomputed. | M A |
 | [`model.column.delete`](#modelcolumndelete) | Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. | M A |
 | [`model.table.create`](#modeltablecreate) | Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data (else its formula), and it is computed at once. | M A |
 | [`model.table.update`](#modeltableupdate) | Changes a calculated table's DAX expression, its columns following the result, or a table's description or visibility; the table and what depends on it are recomputed. | M A |
@@ -161,7 +161,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`data.refresh`](#datarefresh) | Loads the data offline (PBIP cache, M partitions with the blob map, embedded PBIX data, calculated objects); per-table rows, time and status. | M L A |
 | [`data.tables`](#datatables) | Loaded rows, columns and last refresh status of every table, the derived columns and the local data cache. | A |
 | [`data.page`](#datapage) | One page of a table's rows (sorted, SQL-filtered), raw or formatted; loads the data on first use. | A |
-| [`data.columnStats`](#datacolumnstats) | Rows, blanks, distinct count, min and max of one column; loads the data on first use. | A |
+| [`data.columnStats`](#datacolumnstats) | Rows, blanks, distinct count, min and max of one column, optionally of the rows passing a SQL filter; loads the data on first use. | A |
 | [`data.loadCsv`](#dataloadcsv) | Replaces a table's data with a CSV ("Load CSV manually…") and recomputes what depends on it. | M L A |
 | [`data.inspectXlsx`](#datainspectxlsx) | Lists worksheets, defined Excel tables, columns and row estimates inside an .xlsx workbook. | A |
 | [`data.loadXlsx`](#dataloadxlsx) | Replaces a table's data with a sheet or table from an .xlsx workbook and recomputes what depends on it. | M L A |
@@ -1122,7 +1122,7 @@ Examples:
 
 ### `data.columnStats`
 
-**Column statistics.** Rows, blanks, distinct count, min and max of one column; loads the data on first use.
+**Column statistics.** Rows, blanks, distinct count, min and max of one column, optionally of the rows passing a SQL filter; loads the data on first use.
 
 _agent-safe; since 0.3.0._
 
@@ -1133,6 +1133,7 @@ Parameters:
 | `docId` | string | The document id from `doc.open` (`d1`, …). |
 | `table` | string | Table name (case-insensitive). |
 | `column` | string | Column name (case-insensitive). |
+| `filter` (optional) | string \| null | SQL boolean expression over the table's columns, as `data.page` takes it: the statistics of the rows passing it (a filtered grid). |
 
 Result:
 
@@ -1141,7 +1142,7 @@ Result:
 | `table` | string | Table name (model spelling). |
 | `column` | string | Column name (model spelling). |
 | `dataType`? | string \| null |  |
-| `rows` | integer |  |
+| `rows` | integer | Rows (passing the filter, if any). |
 | `count` | integer | Non-blank values. |
 | `blanks` | integer |  |
 | `distinct` | integer | Distinct non-blank values (text compared case-insensitively). |
@@ -1153,6 +1154,7 @@ Result:
 Examples:
 
 - Order status: `{"docId":"d1","table":"Orders","column":"Status"}`
+- Stores of one region: `{"docId":"d1","table":"Stores","column":"City","filter":"\"Region\" = 'West'"}`
 
 ### `data.loadCsv`
 
@@ -3697,7 +3699,7 @@ Examples:
 
 ### `model.column.update`
 
-**Update a column.** Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed.
+**Update a column.** Changes a column's expression, type (converting loaded data), format, folder, description, visibility, sort-by column, summarization, category or key flag; dependants are recomputed.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -3710,7 +3712,7 @@ Parameters:
 | `table` (optional) | string \| null | The column's table. |
 | `column` (optional) | string \| null | The column's name. |
 | `expression` (optional) | string \| null | A calculated column's new DAX expression. Without `dataType` the data type is inferred again from its values (after the automatic first load), else from the formula when no rows are loaded or every value is blank (kept when neither decides). |
-| `dataType` (optional) | `"string"` \| `"int64"` \| `"double"` \| `"decimal"` \| `"dateTime"` \| `"boolean"` \| null | A calculated column's data type. |
+| `dataType` (optional) | `"string"` \| `"int64"` \| `"double"` \| `"decimal"` \| `"dateTime"` \| `"boolean"` \| null | The data type of a calculated column, or of a data column: its loaded values are converted as the next refresh loads them (numbers rounded half to even to whole numbers, text read as en-US numbers and dates, values written as text as M's `Text.From` writes them, whole numbers with every digit) and, like Desktop, the first value that does not convert refuses the change ("Cannot convert value 'x' of type Text to type Number."). Undo restores the exact values. A calculated table's columns get their type from its expression. |
 | `formatString` (optional) | string \| null | The format string; empty clears it. |
 | `displayFolder` (optional) | string \| null | The display folder; empty clears it. |
 | `description` (optional) | string \| null | The description; empty clears it. |
@@ -3733,12 +3735,13 @@ Result:
 | `name` | string |  |
 | `dataType` | string | The data type after the edit: `string`, `int64`, `double`, `decimal`, `dateTime` or `boolean`. |
 | `dataTypeInferred` | boolean | Whether the data type was inferred from the values or the formula of the new expression (no `dataType` given). |
-| `recalculated`? | RecalculatedOut[] | The column and what depends on it, recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
+| `recalculated`? | RecalculatedOut[] | The column (a data column whose loaded values were converted to its new data type, or a recomputed calculated column) and what depends on it, recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
 
 Examples:
 
 - New expression: `{"docId":"d1","table":"Orders","column":"Line Cost","expression":"Orders[Quantity] * RELATED(Products[Unit Cost]) * 1.1"}`
 - Format a column: `{"docId":"d1","columnId":42,"formatString":"#,0.00"}`
+- Change a data column's type (converts its loaded values): `{"docId":"d1","table":"Orders","column":"Quantity","dataType":"double"}`
 - Sort month names by month number: `{"docId":"d1","table":"Date","column":"Month","sortByColumn":"Month Number"}`
 - Don't summarize, a city, not the key: `{"docId":"d1","table":"Stores","column":"City","summarizeBy":"none","dataCategory":"city","isKey":false}`
 

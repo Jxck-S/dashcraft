@@ -1389,8 +1389,18 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   *Progress (#115, #150):* The Properties pane edits sort by, summarize by, data category, key,
   hidden, description, display folder and custom or preset format strings. Calculated columns
   also offer data type changes through `model.column.update`, which recalculates loaded values.
-  Source and calculated-table columns cannot change type through this command; their selector
-  explains the restriction. **New column** (Modeling, Table tools, Column tools and
+  Data (source) columns change type too: the engine converts the loaded values with the
+  refresh's own coercion (`pbi-m` `coerce_values`: whole numbers rounded half to even, text read
+  as en-US numbers and dates, values written as text as `Text.From` writes them), so the next
+  refresh loads the same values; it recomputes the dependants and saves the new `dataType`, one
+  undo step that restores the exact values (the arrays kept for undo and redo go with their
+  steps; past the memory cap or 32 arrays for one column an edit drops the oldest undo steps,
+  and a conversion whose data alone exceeds the cap is refused); as in Desktop the first value
+  that does not convert refuses the change ("Cannot convert value 'West' of type Text to type
+  Number."), nothing changed. Open: Desktop turns dates into whole numbers (day serials), refused here as a refresh
+  refuses them; whether Desktop parses text in the model's culture rather than en-US.
+  Calculated-table columns keep the type of their expression; their selector explains it.
+  **New column** (Modeling, Table tools, Column tools and
   the Data pane menus) opens the formula bar on `Column = ` for the table and creates the
   calculated column through `model.column.create` on Enter, one undo step
   (`scripts/app-checks/new-column.mjs`). A new or changed calculated column or table is typed
@@ -1398,8 +1408,7 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   Desktop types the formula: `pbi_dax::static_scalar_type` and `static_table_columns` follow
   DAX's operator and function result types over the model, and the formula's type also wins
   when it is wider than the values' (an integer-valued `IF(…, 1, 2.5)` is `double`). Open:
-  source-column conversion and richer format controls (currency selection and configurable
-  decimal places).
+  richer format controls (currency selection and configurable decimal places).
 - [ ] **M10.4 Measures.** Every measure property: home table, format presets, display folder,
   description, dynamic format string, KPI settings.
   *Progress:* **New measure** (Home, Modeling, Table tools and the Data pane's table, column and
@@ -1447,6 +1456,18 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   shape (GT-4).
 - [ ] **M10.10 Table view editing.** Column tools and Table tools enabled; column header menu
   (rename, delete, hide, new column, sort by column); statistics of the filtered rows.
+  *Progress:* The column header menu (right-click or the header's ▾; Shift+F10) sorts ascending
+  or descending and clears the sort, clears the filter, copies the column or the table as
+  tab-separated text (at most 100,000 rows), starts a new measure or column, refreshes the table,
+  renames in place (F2; `model.object.rename`, refusals shown under the input), deletes after a
+  question listing what uses the column (`model.column.delete`; data columns are refused with
+  the backend's reason), hides or unhides, unhides all and sets the sort-by column (a submenu).
+  Column tools edits name, data type, format presets, summarization, data category and sort by
+  column; Table tools renames the table (Mark as date table: M10.2). With a SQL filter the
+  status bar shows `Table: Stores (N of M rows)` and the selected column's distinct values among
+  the rows kept (`data.columnStats` `filter`) (`scripts/app-checks/table-view-edit.mjs`). Open:
+  Data groups (M10.8) stays disabled with its reason; DashCraft has one SQL filter, so Clear
+  filter clears it when it names the column.
 - [ ] **M10.11 Linter after edits.** Broken references and new rules (ambiguous relationships,
   sort-by violations, measures in hidden tables) re-run after each edit, shown in the diagnostics
   panel ([RULES.md](../crates/pbi-core/src/lint/RULES.md)).

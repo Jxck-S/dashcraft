@@ -14,6 +14,8 @@
 //! `null` cells become Arrow nulls. A cell holding an M error, or a value that cannot be
 //! coerced, fails the conversion with an error naming the row and column (Power BI Desktop
 //! instead loads such cells as blanks and reports an error count; DashCraft surfaces the error).
+//! [`coerce_values`] applies the same rules to any values (DashCraft converts loaded columns
+//! whose data type changes with it, so the result is what the next refresh loads).
 
 use std::sync::Arc;
 
@@ -164,12 +166,79 @@ fn coerce_error(column: &str, row: usize, v: &Value, target: &str) -> MError {
 }
 
 fn build_array(column: &str, cells: &[Lazy], dt: &DataType) -> Result<ArrayRef, MError> {
+    let cell = |row: usize| match cells.get(row) {
+        Some(c) => cell_value(column, row, c),
+        None => Ok(Value::Null),
+    };
+    match coerce_values(cells.len(), dt, cell, false) {
+        Ok((array, _)) => Ok(array),
+        Err(CoerceError::Value(u)) => Err(coerce_error(column, u.row, &u.value, u.target)),
+        Err(CoerceError::Cell(e)) => Err(e),
+        Err(CoerceError::Unsupported(other)) => Err(MError::expression(format!(
+            "Column '{column}': Arrow type {other} is not supported (use Utf8, Int64, Float64, Boolean, Timestamp(µs), Date32, Time64(µs) or Duration(µs))."
+        ))),
+    }
+}
+
+/// A value that does not convert to an Arrow type (see the module docs).
+#[derive(Debug, Clone)]
+pub struct Unconverted {
+    /// Zero-based row.
+    pub row: usize,
+    pub value: Value,
+    /// The value as text (`Text.From`, or a description of a compound value).
+    pub text: String,
+    /// The target in messages: `text`, `Int64`, `Float64`, `Boolean`,
+    /// `datetime`, `date`, `time` or `duration`.
+    pub target: &'static str,
+}
+
+impl Unconverted {
+    fn new(row: usize, value: Value, target: &'static str) -> Self {
+        let text = text_of(&value).unwrap_or_else(|| crate::value::format::describe(&value));
+        Self {
+            row,
+            value,
+            text,
+            target,
+        }
+    }
+}
+
+/// Why [`coerce_values`] failed.
+#[derive(Debug, Clone)]
+pub enum CoerceError {
+    /// A value does not convert (and the conversion is not lenient).
+    Value(Unconverted),
+    /// Reading a value failed.
+    Cell(MError),
+    /// The Arrow type is not one of the module docs.
+    Unsupported(DataType),
+}
+
+/// Converts the values `cell(0)`, …, `cell(len - 1)` to an Arrow array of
+/// type `dt` with the rules of the module docs (the ones a refresh applies
+/// to a query result). `null` becomes an Arrow null. A value that does not
+/// convert fails the conversion; with `lenient` it becomes null too and the
+/// first one is returned with the array.
+///
+/// # Errors
+/// [`CoerceError::Value`] for the first value that does not convert (unless
+/// `lenient`), [`CoerceError::Cell`] when `cell` fails and
+/// [`CoerceError::Unsupported`] for an unsupported type.
+pub fn coerce_values(
+    len: usize,
+    dt: &DataType,
+    mut cell: impl FnMut(usize) -> Result<Value, MError>,
+    lenient: bool,
+) -> Result<(ArrayRef, Option<Unconverted>), CoerceError> {
     let utc = Utc.fix();
+    let mut first: Option<Unconverted> = None;
     macro_rules! fill {
         ($builder:expr, $target:expr, |$v:ident| $conv:expr) => {{
             let mut b = $builder;
-            for (row, cell) in cells.iter().enumerate() {
-                let $v = cell_value(column, row, cell)?;
+            for row in 0..len {
+                let $v = cell(row).map_err(CoerceError::Cell)?;
                 if $v.is_null() {
                     b.append_null();
                     continue;
@@ -177,13 +246,21 @@ fn build_array(column: &str, cells: &[Lazy], dt: &DataType) -> Result<ArrayRef, 
                 let converted: Option<_> = $conv;
                 match converted {
                     Some(x) => b.append_value(x),
-                    None => return Err(coerce_error(column, row, &$v, $target)),
+                    None => {
+                        if !lenient {
+                            return Err(CoerceError::Value(Unconverted::new(row, $v, $target)));
+                        }
+                        if first.is_none() {
+                            first = Some(Unconverted::new(row, $v, $target));
+                        }
+                        b.append_null();
+                    }
                 }
             }
             Arc::new(b.finish()) as ArrayRef
         }};
     }
-    Ok(match dt {
+    let array = match dt {
         DataType::Utf8 => fill!(StringBuilder::new(), "text", |v| text_of(&v)),
         DataType::LargeUtf8 => fill!(LargeStringBuilder::new(), "text", |v| text_of(&v)),
         DataType::Int64 => fill!(Int64Builder::new(), "Int64", |v| number_of(&v)
@@ -240,12 +317,9 @@ fn build_array(column: &str, cells: &[Lazy], dt: &DataType) -> Result<ArrayRef, 
                 }
             )
         }
-        other => {
-            return Err(MError::expression(format!(
-                "Column '{column}': Arrow type {other} is not supported (use Utf8, Int64, Float64, Boolean, Timestamp(µs), Date32, Time64(µs) or Duration(µs))."
-            )));
-        }
-    })
+        other => return Err(CoerceError::Unsupported(other.clone())),
+    };
+    Ok((array, first))
 }
 
 fn text_of(v: &Value) -> Option<String> {

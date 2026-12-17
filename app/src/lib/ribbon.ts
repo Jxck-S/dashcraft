@@ -5,7 +5,26 @@
 
 import type { BlobMapDto, ColumnDto, MeasureDto, ReportThemeDto, TableDto } from './bindings'
 import { dataTypeLabel } from './data'
-import { dateTableBlocker, dateTableMenu, enterDataBlocker, homeTableOptions, isDateTable, newColumnBlocker, newMeasureBlocker, newMeasureTable, newTableBlocker } from './modeling'
+import {
+  DATA_CATEGORIES,
+  DATA_TYPES,
+  SUMMARIZE_BY,
+  dataCategoryValue,
+  dataTypeBlocker,
+  dateTableBlocker,
+  dateTableMenu,
+  enterDataBlocker,
+  formatPresetOptions,
+  homeTableOptions,
+  isDateTable,
+  newColumnBlocker,
+  newMeasureBlocker,
+  newMeasureTable,
+  newTableBlocker,
+  summarizeByValue,
+  withCurrent,
+} from './modeling'
+import { sortByChoices, type ColumnToolsField } from './tableview'
 import { button, field, group, small, stack, type MenuItem, type RibbonGroup, type RibbonTab, type ViewId, type ZoomMode } from './shell'
 
 /** The model object selected in the Data pane, for the contextual tabs. */
@@ -53,6 +72,10 @@ export interface RibbonActions {
   moveMeasure: (measure: MeasureDto, table: string) => void
   /** Mark as date table / Date table settings: the dialog for `table`. */
   markDateTable: (table: TableDto) => void
+  /** Column tools: changes one property of `column` (one undo step; a refusal shows in the status bar). */
+  editColumn: (column: ColumnDto, field: ColumnToolsField, value: string) => void
+  /** Column tools / Table tools → Name: renames the object (`model.object.rename`). */
+  rename: (objectId: number, name: string, newName: string) => void
 }
 
 export interface RibbonContext {
@@ -61,6 +84,8 @@ export interface RibbonContext {
   hasBackend: boolean
   /** A local semantic model is loaded. */
   localModel: boolean
+  /** The document's model can be edited (local, not read-only). */
+  canEdit: boolean
   canRefresh: boolean
   refreshing: boolean
   blobMap: BlobMapDto | null
@@ -524,13 +549,69 @@ function measureTools(ctx: RibbonContext, m: MeasureDto, t: TableDto): RibbonTab
   }
 }
 
-function columnTools(ctx: RibbonContext, c: { name: string; dataType: string; formatString: string | null; summarizeBy?: string | null; dataCategory?: string | null; sortByColumn?: string | null; derived?: boolean }): RibbonTab {
+const READ_ONLY = 'This document cannot be edited: it has no local model.'
+
+/** The grid column of the Table view, or the Data pane's column, for Column tools. */
+interface ColumnInfo {
+  name: string
+  dataType: string
+  formatString: string | null
+  derived?: boolean
+}
+
+/**
+ * Column tools: Name, Data type, Format, Summarization, Data category and Sort by column edit
+ * `model` (the model column; `null` for a session-only derived column, read-only) as one undo
+ * step each. Data groups stays disabled.
+ */
+function columnTools(ctx: RibbonContext, c: ColumnInfo, model: ColumnDto | null, table: TableDto | null): RibbonTab {
+  const editable = ctx.canEdit && model !== null && model.kind !== 'rowNumber'
+  const reason = model === null ? (dataTypeBlocker({ kind: 'derived' }) ?? undefined) : !ctx.canEdit ? READ_ONLY : undefined
+  const edit = (f: ColumnToolsField) => (value: string) => {
+    if (model) ctx.act.editColumn(model, f, value)
+  }
+  const typeBlocker = model ? dataTypeBlocker(model) : dataTypeBlocker({ kind: 'derived' })
+  const name =
+    editable && model
+      ? field('name', 'Name', model.name, { icon: 'tag', width: 160, title: 'Name: Enter applies a new name (DAX and report fields follow), Esc restores it', oncommit: (v) => ctx.act.rename(model.id, model.name, v) })
+      : field('name', 'Name', c.name, { icon: 'tag', width: 160, title: reason })
+  const dataType =
+    editable && model && typeBlocker === null
+      ? field('data-type', 'Data type', model.dataType, {
+          width: 160,
+          title: model.kind === 'data' ? "Data type: the loaded values are converted; a value that does not convert refuses the change" : 'Data type: the column is computed again',
+          options: withCurrent(DATA_TYPES, model.dataType),
+          onchange: edit('dataType'),
+        })
+      : field('data-type', 'Data type', dataTypeLabel(c.dataType), { width: 160, title: typeBlocker ?? reason })
+  const format =
+    editable && model
+      ? field('format', 'Format', model.formatString ?? '', { width: 140, title: 'Format string presets (custom strings: Properties pane)', options: formatPresetOptions(model.formatString), onchange: edit('formatString') })
+      : field('format', 'Format', c.formatString ?? 'General', { width: 140, title: reason })
+  const summarizeBy = summarizeByValue(model?.summarizeBy)
+  const summarization =
+    editable && model
+      ? field('summarization', 'Summarization', summarizeBy, { width: 120, options: withCurrent(SUMMARIZE_BY, summarizeBy), onchange: edit('summarizeBy') })
+      : field('summarization', 'Summarization', model?.summarizeBy ?? 'Default', { width: 120, title: reason })
+  const category = dataCategoryValue(model?.dataCategory)
+  const dataCategory =
+    editable && model
+      ? field('data-category', 'Data category', category, { width: 120, options: withCurrent(DATA_CATEGORIES, category), onchange: edit('dataCategory') })
+      : field('data-category', 'Data category', model?.dataCategory ?? 'Uncategorized', { width: 120, title: reason })
+  const sortBy =
+    editable && model && table
+      ? button('sort-by-column', 'Sort by column', 'sortByColumn', {
+          enabled: true,
+          title: model.sortByColumn ? `Sorted by ${model.sortByColumn}: choose the column whose values order this one` : 'Choose the column whose values order this one',
+          menu: sortByChoices(table, model).map((o): MenuItem => ({ label: o.label, checked: o.checked, onclick: () => edit('sortByColumn')(o.value) })),
+        })
+      : button('sort-by-column', 'Sort by column', 'sortByColumn', { title: reason ?? 'Not available for this column' })
   const groups: RibbonGroup[] = [
-    group('structure', 'Structure', field('name', 'Name', c.name, { icon: 'tag', width: 160 }), field('data-type', 'Data type', dataTypeLabel(c.dataType), { width: 160 })),
-    group('formatting', 'Formatting', field('format', 'Format', c.formatString ?? 'General', { width: 140 })),
-    group('properties', 'Properties', field('summarization', 'Summarization', c.summarizeBy ?? 'Default', { width: 120 }), field('data-category', 'Data category', c.dataCategory ?? 'Uncategorized', { width: 120 })),
-    group('sort', 'Sort', off('sort-by-column', 'Sort by column', 'sortByColumn')),
-    group('groups', 'Groups', off('data-groups', 'Data groups', 'dataGroups')),
+    group('structure', 'Structure', name, dataType),
+    group('formatting', 'Formatting', format),
+    group('properties', 'Properties', summarization, dataCategory),
+    group('sort', 'Sort', sortBy),
+    group('groups', 'Groups', button('data-groups', 'Data groups', 'dataGroups', { title: 'Not available in DashCraft (yet): the New group dialog (list groups and bins) is planned' })),
     group('relationships', 'Relationships', manageRelationships(ctx)),
     group('calculations', 'Calculations', newColumn(ctx)),
   ]
@@ -554,7 +635,13 @@ function columnTools(ctx: RibbonContext, c: { name: string; dataType: string; fo
 
 function tableTools(ctx: RibbonContext, t: TableDto): RibbonTab {
   const groups: RibbonGroup[] = [
-    group('structure', 'Structure', field('name', 'Name', t.name, { icon: 'tag', width: 170 })),
+    group(
+      'structure',
+      'Structure',
+      ctx.canEdit && t.kind !== 'remote'
+        ? field('name', 'Name', t.name, { icon: 'tag', width: 170, title: 'Name: Enter applies a new name (DAX, M and report fields follow), Esc restores it', oncommit: (v) => ctx.act.rename(t.id, t.name, v) })
+        : field('name', 'Name', t.name, { icon: 'tag', width: 170, title: ctx.canEdit ? 'A remote table cannot be renamed offline' : READ_ONLY }),
+    ),
     group('calendars', 'Calendars', markDateTable(ctx, t)),
     group('relationships', 'Relationships', manageRelationships(ctx)),
     group('calculations', 'Calculations', newMeasure(ctx, t), off('quick-measure', 'Quick measure', 'quickMeasure'), newColumn(ctx, t), newTable(ctx)),
@@ -594,23 +681,14 @@ export function buildRibbon(ctx: RibbonContext): RibbonTab[] {
   const sel = ctx.selection
   if (ctx.view === 'report' && sel) {
     if (sel.kind === 'measure') tabs.push(measureTools(ctx, sel.measure, sel.table))
-    else if (sel.kind === 'column') tabs.push(columnTools(ctx, sel.column))
+    else if (sel.kind === 'column') tabs.push(columnTools(ctx, sel.column, sel.column, sel.table))
     else tabs.push(tableTools(ctx, sel.table))
   }
   if (ctx.view === 'table' && ctx.table) {
     tabs.push(tableTools(ctx, ctx.table))
     if (ctx.column) {
-      const model = ctx.table.columns.find((c) => c.name === ctx.column?.name)
-      tabs.push(
-        columnTools(ctx, {
-          name: ctx.column.name,
-          dataType: ctx.column.dataType,
-          formatString: ctx.column.formatString,
-          summarizeBy: model?.summarizeBy,
-          dataCategory: model?.dataCategory,
-          derived: ctx.column.derived,
-        }),
-      )
+      const model = ctx.column.derived ? null : (ctx.table.columns.find((c) => c.name === ctx.column?.name) ?? null)
+      tabs.push(columnTools(ctx, ctx.column, model, ctx.table))
     }
   }
   return tabs

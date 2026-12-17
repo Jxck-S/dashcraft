@@ -16,10 +16,11 @@ use pbi_model::{
     SetMeasureExpression, SetMeasureProperties, SetRelationshipProperties, SetTableDefinition,
     SummarizeBy, Table, TableKind, UpdateHierarchy, names_eq,
 };
+use pbi_session::convert::type_label;
 use pbi_session::{
-    DateTableCheck, EditIssue, InferredColumn, MoveMeasureObject, RelationshipCheck, RenameKind,
-    RenameObject, RenamePreview, Session, SuggestedRelationship, dax_syntax_error,
-    preview_move_measure, preview_rename,
+    ConversionError, DateTableCheck, EditIssue, InferredColumn, MoveMeasureObject,
+    RelationshipCheck, RenameKind, RenameObject, RenamePreview, Session, SuggestedRelationship,
+    dax_syntax_error, preview_move_measure, preview_rename,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -1822,9 +1823,9 @@ impl Command for ModelColumnCreate {
     }
 }
 
-/// Changes to a column: `expression` and `dataType` apply to calculated
-/// columns only; `None` leaves a property as it is and an empty text clears
-/// it.
+/// Changes to a column: `expression` applies to calculated columns only,
+/// `dataType` to data and calculated columns; `None` leaves a property as it
+/// is and an empty text clears it.
 #[derive(Debug, Clone, Default)]
 struct ColumnChanges {
     expression: Option<String>,
@@ -1921,14 +1922,16 @@ fn check_sort_by_data(
 /// type was inferred. Like Power BI Desktop, a new expression without
 /// `dataType` gets its data type from the values or the formula (the current
 /// one is kept when it cannot be inferred), and a column summarized
-/// automatically then sums when numeric and does not summarize otherwise.
+/// automatically then sums when numeric and does not summarize otherwise. A
+/// data column's new `dataType` converts its loaded values: the first value
+/// that does not convert refuses it (see [`conversion_error`]).
 fn update_column(
     session: &Session,
     id: ObjectId,
     changes: ColumnChanges,
 ) -> Result<(SetColumnProperties, bool), OpError> {
     let missing = || OpError::not_found(format!("no column with id {}", id.get()));
-    let (table, name, calculated, current_type, automatic_summary, annotations) = {
+    let (table, name, kind, current_type, automatic_summary, annotations) = {
         let document = session.document();
         let Some(ObjectPath::Column { table, column }) = document.locate(id) else {
             return Err(missing());
@@ -1942,18 +1945,36 @@ fn update_column(
         (
             t.name.clone(),
             c.name.clone(),
-            c.is_calculated(),
+            c.kind.clone(),
             c.data_type.clone(),
             pbi_model::props::find_annotation(&c.annotations, "SummarizationSetBy")
                 .is_some_and(|v| v.eq_ignore_ascii_case("Automatic")),
             c.annotations.clone(),
         )
     };
-    if (changes.expression.is_some() || changes.data_type.is_some()) && !calculated {
+    let column_ref = || pbi_model::names::dax_column_ref(&table, &name);
+    if changes.expression.is_some() && !matches!(kind, ColumnKind::Calculated { .. }) {
         return Err(OpError::invalid_params(format!(
-            "{} is not a calculated column: its values and data type come from its query",
-            pbi_model::names::dax_column_ref(&table, &name)
+            "{} is not a calculated column: its values come from its query",
+            column_ref()
         )));
+    }
+    if changes.data_type.is_some() {
+        match kind {
+            ColumnKind::CalculatedTableColumn { .. } => {
+                return Err(OpError::invalid_params(format!(
+                    "{} is a column of a calculated table: its data type follows the table's expression",
+                    column_ref()
+                )));
+            }
+            ColumnKind::RowNumber => {
+                return Err(OpError::invalid_params(format!(
+                    "{} is the internal row-number column: its data type cannot change",
+                    column_ref()
+                )));
+            }
+            ColumnKind::Data { .. } | ColumnKind::Calculated { .. } => {}
+        }
     }
     if let Some(expression) = &changes.expression {
         if expression.trim().is_empty() {
@@ -2035,7 +2056,42 @@ fn update_column(
             "give at least one of expression, dataType, formatString, displayFolder, description, isHidden, sortByColumn, summarizeBy, dataCategory, isKey",
         ));
     }
+    // Last, so no later refusal leaves a checked conversion behind.
+    if let (ColumnKind::Data { .. }, Some(to)) = (&kind, &command.data_type) {
+        session
+            .check_column_conversion(id, to)
+            .map_err(|e| conversion_error(&e))?;
+    }
     Ok((command, inferred))
+}
+
+/// A data column's values that do not convert to a new data type:
+/// `invalidParams` with Desktop's message ("Cannot convert value 'x' of type
+/// Text to type Number.") and, for a value, `{table, column, row, value,
+/// from, to}` (`row` zero-based in load order, `from`/`to` the type names of
+/// the message).
+fn conversion_error(e: &ConversionError) -> OpError {
+    let error = OpError::invalid_params(e.to_string());
+    match e {
+        ConversionError::Value {
+            table,
+            column,
+            row,
+            value,
+            from,
+            to,
+        } => error.with_data(json!({
+            "table": table,
+            "column": column,
+            "row": row,
+            "value": value,
+            "from": type_label(from),
+            "to": type_label(to),
+        })),
+        ConversionError::Data { table, column, .. } => {
+            error.with_data(json!({ "table": table, "column": column }))
+        }
+    }
 }
 
 /// Result of `model.column.update`.
@@ -2055,9 +2111,11 @@ pub struct ColumnUpdateOut {
     /// Whether the data type was inferred from the values or the formula of
     /// the new expression (no `dataType` given).
     pub data_type_inferred: bool,
-    /// The column and what depends on it, recomputed over the loaded data,
-    /// in order (absent when none); a failed one has no values until an
-    /// edit or a refresh computes it again.
+    /// The column (a data column whose loaded values were converted to its
+    /// new data type, or a recomputed calculated column) and what depends
+    /// on it, recomputed over the loaded data, in order (absent when none);
+    /// a failed one has no values until an edit or a refresh computes it
+    /// again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recalculated: Vec<RecalculatedOut>,
 }
@@ -2086,7 +2144,14 @@ pub struct UpdateColumnParams {
     /// is blank (kept when neither decides).
     #[serde(default)]
     pub expression: Option<String>,
-    /// A calculated column's data type.
+    /// The data type of a calculated column, or of a data column: its
+    /// loaded values are converted as the next refresh loads them (numbers
+    /// rounded half to even to whole numbers, text read as en-US numbers and
+    /// dates, values written as text as M's `Text.From` writes them, whole
+    /// numbers with every digit) and, like Desktop, the first value that
+    /// does not convert refuses the change ("Cannot convert value 'x' of
+    /// type Text to type Number."). Undo restores the exact values. A
+    /// calculated table's columns get their type from its expression.
     #[serde(default)]
     pub data_type: Option<DataTypeParam>,
     /// The format string; empty clears it.
@@ -2164,7 +2229,7 @@ impl Command for ModelColumnUpdate {
         CommandMeta {
             id: "model.column.update",
             title: "Update a column",
-            summary: "Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed.",
+            summary: "Changes a column's expression, type (converting loaded data), format, folder, description, visibility, sort-by column, summarization, category or key flag; dependants are recomputed.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[
@@ -2175,6 +2240,10 @@ impl Command for ModelColumnUpdate {
                 (
                     "Format a column",
                     r##"{"docId": "d1", "columnId": 42, "formatString": "#,0.00"}"##,
+                ),
+                (
+                    "Change a data column's type (converts its loaded values)",
+                    r##"{"docId": "d1", "table": "Orders", "column": "Quantity", "dataType": "double"}"##,
                 ),
                 (
                     "Sort month names by month number",

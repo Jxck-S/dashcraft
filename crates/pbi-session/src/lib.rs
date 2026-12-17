@@ -126,6 +126,7 @@
 //! queries can refer to.
 
 pub mod cache;
+pub mod convert;
 mod created;
 mod csv_load;
 pub mod dependents;
@@ -150,6 +151,7 @@ mod validate;
 mod xlsx_load;
 
 pub use cache::{CACHE_ENTRY, CacheInfo};
+pub use convert::ConversionError;
 pub use created::InferredColumn;
 pub use dependents::{Dependent, Dependents, delete_dependents, object_dependents};
 pub use derived::{

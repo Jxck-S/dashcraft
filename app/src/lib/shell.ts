@@ -63,6 +63,8 @@ export interface RibbonField {
   options?: { value: string; label: string }[]
   /** Applies a choice of `options`. */
   onchange?: (value: string) => void
+  /** An editable text (e.g. Column tools → Name): Enter or leaving the field applies it, Esc restores it. */
+  oncommit?: (value: string) => void
 }
 
 /** Design → Themes gallery (read-only: the report's theme is highlighted). */

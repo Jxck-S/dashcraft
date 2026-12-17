@@ -4,11 +4,12 @@
   import type { ColumnStats, GridColumn } from '../../lib/backend'
   import { dataTypeLabel } from '../../lib/data'
 
-  // Column statistics for the selected grid column (computed by the engine on the whole table,
-  // not on the filtered rows).
+  // Column statistics for the selected grid column, computed by the engine on the rows the grid's
+  // SQL filter keeps (the whole table without one).
   let {
     table,
     column,
+    filter = '',
     version,
     onclose,
     onparsepeople,
@@ -16,6 +17,8 @@
   }: {
     table: string
     column: GridColumn
+    /** The grid's applied SQL filter (`''` = none). */
+    filter?: string
     version: number
     onclose: () => void
     onparsepeople: (column: string) => void
@@ -29,12 +32,12 @@
   let seq = 0
 
   $effect(() => {
-    const [t, c] = [table, column.name]
+    const [t, c, f] = [table, column.name, filter]
     void version
     const mine = ++seq
     loading = true
     error = null
-    void backend.columnStats(t, c).then((result) => {
+    void backend.columnStats(t, c, f || null).then((result) => {
       if (mine !== seq) return
       loading = false
       if (result.ok) {
@@ -85,7 +88,7 @@
       <dt>Max</dt>
       <dd class="value" class:blank={stats.max.isBlank} title={stats.max.text}>{stats.max.isBlank ? '(Blank)' : stats.max.text}</dd>
     </dl>
-    <p class="note muted">Whole table; the grid filter does not apply.</p>
+    <p class="note muted">{filter ? 'The rows the filter keeps.' : 'Whole table.'}</p>
   {:else if loading}
     <p class="muted">Computing…</p>
   {/if}

@@ -376,6 +376,31 @@ impl Session {
             .await??)
     }
 
+    /// [`column_stats`](Self::column_stats) of the rows passing the optional
+    /// SQL `filter` (as [`row_count`](Self::row_count)): the statistics of a
+    /// filtered grid.
+    ///
+    /// # Errors
+    /// As [`page`](Self::page).
+    pub async fn column_stats_filtered(
+        &self,
+        table: &str,
+        column: &str,
+        filter: Option<&str>,
+        cancel: CancellationToken,
+    ) -> Result<ColumnStats, SessionError> {
+        let Some(filter) = filter.map(str::trim).filter(|f| !f.is_empty()) else {
+            return self.column_stats(table, column).await;
+        };
+        let handle = runtime()?;
+        let snapshot = self.snapshot();
+        let rows = snapshot.filtered_rows(table, filter, cancel).await?;
+        let (table, column) = (table.to_owned(), column.to_owned());
+        Ok(handle
+            .spawn_blocking(move || snapshot.column_stats_of(&table, &column, Some(&rows)))
+            .await??)
+    }
+
     /// Runs a read-only SQL query over the model tables (DataFusion; quote
     /// names with spaces: `SELECT "Store Name" FROM "Stores"`).
     ///

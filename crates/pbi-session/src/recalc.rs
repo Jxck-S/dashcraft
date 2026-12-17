@@ -6,10 +6,12 @@
 //! - the calculated tables and columns it creates (unless their data is
 //!   kept, as when a delete is undone) or whose expression or data type it
 //!   changes (*direct*);
-//! - those that use a measure whose expression changed, those that use
-//!   another table when the relationships changed, those that use a table
-//!   marked or unmarked as a date table (filters on its date columns then
-//!   remove, or no longer remove, the table's other filters), and those
+//! - those that use a measure whose expression changed, those that use a
+//!   data column whose type changed (its values are converted:
+//!   [`crate::convert`]), those that use another table when the
+//!   relationships or the type of a key column changed, those that use a
+//!   table marked or unmarked as a date table (filters on its date columns
+//!   then remove, or no longer remove, the table's other filters), and those
 //!   whose references resolve to other objects after tables, columns or
 //!   measures were created or deleted (*indirect*);
 //! - everything downstream of them.
@@ -38,10 +40,11 @@ use pbi_dax::Dependency;
 use pbi_engine::{CancellationToken, Engine};
 use pbi_model::names::{dax_column_ref, name_key, names_eq};
 use pbi_model::{
-    ColumnRef, CommandError, DataType, Model, ObjectId, PartitionMode, PartitionSource,
+    ColumnKind, ColumnRef, CommandError, DataType, Model, ObjectId, PartitionMode, PartitionSource,
     Relationship, Table, TableKind,
 };
 
+use crate::convert::Converted;
 use crate::derived::{self, DerivedEntry, Failure, data_type_of, synthetic_column};
 use crate::edit::ModelRenames;
 use crate::refresh::mquery::{data_columns, evaluate_table};
@@ -66,6 +69,9 @@ pub(crate) struct Changes {
     date_tables: HashSet<String>,
     /// Tables, columns or measures were created or deleted.
     objects: bool,
+    /// Data columns whose data type changed (their loaded values are
+    /// converted: [`crate::convert`]).
+    pub converted: Vec<Converted>,
 }
 
 impl Changes {
@@ -137,6 +143,24 @@ impl Changes {
                     }
                 }
             }
+            for column in table
+                .columns
+                .iter()
+                .filter(|c| matches!(c.kind, ColumnKind::Data { .. }) && c.id.is_assigned())
+            {
+                if let Some(prior) =
+                    before.and_then(|b| b.columns.iter().find(|c| c.id == column.id))
+                    && prior.data_type != column.data_type
+                {
+                    out.converted.push(Converted {
+                        id: column.id,
+                        table: table.name.clone(),
+                        column: column.name.clone(),
+                        from: prior.data_type.clone(),
+                        to: column.data_type.clone(),
+                    });
+                }
+            }
             for measure in table.measures.iter().filter(|m| m.id.is_assigned()) {
                 if let Some(prior) =
                     before.and_then(|b| b.measures.iter().find(|m| m.id == measure.id))
@@ -160,6 +184,15 @@ impl Changes {
             && !self.relationships
             && self.date_tables.is_empty()
             && !self.objects
+            && self.converted.is_empty()
+    }
+
+    /// Whether `table`[`column`] is a converted column (`None`: any column
+    /// of `table`).
+    fn converts(&self, table: &str, column: Option<&str>) -> bool {
+        self.converted.iter().any(|c| {
+            names_eq(&c.table, table) && column.is_none_or(|column| names_eq(&c.column, column))
+        })
     }
 }
 
@@ -486,6 +519,11 @@ pub(crate) fn recalculate(
     }
     let plan = Plan::build(new, false);
     let data_loaded = !tables.is_empty();
+    // Relationships over a converted key column filter differently.
+    let converted_key = new.relationships.iter().any(|r| {
+        changes.converts(&r.from.table, Some(&r.from.column))
+            || changes.converts(&r.to.table, Some(&r.to.column))
+    });
     let mut direct = vec![false; plan.nodes.len()];
     let mut seeds = Vec::new();
     for (n, &node) in plan.nodes.iter().enumerate() {
@@ -534,10 +572,12 @@ pub(crate) fn recalculate(
                 None => false,
             })
         });
-        let deps = (!changes.measures.is_empty() || !changes.date_tables.is_empty())
-            .then(|| pbi_dax::transitive_dependencies(new, Some(&home.name), expr).ok())
-            .flatten()
-            .unwrap_or_default();
+        let deps = (!changes.measures.is_empty()
+            || !changes.date_tables.is_empty()
+            || !changes.converted.is_empty())
+        .then(|| pbi_dax::transitive_dependencies(new, Some(&home.name), expr).ok())
+        .flatten()
+        .unwrap_or_default();
         let uses_changed_measure = deps.iter().any(
             |d| matches!(d, Dependency::Measure(m) if changes.measures.contains(&name_key(m))),
         );
@@ -551,10 +591,16 @@ pub(crate) fn recalculate(
                     resolved(old, &old_home.name, old_expr) != resolved(new, &home.name, expr)
                 })
             });
-        if (changes.relationships && across_tables)
+        let uses_converted = deps.iter().any(|d| match d {
+            Dependency::Column { table, column } => changes.converts(table, Some(column)),
+            Dependency::Table(t) => changes.converts(t, None),
+            Dependency::Measure(_) => false,
+        });
+        if ((changes.relationships || converted_key) && across_tables)
             || uses_changed_measure
             || uses_date_table
             || resolves_elsewhere
+            || uses_converted
         {
             seeds.push(n);
         }

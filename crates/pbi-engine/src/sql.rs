@@ -29,6 +29,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::engine::EngineSnapshot;
 use crate::error::{EngineError, Result};
+use crate::rowset::RowSet;
 use crate::storage::{Storage, TableData};
 
 /// Hidden row-number column used to make grid paging deterministic.
@@ -277,6 +278,46 @@ impl EngineSnapshot {
             Ok(df.count().await?)
         })
         .await
+    }
+
+    /// The rows of `table` passing `filter` (a SQL boolean expression, as
+    /// in [`PageRequest::filter`]).
+    pub async fn filtered_rows(
+        &self,
+        table: &str,
+        filter: &str,
+        cancel: CancellationToken,
+    ) -> Result<RowSet> {
+        let data = self.storage().table(table)?;
+        let universe = data.row_count();
+        let provider = self.paged_table(data)?;
+        let ctx = self.session()?;
+        let filter = filter.to_owned();
+        let batches = cancellable(&cancel, async move {
+            let mut df = ctx.read_table(provider)?;
+            if !filter.trim().is_empty() {
+                let predicate = df.parse_sql_expr(filter.trim())?;
+                df = df.filter(predicate)?;
+            }
+            Ok(df.select(vec![ident(ROW_ID_COLUMN)])?.collect().await?)
+        })
+        .await?;
+        let mut rows = RowSet::empty(universe);
+        for batch in &batches {
+            let Some(ids) = batch
+                .columns()
+                .first()
+                .and_then(|c| c.as_any().downcast_ref::<UInt64Array>())
+            else {
+                continue;
+            };
+            for id in ids.iter().flatten() {
+                if let Ok(row) = usize::try_from(id) {
+                    rows.insert(row);
+                }
+            }
+        }
+        Ok(rows)
     }
 
     /// The table plus a row-number column, cached per snapshot.

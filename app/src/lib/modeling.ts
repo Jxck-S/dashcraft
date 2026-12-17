@@ -131,6 +131,26 @@ export function withCurrent(options: Option[], current: string): Option[] {
   return current === '' || options.some((o) => o.value === current) ? options : [...options, { value: current, label: current }]
 }
 
+/**
+ * Why a column's data type cannot be changed (`null` = it can). A data column's loaded values are
+ * converted (a value that does not convert refuses the change), a calculated column's are
+ * recomputed; a calculated table's column follows the table's expression.
+ */
+export function dataTypeBlocker(column: { kind: ColumnDto['kind'] | 'derived' | 'other' }): string | null {
+  switch (column.kind) {
+    case 'data':
+    case 'calculated':
+      return null
+    case 'calculatedTableColumn':
+      return "Its data type follows the calculated table's expression."
+    case 'rowNumber':
+      return 'The row-number column has no data type to change.'
+    case 'derived':
+    case 'other':
+      return 'A derived column lives only in this session: it is not part of the model.'
+  }
+}
+
 /** Sort by column: the table's other columns (`''` sorts by the column itself, the default). */
 export function sortByOptions(table: Pick<TableDto, 'columns'>, column: Pick<ColumnDto, 'id'>): Option[] {
   const others = table.columns.filter((c) => c.id !== column.id && c.kind !== 'rowNumber')

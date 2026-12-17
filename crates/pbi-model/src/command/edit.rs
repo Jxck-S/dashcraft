@@ -117,9 +117,11 @@ impl Command for SetMeasureProperties {
 }
 
 /// Patches a column's properties in one step. `None` leaves a property
-/// unchanged; `Some(None)` clears an optional one. `expression` and
-/// `data_type` apply to calculated columns only (a data column's values and
-/// type come from its query).
+/// unchanged; `Some(None)` clears an optional one. `expression` applies to
+/// calculated columns only (a data column's values come from its query);
+/// `data_type` to data and calculated columns (a calculated table's column
+/// gets its type from the table's expression). Converting a data column's
+/// loaded values is the session's job.
 ///
 /// Checks (Desktop's model rules; the data checks, such as a sort-by column
 /// having one value per value of the column, are left to the caller):
@@ -217,12 +219,28 @@ impl SetColumnProperties {
             .get_mut(table)
             .and_then(|t| t.columns.get_mut(column))
             .ok_or(CommandError::NotFound(self.column))?;
-        if check && (self.expression.is_some() || self.data_type.is_some()) && !slot.is_calculated()
-        {
+        if check && self.expression.is_some() && !slot.is_calculated() {
             return Err(CommandError::Rejected(format!(
-                "column [{}] is not a calculated column: its values and data type come from its query",
+                "column [{}] is not a calculated column: its values come from its query",
                 slot.name
             )));
+        }
+        if check && self.data_type.is_some() {
+            match slot.kind {
+                ColumnKind::Data { .. } | ColumnKind::Calculated { .. } => {}
+                ColumnKind::CalculatedTableColumn { .. } => {
+                    return Err(CommandError::Rejected(format!(
+                        "column [{}] is a column of a calculated table: its data type follows the table's expression",
+                        slot.name
+                    )));
+                }
+                ColumnKind::RowNumber => {
+                    return Err(CommandError::Rejected(format!(
+                        "column [{}] is the internal row-number column: its data type cannot change",
+                        slot.name
+                    )));
+                }
+            }
         }
         let mut differs = false;
         let expression = match (&mut slot.kind, &self.expression) {

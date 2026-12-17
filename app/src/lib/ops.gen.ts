@@ -908,6 +908,11 @@ export interface ColumnParams {
   table: string
   /** Column name (case-insensitive). */
   column: string
+  /**
+   * SQL boolean expression over the table's columns, as `data.page`
+   * takes it: the statistics of the rows passing it (a filtered grid).
+   */
+  filter?: string | null
 }
 
 export interface ColumnRefOut {
@@ -928,6 +933,7 @@ export interface ColumnStatsOut {
   /** Column name (model spelling). */
   column: string
   dataType?: string | null
+  /** Rows (passing the filter, if any). */
   rows: number
   /** Non-blank values. */
   count: number
@@ -961,9 +967,11 @@ export interface ColumnUpdateOut {
    */
   dataTypeInferred: boolean
   /**
-   * The column and what depends on it, recomputed over the loaded data,
-   * in order (absent when none); a failed one has no values until an
-   * edit or a refresh computes it again.
+   * The column (a data column whose loaded values were converted to its
+   * new data type, or a recomputed calculated column) and what depends
+   * on it, recomputed over the loaded data, in order (absent when none);
+   * a failed one has no values until an edit or a refresh computes it
+   * again.
    */
   recalculated?: RecalculatedOut[]
 }
@@ -5967,7 +5975,16 @@ export interface UpdateColumnParams {
    * is blank (kept when neither decides).
    */
   expression?: string | null
-  /** A calculated column's data type. */
+  /**
+   * The data type of a calculated column, or of a data column: its
+   * loaded values are converted as the next refresh loads them (numbers
+   * rounded half to even to whole numbers, text read as en-US numbers and
+   * dates, values written as text as M's `Text.From` writes them, whole
+   * numbers with every digit) and, like Desktop, the first value that
+   * does not convert refuses the change ("Cannot convert value 'x' of
+   * type Text to type Number."). Undo restores the exact values. A
+   * calculated table's columns get their type from its expression.
+   */
   dataType?: DataTypeParam | null
   /** The format string; empty clears it. */
   formatString?: string | null
@@ -6456,7 +6473,7 @@ export interface OpsCommands {
   'model.relationship.detect': { params: DetectRelationshipsParams; output: RelationshipDetectOut }
   /** Adds a DAX calculated column to a table as one undoable edit, computes it over the loaded data and infers its data type unless dataType is given. */
   'model.column.create': { params: CreateColumnParams; output: ColumnCreateOut }
-  /** Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed. */
+  /** Changes a column's expression, type (converting loaded data), format, folder, description, visibility, sort-by column, summarization, category or key flag; dependants are recomputed. */
   'model.column.update': { params: UpdateColumnParams; output: ColumnUpdateOut }
   /** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. */
   'model.column.delete': { params: DeleteColumnParams; output: ObjectDeleteOut }
@@ -6534,7 +6551,7 @@ export interface OpsCommands {
   'data.tables': { params: DocParams; output: DataTablesOut }
   /** One page of a table's rows (sorted, SQL-filtered), raw or formatted; loads the data on first use. */
   'data.page': { params: DataPageParams; output: DataPageOut }
-  /** Rows, blanks, distinct count, min and max of one column; loads the data on first use. */
+  /** Rows, blanks, distinct count, min and max of one column, optionally of the rows passing a SQL filter; loads the data on first use. */
   'data.columnStats': { params: ColumnParams; output: ColumnStatsOut }
   /** Replaces a table's data with a CSV ("Load CSV manually…") and recomputes what depends on it. */
   'data.loadCsv': { params: DataLoadCsvParams; output: RefreshOut }
@@ -6913,7 +6930,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelRelationshipDetect: (params: DetectRelationshipsParams, options?: O) => run('model.relationship.detect', params, options),
     /** Adds a DAX calculated column to a table as one undoable edit, computes it over the loaded data and infers its data type unless dataType is given. */
     modelColumnCreate: (params: CreateColumnParams, options?: O) => run('model.column.create', params, options),
-    /** Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed. */
+    /** Changes a column's expression, type (converting loaded data), format, folder, description, visibility, sort-by column, summarization, category or key flag; dependants are recomputed. */
     modelColumnUpdate: (params: UpdateColumnParams, options?: O) => run('model.column.update', params, options),
     /** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. */
     modelColumnDelete: (params: DeleteColumnParams, options?: O) => run('model.column.delete', params, options),
@@ -6991,7 +7008,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     dataTables: (params: DocParams, options?: O) => run('data.tables', params, options),
     /** One page of a table's rows (sorted, SQL-filtered), raw or formatted; loads the data on first use. */
     dataPage: (params: DataPageParams, options?: O) => run('data.page', params, options),
-    /** Rows, blanks, distinct count, min and max of one column; loads the data on first use. */
+    /** Rows, blanks, distinct count, min and max of one column, optionally of the rows passing a SQL filter; loads the data on first use. */
     dataColumnStats: (params: ColumnParams, options?: O) => run('data.columnStats', params, options),
     /** Replaces a table's data with a CSV ("Load CSV manually…") and recomputes what depends on it. */
     dataLoadCsv: (params: DataLoadCsvParams, options?: O) => run('data.loadCsv', params, options),

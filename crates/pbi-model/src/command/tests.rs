@@ -1,4 +1,5 @@
 use pretty_assertions::assert_eq;
+use std::collections::HashSet;
 
 use super::*;
 use crate::props::Annotation;
@@ -763,6 +764,44 @@ fn history_tracks_dirty_state_and_labels() {
     assert!(!history.can_undo());
     history.mark_saved();
     assert!(!history.is_dirty());
+}
+
+#[test]
+fn history_states_are_stable_across_undo_and_redo() {
+    let mut doc = sample_document();
+    let slicer = doc.reports[0].pages[0].visuals[0].id;
+    let move_to = |x: f64| SetVisualPosition {
+        visual: slicer,
+        position: Position {
+            x,
+            ..Position::default()
+        },
+    };
+    let mut history = History::new();
+    let s0 = history.current_state();
+    let s1 = history.state_after_edit();
+    history.execute(&mut doc, move_to(1.0)).unwrap();
+    assert_eq!(history.current_state(), s1);
+    let s2 = history.state_after_edit();
+    history.execute(&mut doc, move_to(2.0)).unwrap();
+    assert_eq!(history.state_after_undo(), Some(s1));
+    assert_eq!(history.state_after_redo(), None);
+    assert_eq!(history.reachable_states(0), HashSet::from([s0, s1, s2]));
+    assert_eq!(history.reachable_states(1), HashSet::from([s1, s2]));
+    assert_eq!(history.reachable_states(2), HashSet::from([s2]));
+
+    history.undo(&mut doc).unwrap();
+    history.undo(&mut doc).unwrap();
+    assert_eq!(history.current_state(), s0);
+    assert_eq!(history.state_after_redo(), Some(s1));
+    history.redo(&mut doc).unwrap();
+    assert_eq!(history.current_state(), s1);
+    assert_eq!(history.state_after_redo(), Some(s2));
+
+    // A new edit discards the redo step: its state is no longer reachable.
+    let s3 = history.state_after_edit();
+    history.execute(&mut doc, move_to(3.0)).unwrap();
+    assert_eq!(history.reachable_states(0), HashSet::from([s0, s1, s3]));
 }
 
 #[test]
@@ -1756,7 +1795,7 @@ fn set_measure_properties_patches_only_given_fields() {
 }
 
 #[test]
-fn set_column_properties_patches_calculated_columns_only() {
+fn set_column_properties_patches_expressions_of_calculated_columns_only() {
     let mut doc = sample_document();
     let status = column_id(&doc, "Stores", "Sales Status");
     assert_round_trip(
@@ -1812,22 +1851,56 @@ fn set_column_properties_patches_calculated_columns_only() {
         },
     );
     let original = doc.clone();
-    for command in [
-        SetColumnProperties {
-            column: name,
-            expression: Some("1".into()),
-            ..SetColumnProperties::default()
-        },
+    let err = SetColumnProperties {
+        column: name,
+        expression: Some("1".into()),
+        ..SetColumnProperties::default()
+    }
+    .apply(&mut doc)
+    .unwrap_err();
+    assert!(matches!(err, CommandError::Rejected(m) if m.contains("not a calculated column")));
+    assert_eq!(doc, original);
+    // A data column's type changes (the session converts its loaded values).
+    assert_round_trip(
+        &mut doc,
         SetColumnProperties {
             column: name,
             data_type: Some(DataType::Int64),
             ..SetColumnProperties::default()
         },
-    ] {
-        let err = command.apply(&mut doc).unwrap_err();
-        assert!(matches!(err, CommandError::Rejected(m) if m.contains("not a calculated column")));
-        assert_eq!(doc, original);
+        |doc, events| {
+            let c = doc.model.as_ref().unwrap().column("Stores", "Store Name");
+            assert_eq!(c.unwrap().data_type, DataType::Int64);
+            assert_eq!(events, [ChangeEvent::ObjectChanged { id: name }]);
+        },
+    );
+    // A calculated table's column gets its type from the table's expression.
+    let mut calculated = doc.clone();
+    let slot = calculated
+        .model
+        .as_mut()
+        .unwrap()
+        .tables
+        .iter_mut()
+        .flat_map(|t| t.columns.iter_mut())
+        .find(|c| c.id == name)
+        .unwrap();
+    slot.kind = ColumnKind::CalculatedTableColumn {
+        source_column: "[Store Name]".into(),
+    };
+    let before = calculated.clone();
+    let err = SetColumnProperties {
+        column: name,
+        data_type: Some(DataType::Int64),
+        ..SetColumnProperties::default()
     }
+    .apply(&mut calculated)
+    .unwrap_err();
+    assert!(
+        matches!(&err, CommandError::Rejected(m) if m.contains("follows the table's expression")),
+        "{err:?}"
+    );
+    assert_eq!(calculated, before);
     let measure = measure_id(&doc, "Stores", "Store Count");
     let err = SetColumnProperties {
         column: measure,
