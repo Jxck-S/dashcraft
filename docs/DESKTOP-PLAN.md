@@ -501,7 +501,7 @@ their write roots).
   dependents first (`model.dependencies`, `dryRun`). Saved edits checked in Power BI Desktop
   (GT-6 s13 to s20 and s23). Moved on: deleting a data column needs an edit of its query's M and
   comes with the Power Query editor (M14.7 Remove columns, M14.9 Close & Apply); editing a
-  hierarchy's levels comes with the hierarchy editor (M10.5).
+  hierarchy's levels came with the hierarchy editor (`model.hierarchy.update`, M10.5).
 - [x] **M6.6 Save and Save As under the output contract.** `doc.save` writes a PBIP in place:
   only changed files, each atomically (temporary file and rename), Byte-stable and
   Preserved-from-input content untouched, new objects per ADR-0014 with the injectable identifier
@@ -1403,8 +1403,24 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   pane and Measure tools → **Home table**. Description, display folder and format string were
   already editable (M6.8). Open: format presets for measures, dynamic format strings, KPI
   settings.
-- [ ] **M10.5 Hierarchies and folders.** Create, edit, reorder and delete hierarchies and levels;
+- [x] **M10.5 Hierarchies and folders.** Create, edit, reorder and delete hierarchies and levels;
   nested display folders; multi-select property edits.
+  *Progress:* `model.hierarchy.update` changes a hierarchy's name, description, display folder,
+  visibility and levels (add from a column of the table, remove, reorder, rename; kept levels keep
+  their ids) as one undoable edit, with typed errors for an unknown or foreign column, a duplicate
+  column or level name and an empty level list; hierarchy and level renames follow into report
+  fields, and the edit saves in place (TMDL, TMSL). The Data pane's column menu has **Create hierarchy**
+  (`<Column> Hierarchy`, then `… 2`, unique in the table) and **Add to hierarchy**; a hierarchy
+  shows its levels, with Rename and Delete from model (confirmed); a level has Rename, Remove
+  from hierarchy (the last level deletes the hierarchy) and Move up/down. The Properties pane
+  edits a selected hierarchy's name, description, display folder, hidden and levels (rename,
+  reorder, remove, add). `A\B` display folders nest in the Data pane for columns, measures and
+  hierarchies (`;` lists several folders). Ctrl+click and Shift+click select several columns,
+  measures or hierarchies of any tables; the Properties pane edits their shared description,
+  display folder, format string and hidden as one `doc.applyEdits` undo step
+  (`scripts/app-checks/hierarchies.mjs`). Open: drag and drop of columns onto hierarchies and of
+  levels; "Add to hierarchy" is a menu section rather than a submenu; renaming and then deleting a
+  hierarchy used by report fields before saving is not followed into the report JSON.
 - [ ] **M10.6 Relationships editor.** Create, edit and delete; cardinality (one-to-one,
   one-to-many, many-to-one, many-to-many), cross-filter direction, active flag, security filter in
   both directions; validation of ambiguous active paths and of cardinality against the data;

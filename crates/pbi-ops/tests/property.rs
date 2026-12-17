@@ -291,6 +291,8 @@ struct Targets {
     measures: Vec<(u64, String, String)>,
     relationships: Vec<u64>,
     hierarchies: Vec<u64>,
+    /// `(hierarchy, level)`.
+    levels: Vec<(u64, u64)>,
     /// Shared expression names.
     expressions: Vec<String>,
     /// `(report, page, visual)`.
@@ -315,6 +317,9 @@ impl Targets {
                 }
                 t.hierarchies
                     .extend(table.hierarchies.iter().map(|h| h.id.0));
+                for h in &table.hierarchies {
+                    t.levels.extend(h.levels.iter().map(|l| (h.id.0, l.id.0)));
+                }
             }
             t.relationships
                 .extend(model.relationships.iter().map(|r| r.id.0));
@@ -451,7 +456,7 @@ fn table_expression(t: &Targets, rng: &mut Rng) -> String {
 /// parameters without `docId`.
 fn random_edit(t: &Targets, rng: &mut Rng) -> (&'static str, Value) {
     let filters = ["oneDirection", "bothDirections", "automatic", "sideways"];
-    match rng.below(20) {
+    match rng.below(21) {
         0 => {
             let mut p = json!({"table": t.table(rng), "name": new_name(rng),
                 "expression": measure_expression(t, rng)});
@@ -620,6 +625,39 @@ fn random_edit(t: &Targets, rng: &mut Rng) -> (&'static str, Value) {
                 json!({"measureId": id, "homeTable": t.table(rng)}),
             )
         }
+        19 => {
+            let id = rng.pick(&t.hierarchies).unwrap_or(999_999);
+            let mut p = json!({"hierarchyId": id});
+            match rng.below(5) {
+                0 => p["name"] = json!(new_name(rng)),
+                1 => p["displayFolder"] = json!(new_name(rng)),
+                2 => p["isHidden"] = json!(rng.chance(50)),
+                _ => {
+                    // Mostly its own levels, reordered, some removed, some
+                    // new ones on columns (sometimes of another table).
+                    let own: Vec<u64> = t
+                        .levels
+                        .iter()
+                        .filter(|(h, _)| *h == id || rng.chance(5))
+                        .map(|(_, l)| *l)
+                        .collect();
+                    let levels: Vec<Value> = (0..rng.below(4))
+                        .map(|_| match rng.pick(&own) {
+                            Some(level) if rng.chance(70) => {
+                                let mut l = json!({"levelId": level});
+                                if rng.chance(30) {
+                                    l["name"] = json!(new_name(rng));
+                                }
+                                l
+                            }
+                            _ => json!({"column": t.column(rng, None).2}),
+                        })
+                        .collect();
+                    p["levels"] = json!(levels);
+                }
+            }
+            ("model.hierarchy.update", p)
+        }
         _ => {
             let edits: Vec<Value> = (0..2 + rng.below(2))
                 .map(|_| {
@@ -654,6 +692,7 @@ fn edit_type(command: &str) -> &'static str {
         "model.table.delete" => "deleteTable",
         "model.hierarchy.create" => "createHierarchy",
         "model.hierarchy.delete" => "deleteHierarchy",
+        "model.hierarchy.update" => "updateHierarchy",
         "report.visual.move" | "report.visual.resize" => "setVisualPosition",
         // A nested group is not an operation: refused as invalid.
         _ => "applyEdits",

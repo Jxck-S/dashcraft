@@ -3823,6 +3823,227 @@ async fn hierarchy_create_and_delete_through_the_registry() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn hierarchy_update_through_the_registry() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query", "autoRefresh": false}))
+        .await;
+    let with_doc = |params: Value| {
+        let mut params = params;
+        params["docId"] = json!(doc);
+        params
+    };
+    let update = |params: Value| r.try_run("model.hierarchy.update", with_doc(params));
+    let hierarchies = |table: &'static str| {
+        let tables = r.run("model.tables", with_doc(json!({})));
+        async move {
+            let tables = tables.await;
+            tables["tables"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["name"] == table)
+                .unwrap()["hierarchies"]
+                .clone()
+        }
+    };
+    let revision = || async { r.run("doc.history", with_doc(json!({}))).await["revision"].clone() };
+
+    // Without changes: the ids, and nothing changes.
+    let out = update(json!({"table": "products", "hierarchy": "product hierarchy"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (&out["changed"], &out["table"], &out["name"]),
+        (
+            &json!(false),
+            &json!("Products"),
+            &json!("Product Hierarchy")
+        ),
+        "{out}"
+    );
+    let id = out["hierarchyId"].as_u64().unwrap();
+    let levels: Vec<u64> = out["levelIds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l.as_u64().unwrap())
+        .collect();
+    assert_eq!(levels.len(), 3, "{out}");
+    let original = hierarchies("Products").await;
+    let price = r
+        .run(
+            "model.column.update",
+            with_doc(json!({"table": "Products", "column": "List Price", "isHidden": false})),
+        )
+        .await["columnId"]
+        .as_u64()
+        .unwrap();
+    let region = r
+        .run(
+            "model.column.update",
+            with_doc(json!({"table": "Stores", "column": "Region", "isHidden": false})),
+        )
+        .await["columnId"]
+        .as_u64()
+        .unwrap();
+
+    // One edit: name, description, folder, hidden; a renamed level, a
+    // swap, a removed level and a new one by column id.
+    let out = update(json!({"hierarchyId": id, "name": "Catalog",
+    "description": "Browse the catalog", "displayFolder": "Browse\\Products", "isHidden": true,
+    "levels": [
+        {"levelId": levels[1]},
+        {"levelId": levels[0], "name": "Group"},
+        {"columnId": price}
+    ]}))
+    .await
+    .unwrap();
+    assert_eq!(
+        (&out["changed"], &out["revision"], &out["name"]),
+        (&json!(true), &json!(1), &json!("Catalog")),
+        "{out}"
+    );
+    let ids = out["levelIds"].as_array().unwrap();
+    assert_eq!((&ids[0], &ids[1]), (&json!(levels[1]), &json!(levels[0])));
+    assert!(!levels.contains(&ids[2].as_u64().unwrap()), "{out}");
+    assert_eq!(
+        hierarchies("Products").await,
+        json!([{"name": "Catalog", "isHidden": true, "description": "Browse the catalog",
+        "displayFolder": "Browse\\Products", "levels": [
+            {"name": "Subcategory", "column": "Subcategory"},
+            {"name": "Group", "column": "Category"},
+            {"name": "List Price", "column": "List Price"}
+        ]}])
+    );
+
+    // The matrix on the hierarchy follows the renames and still renders.
+    let visuals = r
+        .run(
+            "report.visuals",
+            with_doc(json!({"report": "Overview", "page": "Product Detail"})),
+        )
+        .await
+        .to_string();
+    assert!(
+        visuals.contains("Products.Catalog.Group") && !visuals.contains("Product Hierarchy"),
+        "{visuals}"
+    );
+    let page = r
+        .run(
+            "render.page",
+            with_doc(json!({"report": "Overview", "page": "Product Detail"})),
+        )
+        .await;
+    assert_eq!(page["ok"], true, "{}", page["visuals"]);
+
+    // Typed refusals change nothing.
+    for (bad, code) in [
+        (
+            json!({"hierarchyId": id, "levels": []}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"column": "Nope"}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"columnId": region}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"column": "Category", "columnId": price}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"levelId": levels[1]}, {"column": "Subcategory"}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"levelId": levels[1]}, {"column": "Category", "name": "Subcategory"}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"levelId": levels[2]}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"levelId": levels[1]}, {"levelId": levels[1]}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"name": "Level"}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "name": "Category"}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "name": ""}),
+            OpErrorCode::InvalidParams,
+        ),
+        (json!({"hierarchyId": price}), OpErrorCode::InvalidParams),
+        (
+            json!({"table": "Products", "hierarchy": "Product Hierarchy"}),
+            OpErrorCode::NotFound,
+        ),
+    ] {
+        assert_eq!(error_code(update(bad.clone()).await), code, "{bad}");
+    }
+    assert_eq!(revision().await, json!(1));
+
+    // One undo step restores everything, the report fields included.
+    r.run("doc.undo", with_doc(json!({}))).await;
+    assert_eq!(hierarchies("Products").await, original);
+    let visuals = r
+        .run(
+            "report.visuals",
+            with_doc(json!({"report": "Overview", "page": "Product Detail"})),
+        )
+        .await
+        .to_string();
+    assert!(
+        visuals.contains("Products.Product Hierarchy.Category"),
+        "{visuals}"
+    );
+
+    // In a group with other edits, one undo step too: a hierarchy and the
+    // properties of columns and measures of several tables at once.
+    let out = r
+        .run(
+            "doc.applyEdits",
+            with_doc(json!({"edits": [
+                {"type": "updateHierarchy", "table": "Stores", "hierarchy": "Geography",
+                    "displayFolder": "Places", "levels": [{"column": "Region"}]},
+                {"type": "updateColumn", "table": "Stores", "column": "City", "displayFolder": "Places", "isHidden": true},
+                {"type": "updateColumn", "table": "Products", "column": "Category", "displayFolder": "Places", "isHidden": true},
+                {"type": "updateMeasure", "table": "Orders", "measure": "Total Sales", "displayFolder": "Places", "isHidden": true}
+            ]})),
+        )
+        .await;
+    assert_eq!(out["revision"], json!(3), "{out}");
+    let stores = hierarchies("Stores").await;
+    assert_eq!(
+        (&stores[0]["displayFolder"], &stores[0]["levels"]),
+        (
+            &json!("Places"),
+            &json!([{"name": "Region", "column": "Region"}])
+        )
+    );
+    r.run("doc.undo", with_doc(json!({}))).await;
+    let stores = hierarchies("Stores").await;
+    assert_eq!(stores[0]["levels"].as_array().unwrap().len(), 2);
+    assert!(stores[0].get("displayFolder").is_none(), "{stores}");
+    let tables = r.run("model.tables", with_doc(json!({}))).await.to_string();
+    assert!(!tables.contains("\"Places\""), "{tables}");
+}
+
 #[tokio::test]
 async fn calculated_table_create_through_the_registry() {
     let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {

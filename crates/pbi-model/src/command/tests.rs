@@ -2222,6 +2222,171 @@ fn hierarchies_are_created_and_deleted_with_exact_inverses() {
 }
 
 #[test]
+fn update_hierarchy_edits_levels_follows_renames_and_undoes_exactly() {
+    use crate::report::{Projection, Visual};
+    use crate::semantic::Level;
+    let mut doc = sample_document();
+    let level_field = |hierarchy: &str, level: &str| FieldExpr::HierarchyLevel {
+        entity: "Stores".into(),
+        hierarchy: hierarchy.into(),
+        level: level.into(),
+        variation: None,
+    };
+    let mut matrix = Visual {
+        name: "matrix1".into(),
+        visual_type: "pivotTable".into(),
+        projections: vec![Projection {
+            role: "Rows".into(),
+            field: level_field("Geography", "Region"),
+            query_ref: "Stores.Geography.Region".into(),
+            native_query_ref: Some("Region".into()),
+            ..Projection::default()
+        }],
+        ..Visual::default()
+    };
+    matrix.id = doc.ids.next_id();
+    doc.reports[0].pages[0].visuals.push(matrix);
+    fn doc_stores(doc: &Document) -> &crate::semantic::Table {
+        doc.model.as_ref().unwrap().table("Stores").unwrap()
+    }
+    let old = doc_stores(&doc).hierarchies[0].clone();
+    let (region, store) = (old.levels[0].clone(), old.levels[1].clone());
+    let new_level = ObjectId(doc.ids.peek().0);
+    let mut edited = old.clone();
+    edited.name = "Places".into();
+    edited.description = Some("Where stores are.".into());
+    edited.display_folder = Some(r"Geo\Places".into());
+    edited.is_hidden = true;
+    edited.levels = vec![
+        store.clone(),
+        Level {
+            name: "Area".into(),
+            ..region.clone()
+        },
+        Level {
+            name: "Rank".into(),
+            column: "Region Rank".into(),
+            lineage_tag: Some("tag".into()),
+            ..Level::default()
+        },
+    ];
+    let command = UpdateHierarchy {
+        hierarchy: edited.clone(),
+    };
+    assert_eq!(command.label(), "Change hierarchy 'Places'");
+    let original = doc.clone();
+    let mut history = History::new();
+    let events = history.execute(&mut doc, command).unwrap();
+    {
+        let doc = &doc;
+        let h = &doc_stores(doc).hierarchies[0];
+        assert_eq!(h.name, "Places");
+        assert_eq!(h.display_folder.as_deref(), Some(r"Geo\Places"));
+        assert!(h.is_hidden);
+        let levels: Vec<_> = h
+            .levels
+            .iter()
+            .map(|l| (l.id, l.name.as_str(), l.column.as_str(), l.ordinal))
+            .collect();
+        assert_eq!(
+            levels,
+            [
+                (store.id, "Store", "Store Name", Some(0)),
+                (region.id, "Area", "Region", Some(1)),
+                (new_level, "Rank", "Region Rank", Some(2)),
+            ]
+        );
+        let p = &doc.reports[0].pages[0].visuals[3].projections[0];
+        assert_eq!(p.field, level_field("Places", "Area"));
+        assert_eq!(p.query_ref, "Stores.Places.Area");
+        assert_eq!(p.native_query_ref.as_deref(), Some("Area"));
+        assert!(events.contains(&ChangeEvent::ObjectRenamed {
+            id: old.id,
+            old: "Geography".into(),
+            new: "Places".into(),
+        }));
+        assert!(events.contains(&ChangeEvent::ObjectRenamed {
+            id: region.id,
+            old: "Region".into(),
+            new: "Area".into(),
+        }));
+        assert!(events.contains(&ChangeEvent::ObjectAdded { id: new_level }));
+        assert!(events.contains(&ChangeEvent::ObjectChanged {
+            id: doc.reports[0].pages[0].visuals[3].id
+        }));
+    }
+    let after = doc.clone();
+    history.undo(&mut doc).unwrap();
+    assert_same_content(&doc, &original);
+    history.redo(&mut doc).unwrap();
+    assert_eq!(doc, after, "redo keeps the new level's ID");
+    assert!(doc.ids.peek() > new_level, "IDs are never reused");
+
+    // Level names can swap; removing a level leaves fields that used it.
+    let mut swapped = old.clone();
+    swapped.levels = vec![
+        Level {
+            name: "Store".into(),
+            ..region.clone()
+        },
+        Level {
+            name: "Region".into(),
+            ..store.clone()
+        },
+    ];
+    UpdateHierarchy { hierarchy: swapped }
+        .apply(&mut doc)
+        .unwrap();
+    let p = &doc.reports[0].pages[0].visuals[3].projections[0];
+    assert_eq!(p.field, level_field("Geography", "Store"));
+    let mut removed = old.clone();
+    removed.levels = vec![store.clone()];
+    UpdateHierarchy { hierarchy: removed }
+        .apply(&mut doc)
+        .unwrap();
+    assert_eq!(doc_stores(&doc).hierarchies[0].levels.len(), 1);
+    assert_eq!(
+        doc.reports[0].pages[0].visuals[3].projections[0].field,
+        level_field("Geography", "Store")
+    );
+
+    // Invalid edits fail without changing the document.
+    let mut doc = sample_document();
+    let before = doc.clone();
+    let old = doc_stores(&doc).hierarchies[0].clone();
+    let mut refuse = |edit: &dyn Fn(&mut crate::semantic::Hierarchy)| {
+        let mut h = old.clone();
+        edit(&mut h);
+        let error = UpdateHierarchy { hierarchy: h }
+            .apply(&mut doc)
+            .unwrap_err();
+        assert_eq!(doc, before);
+        error.to_string()
+    };
+    assert!(refuse(&|h| h.name = "Store Name".into()).contains("already"));
+    assert!(refuse(&|h| h.name = String::new()).contains("invalid name"));
+    assert!(refuse(&|h| h.levels.clear()).contains("has no levels"));
+    assert!(refuse(&|h| h.levels[1].column = "Nope".into()).contains("has no column 'Nope'"));
+    assert!(refuse(&|h| h.levels[1].column = "region".into()).contains("use the same column"));
+    assert!(refuse(&|h| h.levels[1].name = "REGION".into()).contains("already"));
+    assert!(refuse(&|h| h.levels[1].id = h.levels[0].id).contains("used twice"));
+    assert!(refuse(&|h| h.levels[1].id = h.id).contains("is not a level"));
+    let stores_id = table_id(&doc, "Stores");
+    let mut wrong = old.clone();
+    wrong.id = stores_id;
+    assert!(matches!(
+        UpdateHierarchy { hierarchy: wrong }.apply(&mut doc),
+        Err(CommandError::WrongKind { .. })
+    ));
+    // Keeping the name (or changing only its case) is not a conflict.
+    let mut same = old.clone();
+    same.name = "GEOGRAPHY".into();
+    same.description = Some("d".into());
+    UpdateHierarchy { hierarchy: same }.apply(&mut doc).unwrap();
+    assert_eq!(doc_stores(&doc).hierarchies[0].name, "GEOGRAPHY");
+}
+
+#[test]
 fn calculated_tables_are_created_with_fresh_ids_and_deleted_by_undo() {
     use crate::semantic::{Partition, PartitionMode, PartitionSource, Table};
     let mut doc = sample_document();

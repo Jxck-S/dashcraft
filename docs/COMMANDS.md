@@ -129,6 +129,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.table.delete`](#modeltabledelete) | Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. | M A |
 | [`model.hierarchy.create`](#modelhierarchycreate) | Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. | M A |
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
+| [`model.hierarchy.update`](#modelhierarchyupdate) | Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. | M A |
 | [`model.dependencies`](#modeldependencies) | Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. | A |
 | [`report.visual.move`](#reportvisualmove) | Moves a visual or a visual group (with the visuals in it) on its page as one undoable edit. | M A |
 | [`report.visual.resize`](#reportvisualresize) | Resizes a visual or a visual group (top-left corner fixed unless x or y is given; the visuals in a group scale with it unless it scrolls) as one undoable edit. | M A |
@@ -3937,6 +3938,44 @@ Examples:
 
 - What uses a hierarchy: `{"docId":"d1","table":"Stores","hierarchy":"Geography","dryRun":true}`
 - Delete by id: `{"docId":"d1","hierarchyId":57}`
+
+### `model.hierarchy.update`
+
+**Change a hierarchy.** Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `hierarchyId` (optional) | integer \| null | The hierarchy's id (instead of `table` and `hierarchy`). |
+| `table` (optional) | string \| null | The hierarchy's table. |
+| `hierarchy` (optional) | string \| null | The hierarchy's name. |
+| `name` (optional) | string \| null | A new name: not a column, measure or other hierarchy of the table. Report fields that use the hierarchy follow. |
+| `description` (optional) | string \| null | The description; empty clears it. |
+| `displayFolder` (optional) | string \| null | The display folder (`A\B` nests); empty clears it. |
+| `isHidden` (optional) | boolean \| null |  |
+| `levels` (optional) | UpdateLevelParam[] \| null | All the levels in their new order, top first: kept levels by `levelId`, new ones by column; levels left out are removed. Omitted: the levels stay as they are. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `hierarchyId` | integer |  |
+| `table` | string |  |
+| `name` | string |  |
+| `levelIds` | integer[] | The levels' ids, top level first. |
+
+Examples:
+
+- Hide and move to a folder: `{"docId":"d1","table":"Stores","hierarchy":"Geography","isHidden":true,"displayFolder":"Places\\Hierarchies"}`
+- Rename a level and add one below it: `{"docId":"d1","hierarchyId":57,"levels":[{"levelId":58,"name":"Area"},{"levelId":59},{"column":"Store ID","name":"Code"}]}`
 
 ### `report.visual.move`
 

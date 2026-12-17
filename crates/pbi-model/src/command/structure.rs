@@ -7,12 +7,13 @@
 //! command is built (ADR-0014), so undo and redo keep them.
 
 use super::edit::{changed, swap};
-use super::rename::{check_measure_name, check_report_measures, validate_name};
+use super::rename::{check_measure_name, check_report_measures, report_snapshots, validate_name};
 use super::snapshot::{ReplaceObjects, Snapshot};
 use super::{Applied, ChangeEvent, Command, CommandError, expect_kind, model, model_mut};
 use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
 use crate::names::{dax_column_ref, names_eq};
+use crate::rewrite::renames_between;
 use crate::semantic::{
     Cardinality, Column, ColumnKind, ColumnRef, CrossFilter, Hierarchy, Measure, Model,
     PartitionSource, Relationship, SecurityFilteringBehavior, Table, TableKind, TablePermission,
@@ -1137,67 +1138,11 @@ impl Command for CreateHierarchy {
             return Err(CommandError::NotFound(self.table));
         };
         let new = &self.hierarchy;
-        validate_name(&new.name)?;
         let table = model(doc)?
             .tables
             .get(t)
             .ok_or(CommandError::NotFound(self.table))?;
-        let existing = table
-            .column(&new.name)
-            .map(|c| format!("column '{}'[{}]", table.name, c.name))
-            .or_else(|| {
-                table
-                    .measure(&new.name)
-                    .map(|m| format!("measure '{}'[{}]", table.name, m.name))
-            })
-            .or_else(|| {
-                table
-                    .hierarchies
-                    .iter()
-                    .find(|h| names_eq(&h.name, &new.name))
-                    .map(|h| format!("hierarchy '{}' of table '{}'", h.name, table.name))
-            });
-        if let Some(existing) = existing {
-            return Err(CommandError::NameConflict {
-                name: new.name.clone(),
-                existing,
-            });
-        }
-        if new.levels.is_empty() {
-            return Err(CommandError::Rejected(format!(
-                "hierarchy '{}' has no levels",
-                new.name
-            )));
-        }
-        for (i, level) in new.levels.iter().enumerate() {
-            validate_name(&level.name)?;
-            let Some(column) = table.column(&level.column) else {
-                return Err(CommandError::Rejected(format!(
-                    "level '{}': table '{}' has no column '{}'",
-                    level.name, table.name, level.column
-                )));
-            };
-            if column.kind == ColumnKind::RowNumber {
-                return Err(CommandError::Rejected(format!(
-                    "level '{}': the row-number column cannot be a level",
-                    level.name
-                )));
-            }
-            for earlier in new.levels.iter().take(i) {
-                if names_eq(&earlier.name, &level.name) {
-                    return Err(CommandError::NameConflict {
-                        name: level.name.clone(),
-                        existing: format!("level '{}' of hierarchy '{}'", earlier.name, new.name),
-                    });
-                }
-                if names_eq(&earlier.column, &level.column) {
-                    return Err(CommandError::Rejected(format!(
-                        "levels '{}' and '{}' use the same column '{}'",
-                        earlier.name, level.name, level.column
-                    )));
-                }
-            }
-        }
+        check_hierarchy(table, new, ObjectId::UNASSIGNED)?;
         let mut hierarchy = new.clone();
         hierarchy.id = doc.ids.next_id();
         let id = hierarchy.id;
@@ -1307,5 +1252,154 @@ impl Command for RestoreHierarchy {
 
     fn label(&self) -> String {
         format!("Restore hierarchy '{}'", self.hierarchy.name)
+    }
+}
+
+/// Checks a new or changed hierarchy against its `table` (see
+/// [`CreateHierarchy`]); `own` is the ID of the hierarchy being changed, or
+/// [`ObjectId::UNASSIGNED`] for a new one.
+fn check_hierarchy(table: &Table, new: &Hierarchy, own: ObjectId) -> Result<(), CommandError> {
+    validate_name(&new.name)?;
+    let existing = table
+        .column(&new.name)
+        .map(|c| format!("column '{}'[{}]", table.name, c.name))
+        .or_else(|| {
+            table
+                .measure(&new.name)
+                .map(|m| format!("measure '{}'[{}]", table.name, m.name))
+        })
+        .or_else(|| {
+            table
+                .hierarchies
+                .iter()
+                .find(|h| h.id != own && names_eq(&h.name, &new.name))
+                .map(|h| format!("hierarchy '{}' of table '{}'", h.name, table.name))
+        });
+    if let Some(existing) = existing {
+        return Err(CommandError::NameConflict {
+            name: new.name.clone(),
+            existing,
+        });
+    }
+    if new.levels.is_empty() {
+        return Err(CommandError::Rejected(format!(
+            "hierarchy '{}' has no levels",
+            new.name
+        )));
+    }
+    for (i, level) in new.levels.iter().enumerate() {
+        validate_name(&level.name)?;
+        let Some(column) = table.column(&level.column) else {
+            return Err(CommandError::Rejected(format!(
+                "level '{}': table '{}' has no column '{}'",
+                level.name, table.name, level.column
+            )));
+        };
+        if column.kind == ColumnKind::RowNumber {
+            return Err(CommandError::Rejected(format!(
+                "level '{}': the row-number column cannot be a level",
+                level.name
+            )));
+        }
+        for earlier in new.levels.iter().take(i) {
+            if names_eq(&earlier.name, &level.name) {
+                return Err(CommandError::NameConflict {
+                    name: level.name.clone(),
+                    existing: format!("level '{}' of hierarchy '{}'", earlier.name, new.name),
+                });
+            }
+            if names_eq(&earlier.column, &level.column) {
+                return Err(CommandError::Rejected(format!(
+                    "levels '{}' and '{}' use the same column '{}'",
+                    earlier.name, level.name, level.column
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Replaces a user hierarchy (its `id` names it) with `hierarchy`: name,
+/// description, display folder, hidden flag and levels, as one exactly
+/// reversible edit.
+///
+/// A level whose `id` is one of the hierarchy's levels keeps that ID (so a
+/// rename or move is not a remove and add); an unassigned one is a new level
+/// and gets a fresh ID; levels left out are removed. The checks are those of
+/// [`CreateHierarchy`]. When the hierarchy or a kept level gets a new name,
+/// report fields, filters and query refs that use it follow. If the source
+/// numbered its levels (`ordinal`), they are renumbered by position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct UpdateHierarchy {
+    pub hierarchy: Hierarchy,
+}
+
+impl Command for UpdateHierarchy {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let id = self.hierarchy.id;
+        let ObjectPath::Hierarchy {
+            table: t,
+            hierarchy: h,
+        } = expect_kind(doc, id, ObjectKind::Hierarchy)?
+        else {
+            return Err(CommandError::NotFound(id));
+        };
+        let table = model(doc)?
+            .tables
+            .get(t)
+            .ok_or(CommandError::NotFound(id))?;
+        let old = table.hierarchies.get(h).ok_or(CommandError::NotFound(id))?;
+        check_hierarchy(table, &self.hierarchy, id)?;
+        let mut kept: Vec<ObjectId> = Vec::new();
+        for level in &self.hierarchy.levels {
+            if !level.id.is_assigned() {
+                continue;
+            }
+            if !old.levels.iter().any(|l| l.id == level.id) {
+                return Err(CommandError::Rejected(format!(
+                    "level '{}': ID {} is not a level of hierarchy '{}'",
+                    level.name, level.id, old.name
+                )));
+            }
+            if kept.contains(&level.id) {
+                return Err(CommandError::Rejected(format!(
+                    "level ID {} is used twice in hierarchy '{}'",
+                    level.id, old.name
+                )));
+            }
+            kept.push(level.id);
+        }
+        let numbered = old.levels.iter().any(|l| l.ordinal.is_some());
+        let before = Model {
+            tables: vec![Table {
+                id: table.id,
+                name: table.name.clone(),
+                hierarchies: vec![old.clone()],
+                ..Table::default()
+            }],
+            ..Model::default()
+        };
+        let mut new = self.hierarchy.clone();
+        for (i, level) in new.levels.iter_mut().enumerate() {
+            if !level.id.is_assigned() {
+                level.id = doc.ids.next_id();
+            }
+            if numbered {
+                level.ordinal = i64::try_from(i).ok();
+            }
+        }
+        let mut after = before.clone();
+        if let Some(t) = after.tables.first_mut() {
+            t.hierarchies = vec![new.clone()];
+        }
+        let renames = renames_between(&before, &after);
+        let label = self.label();
+        let mut items = vec![Snapshot::Hierarchy(new)];
+        items.extend(report_snapshots(doc, &renames));
+        ReplaceObjects { label, items }.apply(doc)
+    }
+
+    fn label(&self) -> String {
+        format!("Change hierarchy '{}'", self.hierarchy.name)
     }
 }

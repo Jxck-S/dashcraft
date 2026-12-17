@@ -2696,6 +2696,16 @@ export type EditOperation = {
   hierarchyId?: number | null
   table?: string | null
   hierarchy?: string | null
+} | {
+  type: 'updateHierarchy'
+  hierarchyId?: number | null
+  table?: string | null
+  hierarchy?: string | null
+  name?: string | null
+  description?: string | null
+  displayFolder?: string | null
+  isHidden?: boolean | null
+  levels?: UpdateLevelParam[] | null
 }
 
 /** [`CapabilityLimits`] with the defaults applied. */
@@ -3246,6 +3256,7 @@ export interface HierarchyOut {
   name: string
   isHidden: boolean
   description?: string | null
+  displayFolder?: string | null
   levels: LevelOut[]
 }
 
@@ -5788,6 +5799,54 @@ export interface UpdateColumnParams {
   isKey?: boolean | null
 }
 
+export interface UpdateHierarchyParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The hierarchy's id (instead of `table` and `hierarchy`). */
+  hierarchyId?: number | null
+  /** The hierarchy's table. */
+  table?: string | null
+  /** The hierarchy's name. */
+  hierarchy?: string | null
+  /**
+   * A new name: not a column, measure or other hierarchy of the table.
+   * Report fields that use the hierarchy follow.
+   */
+  name?: string | null
+  /** The description; empty clears it. */
+  description?: string | null
+  /** The display folder (`A\B` nests); empty clears it. */
+  displayFolder?: string | null
+  isHidden?: boolean | null
+  /**
+   * All the levels in their new order, top first: kept levels by
+   * `levelId`, new ones by column; levels left out are removed. Omitted:
+   * the levels stay as they are.
+   */
+  levels?: UpdateLevelParam[] | null
+}
+
+/**
+ * A level of `model.hierarchy.update`: one of the hierarchy's levels
+ * (`levelId`), or a new one on a column of the hierarchy's table.
+ */
+export interface UpdateLevelParam {
+  /**
+   * A level of the hierarchy to keep (renamed with `name`); omitted for a
+   * new level.
+   */
+  levelId?: number | null
+  /**
+   * The level's column by name: required for a new level (or
+   * `columnId`), moves a kept level to another column.
+   */
+  column?: string | null
+  /** The level's column by id, instead of `column`. */
+  columnId?: number | null
+  /** The level name; a new level is named after its column when omitted. */
+  name?: string | null
+}
+
 export interface UpdateMeasureParams {
   /** The document id from `doc.open` (`d1`, …). */
   docId: string
@@ -6195,6 +6254,8 @@ export interface OpsCommands {
   'model.hierarchy.create': { params: CreateHierarchyParams; output: HierarchyCreateOut }
   /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
   'model.hierarchy.delete': { params: DeleteHierarchyParams; output: ObjectDeleteOut }
+  /** Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. */
+  'model.hierarchy.update': { params: UpdateHierarchyParams; output: HierarchyCreateOut }
   /** Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. */
   'model.dependencies': { params: DependenciesParams; output: DependenciesOut }
   /** Moves a visual or a visual group (with the visuals in it) on its page as one undoable edit. */
@@ -6441,6 +6502,7 @@ export const OPS_META = {
   'model.table.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.hierarchy.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.dependencies': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'report.visual.move': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'report.visual.resize': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -6637,6 +6699,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelHierarchyCreate: (params: CreateHierarchyParams, options?: O) => run('model.hierarchy.create', params, options),
     /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
     modelHierarchyDelete: (params: DeleteHierarchyParams, options?: O) => run('model.hierarchy.delete', params, options),
+    /** Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. */
+    modelHierarchyUpdate: (params: UpdateHierarchyParams, options?: O) => run('model.hierarchy.update', params, options),
     /** Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. */
     modelDependencies: (params: DependenciesParams, options?: O) => run('model.dependencies', params, options),
     /** Moves a visual or a visual group (with the visuals in it) on its page as one undoable edit. */

@@ -1,13 +1,14 @@
 //! Reference rewriting for renames.
 //!
 //! [`Rename`] updates every *structured* reference to a renamed table,
-//! column or measure: relationship ends, role table permissions, report
-//! field expressions (projections, sorts, filters, conditions), projection
-//! `queryRef`/`nativeQueryRef`, semantic-query JSON kept verbatim in
-//! `Filter::raw`, visual `objects`/`visualContainerObjects` and `extra`
-//! bags (`SourceRef.Entity`, `From[].Entity`, `Column`/`Measure`
-//! `Property`, selector `metadata`), and the table and measure references
-//! of report-level measures.
+//! column, measure, hierarchy or hierarchy level: relationship ends, role
+//! table permissions, report field expressions (projections, sorts,
+//! filters, conditions), projection `queryRef`/`nativeQueryRef`,
+//! semantic-query JSON kept verbatim in `Filter::raw`, visual
+//! `objects`/`visualContainerObjects` and `extra` bags (`SourceRef.Entity`,
+//! `From[].Entity`, `Column`/`Measure` `Property`, `Hierarchy` and
+//! `HierarchyLevel` names, selector `metadata`), and the table and measure
+//! references of report-level measures.
 //!
 //! DAX and M text that mention the renamed object are rewritten by
 //! `pbi-session`, which has the `pbi-dax` and `pbi-m` lexers.
@@ -44,6 +45,19 @@ pub enum Rename {
     /// table); its name is unchanged.
     MeasureTable {
         measure: String,
+        old: String,
+        new: String,
+    },
+    /// A user hierarchy of `table` (report `HierarchyLevel` fields).
+    Hierarchy {
+        table: String,
+        old: String,
+        new: String,
+    },
+    /// A level of hierarchy `hierarchy` of `table`.
+    Level {
+        table: String,
+        hierarchy: String,
         old: String,
         new: String,
     },
@@ -85,12 +99,13 @@ pub fn renamed_native_query_ref(
     (renamed != native).then_some(renamed)
 }
 
-/// The table, column and measure renames from `old` to `new`, matched by
-/// [`ObjectId`], as [`Rename`]s to apply in order, including the measures
-/// moved to another home table ([`Rename::MeasureTable`]). Every renamed
-/// name goes through a unique placeholder first, so swapped names (`A` ↔
-/// `B`) and a table renamed together with its columns come out right.
-/// Empty when nothing was renamed or moved.
+/// The table, column, measure, hierarchy and level renames from `old` to
+/// `new`, matched by [`ObjectId`], as [`Rename`]s to apply in order,
+/// including the measures moved to another home table
+/// ([`Rename::MeasureTable`]). Every renamed name goes through a unique
+/// placeholder first, so swapped names (`A` ↔ `B`) and a table renamed
+/// together with its columns come out right. Empty when nothing was renamed
+/// or moved.
 #[must_use]
 pub fn renames_between(old: &Model, new: &Model) -> Vec<Rename> {
     struct Field<'a> {
@@ -129,6 +144,10 @@ pub fn renames_between(old: &Model, new: &Model) -> Vec<Rename> {
         .collect();
     let mut tables: Vec<(&str, &str)> = Vec::new();
     let mut fields: Vec<Field<'_>> = Vec::new();
+    // (old table name, old name, new name)
+    let mut hierarchies: Vec<(&str, &str, &str)> = Vec::new();
+    // (old table name, old hierarchy name, old name, new name)
+    let mut levels: Vec<(&str, &str, &str, &str)> = Vec::new();
     for table in new.tables.iter().filter(|t| t.id.is_assigned()) {
         let prev = before.get(&table.id);
         if let Some(prev) = prev {
@@ -167,9 +186,29 @@ pub fn renames_between(old: &Model, new: &Model) -> Vec<Rename> {
                 });
             }
         }
+        let Some(prev) = prev else {
+            continue;
+        };
+        for h in table.hierarchies.iter().filter(|h| h.id.is_assigned()) {
+            let Some(o) = prev.hierarchies.iter().find(|o| o.id == h.id) else {
+                continue;
+            };
+            if o.name != h.name {
+                hierarchies.push((&prev.name, &o.name, &h.name));
+            }
+            for l in h.levels.iter().filter(|l| l.id.is_assigned()) {
+                if let Some(ol) = o.levels.iter().find(|ol| ol.id == l.id)
+                    && ol.name != l.name
+                {
+                    levels.push((&prev.name, &o.name, &ol.name, &l.name));
+                }
+            }
+        }
     }
     let slot = |n: usize| format!("\u{1}dashcraft-rename-{n}\u{1}");
     let table_slot = |n: usize| slot(fields.len() + n);
+    let hierarchy_slot = |n: usize| slot(fields.len() + tables.len() + n);
+    let level_slot = |n: usize| slot(fields.len() + tables.len() + hierarchies.len() + n);
     let table_now = |name: &str| {
         tables
             .iter()
@@ -181,7 +220,23 @@ pub fn renames_between(old: &Model, new: &Model) -> Vec<Rename> {
         Some((name, false)) => name.to_owned(),
         None => table_now(f.table),
     };
-    let mut out = Vec::with_capacity(2 * (tables.len() + fields.len()));
+    let mut out =
+        Vec::with_capacity(2 * (tables.len() + fields.len() + hierarchies.len() + levels.len()));
+    for (i, (table, hierarchy, old, _)) in levels.iter().enumerate() {
+        out.push(Rename::Level {
+            table: (*table).to_owned(),
+            hierarchy: (*hierarchy).to_owned(),
+            old: (*old).to_owned(),
+            new: level_slot(i),
+        });
+    }
+    for (i, (table, old, _)) in hierarchies.iter().enumerate() {
+        out.push(Rename::Hierarchy {
+            table: (*table).to_owned(),
+            old: (*old).to_owned(),
+            new: hierarchy_slot(i),
+        });
+    }
     for (i, f) in fields.iter().enumerate() {
         out.push(f.rename(f.table.to_owned(), f.old.to_owned(), slot(i)));
     }
@@ -200,6 +255,25 @@ pub fn renames_between(old: &Model, new: &Model) -> Vec<Rename> {
             });
         }
         out.push(f.rename(home_now(f), slot(i), f.new.to_owned()));
+    }
+    for (i, (table, _, new)) in hierarchies.iter().enumerate() {
+        out.push(Rename::Hierarchy {
+            table: table_now(table),
+            old: hierarchy_slot(i),
+            new: (*new).to_owned(),
+        });
+    }
+    for (i, (table, hierarchy, _, new)) in levels.iter().enumerate() {
+        let hierarchy_now = hierarchies
+            .iter()
+            .find(|(t, o, _)| t == table && o == hierarchy)
+            .map_or(*hierarchy, |(_, _, n)| *n);
+        out.push(Rename::Level {
+            table: table_now(table),
+            hierarchy: hierarchy_now.to_owned(),
+            old: level_slot(i),
+            new: (*new).to_owned(),
+        });
     }
     for (i, (_, new)) in tables.iter().enumerate() {
         out.push(Rename::Table {
@@ -241,6 +315,33 @@ impl Rename {
                 },
             ) if names_eq(entity, table) && names_eq(&variation.property, old) => {
                 set_if_different(&mut variation.property, new)
+            }
+            (
+                Rename::Hierarchy { table, old, new },
+                FieldExpr::HierarchyLevel {
+                    entity,
+                    hierarchy,
+                    variation: None,
+                    ..
+                },
+            ) if names_eq(entity, table) && names_eq(hierarchy, old) => {
+                set_if_different(hierarchy, new)
+            }
+            (
+                Rename::Level {
+                    table,
+                    hierarchy: owner,
+                    old,
+                    new,
+                },
+                FieldExpr::HierarchyLevel {
+                    entity,
+                    hierarchy,
+                    level,
+                    variation: None,
+                },
+            ) if names_eq(entity, table) && names_eq(hierarchy, owner) && names_eq(level, old) => {
+                set_if_different(level, new)
             }
             (_, FieldExpr::Aggregation { expr, .. }) => self.apply_to_field(expr),
             (_, FieldExpr::Unknown(value)) => self.apply_to_json(value),
@@ -299,7 +400,10 @@ impl Rename {
             if let Some(query_ref) = self.apply_to_query_ref(&p.query_ref) {
                 p.query_ref = query_ref;
             }
-            let renames_field = matches!(self, Rename::Column { .. } | Rename::Measure { .. });
+            let renames_field = matches!(
+                self,
+                Rename::Column { .. } | Rename::Measure { .. } | Rename::Level { .. }
+            );
             let aggregated = matches!(p.field, FieldExpr::Aggregation { .. });
             if let (true, Some(native), Some(old), Some(new)) = (
                 renames_field,
@@ -423,6 +527,32 @@ impl Rename {
                 }
                 format!("{new}.{rest}")
             }
+            // `Table.Hierarchy.Level`
+            Rename::Hierarchy { table, old, new } => {
+                let head = inner.get(..table.len())?;
+                let rest = inner.get(table.len()..)?.strip_prefix('.')?;
+                let name = rest.get(..old.len())?;
+                let tail = rest.get(old.len()..)?;
+                if !names_eq(head, table) || !names_eq(name, old) || !tail.starts_with('.') {
+                    return None;
+                }
+                format!("{head}.{new}{tail}")
+            }
+            Rename::Level {
+                table,
+                hierarchy,
+                old,
+                new,
+            } => {
+                let head = inner.get(..table.len())?;
+                let rest = inner.get(table.len()..)?.strip_prefix('.')?;
+                let owner = rest.get(..hierarchy.len())?;
+                let level = rest.get(hierarchy.len()..)?.strip_prefix('.')?;
+                if !names_eq(head, table) || !names_eq(owner, hierarchy) || !names_eq(level, old) {
+                    return None;
+                }
+                format!("{head}.{owner}.{new}")
+            }
         };
         let out = format!("{prefix}{rewritten}{suffix}");
         (out != query_ref).then_some(out)
@@ -440,7 +570,10 @@ impl Rename {
             Rename::MeasureTable { measure, old, new } => {
                 moved = move_aliased_measures(value, measure, old, new);
             }
-            Rename::Column { .. } | Rename::Measure { .. } => {
+            Rename::Column { .. }
+            | Rename::Measure { .. }
+            | Rename::Hierarchy { .. }
+            | Rename::Level { .. } => {
                 collect_aliases(value, &mut aliases);
             }
         }
@@ -513,6 +646,46 @@ impl Rename {
                             && names_eq(entity, old)
                         {
                             changed |= set_if_different(entity, new);
+                        }
+                    }
+                    // `{"Hierarchy": {"Expression": {"SourceRef": …}, "Hierarchy": name}}`
+                    Rename::Hierarchy { table, old, new } => {
+                        if let Some(Value::Object(h)) = map.get_mut("Hierarchy") {
+                            let entity =
+                                h.get("Expression").and_then(|e| resolve_entity(e, aliases));
+                            if entity.is_some_and(|e| names_eq(&e, table))
+                                && let Some(Value::String(name)) = h.get_mut("Hierarchy")
+                                && names_eq(name, old)
+                            {
+                                changed |= set_if_different(name, new);
+                            }
+                        }
+                    }
+                    // `{"HierarchyLevel": {"Expression": {"Hierarchy": …}, "Level": name}}`
+                    Rename::Level {
+                        table,
+                        hierarchy,
+                        old,
+                        new,
+                    } => {
+                        if let Some(Value::Object(hl)) = map.get_mut("HierarchyLevel") {
+                            let owner = hl
+                                .get("Expression")
+                                .and_then(|e| e.get("Hierarchy"))
+                                .is_some_and(|h| {
+                                    h.get("Expression")
+                                        .and_then(|e| resolve_entity(e, aliases))
+                                        .is_some_and(|e| names_eq(&e, table))
+                                        && h.get("Hierarchy")
+                                            .and_then(Value::as_str)
+                                            .is_some_and(|n| names_eq(n, hierarchy))
+                                });
+                            if owner
+                                && let Some(Value::String(level)) = hl.get_mut("Level")
+                                && names_eq(level, old)
+                            {
+                                changed |= set_if_different(level, new);
+                            }
                         }
                     }
                 }
@@ -1108,5 +1281,182 @@ mod tests {
         assert_eq!(r.to, ColumnRef::new("Stores", "Store ID"));
         assert!(table("Stores", "Shops").apply_to_relationship(&mut r));
         assert_eq!(r.to.table, "Shops");
+    }
+
+    fn hierarchy(table: &str, old: &str, new: &str) -> Rename {
+        Rename::Hierarchy {
+            table: table.into(),
+            old: old.into(),
+            new: new.into(),
+        }
+    }
+
+    fn level(table: &str, hierarchy: &str, old: &str, new: &str) -> Rename {
+        Rename::Level {
+            table: table.into(),
+            hierarchy: hierarchy.into(),
+            old: old.into(),
+            new: new.into(),
+        }
+    }
+
+    fn level_field(entity: &str, hierarchy: &str, level: &str) -> FieldExpr {
+        FieldExpr::HierarchyLevel {
+            entity: entity.into(),
+            hierarchy: hierarchy.into(),
+            level: level.into(),
+            variation: None,
+        }
+    }
+
+    #[test]
+    fn hierarchy_and_level_renames_rewrite_fields_and_query_refs() {
+        let mut f = level_field("products", "Product Hierarchy", "Category");
+        assert!(hierarchy("Products", "product hierarchy", "Catalog").apply_to_field(&mut f));
+        assert!(level("Products", "CATALOG", "category", "Group").apply_to_field(&mut f));
+        assert_eq!(f, level_field("products", "Catalog", "Group"));
+        // Another table's hierarchy, another hierarchy's level and a column
+        // with the hierarchy's name are not touched.
+        assert!(!hierarchy("Stores", "Catalog", "X").apply_to_field(&mut f));
+        assert!(!level("Products", "Other", "Group", "X").apply_to_field(&mut f));
+        let mut c = FieldExpr::column("Products", "Catalog");
+        assert!(!hierarchy("Products", "Catalog", "X").apply_to_field(&mut c));
+        // Auto date/time hierarchies hang off a column variation.
+        let mut variation = FieldExpr::HierarchyLevel {
+            entity: "Sales".into(),
+            hierarchy: "Date Hierarchy".into(),
+            level: "Year".into(),
+            variation: Some(crate::query::PropertyVariation {
+                name: "Variation".into(),
+                property: "OrderDate".into(),
+            }),
+        };
+        assert!(!hierarchy("Sales", "Date Hierarchy", "X").apply_to_field(&mut variation));
+        assert!(!level("Sales", "Date Hierarchy", "Year", "X").apply_to_field(&mut variation));
+
+        let h = hierarchy("Products", "Product Hierarchy", "Catalog");
+        assert_eq!(
+            h.apply_to_query_ref("Products.Product Hierarchy.Category")
+                .as_deref(),
+            Some("Products.Catalog.Category")
+        );
+        assert_eq!(h.apply_to_query_ref("Products.Product Hierarchy"), None);
+        assert_eq!(h.apply_to_query_ref("Products.Product Hierarchyx.A"), None);
+        let l = level("Products", "Product Hierarchy", "Category", "Group");
+        assert_eq!(
+            l.apply_to_query_ref("Products.product hierarchy.category")
+                .as_deref(),
+            Some("Products.product hierarchy.Group")
+        );
+        assert_eq!(l.apply_to_query_ref("Products.Category"), None);
+    }
+
+    #[test]
+    fn hierarchy_level_json_and_projection_labels_are_rewritten() {
+        let field = || {
+            json!({"HierarchyLevel": {
+                "Expression": {"Hierarchy": {
+                    "Expression": {"SourceRef": {"Source": "p"}},
+                    "Hierarchy": "Product Hierarchy"
+                }},
+                "Level": "Category"
+            }})
+        };
+        let mut query = json!({
+            "From": [{"Name": "p", "Entity": "Products", "Type": 0}],
+            "Select": [field()]
+        });
+        assert!(
+            level("Products", "Product Hierarchy", "Category", "Group").apply_to_json(&mut query)
+        );
+        assert!(hierarchy("Products", "Product Hierarchy", "Catalog").apply_to_json(&mut query));
+        let level_json = &query["Select"][0]["HierarchyLevel"];
+        assert_eq!(level_json["Level"], "Group");
+        assert_eq!(
+            level_json["Expression"]["Hierarchy"]["Hierarchy"],
+            "Catalog"
+        );
+        // A hierarchy of another table keeps its name.
+        let mut other = json!({"From": [{"Name": "p", "Entity": "Stores"}], "Select": [field()]});
+        assert!(!hierarchy("Products", "Product Hierarchy", "X").apply_to_json(&mut other));
+
+        let mut visual = Visual {
+            projections: vec![crate::report::Projection {
+                role: "Rows".into(),
+                field: level_field("Products", "Product Hierarchy", "Category"),
+                query_ref: "Products.Product Hierarchy.Category".into(),
+                native_query_ref: Some("Category".into()),
+                ..crate::report::Projection::default()
+            }],
+            ..Visual::default()
+        };
+        assert!(
+            level("Products", "Product Hierarchy", "Category", "Group")
+                .apply_to_visual(&mut visual)
+        );
+        assert!(hierarchy("Products", "Product Hierarchy", "Catalog").apply_to_visual(&mut visual));
+        let p = &visual.projections[0];
+        assert_eq!(p.query_ref, "Products.Catalog.Group");
+        assert_eq!(p.native_query_ref.as_deref(), Some("Group"));
+    }
+
+    #[test]
+    fn renames_between_models_include_hierarchies_and_levels() {
+        use crate::semantic::{Hierarchy, Level};
+        let model = |table: &str, name: &str, a: &str, b: &str| Model {
+            tables: vec![Table {
+                id: ObjectId(1),
+                name: table.into(),
+                hierarchies: vec![Hierarchy {
+                    id: ObjectId(2),
+                    name: name.into(),
+                    levels: vec![
+                        Level {
+                            id: ObjectId(3),
+                            name: a.into(),
+                            ..Level::default()
+                        },
+                        Level {
+                            id: ObjectId(4),
+                            name: b.into(),
+                            ..Level::default()
+                        },
+                    ],
+                    ..Hierarchy::default()
+                }],
+                ..Table::default()
+            }],
+            ..Model::default()
+        };
+        let old = model("Products", "Product Hierarchy", "Category", "Subcategory");
+        assert!(renames_between(&old, &old).is_empty());
+        // Table and hierarchy renamed, the two levels swap names.
+        let new = model("Catalog", "Groups", "Subcategory", "Category");
+        let follow = |renames: &[Rename], mut f: FieldExpr| {
+            for r in renames {
+                r.apply_to_field(&mut f);
+            }
+            f
+        };
+        let renames = renames_between(&old, &new);
+        assert_eq!(
+            follow(
+                &renames,
+                level_field("Products", "Product Hierarchy", "Category")
+            ),
+            level_field("Catalog", "Groups", "Subcategory")
+        );
+        assert_eq!(
+            follow(
+                &renames,
+                level_field("Products", "Product Hierarchy", "Subcategory")
+            ),
+            level_field("Catalog", "Groups", "Category")
+        );
+        let back = renames_between(&new, &old);
+        assert_eq!(
+            follow(&back, level_field("Catalog", "Groups", "Subcategory")),
+            level_field("Products", "Product Hierarchy", "Category")
+        );
     }
 }

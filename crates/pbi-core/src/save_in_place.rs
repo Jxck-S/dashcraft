@@ -844,11 +844,11 @@ fn refresh_sources(synced: &mut OpenedDocument, after: &PbipOutput) {
 /// the old model does not have, in the new one (`false`)).
 type MovedMeasure = (String, String, String, (String, bool));
 
-/// The renames from `old` to `new` (tables, columns and measures matched
-/// by id, plus the [renames of deleted objects](deleted_renames) read from
-/// the reports), as a sequence that turns `old` references into `new` ones
-/// when applied in order: every name goes through a unique placeholder
-/// first, so swaps and chains work.
+/// The renames from `old` to `new` (tables, columns, measures, hierarchies
+/// and levels matched by id, plus the [renames of deleted
+/// objects](deleted_renames) read from the reports), as a sequence that
+/// turns `old` references into `new` ones when applied in order: every name
+/// goes through a unique placeholder first, so swaps and chains work.
 fn net_renames(
     old: &Model,
     new: &Model,
@@ -876,6 +876,9 @@ fn net_renames(
                 .map(move |m| (m.id, (t, m.name.as_str())))
         })
         .collect();
+    let mut hierarchies: Vec<(String, String, String)> = Vec::new();
+    // (old table name, old hierarchy name, old name, new name)
+    let mut levels: Vec<(String, String, String, String)> = Vec::new();
     for table in &new.tables {
         let before = old_tables.get(&table.id);
         for m in table.measures.iter().filter(|m| m.id.is_assigned()) {
@@ -909,6 +912,26 @@ fn net_renames(
                 measures.push((before.name.clone(), o.name.clone(), m.name.clone()));
             }
         }
+        for h in table.hierarchies.iter().filter(|h| h.id.is_assigned()) {
+            let Some(o) = before.hierarchies.iter().find(|o| o.id == h.id) else {
+                continue;
+            };
+            if o.name != h.name {
+                hierarchies.push((before.name.clone(), o.name.clone(), h.name.clone()));
+            }
+            for l in h.levels.iter().filter(|l| l.id.is_assigned()) {
+                if let Some(ol) = o.levels.iter().find(|ol| ol.id == l.id)
+                    && ol.name != l.name
+                {
+                    levels.push((
+                        before.name.clone(),
+                        o.name.clone(),
+                        ol.name.clone(),
+                        l.name.clone(),
+                    ));
+                }
+            }
+        }
     }
     deleted_renames(
         old,
@@ -928,7 +951,26 @@ fn net_renames(
     let measure_slots: Vec<String> = measures.iter().map(|_| placeholder()).collect();
     let moved_slots: Vec<String> = moved.iter().map(|_| placeholder()).collect();
     let table_slots: Vec<String> = tables.iter().map(|_| placeholder()).collect();
+    let hierarchy_slots: Vec<String> = hierarchies.iter().map(|_| placeholder()).collect();
+    let level_slots: Vec<String> = levels.iter().map(|_| placeholder()).collect();
     let mut out = Vec::new();
+    // Levels go through their placeholders while their hierarchy and table
+    // still have the old names, hierarchies while their table does.
+    for ((table, hierarchy, old, _), slot) in levels.iter().zip(&level_slots) {
+        out.push(Rename::Level {
+            table: table.clone(),
+            hierarchy: hierarchy.clone(),
+            old: old.clone(),
+            new: slot.clone(),
+        });
+    }
+    for ((table, old, _), slot) in hierarchies.iter().zip(&hierarchy_slots) {
+        out.push(Rename::Hierarchy {
+            table: table.clone(),
+            old: old.clone(),
+            new: slot.clone(),
+        });
+    }
     for ((table, old, _), slot) in columns.iter().zip(&column_slots) {
         out.push(Rename::Column {
             table: table.clone(),
@@ -986,6 +1028,25 @@ fn net_renames(
         });
         out.push(Rename::Measure {
             table: to,
+            old: slot.clone(),
+            new: new.clone(),
+        });
+    }
+    for ((table, _, new), slot) in hierarchies.iter().zip(&hierarchy_slots) {
+        out.push(Rename::Hierarchy {
+            table: table_now(table),
+            old: slot.clone(),
+            new: new.clone(),
+        });
+    }
+    for ((table, hierarchy, _, new), slot) in levels.iter().zip(&level_slots) {
+        let hierarchy_now = hierarchies
+            .iter()
+            .find(|(t, o, _)| t == table && o == hierarchy)
+            .map_or(hierarchy, |(_, _, n)| n);
+        out.push(Rename::Level {
+            table: table_now(table),
+            hierarchy: hierarchy_now.clone(),
             old: slot.clone(),
             new: new.clone(),
         });
@@ -1723,14 +1784,65 @@ fn rename_json(value: &mut Value, renames: &[Rename]) -> bool {
 }
 
 /// Renames the `nativeQueryRef` (the bare field name) of projections of a
-/// renamed column or measure. Runs before the field itself is renamed.
+/// renamed column, measure or hierarchy level. Runs before the field itself
+/// is renamed.
 fn rename_native_query_refs(value: &mut Value, rename: &Rename) -> bool {
     let (table, old, new, kind) = match rename {
         Rename::Column { table, old, new } => (table, old, new, "Column"),
         Rename::Measure { table, old, new } => (table, old, new, "Measure"),
-        Rename::Table { .. } | Rename::MeasureTable { .. } => return false,
+        Rename::Level {
+            table,
+            hierarchy,
+            old,
+            new,
+        } => return walk_native_level(value, (table, hierarchy), old, new),
+        Rename::Table { .. } | Rename::MeasureTable { .. } | Rename::Hierarchy { .. } => {
+            return false;
+        }
     };
     walk_native(value, table, old, new, kind)
+}
+
+fn walk_native_level(value: &mut Value, at: (&str, &str), old: &str, new: &str) -> bool {
+    match value {
+        Value::Object(map) => {
+            let level = map.get("field").and_then(|f| f.get("HierarchyLevel"));
+            let hierarchy = level
+                .and_then(|l| l.get("Expression"))
+                .and_then(|e| e.get("Hierarchy"));
+            let entity = hierarchy
+                .and_then(|h| h.get("Expression"))
+                .and_then(|e| e.get("SourceRef"))
+                .and_then(|s| s.get("Entity"))
+                .and_then(Value::as_str);
+            let matches = entity.is_some_and(|e| names_eq(e, at.0))
+                && hierarchy
+                    .and_then(|h| h.get("Hierarchy"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|h| names_eq(h, at.1))
+                && level
+                    .and_then(|l| l.get("Level"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|l| names_eq(l, old));
+            let mut changed = false;
+            if matches
+                && let Some(Value::String(native)) = map.get_mut("nativeQueryRef")
+                && let Some(renamed) =
+                    pbi_model::rewrite::renamed_native_query_ref(native, old, new, false)
+            {
+                *native = renamed;
+                changed = true;
+            }
+            for child in map.values_mut() {
+                changed |= walk_native_level(child, at, old, new);
+            }
+            changed
+        }
+        Value::Array(items) => items
+            .iter_mut()
+            .fold(false, |acc, v| walk_native_level(v, at, old, new) | acc),
+        _ => false,
+    }
 }
 
 fn walk_native(value: &mut Value, table: &str, old: &str, new: &str, kind: &str) -> bool {

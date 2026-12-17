@@ -1802,6 +1802,122 @@ async fn created_and_deleted_hierarchies_save_and_reopen() {
     assert_eq!(gone.unwrap_err().code, OpErrorCode::NotFound);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn updated_hierarchies_save_reopen_and_convert() {
+    const DEF: &str = "AcmeOutfitters.SemanticModel/definition";
+    const MATRIX: &str = "Acme Outfitters - Overview.Report/definition/pages/59126dbf5023ae95f4dc/visuals/919615d40ce0dca8a7ba/visual.json";
+    let Some(acme) = fixture(ACME) else {
+        eprintln!("SKIP: {ACME} missing");
+        return;
+    };
+    let dir = tmp_dir("update-hierarchy-");
+    copy_dir(&acme, dir.path());
+    let pbip = dir.path().join("AcmeOutfitters.pbip");
+    let before = files(dir.path());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let out = r
+        .run(
+            "model.hierarchy.update",
+            json!({"docId": doc, "table": "Products", "hierarchy": "Product Hierarchy"}),
+        )
+        .await;
+    let levels = out["levelIds"].clone();
+    r.run(
+        "model.hierarchy.update",
+        json!({"docId": doc, "hierarchyId": out["hierarchyId"], "name": "Catalog",
+        "description": "Browse the catalog", "displayFolder": "Browse\\Products", "isHidden": true,
+        "levels": [
+            {"levelId": levels[0], "name": "Group"},
+            {"levelId": levels[1]},
+            {"column": "List Price", "name": "Price"}
+        ]}),
+    )
+    .await;
+    let out = r.run("doc.save", json!({"docId": doc})).await;
+    assert_eq!(
+        sorted(&out["written"]),
+        [MATRIX.to_owned(), format!("{DEF}/tables/Products.tmdl")],
+        "{out}"
+    );
+    let products = fs::read_to_string(dir.path().join(DEF).join("tables/Products.tmdl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let block = products
+        .split("\thierarchy Catalog\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\tpartition ").next())
+        .unwrap_or_else(|| panic!("{products}"));
+    let tag = block
+        .split("lineageTag: ")
+        .nth(4)
+        .and_then(|rest| rest.lines().next())
+        .unwrap();
+    assert_eq!(tag.len(), 36, "{block}");
+    assert!(
+        products.contains("\t/// Browse the catalog\n\thierarchy Catalog\n"),
+        "{products}"
+    );
+    for line in [
+        "\t\tisHidden\n",
+        "\t\tdisplayFolder: Browse\\Products\n",
+        "\t\tlevel Group\n",
+        "\t\t\tcolumn: Category\n",
+        "\t\tlevel Subcategory\n",
+        "\t\tlevel Price\n",
+        "\t\t\tcolumn: 'List Price'\n",
+    ] {
+        assert!(block.contains(line), "{line:?} in {block}");
+    }
+    assert!(!block.contains("level Product\n"), "{block}");
+    let matrix = fs::read_to_string(dir.path().join(MATRIX)).unwrap();
+    assert!(
+        matrix.contains("\"Products.Catalog.Group\"") && !matrix.contains("Product Hierarchy"),
+        "{matrix}"
+    );
+
+    let expected = json!([{"name": "Catalog", "isHidden": true,
+    "description": "Browse the catalog", "displayFolder": "Browse\\Products", "levels": [
+        {"name": "Group", "column": "Category"},
+        {"name": "Subcategory", "column": "Subcategory"},
+        {"name": "Price", "column": "List Price"}
+    ]}]);
+    let hierarchies = |tables: &Value| {
+        tables["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "Products")
+            .unwrap()["hierarchies"]
+            .clone()
+    };
+    let fresh = Runner::new();
+    let reopened = fresh
+        .open(json!({"path": pbip, "autoRefresh": false}))
+        .await;
+    let tables = fresh.run("model.tables", json!({"docId": reopened})).await;
+    assert_eq!(hierarchies(&tables), expected, "TMDL");
+
+    // A template keeps it too (TMSL).
+    let pbit = dir.path().join("Catalog.pbit");
+    r.run("convert.pbit", json!({"docId": doc, "outPath": pbit}))
+        .await;
+    let template = fresh
+        .open(json!({"path": pbit, "autoRefresh": false}))
+        .await;
+    let tables = fresh.run("model.tables", json!({"docId": template})).await;
+    assert_eq!(hierarchies(&tables), expected, "TMSL");
+
+    r.run("doc.undo", json!({"docId": doc})).await;
+    r.run("doc.save", json!({"docId": doc})).await;
+    let mut after = files(dir.path());
+    after.remove("Catalog.pbit");
+    assert!(
+        after == before,
+        "undoing the update saves the original project"
+    );
+}
+
 #[tokio::test]
 async fn created_table_saves_and_reopens() {
     const DEF: &str = "AcmeOutfitters.SemanticModel/definition";

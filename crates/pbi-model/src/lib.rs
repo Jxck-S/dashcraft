@@ -57,7 +57,7 @@ pub use command::{
     MoveVisualField, RemoveVisualField, RenameColumn, RenameExpression, RenameMeasure, RenamePage,
     RenameTable, ReplaceObjects, SetColumnProperties, SetDescription, SetFilterDefinition,
     SetMeasureExpression, SetMeasureProperties, SetRelationshipProperties, SetTableDefinition,
-    SetVisualObjects, SetVisualPosition, Snapshot, is_valid_pbir_name,
+    SetVisualObjects, SetVisualPosition, Snapshot, UpdateHierarchy, is_valid_pbir_name,
 };
 pub use document::{
     Diagnostic, Document, ModelStatus, ObjectKind, ObjectPath, ObjectRef, PartInfo, Severity,

@@ -210,7 +210,17 @@ fn table(t: &pbi_model::Table) -> TableDto {
                 id: id(h.id),
                 name: h.name.clone(),
                 hidden: h.is_hidden,
-                levels: h.levels.iter().map(|l| l.name.clone()).collect(),
+                description: non_empty(h.description.as_deref()),
+                display_folder: non_empty(h.display_folder.as_deref()),
+                levels: h
+                    .levels
+                    .iter()
+                    .map(|l| LevelDto {
+                        id: id(l.id),
+                        name: l.name.clone(),
+                        column: l.column.clone(),
+                    })
+                    .collect(),
             })
             .collect(),
     }
@@ -1183,6 +1193,7 @@ pub(crate) fn object_details(
             parent = Some(t.name.clone());
             let levels: Vec<&str> = h.levels.iter().map(|l| l.name.as_str()).collect();
             s.text("Levels", levels.join(" › "));
+            s.opt("Display folder", h.display_folder.as_deref());
             s.flag("Hidden", h.is_hidden);
             s.opt_mono("Lineage tag", h.lineage_tag.as_deref());
             (&h.annotations, Some(&h.extra), h.origin.as_ref())
