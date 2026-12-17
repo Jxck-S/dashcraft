@@ -8,7 +8,8 @@
 //! next refresh of an M query loads: numbers round half to even to whole
 //! numbers; text parses as an en-US number, date, date and time or
 //! `true`/`false` (whatever the model culture, as a refresh does); numbers,
-//! dates and logicals become text as `Text.From` writes them; numbers are
+//! dates and logicals become text as `Text.From` writes them (whole numbers
+//! with every digit, also beyond 2^53); numbers are
 //! `TRUE` unless 0; dates do not convert to numbers or `TRUE`/`FALSE`, and
 //! `TRUE`/`FALSE` not to dates. A loaded date/time column whose values are
 //! all at midnight converts as dates (it was loaded from dates). BLANK stays
@@ -21,7 +22,10 @@
 //! conversion are kept per history state ([`Conversions`]) so undoing and
 //! redoing a lossy conversion (e.g. decimals to whole numbers) restores the
 //! exact values; they are released with the undo and redo steps that reach
-//! their states, and when a refresh replaces the column's data.
+//! their states, and when a refresh replaces the column's data. They count
+//! toward the session's memory cap, and at most [`MAX_KEPT_PER_COLUMN`] are
+//! kept per column: past either, an edit drops the oldest undo steps, as a
+//! refresh does for the cap.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
@@ -39,6 +43,10 @@ use crate::report::{Recalculated, TableStatus};
 
 /// Microseconds per day.
 const DAY_MICROS: i64 = 86_400_000_000;
+
+/// The most arrays kept per converted column to undo and redo its
+/// conversions (one more than the conversions undo can reach).
+pub(crate) const MAX_KEPT_PER_COLUMN: usize = 32;
 
 /// Why a data column's loaded values cannot change to a data type.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -108,14 +116,16 @@ fn all_midnight(array: &dyn Array) -> bool {
 }
 
 /// Row `row` of an array of a canonical engine type as the M value a query
-/// would have returned.
-fn m_value(array: &ArrayRef, row: usize, dates: bool) -> Result<pbi_m::Value, MError> {
+/// would have returned. Whole numbers bound for `text` are written in full
+/// (as `Text.From` writes those up to 2^53; beyond, an M number would lose
+/// digits and merge distinct keys).
+fn m_value(array: &ArrayRef, row: usize, dates: bool, text: bool) -> Result<pbi_m::Value, MError> {
     let value = pbi_engine::value::value_from_array(array, row)
         .map_err(|e| MError::Internal(e.to_string()))?;
     Ok(match value {
         Value::Blank => pbi_m::Value::Null,
         Value::Boolean(b) => pbi_m::Value::Logical(b),
-        // Whole numbers beyond 2^53 lose digits, as in an M query.
+        Value::Integer(i) if text => pbi_m::Value::Text(i.to_string().into()),
         Value::Integer(i) => pbi_m::Value::Number(i as f64),
         Value::Double(d) => pbi_m::Value::Number(d),
         Value::Decimal(raw) => pbi_m::Value::Number(pbi_engine::value::decimal_to_f64(raw)),
@@ -170,7 +180,8 @@ pub fn convert_array(
     let canonical =
         pbi_engine::value::to_canonical(array).map_err(|e| data_error(e.to_string()))?;
     let dates = all_midnight(canonical.as_ref());
-    let cell = |row: usize| m_value(&canonical, row, dates);
+    let text = *to == DataType::String;
+    let cell = |row: usize| m_value(&canonical, row, dates, text);
     let (converted, first) = match coerce_values(canonical.len(), &target, cell, lenient) {
         Ok(done) => done,
         Err(CoerceError::Value(u)) => return Err(Box::new(value_error(u))),
@@ -332,6 +343,17 @@ impl Conversions {
 
     pub fn is_empty(&self) -> bool {
         self.arrays.is_empty()
+    }
+
+    /// The most arrays of `states` kept for one column.
+    pub fn most_per_column(&self, states: &HashSet<u64>) -> usize {
+        let mut counts: HashMap<ObjectId, usize> = HashMap::new();
+        for (id, state) in self.arrays.keys() {
+            if states.contains(state) {
+                *counts.entry(*id).or_default() += 1;
+            }
+        }
+        counts.into_values().max().unwrap_or(0)
     }
 
     /// Adds the arrays of `states` (all with `None`) to `held`.
@@ -504,6 +526,27 @@ mod tests {
             out.as_string_opt::<i32>()
                 .map(|a| a.iter().collect::<Vec<_>>()),
             Some(vec![Some("true"), Some("false")])
+        );
+    }
+
+    #[test]
+    fn whole_numbers_become_text_with_every_digit() {
+        let keys: ArrayRef = Arc::new(Int64Array::from(vec![
+            Some(1_234_567_890_123_456_789),
+            Some(1_234_567_890_123_456_788),
+            Some(-12_000),
+            None,
+        ]));
+        let out = convert(keys, DataType::Int64, DataType::String);
+        assert_eq!(
+            out.as_string_opt::<i32>()
+                .map(|a| a.iter().collect::<Vec<_>>()),
+            Some(vec![
+                Some("1234567890123456789"),
+                Some("1234567890123456788"),
+                Some("-12000"),
+                None
+            ])
         );
     }
 

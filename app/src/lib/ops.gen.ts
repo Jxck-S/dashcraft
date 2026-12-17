@@ -5977,9 +5977,10 @@ export interface UpdateColumnParams {
   expression?: string | null
   /**
    * The data type of a calculated column, or of a data column: its
-   * loaded values are converted (numbers rounded half away from zero to
-   * whole numbers, text parsed with the model's culture, values shown as
-   * text as `FORMAT` shows them) and, like Desktop, the first value that
+   * loaded values are converted as the next refresh loads them (numbers
+   * rounded half to even to whole numbers, text read as en-US numbers and
+   * dates, values written as text as M's `Text.From` writes them, whole
+   * numbers with every digit) and, like Desktop, the first value that
    * does not convert refuses the change ("Cannot convert value 'x' of
    * type Text to type Number."). Undo restores the exact values. A
    * calculated table's columns get their type from its expression.

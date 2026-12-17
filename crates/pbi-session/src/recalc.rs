@@ -40,8 +40,8 @@ use pbi_dax::Dependency;
 use pbi_engine::{CancellationToken, Engine};
 use pbi_model::names::{dax_column_ref, name_key, names_eq};
 use pbi_model::{
-    ColumnKind, ColumnRef, CommandError, DataType, Model, ObjectId, PartitionMode,
-    PartitionSource, Relationship, Table, TableKind,
+    ColumnKind, ColumnRef, CommandError, DataType, Model, ObjectId, PartitionMode, PartitionSource,
+    Relationship, Table, TableKind,
 };
 
 use crate::convert::Converted;

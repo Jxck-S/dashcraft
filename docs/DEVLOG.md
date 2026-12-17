@@ -15,24 +15,32 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   so two lossy conversions undone in a row restore the original values (the second undo
   re-converted the rounded ones). The conversion now runs the refresh's coercion (`pbi-m`
   `coerce_values`, which `build_array` wraps): half-to-even rounding, en-US parsing of text,
-  `Text.From` text, so an edit gives what the next `data.refresh` loads (it rounded half away
+  `Text.From` text, whole numbers to text with every digit (beyond 2^53 an M number merged
+  distinct keys), so an edit gives what the next `data.refresh` loads (it rounded half away
   from zero and parsed in the model's culture; `pbi-session` no longer depends on
   `pbi-locale`). A refresh keeps the arrays of the columns it did not replace (it cleared them
   all). The arrays go with the undo and redo steps that reach them (redo discarded, history
-  trimmed, oldest undo evicted), count toward `max_memory_bytes` in the undo eviction, and are
-  converted Arrow to Arrow without whole-column value copies; the checked conversion is dropped
-  when the edit fails (`model.column.update` now checks it last).
-- **Why**: code review of #166 (one high, three medium findings).
+  trimmed, oldest undo evicted) and are converted Arrow to Arrow without whole-column value
+  copies; the checked conversion is dropped when the edit fails (`model.column.update` now
+  checks it last). An edit that converts runs the refresh's undo eviction too: past
+  `max_memory_bytes` (kept arrays with the loaded data) or past 32 arrays kept for one column
+  it drops the oldest undo steps, and a conversion whose data alone exceeds the cap is refused.
+- **Why**: code review of #166 (one high, three medium findings; then two medium).
 - **Numbers**: new tests `pbi-model` 1 (`history_states_are_stable_across_undo_and_redo`),
-  `pbi-session` 4 (refresh-equal conversion in en-GB, double undo / redo and a refresh of
-  another table, conversion arrays in the memory cap, spent arrays released) and the 7
-  `convert.rs` unit tests rewritten; the `pbi-ops` e2e checks the Discount rounding against
-  `data.refresh`. `pbi-m` 194, `pbi-model` 104, `pbi-session` 127, `pbi-ops` 191, `pbi-ai`
-  registry 18 and `dashcraft-app` 33 pass; `table-view-edit.mjs` 44 of 44 checks pass.
+  `pbi-session` 8 (refresh-equal conversion in en-GB, double undo / redo and a refresh of
+  another table, conversion arrays in the refresh's and the edit's memory cap, a conversion
+  over the cap refused, spent arrays released, the per-column bound) and the `convert.rs` unit
+  tests rewritten (8, with whole numbers beyond 2^53 to text); the `pbi-ops` e2e checks the
+  Discount rounding against `data.refresh`. After the rebase onto M10.5, M10.6 and M10.2
+  (Enter data): `pbi-m` 197, `pbi-model` 110, `pbi-engine` 64, `pbi-session` 138, `pbi-ops`
+  200, `pbi-ai` registry 18 and `dashcraft-app` 33 pass, app unit tests 142, 137 registry
+  commands (the `model.column.update` `dataType` description now states the refresh's
+  semantics); `table-view-edit.mjs` 44 of 44, `enter-data.mjs` 35 of 35, `relationships.mjs`
+  31 of 31, `hierarchies.mjs` 54 of 54, `new-measure-table.mjs` 37 of 37 and `new-column.mjs`
+  24 of 24 checks pass.
   Open: Desktop turns dates into whole numbers (day serials), refused here as a refresh refuses
   them; the refresh reads text as en-US, which may differ from Desktop for other model
-  cultures; edits do not enforce the memory cap themselves (the kept arrays count at the next
-  refresh or load).
+  cultures.
 
 ### M10.10, M10.3: Table view editing, source-column type conversion
 
@@ -55,7 +63,8 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   `scripts/app-checks/table-view-edit.mjs`.
 - **Why**: DESKTOP-PLAN M10.10 (Table view editing) and the M10.3 open item (source-column
   conversion); the GAPS §10 Table view and modeling rows.
-- **Numbers**: app unit tests 104 → 116; `table-view-edit.mjs` 44 of 44 checks pass;
+- **Numbers**: app unit tests +12 (`app/tests/tableview.test.ts`; 142 after the rebases);
+  `table-view-edit.mjs` 44 of 44 checks pass;
   `editing-smoke.mjs` 23 of 23, `new-column.mjs` 24 of 24, `new-measure-table.mjs` 37 of 37 and
   `date-table.mjs` 40 of 40 still pass; 8 new Rust tests (`pbi-model` 1, `pbi-session` 6,
   `pbi-ops` e2e 1, plus filtered statistics in `expected_values_through_the_registry`);

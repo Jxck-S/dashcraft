@@ -17,7 +17,9 @@ use pbi_model::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::convert::{ConversionError, Conversions, States, Step, convert_array, convert_columns};
+use crate::convert::{
+    ConversionError, Conversions, MAX_KEPT_PER_COLUMN, States, Step, convert_array, convert_columns,
+};
 use crate::derived::{Applied, DerivedEntry, synthetic_column};
 use crate::edit::{
     MeasureMovePreview, ModelRenames, MoveMeasureObject, RenameObject, RenamePreview,
@@ -723,7 +725,12 @@ impl Session {
                 to: to.unwrap_or(from),
             };
             let check = |next: &Document| self.prepare_edit(&current, next, kind, states);
+            let mut converted = false;
             let stepped = step(&mut history, &mut document, &check).map(|(result, prepared)| {
+                converted = prepared
+                    .as_ref()
+                    .and_then(|p| p.model.as_ref())
+                    .is_some_and(|m| m.conversions.is_some());
                 let rebuild_view =
                     prepared.map(|p| self.publish_edit(&mut opened, document, result.revision, p));
                 (result, rebuild_view)
@@ -735,6 +742,9 @@ impl Session {
             state
                 .conversions
                 .retain_states(&history.reachable_states(0));
+            if converted {
+                self.bound_conversions(&mut history, &mut state);
+            }
             drop(state);
             stepped?
         };
@@ -808,6 +818,17 @@ impl Session {
                 &mut tables,
                 step.strict(),
             )?);
+            if let (Step::Do, Some(c)) = (step, changes.converted.first()) {
+                // As a refresh, a new edit does not grow the loaded data past
+                // the memory cap.
+                let (needed, limit) = (data.memory_bytes(), self.inner.limits.max_memory_bytes);
+                if needed > limit {
+                    return Err(CommandError::Rejected(format!(
+                        "converting '{}'[{}] exceeds the memory budget ({needed} bytes > {limit} bytes)",
+                        c.table, c.column
+                    )));
+                }
+            }
             let rederived =
                 recompute_derived(data, new, &mut model, &mut derived, &recalculated, &changes);
             if !synced && conversions.is_none() && recalculated.is_empty() && !rederived {
@@ -876,6 +897,63 @@ impl Session {
             document,
         });
         rebuild
+    }
+
+    /// After an edit that converted data columns, drops the oldest undo
+    /// steps (and what only they kept) until at most
+    /// [`MAX_KEPT_PER_COLUMN`] arrays are kept per column and the kept
+    /// arrays with the loaded data fit the memory cap, as a refresh does.
+    /// When even that does not fit, nothing more is dropped: the next
+    /// refresh or load reports it.
+    fn bound_conversions(&self, history: &mut History, state: &mut State) {
+        let depth = history.undo_depth();
+        let mut bound = 0;
+        while bound < depth
+            && state
+                .conversions
+                .most_per_column(&history.reachable_states(bound))
+                > MAX_KEPT_PER_COLUMN
+        {
+            bound += 1;
+        }
+        if bound > 0 {
+            history.drop_oldest_undo(bound);
+            let kept: std::collections::HashSet<ObjectId> = history
+                .undo_retained_ids()
+                .into_iter()
+                .flatten()
+                .chain(history.redo_retained_ids())
+                .collect();
+            state.removed.retain_ids(&kept);
+            state
+                .conversions
+                .retain_states(&history.reachable_states(0));
+        }
+        let eviction = {
+            let per_step = history.undo_retained_ids();
+            let redo_ids = history.redo_retained_ids();
+            let held = UndoHeld {
+                removed: &state.removed,
+                conversions: &state.conversions,
+                per_step: &per_step,
+                redo_ids: &redo_ids,
+                reachable: &|dropped| history.reachable_states(dropped),
+            };
+            plan_undo_eviction(
+                state.engine.storage(),
+                &held,
+                self.inner.limits.max_memory_bytes,
+            )
+        };
+        if let Ok(Some((drop_count, keep_ids))) = eviction {
+            if drop_count > 0 {
+                history.drop_oldest_undo(drop_count);
+            }
+            state.removed.retain_ids(&keep_ids);
+            state
+                .conversions
+                .retain_states(&history.reachable_states(0));
+        }
     }
 
     /// The calculated tables and columns the edit that produced `revision`
@@ -1623,8 +1701,8 @@ mod tests {
         assert_send_sync::<Session>();
     }
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn spent_conversion_arrays_are_released() {
+    /// A loaded `T[Num]` (decimals) and an unrelated `U`.
+    async fn conversion_session() -> Session {
         let bim = r##"{"compatibilityLevel": 1567, "model": {"culture": "en-US", "tables": [
   {"name": "T", "columns": [{"name": "Num", "dataType": "double", "sourceColumn": "Num"}],
    "partitions": [{"name": "T", "mode": "import", "source": {"type": "m",
@@ -1641,6 +1719,20 @@ mod tests {
         let session = Session::from_opened(opened, SessionOptions::default()).unwrap();
         let report = session.refresh(RefreshOptions::all()).await.unwrap();
         assert!(report.is_ok(), "{report:#?}");
+        session
+    }
+
+    fn set_type(column: ObjectId, to: DataType) -> pbi_model::SetColumnProperties {
+        pbi_model::SetColumnProperties {
+            column,
+            data_type: Some(to),
+            ..pbi_model::SetColumnProperties::default()
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spent_conversion_arrays_are_released() {
+        let session = conversion_session().await;
         let model = session.base_model();
         let num = model.column("T", "Num").unwrap().id;
         let u = model.table("U").unwrap().id;
@@ -1671,11 +1763,7 @@ mod tests {
         // the redo step and the converted array.
         let before = state();
         session
-            .execute_document_command(pbi_model::SetColumnProperties {
-                column: num,
-                data_type: Some(DataType::Int64),
-                ..pbi_model::SetColumnProperties::default()
-            })
+            .execute_document_command(set_type(num, DataType::Int64))
             .await
             .unwrap();
         let after = state();
@@ -1697,5 +1785,33 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(session.read().conversions.states(), HashSet::from([before]));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn conversions_kept_per_column_are_bounded() {
+        let session = conversion_session().await;
+        let num = session.base_model().column("T", "Num").unwrap().id;
+        for i in 0..MAX_KEPT_PER_COLUMN + 8 {
+            let to = if i % 2 == 0 {
+                DataType::Int64
+            } else {
+                DataType::Double
+            };
+            session
+                .execute_document_command(set_type(num, to))
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            session.read().conversions.states().len(),
+            MAX_KEPT_PER_COLUMN
+        );
+        let depth = session
+            .inner
+            .history
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .undo_depth();
+        assert_eq!(depth, MAX_KEPT_PER_COLUMN - 1);
     }
 }
