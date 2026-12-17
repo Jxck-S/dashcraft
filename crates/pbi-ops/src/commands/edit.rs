@@ -1432,10 +1432,13 @@ pub struct MoveMeasureOut {
     pub table: String,
     pub dry_run: bool,
     /// DAX expressions rewritten (or, with `dryRun`, to be rewritten):
-    /// `'Old'[Measure]` → `'New'[Measure]`.
+    /// `'Old'[Measure]` → `'New'[Measure]`, and in the measure's own DAX
+    /// `[Column]` of the old table → `'Old'[Column]`, `COUNTROWS()` →
+    /// `COUNTROWS('Old')`.
     pub rewrites: Vec<DaxRewriteOut>,
     /// References left as they are that may need a manual fix (DAX that
-    /// does not parse).
+    /// does not parse, an unqualified column of the old table that may name
+    /// a row-context column).
     pub warnings: Vec<String>,
 }
 
@@ -1447,7 +1450,7 @@ impl Command for ModelMeasureMove {
         CommandMeta {
             id: "model.measure.move",
             title: "Change a measure's home table",
-            summary: "Moves a measure to another home table as one undoable edit; report fields and DAX that name it with its old table follow. dryRun previews it.",
+            summary: "Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[

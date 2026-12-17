@@ -1387,9 +1387,11 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   through `model.measure.create` on Enter. The home table changes through the new
   `model.measure.move` (one undoable `MoveMeasure` command; calculation groups refused; DAX
   references qualified with the old table, report fields and report-level measure references
-  follow; saved into the target table's file), from the Properties pane and Measure tools → **Home
-  table**. Description, display folder and format string were already editable (M6.8). Open:
-  format presets for measures, dynamic format strings, KPI settings.
+  follow; the measure's own unqualified columns of the old table and `COUNTROWS()` are qualified
+  with it so its value is unchanged; saved into the target table's file), from the Properties
+  pane and Measure tools → **Home table**. Description, display folder and format string were
+  already editable (M6.8). Open: format presets for measures, dynamic format strings, KPI
+  settings.
 - [ ] **M10.5 Hierarchies and folders.** Create, edit, reorder and delete hierarchies and levels;
   nested display folders; multi-select property edits.
 - [ ] **M10.6 Relationships editor.** Create, edit and delete; cardinality (one-to-one,

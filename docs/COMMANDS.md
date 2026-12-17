@@ -115,7 +115,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.measure.create`](#modelmeasurecreate) | Adds a DAX measure to a table as one undoable edit and returns its id. | M A |
 | [`model.measure.update`](#modelmeasureupdate) | Changes a measure's expression, format string, display folder, description or visibility as one undoable edit. | M A |
 | [`model.measure.delete`](#modelmeasuredelete) | Deletes a measure as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. | M A |
-| [`model.measure.move`](#modelmeasuremove) | Moves a measure to another home table as one undoable edit; report fields and DAX that name it with its old table follow. dryRun previews it. | M A |
+| [`model.measure.move`](#modelmeasuremove) | Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it. | M A |
 | [`model.relationship.create`](#modelrelationshipcreate) | Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data. | M A |
 | [`model.relationship.update`](#modelrelationshipupdate) | Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. | M A |
 | [`model.relationship.delete`](#modelrelationshipdelete) | Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it. | M A |
@@ -3393,7 +3393,7 @@ Examples:
 
 ### `model.measure.move`
 
-**Change a measure's home table.** Moves a measure to another home table as one undoable edit; report fields and DAX that name it with its old table follow. dryRun previews it.
+**Change a measure's home table.** Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it.
 
 _mutates the document, agent-safe; since 0.6.0._
 
@@ -3422,8 +3422,8 @@ Result:
 | `previousTable` | string | Its home table before the move. |
 | `table` | string | Its home table after the move. |
 | `dryRun` | boolean |  |
-| `rewrites` | DaxRewriteOut[] | DAX expressions rewritten (or, with `dryRun`, to be rewritten): `'Old'[Measure]` → `'New'[Measure]`. |
-| `warnings` | string[] | References left as they are that may need a manual fix (DAX that does not parse). |
+| `rewrites` | DaxRewriteOut[] | DAX expressions rewritten (or, with `dryRun`, to be rewritten): `'Old'[Measure]` → `'New'[Measure]`, and in the measure's own DAX `[Column]` of the old table → `'Old'[Column]`, `COUNTROWS()` → `COUNTROWS('Old')`. |
+| `warnings` | string[] | References left as they are that may need a manual fix (DAX that does not parse, an unqualified column of the old table that may name a row-context column). |
 
 Examples:
 

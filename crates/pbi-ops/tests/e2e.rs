@@ -1269,6 +1269,85 @@ async fn measure_move_refuses_a_calculation_group() {
     );
 }
 
+/// A moved measure keeps its value: what its DAX resolved against its old
+/// home table (unqualified columns, `COUNTROWS()`) names that table.
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_a_measure_keeps_its_value() {
+    let dir = tmp_dir("measure-move-value");
+    let pbip = common::mini_pbip(dir.path());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    // The new home table has an [Amount] column of its own and one row.
+    r.run(
+        "model.table.create",
+        json!({"docId": doc, "name": "Targets", "expression": "ROW(\"Amount\", 1000)"}),
+    )
+    .await;
+    let measures = [
+        ("Top", "MAX([Amount])", "MAX(Sales[Amount])", 60.0),
+        ("Rows", "COUNTROWS()", "COUNTROWS(Sales)", 60.0),
+        (
+            "Big",
+            "SUMX(FILTER(Sales, [Amount] > 30), [Amount])",
+            "SUMX(FILTER(Sales, Sales[Amount] > 30), Sales[Amount])",
+            1365.0,
+        ),
+    ];
+    for (name, expression, _, _) in measures {
+        r.run(
+            "model.measure.create",
+            json!({"docId": doc, "table": "Sales", "name": name, "expression": expression}),
+        )
+        .await;
+    }
+    let check = async |table: &str, qualified: bool| {
+        let all = r.run("model.measures", json!({"docId": doc})).await;
+        for (name, before, after, value) in measures {
+            let m = measure(&all, name);
+            let expression = if qualified { after } else { before };
+            assert_eq!(
+                (&m["table"], &m["expression"]),
+                (&json!(table), &json!(expression))
+            );
+            let got = scalar(&r, &doc, &format!("[{name}]")).await;
+            assert_eq!(got.as_f64(), Some(value), "[{name}] in {table}: {got}");
+        }
+    };
+    check("Sales", false).await;
+
+    let preview = r
+        .run(
+            "model.measure.move",
+            json!({"docId": doc, "table": "Sales", "measure": "Top", "homeTable": "Targets", "dryRun": true}),
+        )
+        .await;
+    assert_eq!(
+        (&preview["rewrites"], &preview["warnings"]),
+        (
+            &json!([{"location": "measure 'Targets'[Top]", "property": "expression",
+                "before": "MAX([Amount])", "after": "MAX(Sales[Amount])"}]),
+            &json!([])
+        )
+    );
+    for (name, ..) in measures {
+        r.run(
+            "model.measure.move",
+            json!({"docId": doc, "table": "Sales", "measure": name, "homeTable": "Targets"}),
+        )
+        .await;
+    }
+    check("Targets", true).await;
+    for _ in measures {
+        r.run("doc.undo", json!({"docId": doc})).await;
+    }
+    check("Sales", false).await;
+    r.run("doc.redo", json!({"docId": doc})).await;
+    let all = r.run("model.measures", json!({"docId": doc})).await;
+    assert_eq!(measure(&all, "Top")["expression"], "MAX(Sales[Amount])");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn renaming_line_amount_keeps_the_expected_values() {
     let (Some(pbip), Some(map), Some(exp)) = (fixture(PBIP), fixture(BLOB_MAP), expected()) else {

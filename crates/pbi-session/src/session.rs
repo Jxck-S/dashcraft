@@ -625,7 +625,8 @@ impl Session {
     }
 
     /// Changes the home table of a measure and rewrites the DAX that names
-    /// it with its old table ([`MoveMeasureObject`]) as one undo step. Also
+    /// it with its old table, and its own DAX that relied on that table
+    /// ([`MoveMeasureObject`]), as one undo step. Also
     /// returns what was rewritten and what was left (see
     /// [`preview_move_measure`]).
     ///

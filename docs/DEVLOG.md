@@ -7,6 +7,20 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-17
 
+### M10.4 fix: a moved measure keeps its value
+
+- **What**: `pbi-session`'s `MoveMeasureObject` also rewrites the moved measure's own DAX
+  (expression, format string, detail rows, KPI): an unqualified `[Column]` of the old home table
+  becomes `'Old'[Column]` and `COUNTROWS()` becomes `COUNTROWS('Old')` (`qualify_home_references`),
+  listed in `rewrites` and undone with the move; a `[Column]` that a row context over another
+  table (or a variable or generated table) may provide, or that is also a measure, is left and
+  reported in `warnings`. `model.measure.move`'s summary and output docs say so.
+- **Why**: code review of the M10.4 change: DAX resolves a measure's unqualified columns and
+  argument-less `COUNTROWS()` against its home table, so `MAX([Date])` and `COUNTROWS()` silently
+  changed value after a move.
+- **Numbers**: 3 new tests (`pbi-session` 2, `pbi-ops` e2e `moving_a_measure_keeps_its_value`:
+  `MAX([Amount])`, `COUNTROWS()` and an iterator keep 60, 60 and 1365 after the move and undo).
+
 ### M10.2, M10.4: New measure, New table, measure home table
 
 - **What**: `pbi-model` gains the undoable `MoveMeasure` command (`PlaceMeasure` puts it back on

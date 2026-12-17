@@ -3922,12 +3922,15 @@ export interface MoveMeasureOut {
   dryRun: boolean
   /**
    * DAX expressions rewritten (or, with `dryRun`, to be rewritten):
-   * `'Old'[Measure]` → `'New'[Measure]`.
+   * `'Old'[Measure]` → `'New'[Measure]`, and in the measure's own DAX
+   * `[Column]` of the old table → `'Old'[Column]`, `COUNTROWS()` →
+   * `COUNTROWS('Old')`.
    */
   rewrites: DaxRewriteOut[]
   /**
    * References left as they are that may need a manual fix (DAX that
-   * does not parse).
+   * does not parse, an unqualified column of the old table that may name
+   * a row-context column).
    */
   warnings: string[]
 }
@@ -6091,7 +6094,7 @@ export interface OpsCommands {
   'model.measure.update': { params: UpdateMeasureParams; output: MeasureEditOut }
   /** Deletes a measure as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
   'model.measure.delete': { params: DeleteMeasureParams; output: MeasureEditOut }
-  /** Moves a measure to another home table as one undoable edit; report fields and DAX that name it with its old table follow. dryRun previews it. */
+  /** Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it. */
   'model.measure.move': { params: MoveMeasureParams; output: MoveMeasureOut }
   /** Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data. */
   'model.relationship.create': { params: CreateRelationshipParams; output: RelationshipEditOut }
@@ -6530,7 +6533,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelMeasureUpdate: (params: UpdateMeasureParams, options?: O) => run('model.measure.update', params, options),
     /** Deletes a measure as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
     modelMeasureDelete: (params: DeleteMeasureParams, options?: O) => run('model.measure.delete', params, options),
-    /** Moves a measure to another home table as one undoable edit; report fields and DAX that name it with its old table follow. dryRun previews it. */
+    /** Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it. */
     modelMeasureMove: (params: MoveMeasureParams, options?: O) => run('model.measure.move', params, options),
     /** Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data. */
     modelRelationshipCreate: (params: CreateRelationshipParams, options?: O) => run('model.relationship.create', params, options),
