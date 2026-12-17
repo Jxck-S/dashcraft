@@ -1326,6 +1326,75 @@ async fn a_measure_moved_out_of_a_deleted_table_saves() {
     }
 }
 
+/// A table renamed and then deleted after a measure moved out of it into a
+/// table that now has the deleted table's old name: the measure's fields
+/// name that table before and after, which says nothing about the deleted
+/// one, so its rename (read from its columns, the Overview's report-level
+/// `Orders[Status]` filter) still follows into the report. First a new
+/// `Orders` table, then `Date` and `Orders` swapping names.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_table_renamed_after_a_measure_moved_out_saves() {
+    let Some(pbip) = fixture(PBIP) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    for swap in [false, true] {
+        let r = Runner::new();
+        let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+        let rename = |table: &str, new_name: &str| json!({"docId": doc, "table": table, "newName": new_name});
+        let (deleted, status_table, ytd_table) = if swap {
+            r.run(
+                "model.measure.move",
+                json!({"docId": doc, "table": "Orders", "measure": "Sales YTD", "homeTable": "Date"}),
+            )
+            .await;
+            for (table, new_name) in [("Orders", "Swap"), ("Date", "Orders"), ("Swap", "Date")] {
+                r.run("model.object.rename", rename(table, new_name)).await;
+            }
+            ("Date", "Date", "Orders")
+        } else {
+            r.run("model.object.rename", rename("Orders", "Orders Old"))
+                .await;
+            r.run(
+                "model.table.create",
+                json!({"docId": doc, "name": "Orders", "expression": "ROW(\"x\", 1)"}),
+            )
+            .await;
+            r.run(
+                "model.measure.move",
+                json!({"docId": doc, "table": "Orders Old", "measure": "Sales YTD", "homeTable": "Orders"}),
+            )
+            .await;
+            ("Orders Old", "Orders Old", "Orders")
+        };
+        r.run(
+            "model.table.delete",
+            json!({"docId": doc, "table": deleted}),
+        )
+        .await;
+        let dir = tmp_dir("pbi-ops-rename-move-delete-");
+        let out = r
+            .run("doc.saveAs", json!({"docId": doc, "outDir": dir.path()}))
+            .await;
+        assert_eq!(out["warnings"], json!([]), "{out}");
+        let overview = dir
+            .path()
+            .join("Acme Outfitters - Overview.Report/definition");
+        let report = std::fs::read_to_string(overview.join("report.json")).unwrap();
+        let entity = |name: &str| format!("\"Entity\": \"{name}\"");
+        assert!(report.contains(&entity(status_table)), "{report}");
+        assert!(!report.contains(&entity(ytd_table)), "{report}");
+        let visual = std::fs::read_to_string(
+            overview.join("pages/de11804d145ce7e78111/visuals/24f8ad03f5a0230faab0/visual.json"),
+        )
+        .unwrap();
+        assert!(
+            visual.contains(&format!("\"queryRef\": \"{ytd_table}.Sales YTD\"")),
+            "{visual}"
+        );
+    }
+}
+
 /// A moved measure keeps its value: what its DAX resolved against its old
 /// home table (unqualified columns, `COUNTROWS()`) names that table.
 #[tokio::test(flavor = "multi_thread")]

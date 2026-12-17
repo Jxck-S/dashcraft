@@ -33,9 +33,12 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 - **Save fix**: rebased on the M10.4 measure move, the property test found a save refused after a
   measure moved out of a table that was then deleted: `save_in_place` read the measure's report
   fields (`Orders.Sales YTD` → `Date.Sales YTD`) as a rename of the deleted table. A deleted
-  table that a field still names unchanged is no longer taken as renamed, and a moved measure
-  no longer renames its old table (`a_measure_moved_out_of_a_deleted_table_saves`).
-- **Numbers**: pbi-model 102, pbi-core 172, pbi-ops 192 tests pass (new: the UpdateHierarchy
+  table that a field still names unchanged (a name no surviving table has taken) is no longer
+  taken as renamed, and a moved measure no longer counts as evidence about its old table
+  (`a_measure_moved_out_of_a_deleted_table_saves`,
+  `a_deleted_table_renamed_after_a_measure_moved_out_saves`: the old name reused by a new table
+  or by a swap).
+- **Numbers**: pbi-model 102, pbi-core 172, pbi-ops 193 tests pass (new: the UpdateHierarchy
   command tests, `hierarchy_and_level_renames_follow_into_the_report`,
   `hierarchy_update_through_the_registry` with the `doc.applyEdits` batch repros,
   `updated_hierarchies_save_reopen_and_convert`, the property test's random hierarchy updates);
