@@ -2252,26 +2252,27 @@ fn update_hierarchy_edits_levels_follows_renames_and_undoes_exactly() {
     let old = doc_stores(&doc).hierarchies[0].clone();
     let (region, store) = (old.levels[0].clone(), old.levels[1].clone());
     let new_level = ObjectId(doc.ids.peek().0);
-    let mut edited = old.clone();
-    edited.name = "Places".into();
-    edited.description = Some("Where stores are.".into());
-    edited.display_folder = Some(r"Geo\Places".into());
-    edited.is_hidden = true;
-    edited.levels = vec![
-        store.clone(),
-        Level {
-            name: "Area".into(),
-            ..region.clone()
-        },
-        Level {
-            name: "Rank".into(),
-            column: "Region Rank".into(),
-            lineage_tag: Some("tag".into()),
-            ..Level::default()
-        },
-    ];
+    let keep = |level: &Level, name: Option<&str>| LevelUpdate {
+        level: Some(level.id),
+        name: name.map(Into::into),
+        ..LevelUpdate::default()
+    };
     let command = UpdateHierarchy {
-        hierarchy: edited.clone(),
+        hierarchy: old.id,
+        name: Some("Places".into()),
+        description: Some(Some("Where stores are.".into())),
+        display_folder: Some(Some(r"Geo\Places".into())),
+        is_hidden: Some(true),
+        levels: Some(vec![
+            keep(&store, None),
+            keep(&region, Some("Area")),
+            LevelUpdate {
+                name: Some("Rank".into()),
+                column: Some(LevelColumn::Name("region rank".into())),
+                lineage_tag: Some("tag".into()),
+                ..LevelUpdate::default()
+            },
+        ]),
     };
     assert_eq!(command.label(), "Change hierarchy 'Places'");
     let original = doc.clone();
@@ -2281,6 +2282,7 @@ fn update_hierarchy_edits_levels_follows_renames_and_undoes_exactly() {
         let doc = &doc;
         let h = &doc_stores(doc).hierarchies[0];
         assert_eq!(h.name, "Places");
+        assert_eq!(h.description.as_deref(), Some("Where stores are."));
         assert_eq!(h.display_folder.as_deref(), Some(r"Geo\Places"));
         assert!(h.is_hidden);
         let levels: Vec<_> = h
@@ -2296,6 +2298,7 @@ fn update_hierarchy_edits_levels_follows_renames_and_undoes_exactly() {
                 (new_level, "Rank", "Region Rank", Some(2)),
             ]
         );
+        assert_eq!(h.levels[2].lineage_tag.as_deref(), Some("tag"));
         let p = &doc.reports[0].pages[0].visuals[3].projections[0];
         assert_eq!(p.field, level_field("Places", "Area"));
         assert_eq!(p.query_ref, "Stores.Places.Area");
@@ -2323,27 +2326,26 @@ fn update_hierarchy_edits_levels_follows_renames_and_undoes_exactly() {
     assert!(doc.ids.peek() > new_level, "IDs are never reused");
 
     // Level names can swap; removing a level leaves fields that used it.
-    let mut swapped = old.clone();
-    swapped.levels = vec![
-        Level {
-            name: "Store".into(),
-            ..region.clone()
-        },
-        Level {
-            name: "Region".into(),
-            ..store.clone()
-        },
-    ];
-    UpdateHierarchy { hierarchy: swapped }
-        .apply(&mut doc)
-        .unwrap();
+    UpdateHierarchy {
+        hierarchy: old.id,
+        name: Some("Geography".into()),
+        levels: Some(vec![
+            keep(&region, Some("Store")),
+            keep(&store, Some("Region")),
+        ]),
+        ..UpdateHierarchy::default()
+    }
+    .apply(&mut doc)
+    .unwrap();
     let p = &doc.reports[0].pages[0].visuals[3].projections[0];
     assert_eq!(p.field, level_field("Geography", "Store"));
-    let mut removed = old.clone();
-    removed.levels = vec![store.clone()];
-    UpdateHierarchy { hierarchy: removed }
-        .apply(&mut doc)
-        .unwrap();
+    UpdateHierarchy {
+        hierarchy: old.id,
+        levels: Some(vec![keep(&store, Some("Store"))]),
+        ..UpdateHierarchy::default()
+    }
+    .apply(&mut doc)
+    .unwrap();
     assert_eq!(doc_stores(&doc).hierarchies[0].levels.len(), 1);
     assert_eq!(
         doc.reports[0].pages[0].visuals[3].projections[0].field,
@@ -2354,36 +2356,160 @@ fn update_hierarchy_edits_levels_follows_renames_and_undoes_exactly() {
     let mut doc = sample_document();
     let before = doc.clone();
     let old = doc_stores(&doc).hierarchies[0].clone();
-    let mut refuse = |edit: &dyn Fn(&mut crate::semantic::Hierarchy)| {
-        let mut h = old.clone();
-        edit(&mut h);
-        let error = UpdateHierarchy { hierarchy: h }
-            .apply(&mut doc)
-            .unwrap_err();
-        assert_eq!(doc, before);
-        error.to_string()
-    };
-    assert!(refuse(&|h| h.name = "Store Name".into()).contains("already"));
-    assert!(refuse(&|h| h.name = String::new()).contains("invalid name"));
-    assert!(refuse(&|h| h.levels.clear()).contains("has no levels"));
-    assert!(refuse(&|h| h.levels[1].column = "Nope".into()).contains("has no column 'Nope'"));
-    assert!(refuse(&|h| h.levels[1].column = "region".into()).contains("use the same column"));
-    assert!(refuse(&|h| h.levels[1].name = "REGION".into()).contains("already"));
-    assert!(refuse(&|h| h.levels[1].id = h.levels[0].id).contains("used twice"));
-    assert!(refuse(&|h| h.levels[1].id = h.id).contains("is not a level"));
+    let (l0, l1) = (old.levels[0].id, old.levels[1].id);
     let stores_id = table_id(&doc, "Stores");
-    let mut wrong = old.clone();
-    wrong.id = stores_id;
+    let foreign = doc
+        .model
+        .as_ref()
+        .unwrap()
+        .tables
+        .iter()
+        .find(|t| t.name != "Stores")
+        .unwrap()
+        .columns[0]
+        .id;
+    let level = |id: ObjectId| LevelUpdate {
+        level: Some(id),
+        ..LevelUpdate::default()
+    };
+    let named = |name: &str| UpdateHierarchy {
+        hierarchy: old.id,
+        name: Some(name.into()),
+        ..UpdateHierarchy::default()
+    };
+    let levels = |levels: Vec<LevelUpdate>| UpdateHierarchy {
+        hierarchy: old.id,
+        levels: Some(levels),
+        ..UpdateHierarchy::default()
+    };
+    let on = |column: LevelColumn| LevelUpdate {
+        column: Some(column),
+        ..LevelUpdate::default()
+    };
+    let mut refuse = |command: UpdateHierarchy| {
+        let error = command.apply(&mut doc).unwrap_err();
+        assert_eq!(doc, before);
+        error
+    };
+    let message = |error: CommandError| error.to_string();
+    assert!(message(refuse(named("Store Name"))).contains("already"));
+    assert!(message(refuse(named(""))).contains("invalid name"));
+    assert!(message(refuse(levels(vec![]))).contains("has no levels"));
+    let moved = |column: &str| LevelUpdate {
+        column: Some(LevelColumn::Name(column.into())),
+        ..level(l1)
+    };
+    assert!(
+        message(refuse(levels(vec![level(l0), moved("Nope")]))).contains("has no column 'Nope'")
+    );
+    assert!(
+        message(refuse(levels(vec![level(l0), moved("region")]))).contains("use the same column")
+    );
+    let renamed = LevelUpdate {
+        name: Some("REGION".into()),
+        ..level(l1)
+    };
+    assert!(message(refuse(levels(vec![level(l0), renamed]))).contains("already"));
+    assert!(message(refuse(levels(vec![level(l0), level(l0)]))).contains("used twice"));
+    assert!(message(refuse(levels(vec![level(l0), level(old.id)]))).contains("is not a level"));
+    assert!(message(refuse(levels(vec![LevelUpdate::default()]))).contains("needs a column"));
+    assert!(
+        message(refuse(levels(vec![on(LevelColumn::Id(foreign))])))
+            .contains("is not a column of table 'Stores'")
+    );
     assert!(matches!(
-        UpdateHierarchy { hierarchy: wrong }.apply(&mut doc),
+        refuse(levels(vec![on(LevelColumn::Id(ObjectId(999_999)))])),
+        CommandError::NotFound(_)
+    ));
+    assert!(matches!(
+        UpdateHierarchy {
+            hierarchy: stores_id,
+            ..UpdateHierarchy::default()
+        }
+        .apply(&mut doc),
         Err(CommandError::WrongKind { .. })
     ));
     // Keeping the name (or changing only its case) is not a conflict.
-    let mut same = old.clone();
-    same.name = "GEOGRAPHY".into();
-    same.description = Some("d".into());
-    UpdateHierarchy { hierarchy: same }.apply(&mut doc).unwrap();
+    UpdateHierarchy {
+        hierarchy: old.id,
+        name: Some("GEOGRAPHY".into()),
+        description: Some(Some("d".into())),
+        ..UpdateHierarchy::default()
+    }
+    .apply(&mut doc)
+    .unwrap();
     assert_eq!(doc_stores(&doc).hierarchies[0].name, "GEOGRAPHY");
+    // A level column by ID resolves to the column's name.
+    let rank = doc_stores(&doc).column("Region Rank").unwrap().id;
+    UpdateHierarchy {
+        hierarchy: old.id,
+        levels: Some(vec![level(l0), level(l1), on(LevelColumn::Id(rank))]),
+        ..UpdateHierarchy::default()
+    }
+    .apply(&mut doc)
+    .unwrap();
+    let h = &doc_stores(&doc).hierarchies[0];
+    assert_eq!(
+        (h.levels[2].name.as_str(), h.levels[2].column.as_str()),
+        ("Region Rank", "Region Rank")
+    );
+}
+
+#[test]
+fn update_hierarchy_in_a_group_applies_to_the_hierarchy_as_it_is() {
+    let mut doc = sample_document();
+    let old = doc
+        .model
+        .as_ref()
+        .unwrap()
+        .table("Stores")
+        .unwrap()
+        .hierarchies[0]
+        .clone();
+    let (region, store) = (old.levels[0].id, old.levels[1].id);
+    let level = |id: ObjectId, name: Option<&str>| LevelUpdate {
+        level: Some(id),
+        name: name.map(Into::into),
+        ..LevelUpdate::default()
+    };
+    let original = doc.clone();
+    let mut history = History::new();
+    let group = CommandGroup::new("Edit hierarchy")
+        .with(SetDescription {
+            id: old.id,
+            text: Some("Where stores are.".into()),
+        })
+        .with(UpdateHierarchy {
+            hierarchy: old.id,
+            name: Some("Places".into()),
+            ..UpdateHierarchy::default()
+        })
+        .with(UpdateHierarchy {
+            hierarchy: old.id,
+            is_hidden: Some(true),
+            levels: Some(vec![level(store, None), level(region, Some("Area"))]),
+            ..UpdateHierarchy::default()
+        })
+        .with(UpdateHierarchy {
+            hierarchy: old.id,
+            levels: Some(vec![level(region, None), level(store, Some("Shop"))]),
+            ..UpdateHierarchy::default()
+        });
+    history.execute(&mut doc, group).unwrap();
+    let h = &doc
+        .model
+        .as_ref()
+        .unwrap()
+        .table("Stores")
+        .unwrap()
+        .hierarchies[0];
+    assert_eq!(h.name, "Places");
+    assert_eq!(h.description.as_deref(), Some("Where stores are."));
+    assert!(h.is_hidden);
+    let levels: Vec<_> = h.levels.iter().map(|l| (l.id, l.name.as_str())).collect();
+    assert_eq!(levels, [(region, "Area"), (store, "Shop")]);
+    history.undo(&mut doc).unwrap();
+    assert_same_content(&doc, &original);
 }
 
 #[test]

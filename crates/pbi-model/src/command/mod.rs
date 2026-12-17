@@ -41,8 +41,8 @@ pub use report::{
 pub use snapshot::{ReplaceObjects, Snapshot};
 pub use structure::{
     CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship, CreateTable, DeleteColumn,
-    DeleteHierarchy, DeleteMeasure, DeleteRelationship, DeleteTable, SetRelationshipProperties,
-    SetTableDefinition, UpdateHierarchy,
+    DeleteHierarchy, DeleteMeasure, DeleteRelationship, DeleteTable, LevelColumn, LevelUpdate,
+    SetRelationshipProperties, SetTableDefinition, UpdateHierarchy,
 };
 
 /// A reversible edit.

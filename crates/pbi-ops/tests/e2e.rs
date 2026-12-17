@@ -4042,6 +4042,87 @@ async fn hierarchy_update_through_the_registry() {
     assert!(stores[0].get("displayFolder").is_none(), "{stores}");
     let tables = r.run("model.tables", with_doc(json!({}))).await.to_string();
     assert!(!tables.contains("\"Places\""), "{tables}");
+
+    // In a group, each hierarchy edit applies to the hierarchy as the
+    // earlier edits left it: none of them is lost.
+    let batch = |edits: Value| r.try_run("doc.applyEdits", with_doc(json!({ "edits": edits })));
+    let product_detail = || async {
+        r.run(
+            "report.visuals",
+            with_doc(json!({"report": "Overview", "page": "Product Detail"})),
+        )
+        .await
+        .to_string()
+    };
+    batch(json!([
+        {"type": "setDescription", "objectId": id, "text": "Browse the catalog"},
+        {"type": "updateHierarchy", "hierarchyId": id, "isHidden": true}
+    ]))
+    .await
+    .unwrap();
+    let products = hierarchies("Products").await;
+    assert_eq!(
+        (&products[0]["description"], &products[0]["isHidden"]),
+        (&json!("Browse the catalog"), &json!(true)),
+        "{products}"
+    );
+    r.run("doc.undo", with_doc(json!({}))).await;
+    assert_eq!(hierarchies("Products").await, original);
+
+    batch(json!([
+        {"type": "updateHierarchy", "hierarchyId": id, "name": "Catalog"},
+        {"type": "updateHierarchy", "hierarchyId": id, "isHidden": true}
+    ]))
+    .await
+    .unwrap();
+    let products = hierarchies("Products").await;
+    assert_eq!(
+        (&products[0]["name"], &products[0]["isHidden"]),
+        (&json!("Catalog"), &json!(true)),
+        "{products}"
+    );
+    let visuals = product_detail().await;
+    assert!(
+        visuals.contains("Products.Catalog.Category") && !visuals.contains("Product Hierarchy"),
+        "{visuals}"
+    );
+    r.run("doc.undo", with_doc(json!({}))).await;
+    assert_eq!(hierarchies("Products").await, original);
+
+    batch(json!([
+        {"type": "updateHierarchy", "hierarchyId": id,
+            "levels": [{"levelId": levels[0], "name": "Group"}, {"levelId": levels[1]}]},
+        {"type": "updateHierarchy", "hierarchyId": id,
+            "levels": [{"levelId": levels[1], "name": "Sub"}, {"levelId": levels[0]}]}
+    ]))
+    .await
+    .unwrap();
+    assert_eq!(
+        hierarchies("Products").await[0]["levels"],
+        json!([
+            {"name": "Sub", "column": "Subcategory"},
+            {"name": "Group", "column": "Category"}
+        ])
+    );
+    let visuals = product_detail().await;
+    assert!(
+        visuals.contains("Products.Product Hierarchy.Group"),
+        "{visuals}"
+    );
+    r.run("doc.undo", with_doc(json!({}))).await;
+    assert_eq!(hierarchies("Products").await, original);
+
+    // A level an earlier edit of the group removed is refused, and the
+    // group changes nothing.
+    let before = revision().await;
+    let refused = batch(json!([
+        {"type": "updateHierarchy", "hierarchyId": id, "levels": [{"levelId": levels[0]}]},
+        {"type": "updateHierarchy", "hierarchyId": id, "levels": [{"levelId": levels[1]}]}
+    ]))
+    .await;
+    assert_eq!(error_code(refused), OpErrorCode::InvalidParams);
+    assert_eq!(revision().await, before);
+    assert_eq!(hierarchies("Products").await, original);
 }
 
 #[tokio::test]

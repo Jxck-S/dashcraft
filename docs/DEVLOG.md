@@ -12,7 +12,9 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 - **What**: `pbi-model` gains `Command::UpdateHierarchy` (name, description, display folder,
   visibility and levels in one command with an exact inverse; kept levels keep their ids, new
   ones get fresh ids, omitted ones are removed) and follows hierarchy and level renames into
-  report fields (`rewrite.rs`). `pbi-core::save_in_place` follows those renames into report JSON.
+  report fields (`rewrite.rs`). The command is a set of changes (`LevelUpdate`, `LevelColumn`)
+  resolved against the hierarchy as it is when it runs, so an earlier edit of the same
+  `doc.applyEdits` group (a description, a rename, another level edit) is kept (review fix). `pbi-core::save_in_place` follows those renames into report JSON.
   `pbi-ops` adds `model.hierarchy.update` and the `updateHierarchy` edit of `doc.applyEdits`:
   `levels` as `{ levelId, name? }` (keep, rename) or `{ column, name? }` (add from a column of the
   table), with typed errors for unknown and foreign columns, duplicate columns and level names

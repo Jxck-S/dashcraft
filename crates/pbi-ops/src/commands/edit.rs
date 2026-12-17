@@ -10,11 +10,11 @@ use pbi_model::{
     Annotation, Cardinality, ChangeEvent, Column, ColumnKind, ColumnRef, CommandGroup,
     CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship, CreateTable, CrossFilter,
     DataType, DeleteColumn, DeleteHierarchy, DeleteMeasure, DeleteRelationship, DeleteTable,
-    Hierarchy, HistoryResult, Level, MarkAsDateTable, Measure, MoveVisual, ObjectId, ObjectPath,
-    Page, Partition, PartitionMode, PartitionSource, Position, Relationship,
-    SecurityFilteringBehavior, SetColumnProperties, SetDescription, SetMeasureExpression,
-    SetMeasureProperties, SetRelationshipProperties, SetTableDefinition, SummarizeBy, Table,
-    TableKind, UpdateHierarchy, names_eq,
+    Hierarchy, HistoryResult, Level, LevelColumn, LevelUpdate, MarkAsDateTable, Measure,
+    MoveVisual, ObjectId, ObjectPath, Page, Partition, PartitionMode, PartitionSource, Position,
+    Relationship, SecurityFilteringBehavior, SetColumnProperties, SetDescription,
+    SetMeasureExpression, SetMeasureProperties, SetRelationshipProperties, SetTableDefinition,
+    SummarizeBy, Table, TableKind, UpdateHierarchy, names_eq,
 };
 use pbi_session::{
     DateTableCheck, EditIssue, InferredColumn, MoveMeasureObject, RelationshipCheck, RenameKind,
@@ -3655,7 +3655,10 @@ struct HierarchyChanges {
 
 /// The command that applies `changes` to hierarchy `id`. Levels named by
 /// `levelId` keep their ids; new ones get lineage tags as Power BI Desktop
-/// writes them.
+/// writes them. The parameters are checked here against the document as it
+/// is (typed errors for a single command); the command itself applies the
+/// changes to the hierarchy as it is when it runs, so an earlier edit of
+/// the same `doc.applyEdits` batch is kept.
 fn update_hierarchy(
     session: &Session,
     id: ObjectId,
@@ -3678,97 +3681,87 @@ fn update_hierarchy(
         .as_ref()
         .ok_or_else(|| OpError::no_document("the document has no semantic model"))?;
     let t = model.tables.get(table).ok_or_else(not_hierarchy)?;
-    let mut h = t
-        .hierarchies
-        .get(hierarchy)
-        .ok_or_else(not_hierarchy)?
-        .clone();
-    if let Some(name) = changes.name {
-        h.name = name;
-    }
-    if let Some(text) = changes.description {
-        h.description = Some(text).filter(|s| !s.is_empty());
-    }
-    if let Some(folder) = changes.display_folder {
-        h.display_folder = Some(folder).filter(|s| !s.is_empty());
-    }
-    if let Some(hidden) = changes.is_hidden {
-        h.is_hidden = hidden;
-    }
-    if let Some(levels) = changes.levels {
-        let mut out = Vec::with_capacity(levels.len());
-        for (i, param) in levels.into_iter().enumerate() {
-            let column = match (param.column, param.column_id) {
-                (Some(_), Some(_)) => {
-                    return Err(OpError::invalid_params(format!(
-                        "levels[{i}]: give column or columnId, not both"
-                    )));
-                }
-                (Some(name), None) => {
-                    Some(t.column(&name).map_or(name.clone(), |c| c.name.clone()))
-                }
-                (None, Some(column_id)) => {
-                    let Some(ObjectPath::Column { table: ct, column }) =
-                        document.locate(ObjectId(column_id))
-                    else {
-                        return Err(OpError::not_found(format!(
-                            "levels[{i}]: no column with id {column_id}"
-                        )));
-                    };
-                    let owner = model.tables.get(ct).ok_or_else(not_hierarchy)?;
-                    if ct != table {
+    let h = t.hierarchies.get(hierarchy).ok_or_else(not_hierarchy)?;
+    let levels = match changes.levels {
+        None => None,
+        Some(levels) => {
+            let mut out = Vec::with_capacity(levels.len());
+            for (i, param) in levels.into_iter().enumerate() {
+                let column = match (param.column, param.column_id) {
+                    (Some(_), Some(_)) => {
                         return Err(OpError::invalid_params(format!(
-                            "levels[{i}]: column {column_id} is in table '{}', not in the hierarchy's table '{}'",
-                            owner.name, t.name
+                            "levels[{i}]: give column or columnId, not both"
                         )));
                     }
-                    owner.columns.get(column).map(|c| c.name.clone())
-                }
-                (None, None) => None,
-            };
-            let level = match param.level_id {
-                Some(level_id) => {
-                    let mut level = h
-                        .levels
-                        .iter()
-                        .find(|l| l.id.get() == level_id)
-                        .cloned()
-                        .ok_or_else(|| {
-                            OpError::invalid_params(format!(
+                    (Some(name), None) => Some(LevelColumn::Name(name)),
+                    (None, Some(column_id)) => {
+                        let Some(ObjectPath::Column { table: ct, .. }) =
+                            document.locate(ObjectId(column_id))
+                        else {
+                            return Err(OpError::not_found(format!(
+                                "levels[{i}]: no column with id {column_id}"
+                            )));
+                        };
+                        if ct != table {
+                            let owner = model.tables.get(ct).map_or("", |o| o.name.as_str());
+                            return Err(OpError::invalid_params(format!(
+                                "levels[{i}]: column {column_id} is in table '{owner}', not in the hierarchy's table '{}'",
+                                t.name
+                            )));
+                        }
+                        Some(LevelColumn::Id(ObjectId(column_id)))
+                    }
+                    (None, None) => None,
+                };
+                let level = match param.level_id {
+                    Some(level_id) => {
+                        if !h.levels.iter().any(|l| l.id.get() == level_id) {
+                            return Err(OpError::invalid_params(format!(
                                 "levels[{i}]: {level_id} is not a level of hierarchy '{}'",
                                 h.name
                             ))
                             .with_data(json!({
                                 "levelIds": h.levels.iter().map(|l| l.id.get()).collect::<Vec<_>>()
-                            }))
-                        })?;
-                    if let Some(name) = param.name {
-                        level.name = name;
+                            })));
+                        }
+                        LevelUpdate {
+                            level: Some(ObjectId(level_id)),
+                            name: param.name,
+                            column,
+                            lineage_tag: None,
+                        }
                     }
-                    if let Some(column) = column {
-                        level.column = column;
+                    None => {
+                        if column.is_none() {
+                            return Err(OpError::invalid_params(format!(
+                                "levels[{i}]: a new level needs column or columnId"
+                            )));
+                        }
+                        LevelUpdate {
+                            level: None,
+                            name: param.name,
+                            column,
+                            lineage_tag: session.new_lineage_tag(),
+                        }
                     }
-                    level
-                }
-                None => {
-                    let column = column.ok_or_else(|| {
-                        OpError::invalid_params(format!(
-                            "levels[{i}]: a new level needs column or columnId"
-                        ))
-                    })?;
-                    Level {
-                        name: param.name.unwrap_or_else(|| column.clone()),
-                        column,
-                        lineage_tag: session.new_lineage_tag(),
-                        ..Level::default()
-                    }
-                }
-            };
-            out.push(level);
+                };
+                out.push(level);
+            }
+            Some(out)
         }
-        h.levels = out;
-    }
-    Ok(UpdateHierarchy { hierarchy: h })
+    };
+    Ok(UpdateHierarchy {
+        hierarchy: id,
+        name: changes.name,
+        description: changes
+            .description
+            .map(|s| Some(s).filter(|s| !s.is_empty())),
+        display_folder: changes
+            .display_folder
+            .map(|s| Some(s).filter(|s| !s.is_empty())),
+        is_hidden: changes.is_hidden,
+        levels,
+    })
 }
 
 /// `model.hierarchy.update`.
