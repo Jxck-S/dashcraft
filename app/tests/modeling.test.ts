@@ -117,9 +117,9 @@ test('new column refuses calculation groups, remote tables and models that canno
 })
 
 test('a type that cannot be inferred is explained without the dataType parameter', () => {
-  const failure = "the data type of 'Orders'[Column] cannot be inferred (its table has no rows loaded or every value is blank): give dataType"
+  const failure = "the data type of 'Orders'[Column] cannot be inferred from its formula or its values: give dataType"
   assert.doesNotMatch(newColumnError(failure), /dataType/)
-  assert.match(newColumnError(failure), /Refresh the table's data/)
+  assert.match(newColumnError(failure), /refresh the table's data/)
   assert.equal(newColumnError('the expression does not parse: x'), 'the expression does not parse: x')
 })
 

@@ -1520,7 +1520,7 @@ fn create_column(session: &Session, new: NewColumn) -> Result<(CreateColumn, boo
             Some(t) => (t, true),
             None => {
                 return Err(OpError::invalid_params(format!(
-                    "the data type of {} cannot be inferred (its table has no rows loaded or every value is blank): give dataType",
+                    "the data type of {} cannot be inferred from its formula or its values: give dataType",
                     pbi_model::names::dax_column_ref(&new.table, &new.name)
                 )));
             }
@@ -1570,8 +1570,8 @@ pub struct ColumnCreateOut {
     pub name: String,
     /// `string`, `int64`, `double`, `decimal`, `dateTime` or `boolean`.
     pub data_type: String,
-    /// Whether the data type was inferred from the values (no `dataType`
-    /// given).
+    /// Whether the data type was inferred from the values or the formula (no
+    /// `dataType` given).
     pub data_type_inferred: bool,
 }
 
@@ -1591,8 +1591,8 @@ pub struct CreateColumnParams {
     /// The DAX expression, evaluated per row of `table`.
     pub expression: String,
     /// The data type; inferred from the values when omitted (after the
-    /// automatic first load; required when the table has no rows loaded or
-    /// every value is blank).
+    /// automatic first load), else from the formula when no rows are loaded
+    /// or every value is blank (required when neither decides).
     #[serde(default)]
     pub data_type: Option<DataTypeParam>,
     #[serde(default)]
@@ -1781,9 +1781,9 @@ fn check_sort_by_data(
 
 /// The command that applies `changes` to column `id`, and whether its data
 /// type was inferred. Like Power BI Desktop, a new expression without
-/// `dataType` gets its data type from the values (the current one is kept
-/// when it cannot be inferred), and a column summarized automatically then
-/// sums when numeric and does not summarize otherwise.
+/// `dataType` gets its data type from the values or the formula (the current
+/// one is kept when it cannot be inferred), and a column summarized
+/// automatically then sums when numeric and does not summarize otherwise.
 fn update_column(
     session: &Session,
     id: ObjectId,
@@ -1914,8 +1914,8 @@ pub struct ColumnUpdateOut {
     /// The data type after the edit: `string`, `int64`, `double`,
     /// `decimal`, `dateTime` or `boolean`.
     pub data_type: String,
-    /// Whether the data type was inferred from the values of the new
-    /// expression (no `dataType` given).
+    /// Whether the data type was inferred from the values or the formula of
+    /// the new expression (no `dataType` given).
     pub data_type_inferred: bool,
     /// The column and what depends on it, recomputed over the loaded data,
     /// in order (absent when none); a failed one has no values until an
@@ -1944,8 +1944,8 @@ pub struct UpdateColumnParams {
     pub column: Option<String>,
     /// A calculated column's new DAX expression. Without `dataType` the data
     /// type is inferred again from its values (after the automatic first
-    /// load; kept when the table has no rows loaded or every value is
-    /// blank).
+    /// load), else from the formula when no rows are loaded or every value
+    /// is blank (kept when neither decides).
     #[serde(default)]
     pub expression: Option<String>,
     /// A calculated column's data type.
@@ -2115,9 +2115,9 @@ struct NewTable {
 }
 
 /// The command that creates `new` with the columns its expression returns
-/// (data types from the values, as Power BI Desktop infers them). Like
-/// Desktop, the table and its columns get a lineage tag and numeric columns
-/// summarize by sum.
+/// (data types from the values, else from the formula, as Power BI Desktop
+/// infers them). Like Desktop, the table and its columns get a lineage tag
+/// and numeric columns summarize by sum.
 fn create_table(session: &Session, new: NewTable) -> Result<CreateTable, OpError> {
     if new.expression.trim().is_empty() {
         return Err(OpError::invalid_params("the table expression is empty"));
@@ -2220,7 +2220,8 @@ pub struct TableCreateOut {
     pub recalculated: Vec<RecalculatedOut>,
     pub table_id: u64,
     pub name: String,
-    /// The columns, in order, with the data types inferred from the values.
+    /// The columns, in order, with the data types inferred from the values
+    /// or the formula.
     pub columns: Vec<CreatedTableColumnOut>,
 }
 
@@ -2251,7 +2252,7 @@ impl Command for ModelTableCreate {
         CommandMeta {
             id: "model.table.create",
             title: "Create a calculated table",
-            summary: "Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data, and it is computed at once.",
+            summary: "Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data (else its formula), and it is computed at once.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[(
@@ -2472,7 +2473,7 @@ fn redefine(
 
 /// The command that applies `changes` to table `id`. A new expression must
 /// parse; the columns it returns are inferred from its values over the
-/// loaded data (as for `model.table.create`).
+/// loaded data, else from the formula (as for `model.table.create`).
 fn update_table(
     session: &Session,
     id: ObjectId,

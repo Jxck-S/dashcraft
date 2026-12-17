@@ -665,8 +665,10 @@ recorded cases on the edited model as DashCraft does (GT-6 s16).
 refuses data columns, calculation groups and names taken by a column or measure of the table;
 the session computes a created column at once over the loaded data (`recalc.rs`, in the same
 publication as the edit) and infers its data type from the values as Desktop does
-(`Session::infer_column_type`; `dataType` is required when the table has no rows loaded or every
-value is blank). Like Desktop, it gets a random `lineageTag`, numeric columns summarize by sum
+(`Session::infer_column_type`), else, when the table has no rows loaded or every value is blank,
+from the formula (`pbi_dax::static_scalar_type`; the formula's type also wins when it is wider
+than the values', and without rows the formula must refer to known names; `dataType` is required
+only when neither decides, e.g. `BLANK()`). Like Desktop, it gets a random `lineageTag`, numeric columns summarize by sum
 and the rest not, with the `SummarizationSetBy` annotation, and a saved column is written after
 the table's columns (`calculated_column_create_through_the_registry`,
 `created_column_saves_and_reopens`); Desktop refreshes three saved columns with the same types and
@@ -686,7 +688,8 @@ all 643 recorded cases on the edited model as DashCraft does (GT-6 s18).
 (one calculated partition, no measures or hierarchies yet) with a free name and distinct column
 names; the columns come from the expression's result over the loaded data
 (`Session::infer_table_columns`: names as the result gives them, types from the values, else from
-the source column), the session computes the table in the same publication (`recalc.rs`; a
+the source column, else from the formula (`pbi_dax::static_table_columns`), so a table can be
+created before any data is loaded), the session computes the table in the same publication (`recalc.rs`; a
 document without loaded data computes it at the next refresh, a restored table gets its kept data
 back), and like Desktop the table and its columns get random `lineageTag`s, `isNameInferred`,
 `isDataTypeInferred`, the result's columns as `sourceColumn` (`Stores[Region]`, `Web Sessions[Device]`, `[Pages]`) and sum
@@ -709,7 +712,7 @@ are); any other failure keeps the edit, drops the values that no longer match th
 and reports the error until an edit or a refresh computes them again. Edit results list what was
 recomputed (`recalculated`: table, column, status, duration). `model.column.update` (and the
 `updateColumn` edit) changes a calculated column's expression or data type (inferred again from
-the values unless `dataType` is given; an automatic summarization follows the type) and any
+the values, else the formula, unless `dataType` is given; an automatic summarization follows the type) and any
 column's format string, display folder, description and visibility
 (`edits_recalculate_dependants_without_a_refresh` in `crates/pbi-ops/tests/e2e.rs`,
 `updated_columns_save_and_reopen` in `crates/pbi-ops/tests/save.rs`). `model.table.update` (and
@@ -1365,10 +1368,13 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   explains the restriction. **New column** (Modeling, Table tools, Column tools and
   the Data pane menus) opens the formula bar on `Column = ` for the table and creates the
   calculated column through `model.column.create` on Enter, one undo step
-  (`scripts/app-checks/new-column.mjs`). Open: source-column conversion, inferring a new
-  column's type from its expression when the table has no rows loaded (Desktop types the formula;
-  DashCraft infers from the computed values and asks for a refresh), and richer format controls
-  (currency selection and configurable decimal places).
+  (`scripts/app-checks/new-column.mjs`). A new or changed calculated column or table is typed
+  from its formula when the loaded data cannot decide (no rows loaded, or every value blank), as
+  Desktop types the formula: `pbi_dax::static_scalar_type` and `static_table_columns` follow
+  DAX's operator and function result types over the model, and the formula's type also wins
+  when it is wider than the values' (an integer-valued `IF(…, 1, 2.5)` is `double`). Open:
+  source-column conversion and richer format controls (currency selection and configurable
+  decimal places).
 - [ ] **M10.4 Measures.** Every measure property: home table, format presets, display folder,
   description, dynamic format string, KPI settings.
 - [ ] **M10.5 Hierarchies and folders.** Create, edit, reorder and delete hierarchies and levels;

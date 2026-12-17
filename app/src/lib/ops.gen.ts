@@ -845,8 +845,8 @@ export interface ColumnCreateOut {
   /** `string`, `int64`, `double`, `decimal`, `dateTime` or `boolean`. */
   dataType: string
   /**
-   * Whether the data type was inferred from the values (no `dataType`
-   * given).
+   * Whether the data type was inferred from the values or the formula (no
+   * `dataType` given).
    */
   dataTypeInferred: boolean
 }
@@ -956,8 +956,8 @@ export interface ColumnUpdateOut {
    */
   dataType: string
   /**
-   * Whether the data type was inferred from the values of the new
-   * expression (no `dataType` given).
+   * Whether the data type was inferred from the values or the formula of
+   * the new expression (no `dataType` given).
    */
   dataTypeInferred: boolean
   /**
@@ -1212,8 +1212,8 @@ export interface CreateColumnParams {
   expression: string
   /**
    * The data type; inferred from the values when omitted (after the
-   * automatic first load; required when the table has no rows loaded or
-   * every value is blank).
+   * automatic first load), else from the formula when no rows are loaded
+   * or every value is blank (required when neither decides).
    */
   dataType?: DataTypeParam | null
   formatString?: string | null
@@ -5285,7 +5285,10 @@ export interface TableCreateOut {
   recalculated?: RecalculatedOut[]
   tableId: number
   name: string
-  /** The columns, in order, with the data types inferred from the values. */
+  /**
+   * The columns, in order, with the data types inferred from the values
+   * or the formula.
+   */
   columns: CreatedTableColumnOut[]
 }
 
@@ -5620,8 +5623,8 @@ export interface UpdateColumnParams {
   /**
    * A calculated column's new DAX expression. Without `dataType` the data
    * type is inferred again from its values (after the automatic first
-   * load; kept when the table has no rows loaded or every value is
-   * blank).
+   * load), else from the formula when no rows are loaded or every value
+   * is blank (kept when neither decides).
    */
   expression?: string | null
   /** A calculated column's data type. */
@@ -6047,7 +6050,7 @@ export interface OpsCommands {
   'model.column.update': { params: UpdateColumnParams; output: ColumnUpdateOut }
   /** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. */
   'model.column.delete': { params: DeleteColumnParams; output: ObjectDeleteOut }
-  /** Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data, and it is computed at once. */
+  /** Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data (else its formula), and it is computed at once. */
   'model.table.create': { params: CreateTableParams; output: TableCreateOut }
   /** Changes a calculated table's DAX expression, its columns following the result, or a table's description or visibility; the table and what depends on it are recomputed. */
   'model.table.update': { params: UpdateTableParams; output: TableUpdateOut }
@@ -6483,7 +6486,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelColumnUpdate: (params: UpdateColumnParams, options?: O) => run('model.column.update', params, options),
     /** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. */
     modelColumnDelete: (params: DeleteColumnParams, options?: O) => run('model.column.delete', params, options),
-    /** Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data, and it is computed at once. */
+    /** Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data (else its formula), and it is computed at once. */
     modelTableCreate: (params: CreateTableParams, options?: O) => run('model.table.create', params, options),
     /** Changes a calculated table's DAX expression, its columns following the result, or a table's description or visibility; the table and what depends on it are recomputed. */
     modelTableUpdate: (params: UpdateTableParams, options?: O) => run('model.table.update', params, options),

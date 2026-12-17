@@ -2905,17 +2905,26 @@ async fn calculated_column_create_through_the_registry() {
         r.try_run("model.column.create", params)
     };
 
-    // Before a refresh nothing is loaded: the data type must be given, and
-    // the refresh computes the column.
+    // Before a refresh nothing is loaded: the data type comes from the
+    // formula, and the refresh computes the column. A formula with an
+    // unknown name or without a static type is refused.
     let margin = json!({"table": "Orders", "name": "Margin",
         "expression": "Orders[Line Amount] - Orders[Line Cost]"});
-    assert_eq!(
-        error_code(create(margin.clone()).await),
-        OpErrorCode::InvalidParams
-    );
-    let mut typed = margin.clone();
-    typed["dataType"] = json!("double");
-    let out = create(typed).await.unwrap();
+    for (name, expression) in [
+        ("Bad", "Orders[Nope] + 1"),
+        ("Bad", "IF(Orders[Nope] > 1, 1, 2)"),
+        ("Bad", "SUM(Orders[Quantity], 1)"),
+        ("Bad", "BLANK()"),
+        ("Bad", "IF(Orders[Quantity] > 1, 1, \"x\")"),
+    ] {
+        let params = json!({"table": "Orders", "name": name, "expression": expression});
+        assert_eq!(
+            error_code(create(params).await),
+            OpErrorCode::InvalidParams,
+            "{name} = {expression}"
+        );
+    }
+    let out = create(margin).await.unwrap();
     assert_eq!(
         (
             &out["changed"],
@@ -2932,7 +2941,7 @@ async fn calculated_column_create_through_the_registry() {
             &json!("Orders"),
             &json!("Margin"),
             &json!("double"),
-            &json!(false),
+            &json!(true),
             &json!([out["columnId"]])
         )
     );
@@ -3508,8 +3517,7 @@ async fn calculated_table_create_through_the_registry() {
     let number = |v: Value| v.as_f64().unwrap_or_else(|| panic!("not a number: {v}"));
 
     // Without data the types come from the columns the result's columns
-    // stem from, and a refresh computes the table; a computed column needs
-    // the data.
+    // stem from and from the formula, and a refresh computes the table.
     let out = create(json!({"name": "Regions", "expression": "VALUES(Stores[Region])"}))
         .await
         .unwrap();
@@ -3530,12 +3538,47 @@ async fn calculated_table_create_through_the_registry() {
             "sourceColumn": "Stores[Region]"}]),
         "{out}"
     );
-    let device_pages = json!({"name": "Device Pages",
-        "expression": "ADDCOLUMNS(VALUES('Web Sessions'[Device]), \"Pages\", CALCULATE(SUM('Web Sessions'[Pages Viewed])), \"Share\", DIVIDE(CALCULATE([Sessions]), [Sessions (All Devices)]))"});
-    assert_eq!(
-        error_code(create(device_pages.clone()).await),
-        OpErrorCode::InvalidParams
-    );
+    let device_pages = |name: &str| {
+        json!({"name": name,
+        "expression": "ADDCOLUMNS(VALUES('Web Sessions'[Device]), \"Pages\", CALCULATE(SUM('Web Sessions'[Pages Viewed])), \"Share\", DIVIDE(CALCULATE([Sessions]), [Sessions (All Devices)]))"})
+    };
+    let device_columns = [
+        (
+            json!("Device"),
+            json!("string"),
+            json!("Web Sessions[Device]"),
+        ),
+        (json!("Pages"), json!("int64"), json!("[Pages]")),
+        (json!("Share"), json!("double"), json!("[Share]")),
+    ];
+    let columns_of = |out: &Value| -> Vec<_> {
+        out["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                (
+                    c["name"].clone(),
+                    c["dataType"].clone(),
+                    c["sourceColumn"].clone(),
+                )
+            })
+            .collect()
+    };
+    let out = create(device_pages("Device Pages")).await.unwrap();
+    assert_eq!(columns_of(&out), device_columns, "{out}");
+    for bad in [
+        json!({"name": "T",
+            "expression": "ADDCOLUMNS(VALUES(Stores[Region]), \"X\", Stores[Nope])"}),
+        json!({"name": "T",
+            "expression": "ADDCOLUMNS(VALUES(Stores[Region]), \"X\", BLANK())"}),
+    ] {
+        assert_eq!(
+            error_code(create(bad.clone()).await),
+            OpErrorCode::InvalidParams,
+            "{bad}"
+        );
+    }
     let refresh = r.run("data.refresh", with_doc(json!({}))).await;
     assert_eq!(refresh["ok"], true, "{refresh}");
     let regions = number(scalar(&r, &doc, "COUNTROWS(Regions)").await);
@@ -3544,39 +3587,17 @@ async fn calculated_table_create_through_the_registry() {
         regions,
         number(scalar(&r, &doc, "COUNTROWS(VALUES(Stores[Region]))").await)
     );
-
-    // Over loaded data the types come from the values and the table is
-    // computed at once.
-    let out = create(device_pages).await.unwrap();
-    let columns: Vec<_> = out["columns"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| {
-            (
-                c["name"].clone(),
-                c["dataType"].clone(),
-                c["sourceColumn"].clone(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        columns,
-        [
-            (
-                json!("Device"),
-                json!("string"),
-                json!("Web Sessions[Device]")
-            ),
-            (json!("Pages"), json!("int64"), json!("[Pages]")),
-            (json!("Share"), json!("double"), json!("[Share]")),
-        ],
-        "{out}"
-    );
     let pages = number(scalar(&r, &doc, "SUM('Device Pages'[Pages])").await);
     let all = number(scalar(&r, &doc, "SUM('Web Sessions'[Pages Viewed])").await);
     assert_eq!(pages, all);
-    let share = number(scalar(&r, &doc, "SUM('Device Pages'[Share])").await);
+
+    // Over loaded data the types come from the values and the table is
+    // computed at once.
+    let out = create(device_pages("Device Share")).await.unwrap();
+    assert_eq!(columns_of(&out), device_columns, "{out}");
+    let pages = number(scalar(&r, &doc, "SUM('Device Share'[Pages])").await);
+    assert_eq!(pages, all);
+    let share = number(scalar(&r, &doc, "SUM('Device Share'[Share])").await);
     assert!((share - 1.0).abs() < 1e-9, "{share}");
 
     // A calculated column on the new table is computed too.
@@ -3618,11 +3639,11 @@ async fn calculated_table_create_through_the_registry() {
         );
     }
 
-    // Undo removes the column, the second table and the first; redo brings
-    // the first back with the same id and computes it again.
-    r.run("doc.undo", with_doc(json!({}))).await;
-    r.run("doc.undo", with_doc(json!({}))).await;
-    r.run("doc.undo", with_doc(json!({}))).await;
+    // Undo removes the column, the three tables in turn; redo brings the
+    // first back with the same id and computes it again.
+    for _ in 0..4 {
+        r.run("doc.undo", with_doc(json!({}))).await;
+    }
     let gone = r
         .try_run(
             "dax.query",

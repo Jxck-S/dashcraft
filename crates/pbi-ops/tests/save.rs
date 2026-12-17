@@ -1452,6 +1452,75 @@ async fn created_column_saves_and_reopens() {
 }
 
 #[tokio::test]
+async fn columns_typed_from_their_formula_save_without_data() {
+    const DEF: &str = "AcmeOutfitters.SemanticModel/definition";
+    let Some(acme) = fixture(ACME) else {
+        eprintln!("SKIP: {ACME} missing");
+        return;
+    };
+    let dir = tmp_dir("formula-types-");
+    copy_dir(&acme, dir.path());
+    let pbip = dir.path().join("AcmeOutfitters.pbip");
+    let saved = |f: &str| fs::read_to_string(dir.path().join(DEF).join(f)).unwrap();
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let out = r
+        .run(
+            "model.column.create",
+            json!({"docId": doc, "table": "Orders", "name": "Double Units",
+                "expression": "Orders[Quantity] * 2"}),
+        )
+        .await;
+    assert_eq!(
+        (&out["dataType"], &out["dataTypeInferred"]),
+        (&json!("int64"), &json!(true)),
+        "{out}"
+    );
+    let out = r
+        .run(
+            "model.table.create",
+            json!({"docId": doc, "name": "Device Pages",
+                "expression": "ADDCOLUMNS(VALUES('Web Sessions'[Device]), \"Pages\", CALCULATE(SUM('Web Sessions'[Pages Viewed])), \"Share\", DIVIDE(CALCULATE([Sessions]), [Sessions (All Devices)]))"}),
+        )
+        .await;
+    let types: Vec<_> = out["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["name"].clone(), c["dataType"].clone()))
+        .collect();
+    assert_eq!(
+        types,
+        [
+            (json!("Device"), json!("string")),
+            (json!("Pages"), json!("int64")),
+            (json!("Share"), json!("double")),
+        ],
+        "{out}"
+    );
+    r.run("doc.save", json!({"docId": doc})).await;
+    let orders = saved("tables/Orders.tmdl");
+    assert!(
+        orders.contains(
+            "\tcolumn 'Double Units' = Orders[Quantity] * 2\n\
+             \t\tdataType: int64\n"
+        ),
+        "{orders}"
+    );
+    let table = saved("tables/Device Pages.tmdl");
+    for (column, data_type) in [
+        ("Device", "string"),
+        ("Pages", "int64"),
+        ("Share", "double"),
+    ] {
+        assert!(
+            table.contains(&format!("\tcolumn {column}\n\t\tdataType: {data_type}\n")),
+            "{table}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn updated_columns_save_and_reopen() {
     const DEF: &str = "AcmeOutfitters.SemanticModel/definition";
     const CUSTOMERS: &str = "tables/Customers.tmdl";
