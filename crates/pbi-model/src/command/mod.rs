@@ -33,7 +33,7 @@ pub use edit::{
     SetMeasureProperties, SetVisualObjects, SetVisualPosition,
 };
 pub use history::{History, HistoryResult};
-pub use rename::{RenameColumn, RenameExpression, RenameMeasure, RenameTable};
+pub use rename::{MoveMeasure, RenameColumn, RenameExpression, RenameMeasure, RenameTable};
 pub use report::{
     AddPage, AddVisual, AddVisualField, ChangeVisualType, DeletePage, DeleteVisual,
     MoveVisualField, RemoveVisualField, RenamePage, is_valid_pbir_name,

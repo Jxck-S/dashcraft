@@ -1023,6 +1023,331 @@ async fn measure_create_update_delete_through_the_registry() {
     assert_eq!(scalar(&r, &doc, "[Total]").await, sum);
 }
 
+/// M10.4: `model.measure.move` changes a measure's home table as one undo
+/// step; report fields and `'Old'[Measure]` DAX references follow, and the
+/// save writes the measure into the new table's file.
+#[tokio::test(flavor = "multi_thread")]
+async fn measure_move_through_the_registry() {
+    let dir = tmp_dir("measure-move");
+    let pbip = common::mini_pbip(dir.path());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    let sum: i64 = (1..=60).sum();
+    let created = r
+        .run(
+            "model.table.create",
+            json!({"docId": doc, "name": "Metrics", "expression": "ROW(\"Share\", 1)"}),
+        )
+        .await;
+    assert_eq!(created["revision"], 1, "{created}");
+    let share = r
+        .run(
+            "model.measure.create",
+            json!({"docId": doc, "table": "Sales", "name": "Share", "expression": "DIVIDE([Total], 'Sales'[Total])"}),
+        )
+        .await;
+    assert_eq!(share["revision"], 2, "{share}");
+    let total = measure(
+        &r.run("model.measures", json!({"docId": doc})).await,
+        "Total",
+    )["id"]
+        .as_u64()
+        .unwrap();
+    let mv = |params: Value| r.try_run("model.measure.move", params);
+
+    // A dry run lists the DAX rewrite and changes nothing.
+    let preview = r
+        .run(
+            "model.measure.move",
+            json!({"docId": doc, "table": "Sales", "measure": "Total", "homeTable": "Metrics", "dryRun": true}),
+        )
+        .await;
+    assert_eq!(
+        (
+            &preview["changed"],
+            &preview["revision"],
+            &preview["dryRun"],
+            &preview["previousTable"],
+            &preview["table"],
+            &preview["name"]
+        ),
+        (
+            &json!(false),
+            &json!(2),
+            &json!(true),
+            &json!("Sales"),
+            &json!("Metrics"),
+            &json!("Total")
+        )
+    );
+    assert_eq!(
+        preview["rewrites"],
+        json!([{"location": "measure 'Sales'[Share]", "property": "expression",
+            "before": "DIVIDE([Total], 'Sales'[Total])", "after": "DIVIDE([Total], 'Metrics'[Total])"}])
+    );
+    let measures = r.run("model.measures", json!({"docId": doc})).await;
+    assert_eq!(measure(&measures, "Total")["table"], "Sales");
+
+    // The move: one undo step, the measure evaluates and the card follows.
+    let moved = r
+        .run(
+            "model.measure.move",
+            json!({"docId": doc, "measureId": total, "homeTable": "metrics"}),
+        )
+        .await;
+    assert_eq!(
+        (
+            &moved["changed"],
+            &moved["revision"],
+            &moved["dirty"],
+            &moved["table"],
+            &moved["dryRun"]
+        ),
+        (
+            &json!(true),
+            &json!(3),
+            &json!(true),
+            &json!("Metrics"),
+            &json!(false)
+        )
+    );
+    assert_eq!(moved["rewrites"], preview["rewrites"]);
+    let measures = r.run("model.measures", json!({"docId": doc})).await;
+    assert_eq!(
+        (
+            &measure(&measures, "Total")["table"],
+            &measure(&measures, "Share")["expression"]
+        ),
+        (
+            &json!("Metrics"),
+            &json!("DIVIDE([Total], 'Metrics'[Total])")
+        )
+    );
+    assert_eq!(scalar(&r, &doc, "[Total]").await, sum);
+    assert_eq!(scalar(&r, &doc, "'Metrics'[Total]").await, sum);
+    assert_eq!(scalar(&r, &doc, "[Share]").await, 1.0);
+    let overview = r
+        .run("report.visuals", json!({"docId": doc, "page": "Overview"}))
+        .await;
+    assert!(overview.to_string().contains("Metrics.Total"), "{overview}");
+    let history = r.run("doc.history", json!({"docId": doc})).await;
+    assert_eq!(history["undoLabel"], "Change home table");
+
+    // Saved: the measure is in the new table's file and the card names it.
+    r.run("doc.save", json!({"docId": doc})).await;
+    let metrics = saved_table(dir.path(), "Metrics");
+    let sales = saved_table(dir.path(), "Sales");
+    assert!(
+        metrics.contains("measure Total = SUM(Sales[Amount])"),
+        "{metrics}"
+    );
+    assert!(!sales.contains("measure Total"), "{sales}");
+    assert!(
+        sales.contains("measure Share = DIVIDE([Total], 'Metrics'[Total])"),
+        "{sales}"
+    );
+    let card = std::fs::read_to_string(
+        dir.path()
+            .join("Mini.Report/definition/pages/overview/visuals/total/visual.json"),
+    )
+    .unwrap();
+    let card: Value = serde_json::from_str(&card).unwrap();
+    let field = &card["visual"]["query"]["queryState"]["Data"]["projections"][0];
+    assert_eq!(
+        (
+            &field["field"]["Measure"]["Expression"]["SourceRef"]["Entity"],
+            &field["queryRef"]
+        ),
+        (&json!("Metrics"), &json!("Metrics.Total"))
+    );
+
+    // Undo and redo.
+    r.run("doc.undo", json!({"docId": doc})).await;
+    let measures = r.run("model.measures", json!({"docId": doc})).await;
+    assert_eq!(
+        (
+            &measure(&measures, "Total")["table"],
+            &measure(&measures, "Share")["expression"]
+        ),
+        (&json!("Sales"), &json!("DIVIDE([Total], 'Sales'[Total])"))
+    );
+    assert_eq!(scalar(&r, &doc, "[Share]").await, 1.0);
+    let overview = r
+        .run("report.visuals", json!({"docId": doc, "page": "Overview"}))
+        .await;
+    assert!(overview.to_string().contains("Sales.Total"), "{overview}");
+    r.run("doc.redo", json!({"docId": doc})).await;
+    let measures = r.run("model.measures", json!({"docId": doc})).await;
+    assert_eq!(measure(&measures, "Total")["table"], "Metrics");
+
+    // Back through doc.applyEdits; the same table changes nothing.
+    let back = r
+        .run(
+            "doc.applyEdits",
+            json!({"docId": doc, "edits": [{"type": "moveMeasure", "measureId": total, "homeTable": "Sales"}]}),
+        )
+        .await;
+    assert_eq!(back["changed"], true, "{back}");
+    let measures = r.run("model.measures", json!({"docId": doc})).await;
+    assert_eq!(measure(&measures, "Total")["table"], "Sales");
+    let revision = r.run("doc.history", json!({"docId": doc})).await["revision"].clone();
+    let same = r
+        .run(
+            "model.measure.move",
+            json!({"docId": doc, "measureId": total, "homeTable": "Sales"}),
+        )
+        .await;
+    assert_eq!(
+        (&same["changed"], &same["revision"]),
+        (&json!(false), &revision)
+    );
+
+    // Refused: an unknown table, a column of the same name, not a measure.
+    for (params, code) in [
+        (
+            json!({"docId": doc, "measureId": total, "homeTable": "Nope"}),
+            OpErrorCode::NotFound,
+        ),
+        (
+            json!({"docId": doc, "table": "Sales", "measure": "Share", "homeTable": "Metrics"}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"docId": doc, "table": "Sales", "measure": "Nope", "homeTable": "Metrics"}),
+            OpErrorCode::NotFound,
+        ),
+        (
+            json!({"docId": doc, "homeTable": "Metrics"}),
+            OpErrorCode::InvalidParams,
+        ),
+    ] {
+        assert_eq!(error_code(mv(params.clone()).await), code, "{params}");
+    }
+    let tables = r.run("model.tables", json!({"docId": doc})).await;
+    let region = table(&tables["tables"], "Sales")["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "Region")
+        .unwrap()["id"]
+        .clone();
+    let column = json!({"docId": doc, "measureId": region, "homeTable": "Metrics"});
+    assert_eq!(error_code(mv(column).await), OpErrorCode::InvalidParams);
+    assert_eq!(
+        r.run("doc.history", json!({"docId": doc})).await["revision"],
+        revision
+    );
+}
+
+/// A calculation group cannot be a measure's home table.
+#[tokio::test(flavor = "multi_thread")]
+async fn measure_move_refuses_a_calculation_group() {
+    let Some(pbip) = fixture(PBIP) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let measures = r.run("model.measures", json!({"docId": doc})).await;
+    let first = &measures["measures"][0];
+    let refused = r
+        .try_run(
+            "model.measure.move",
+            json!({"docId": doc, "measureId": first["id"], "homeTable": "Time Calc"}),
+        )
+        .await;
+    let Err(err) = refused else {
+        panic!("moved into a calculation group: {refused:?}");
+    };
+    assert_eq!(err.code, OpErrorCode::InvalidParams);
+    assert!(err.message.contains("calculation group"), "{}", err.message);
+    assert_eq!(
+        r.run("doc.history", json!({"docId": doc})).await["revision"],
+        0
+    );
+}
+
+/// A moved measure keeps its value: what its DAX resolved against its old
+/// home table (unqualified columns, `COUNTROWS()`) names that table.
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_a_measure_keeps_its_value() {
+    let dir = tmp_dir("measure-move-value");
+    let pbip = common::mini_pbip(dir.path());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    // The new home table has an [Amount] column of its own and one row.
+    r.run(
+        "model.table.create",
+        json!({"docId": doc, "name": "Targets", "expression": "ROW(\"Amount\", 1000)"}),
+    )
+    .await;
+    let measures = [
+        ("Top", "MAX([Amount])", "MAX(Sales[Amount])", 60.0),
+        ("Rows", "COUNTROWS()", "COUNTROWS(Sales)", 60.0),
+        (
+            "Big",
+            "SUMX(FILTER(Sales, [Amount] > 30), [Amount])",
+            "SUMX(FILTER(Sales, Sales[Amount] > 30), Sales[Amount])",
+            1365.0,
+        ),
+    ];
+    for (name, expression, _, _) in measures {
+        r.run(
+            "model.measure.create",
+            json!({"docId": doc, "table": "Sales", "name": name, "expression": expression}),
+        )
+        .await;
+    }
+    let check = async |table: &str, qualified: bool| {
+        let all = r.run("model.measures", json!({"docId": doc})).await;
+        for (name, before, after, value) in measures {
+            let m = measure(&all, name);
+            let expression = if qualified { after } else { before };
+            assert_eq!(
+                (&m["table"], &m["expression"]),
+                (&json!(table), &json!(expression))
+            );
+            let got = scalar(&r, &doc, &format!("[{name}]")).await;
+            assert_eq!(got.as_f64(), Some(value), "[{name}] in {table}: {got}");
+        }
+    };
+    check("Sales", false).await;
+
+    let preview = r
+        .run(
+            "model.measure.move",
+            json!({"docId": doc, "table": "Sales", "measure": "Top", "homeTable": "Targets", "dryRun": true}),
+        )
+        .await;
+    assert_eq!(
+        (&preview["rewrites"], &preview["warnings"]),
+        (
+            &json!([{"location": "measure 'Targets'[Top]", "property": "expression",
+                "before": "MAX([Amount])", "after": "MAX(Sales[Amount])"}]),
+            &json!([])
+        )
+    );
+    for (name, ..) in measures {
+        r.run(
+            "model.measure.move",
+            json!({"docId": doc, "table": "Sales", "measure": name, "homeTable": "Targets"}),
+        )
+        .await;
+    }
+    check("Targets", true).await;
+    for _ in measures {
+        r.run("doc.undo", json!({"docId": doc})).await;
+    }
+    check("Sales", false).await;
+    r.run("doc.redo", json!({"docId": doc})).await;
+    let all = r.run("model.measures", json!({"docId": doc})).await;
+    assert_eq!(measure(&all, "Top")["expression"], "MAX(Sales[Amount])");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn renaming_line_amount_keeps_the_expected_values() {
     let (Some(pbip), Some(map), Some(exp)) = (fixture(PBIP), fixture(BLOB_MAP), expected()) else {

@@ -5,7 +5,7 @@
 
 import type { BlobMapDto, ColumnDto, MeasureDto, ReportThemeDto, TableDto } from './bindings'
 import { dataTypeLabel } from './data'
-import { newColumnBlocker } from './modeling'
+import { homeTableOptions, newColumnBlocker, newMeasureBlocker, newMeasureTable, newTableBlocker } from './modeling'
 import { button, field, group, small, stack, type MenuItem, type RibbonGroup, type RibbonTab, type ViewId, type ZoomMode } from './shell'
 
 /** The model object selected in the Data pane, for the contextual tabs. */
@@ -43,6 +43,12 @@ export interface RibbonActions {
   viewAs: () => void
   /** New column: a calculated column of `table`, written in the formula bar. */
   newColumn: (table: TableDto) => void
+  /** New measure: a measure whose home table is `table`, written in the formula bar. */
+  newMeasure: (table: TableDto) => void
+  /** New table: a calculated table, written in the formula bar. */
+  newTable: () => void
+  /** Measure tools → Home table: moves `measure` to the table named `table`. */
+  moveMeasure: (measure: MeasureDto, table: string) => void
 }
 
 export interface RibbonContext {
@@ -66,6 +72,8 @@ export interface RibbonContext {
   canReset: boolean
   /** Data pane selection (contextual tabs in the Report view). */
   selection: RibbonSelection | null
+  /** The model's tables (New measure's default home table, Home table choices). */
+  tables: TableDto[]
   /** Table view: the table shown, its grid mode and the selected grid column. */
   table: TableDto | null
   tableCanLoadCsv: boolean
@@ -135,14 +143,9 @@ function queries(ctx: RibbonContext): RibbonGroup {
   )
 }
 
-function calculations(full: boolean): RibbonGroup {
-  return group(
-    'calculations',
-    'Calculations',
-    off('new-measure', 'New measure', 'newMeasure'),
-    off('quick-measure', 'Quick measure', 'quickMeasure'),
-    ...(full ? [off('new-column', 'New column', 'newColumn'), off('new-table', 'New table', 'newTable')] : []),
-  )
+/** Home → Calculations: New measure and Quick measure (not available). */
+function calculations(ctx: RibbonContext): RibbonGroup {
+  return group('calculations', 'Calculations', newMeasure(ctx), off('quick-measure', 'Quick measure', 'quickMeasure'))
 }
 
 /**
@@ -204,6 +207,32 @@ function newColumn(ctx: RibbonContext, table: TableDto | null = ctx.view === 'ta
   })
 }
 
+/**
+ * New measure: a measure of `preferred` (Table view: the table shown; else the Data pane
+ * selection's), else of the first visible table that can hold measures.
+ */
+function newMeasure(ctx: RibbonContext, preferred: TableDto | null = ctx.view === 'table' ? ctx.table : (ctx.selection?.table ?? null)) {
+  const table = newMeasureTable(ctx.tables, preferred)
+  const blocker = newMeasureBlocker(table, ctx.hasBackend && ctx.localModel)
+  return button('new-measure', 'New measure', 'newMeasure', {
+    enabled: blocker === null,
+    title: blocker ?? `Add a measure to '${table?.name}': write its DAX formula in the formula bar`,
+    onclick: () => {
+      if (table) ctx.act.newMeasure(table)
+    },
+  })
+}
+
+/** New table: a calculated table written in the formula bar. */
+function newTable(ctx: RibbonContext) {
+  const blocker = newTableBlocker(ctx.hasBackend && ctx.localModel)
+  return button('new-table', 'New table', 'newTable', {
+    enabled: blocker === null,
+    title: blocker ?? 'Add a calculated table: write its DAX table expression in the formula bar',
+    onclick: ctx.act.newTable,
+  })
+}
+
 /** Security: Manage roles (not available) and View as (row-level security, `security.viewAs`). */
 function security(ctx: RibbonContext): RibbonGroup {
   const { roles, active, label } = ctx.security
@@ -239,20 +268,20 @@ function homeTab(ctx: RibbonContext): RibbonTab {
         data(),
         queries(ctx),
         group('insert', 'Insert', off('new-visual', 'New visual', 'newVisual'), off('text-box', 'Text box', 'textBox'), off('more-visuals', 'More visuals', 'moreVisuals')),
-        calculations(false),
+        calculations(ctx),
         aiGroup(ctx, selectedMeasure(ctx)),
         ...share(),
       )
       break
     case 'table':
-      groups.push(data(), queries(ctx), calculations(false), aiGroup(ctx, selectedMeasure(ctx)), ...share())
+      groups.push(data(), queries(ctx), calculations(ctx), aiGroup(ctx, selectedMeasure(ctx)), ...share())
       break
     case 'model':
       groups.push(
         data(),
         queries(ctx),
         group('relationships', 'Relationships', manageRelationships(ctx)),
-        calculations(false),
+        calculations(ctx),
         aiGroup(ctx, selectedMeasure(ctx)),
         security(ctx),
         ...share(),
@@ -310,10 +339,10 @@ function modelingTab(ctx: RibbonContext): RibbonTab {
       group(
         'calculations',
         'Calculations',
-        off('new-measure', 'New measure', 'newMeasure'),
+        newMeasure(ctx),
         off('quick-measure', 'Quick measure', 'quickMeasure'),
         newColumn(ctx),
-        off('new-table', 'New table', 'newTable'),
+        newTable(ctx),
         off('calculation-group', 'Calculation group', 'calcGroup'),
       ),
       aiGroup(ctx, selectedMeasure(ctx)),
@@ -434,15 +463,29 @@ function helpTab(ctx: RibbonContext): RibbonTab {
   }
 }
 
+/** Measure tools → Home table: a list of the tables that can hold the measure (read-only without a local model). */
+function homeTable(ctx: RibbonContext, m: MeasureDto, t: TableDto) {
+  if (!ctx.hasBackend || !ctx.localModel) return field('home-table', 'Home table', t.name, { icon: 'table', width: 170 })
+  return field('home-table', 'Home table', t.name, {
+    icon: 'table',
+    width: 170,
+    title: `Home table of ${m.name}: the table it is listed under`,
+    options: homeTableOptions(ctx.tables, t.name),
+    onchange: (table) => {
+      if (table !== t.name) ctx.act.moveMeasure(m, table)
+    },
+  })
+}
+
 function measureTools(ctx: RibbonContext, m: MeasureDto, t: TableDto): RibbonTab {
   return {
     id: 'measure-tools',
     label: 'Measure tools',
     contextual: true,
     groups: [
-      group('structure', 'Structure', field('name', 'Name', m.name, { icon: 'tag', width: 170 }), field('home-table', 'Home table', t.name, { icon: 'table', width: 170 })),
+      group('structure', 'Structure', field('name', 'Name', m.name, { icon: 'tag', width: 170 }), homeTable(ctx, m, t)),
       group('formatting', 'Formatting', field('format', 'Format', m.formatString ?? 'General', { width: 150 }), field('display-folder', 'Display folder', m.displayFolder ?? '', { width: 150 })),
-      group('calculations', 'Calculations', off('new-measure', 'New measure', 'newMeasure'), off('quick-measure', 'Quick measure', 'quickMeasure')),
+      group('calculations', 'Calculations', newMeasure(ctx, t), off('quick-measure', 'Quick measure', 'quickMeasure')),
       group(
         'ai',
         'AI',
@@ -489,7 +532,7 @@ function tableTools(ctx: RibbonContext, t: TableDto): RibbonTab {
     group('structure', 'Structure', field('name', 'Name', t.name, { icon: 'tag', width: 170 })),
     group('calendars', 'Calendars', off('mark-date-table', 'Mark as date table', 'markDateTable')),
     group('relationships', 'Relationships', manageRelationships(ctx)),
-    group('calculations', 'Calculations', off('new-measure', 'New measure', 'newMeasure'), off('quick-measure', 'Quick measure', 'quickMeasure'), newColumn(ctx, t), off('new-table', 'New table', 'newTable')),
+    group('calculations', 'Calculations', newMeasure(ctx, t), off('quick-measure', 'Quick measure', 'quickMeasure'), newColumn(ctx, t), newTable(ctx)),
   ]
   if (ctx.view === 'table') {
     const remote = t.kind === 'remote'

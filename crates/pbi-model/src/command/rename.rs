@@ -5,12 +5,14 @@
 //! query order); DAX and M text are rewritten by `pbi-session`.
 
 use super::snapshot::{ReplaceObjects, Snapshot};
-use super::{Applied, Command, CommandError, expect_kind, model};
+use super::{
+    Applied, ChangeEvent, Command, CommandError, CommandGroup, expect_kind, model, model_mut,
+};
 use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
 use crate::names::{is_valid_object_name, names_eq};
 use crate::rewrite::Rename;
-use crate::semantic::Model;
+use crate::semantic::{Model, TableKind};
 
 pub(super) fn validate_name(name: &str) -> Result<(), CommandError> {
     if is_valid_object_name(name) {
@@ -465,5 +467,161 @@ impl Command for RenameMeasure {
 
     fn label(&self) -> String {
         format!("Rename measure to '{}'", self.new_name)
+    }
+}
+
+/// Moves a measure to another table (its home table, Desktop's "Home
+/// table" property) and updates the report field references and the
+/// measure references of report-level measures that name its old table.
+/// Measure names are unique across the model, so unqualified DAX
+/// references still find it; `pbi-session` rewrites the qualified ones.
+/// Refused for a calculation group, or a table with a column of the
+/// measure's name. Moving to its own table changes nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MoveMeasure {
+    pub measure: ObjectId,
+    pub table: ObjectId,
+    /// Position among the table's measures; `None` (or past the end) appends.
+    pub index: Option<usize>,
+}
+
+impl Command for MoveMeasure {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let ObjectPath::Measure {
+            table: from,
+            measure: m,
+        } = expect_kind(doc, self.measure, ObjectKind::Measure)?
+        else {
+            return Err(CommandError::NotFound(self.measure));
+        };
+        let ObjectPath::Table { table: to } = expect_kind(doc, self.table, ObjectKind::Table)?
+        else {
+            return Err(CommandError::NotFound(self.table));
+        };
+        let model = model(doc)?;
+        let source = model
+            .tables
+            .get(from)
+            .ok_or(CommandError::NotFound(self.measure))?;
+        let measure = source
+            .measures
+            .get(m)
+            .ok_or(CommandError::NotFound(self.measure))?;
+        let target = model
+            .tables
+            .get(to)
+            .ok_or(CommandError::NotFound(self.table))?;
+        if from == to {
+            return Ok(no_op(self.clone()));
+        }
+        if target.kind() == TableKind::CalculationGroup {
+            return Err(CommandError::Rejected(format!(
+                "measure '{}' cannot move to calculation group '{}'",
+                measure.name, target.name
+            )));
+        }
+        if let Some(column) = target.column(&measure.name) {
+            return Err(conflict(
+                &measure.name,
+                format!("column '{}'[{}]", target.name, column.name),
+            ));
+        }
+        let rename = Rename::MeasureTable {
+            measure: measure.name.clone(),
+            old: source.name.clone(),
+            new: target.name.clone(),
+        };
+        let report_items = report_snapshots(doc, &rename);
+        let placed = PlaceMeasure {
+            measure: self.measure,
+            table: self.table,
+            index: self.index,
+        }
+        .apply(doc)?;
+        if report_items.is_empty() {
+            return Ok(placed);
+        }
+        let replace = ReplaceObjects {
+            label: self.label(),
+            items: report_items,
+        };
+        match replace.apply(doc) {
+            Ok(applied) => {
+                let mut events = placed.events;
+                events.extend(applied.events);
+                Ok(Applied {
+                    inverse: Box::new(CommandGroup {
+                        label: self.label(),
+                        commands: vec![applied.inverse, placed.inverse],
+                    }),
+                    events,
+                })
+            }
+            Err(err) => {
+                // Moving back a measure just moved cannot fail; nothing
+                // better to do if it does.
+                let _ = placed.inverse.apply(doc);
+                Err(err)
+            }
+        }
+    }
+
+    fn label(&self) -> String {
+        "Change home table".to_owned()
+    }
+}
+
+/// Moves a measure to position `index` of table `table` without checks or
+/// reference updates: [`MoveMeasure`] without its validation, and its
+/// inverse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PlaceMeasure {
+    measure: ObjectId,
+    table: ObjectId,
+    index: Option<usize>,
+}
+
+impl Command for PlaceMeasure {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let ObjectPath::Measure {
+            table: from,
+            measure: m,
+        } = expect_kind(doc, self.measure, ObjectKind::Measure)?
+        else {
+            return Err(CommandError::NotFound(self.measure));
+        };
+        let ObjectPath::Table { table: to } = expect_kind(doc, self.table, ObjectKind::Table)?
+        else {
+            return Err(CommandError::NotFound(self.table));
+        };
+        let tables = &mut model_mut(doc)?.tables;
+        let source = tables
+            .get_mut(from)
+            .filter(|t| m < t.measures.len())
+            .ok_or(CommandError::NotFound(self.measure))?;
+        let source_id = source.id;
+        let moved = source.measures.remove(m);
+        let measures = &mut tables
+            .get_mut(to)
+            .ok_or(CommandError::NotFound(self.table))?
+            .measures;
+        let index = self.index.map_or(measures.len(), |i| i.min(measures.len()));
+        measures.insert(index, moved);
+        Ok(Applied::new(
+            PlaceMeasure {
+                measure: self.measure,
+                table: source_id,
+                index: Some(m),
+            },
+            vec![
+                ChangeEvent::ObjectChanged { id: self.measure },
+                ChangeEvent::ObjectChanged { id: source_id },
+                ChangeEvent::ObjectChanged { id: self.table },
+            ],
+        ))
+    }
+
+    fn label(&self) -> String {
+        "Change home table".to_owned()
     }
 }

@@ -227,6 +227,103 @@ fn rename_measure_updates_projections() {
 }
 
 #[test]
+fn move_measure_changes_its_home_table_and_report_references() {
+    let mut doc = sample_document();
+    let id = measure_id(&doc, "Stores", "Active Stores");
+    let stores = table_id(&doc, "Stores");
+    let orders = table_id(&doc, "Orders");
+    let command = MoveMeasure {
+        measure: id,
+        table: orders,
+        index: None,
+    };
+    assert_round_trip(&mut doc, command, |doc, events| {
+        let model = doc.model.as_ref().unwrap();
+        assert!(model.measure("Stores", "Active Stores").is_none());
+        assert_eq!(model.measure("Orders", "Active Stores").unwrap().id, id);
+        let card = &doc.reports[0].pages[0].visuals[1];
+        assert_eq!(
+            card.projections[0].field,
+            FieldExpr::measure("Orders", "Active Stores")
+        );
+        assert_eq!(card.projections[0].query_ref, "Orders.Active Stores");
+        assert_eq!(
+            card.projections[0].native_query_ref.as_deref(),
+            Some("Active Stores")
+        );
+        for changed in [id, stores, orders, card.id] {
+            assert!(events.contains(&ChangeEvent::ObjectChanged { id: changed }));
+        }
+    });
+    // Back to its own table at a given position: undo puts it back where it
+    // was.
+    let store_count = measure_id(&doc, "Stores", "Store Count");
+    assert_round_trip(
+        &mut doc,
+        MoveMeasure {
+            measure: store_count,
+            table: orders,
+            index: Some(0),
+        },
+        |doc, _| {
+            let orders = &doc.model.as_ref().unwrap().tables[1];
+            assert_eq!(orders.measures[0].name, "Store Count");
+        },
+    );
+
+    let mut history = History::new();
+    let before = doc.clone();
+    let same = MoveMeasure {
+        measure: id,
+        table: stores,
+        index: None,
+    };
+    assert!(history.execute(&mut doc, same).unwrap().is_empty());
+    assert_eq!(doc, before);
+
+    let refused = |doc: &mut Document, table: ObjectId| {
+        let before = doc.clone();
+        let err = History::new()
+            .execute(
+                doc,
+                MoveMeasure {
+                    measure: id,
+                    table,
+                    index: None,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(*doc, before);
+        err
+    };
+    assert_eq!(
+        refused(&mut doc, ObjectId(9999)),
+        CommandError::NotFound(ObjectId(9999))
+    );
+    let column = column_id(&doc, "Orders", "Order ID");
+    assert!(matches!(
+        refused(&mut doc, column),
+        CommandError::WrongKind { .. }
+    ));
+    let model = doc.model.as_mut().unwrap();
+    model.tables[1]
+        .columns
+        .push(Column::data("Active Stores", DataType::Int64));
+    assert!(matches!(
+        refused(&mut doc, orders),
+        CommandError::NameConflict { .. }
+    ));
+    doc.model.as_mut().unwrap().tables[1].extra.insert(
+        "calculationGroup".into(),
+        crate::props::PropValue::Text(String::new()),
+    );
+    assert!(matches!(
+        refused(&mut doc, orders),
+        CommandError::Rejected(_)
+    ));
+}
+
+#[test]
 fn rename_case_only_and_same_name() {
     let mut doc = sample_document();
     let id = table_id(&doc, "Orders");

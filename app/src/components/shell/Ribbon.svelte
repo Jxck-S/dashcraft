@@ -89,7 +89,10 @@
     for (const c of g.controls) {
       if (c.kind === 'button') add(c)
       else if (c.kind === 'stack') c.items.forEach(add)
-      else if (c.kind === 'field') items.push({ label: `${c.label}: ${c.value}`, icon: c.icon, enabled: false, title: 'Read-only' })
+      else if (c.kind === 'field' && c.options && c.onchange) {
+        const change = c.onchange
+        items.push({ header: true, label: c.label }, ...c.options.map((o): MenuItem => ({ label: o.label, checked: o.value === c.value, onclick: () => change(o.value) })))
+      } else if (c.kind === 'field') items.push({ label: `${c.label}: ${c.value}`, icon: c.icon, enabled: false, title: 'Read-only' })
       else items.push({ label: `Theme: ${c.theme?.customTheme ?? c.theme?.name ?? c.theme?.baseTheme ?? 'Default'}`, icon: 'themeGallery', enabled: false })
     }
     return items
@@ -245,6 +248,27 @@
                     {@render ribbonButton(b)}
                   {/each}
                 </div>
+              {:else if c.kind === 'field' && c.options && c.onchange}
+                {@const change = c.onchange}
+                <label class="field" title={c.title ?? `${c.label}: ${c.value}`}>
+                  {#if c.icon}<Icon name={c.icon} size={16} />{/if}
+                  <span class="field-label">{c.label}</span>
+                  <!-- The list shows the model's value: a change shows once it is applied, a refused one never. -->
+                  <select
+                    value={c.value}
+                    style:width={`${c.width ?? 150}px`}
+                    aria-label={c.label}
+                    onchange={(e) => {
+                      const next = e.currentTarget.value
+                      e.currentTarget.value = c.value
+                      change(next)
+                    }}
+                  >
+                    {#each c.options as o (o.value)}
+                      <option value={o.value}>{o.label}</option>
+                    {/each}
+                  </select>
+                </label>
               {:else if c.kind === 'field'}
                 <label class="field" title={c.title ?? `${c.label}: ${c.value} (read-only)`}>
                   {#if c.icon}<Icon name={c.icon} size={16} />{/if}
@@ -530,7 +554,9 @@
     white-space: nowrap;
   }
 
-  .field input {
+  .field input,
+  .field select {
+
     height: 22px;
     padding: 0 6px;
     border: 1px solid var(--color-border-strong);

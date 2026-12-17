@@ -59,6 +59,10 @@ export interface RibbonField {
   icon?: IconName
   width?: number
   title?: string
+  /** An editable list (e.g. Measure tools → Home table): the choices; without them the field is read-only. */
+  options?: { value: string; label: string }[]
+  /** Applies a choice of `options`. */
+  onchange?: (value: string) => void
 }
 
 /** Design → Themes gallery (read-only: the report's theme is highlighted). */

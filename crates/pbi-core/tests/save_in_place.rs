@@ -141,7 +141,7 @@ fn rename(doc: &mut Document, rename: &Rename) {
                 .unwrap()
                 .name,
         ),
-        Rename::Column { .. } => unreachable!("not used"),
+        Rename::Column { .. } | Rename::MeasureTable { .. } => unreachable!("not used"),
     }
     for relationship in &mut model.relationships {
         rename.apply_to_relationship(relationship);

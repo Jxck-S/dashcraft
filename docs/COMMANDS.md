@@ -115,6 +115,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.measure.create`](#modelmeasurecreate) | Adds a DAX measure to a table as one undoable edit and returns its id. | M A |
 | [`model.measure.update`](#modelmeasureupdate) | Changes a measure's expression, format string, display folder, description or visibility as one undoable edit. | M A |
 | [`model.measure.delete`](#modelmeasuredelete) | Deletes a measure as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. | M A |
+| [`model.measure.move`](#modelmeasuremove) | Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it. | M A |
 | [`model.relationship.create`](#modelrelationshipcreate) | Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data. | M A |
 | [`model.relationship.update`](#modelrelationshipupdate) | Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. | M A |
 | [`model.relationship.delete`](#modelrelationshipdelete) | Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it. | M A |
@@ -3389,6 +3390,45 @@ Examples:
 
 - What uses a measure: `{"docId":"d1","table":"Orders","measure":"Total Sales","dryRun":true}`
 - Delete by id: `{"docId":"d1","measureId":42}`
+
+### `model.measure.move`
+
+**Change a measure's home table.** Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `measureId` (optional) | integer \| null | The measure's id (instead of `table` and `measure`). |
+| `table` (optional) | string \| null | The measure's current home table. |
+| `measure` (optional) | string \| null | The measure's name. |
+| `homeTable` | string | The new home table: any table of the model except a calculation group, without a column of the measure's name. |
+| `dryRun` (optional) | boolean | Only report what the move would rewrite; the document is unchanged. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `measureId` | integer |  |
+| `name` | string | The measure's name. |
+| `previousTable` | string | Its home table before the move. |
+| `table` | string | Its home table after the move. |
+| `dryRun` | boolean |  |
+| `rewrites` | DaxRewriteOut[] | DAX expressions rewritten (or, with `dryRun`, to be rewritten): `'Old'[Measure]` → `'New'[Measure]`, and in the measure's own DAX `[Column]` of the old table → `'Old'[Column]`, `COUNTROWS()` → `COUNTROWS('Old')`. |
+| `warnings` | string[] | References left as they are that may need a manual fix (DAX that does not parse, an unqualified column of the old table that may name a row-context column). |
+
+Examples:
+
+- Move a measure: `{"docId":"d1","table":"Orders","measure":"Total Sales","homeTable":"Stores"}`
+- Preview a move by id: `{"docId":"d1","measureId":42,"homeTable":"Key Measures","dryRun":true}`
 
 ### `model.relationship.create`
 

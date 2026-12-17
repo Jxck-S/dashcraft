@@ -16,14 +16,14 @@ use pbi_model::{
     SetRelationshipProperties, SetTableDefinition, SummarizeBy, Table, TableKind, names_eq,
 };
 use pbi_session::{
-    EditIssue, InferredColumn, RelationshipCheck, RenameKind, RenameObject, RenamePreview, Session,
-    dax_syntax_error, preview_rename,
+    EditIssue, InferredColumn, MoveMeasureObject, RelationshipCheck, RenameKind, RenameObject,
+    RenamePreview, Session, dax_syntax_error, preview_move_measure, preview_rename,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{BASE, SINCE_0_4_0, doc, loaded_doc};
+use super::{BASE, SINCE_0_4_0, SINCE_0_6_0, doc, loaded_doc};
 use crate::command::{Category, Command, CommandMeta};
 use crate::ctx::{Ctx, DocChangedEvent, ObjectChange, ObjectChangeKind};
 use crate::dto::RecalculatedOut;
@@ -1382,6 +1382,142 @@ impl Command for ModelMeasureDelete {
         );
         out.dry_run = Some(params.dry_run);
         Ok(out)
+    }
+}
+
+/// `model.measure.move`.
+#[derive(Debug)]
+pub struct ModelMeasureMove;
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoveMeasureParams {
+    /// The document id from `doc.open` (`d1`, …).
+    pub doc_id: String,
+    /// The measure's id (instead of `table` and `measure`).
+    #[serde(default)]
+    pub measure_id: Option<u64>,
+    /// The measure's current home table.
+    #[serde(default)]
+    pub table: Option<String>,
+    /// The measure's name.
+    #[serde(default)]
+    pub measure: Option<String>,
+    /// The new home table: any table of the model except a calculation
+    /// group, without a column of the measure's name.
+    pub home_table: String,
+    /// Only report what the move would rewrite; the document is unchanged.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+/// Result of `model.measure.move`.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveMeasureOut {
+    pub changed: bool,
+    pub revision: u64,
+    pub dirty: bool,
+    pub changed_object_ids: Vec<u64>,
+    /// The calculated tables and columns the edit recomputed over the
+    /// loaded data, in order (absent when none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recalculated: Vec<RecalculatedOut>,
+    pub measure_id: u64,
+    /// The measure's name.
+    pub name: String,
+    /// Its home table before the move.
+    pub previous_table: String,
+    /// Its home table after the move.
+    pub table: String,
+    pub dry_run: bool,
+    /// DAX expressions rewritten (or, with `dryRun`, to be rewritten):
+    /// `'Old'[Measure]` → `'New'[Measure]`, and in the measure's own DAX
+    /// `[Column]` of the old table → `'Old'[Column]`, `COUNTROWS()` →
+    /// `COUNTROWS('Old')`.
+    pub rewrites: Vec<DaxRewriteOut>,
+    /// References left as they are that may need a manual fix (DAX that
+    /// does not parse, an unqualified column of the old table that may name
+    /// a row-context column).
+    pub warnings: Vec<String>,
+}
+
+impl Command for ModelMeasureMove {
+    type Params = MoveMeasureParams;
+    type Output = MoveMeasureOut;
+
+    fn meta() -> CommandMeta {
+        CommandMeta {
+            id: "model.measure.move",
+            title: "Change a measure's home table",
+            summary: "Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it.",
+            category: Category::Edit,
+            mutates_document: true,
+            examples: &[
+                (
+                    "Move a measure",
+                    r#"{"docId": "d1", "table": "Orders", "measure": "Total Sales", "homeTable": "Stores"}"#,
+                ),
+                (
+                    "Preview a move by id",
+                    r#"{"docId": "d1", "measureId": 42, "homeTable": "Key Measures", "dryRun": true}"#,
+                ),
+            ],
+            since: SINCE_0_6_0,
+            ..BASE
+        }
+    }
+
+    async fn run(ws: &Workspace, params: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
+        let entry = doc(ws, &params.doc_id)?;
+        resolve::require_model(&entry)?;
+        let session = entry.session();
+        let id = measure_target(
+            session,
+            params.measure_id,
+            params.table.as_deref(),
+            params.measure.as_deref(),
+        )?;
+        let table = model_object(session, None, Some(&params.home_table), None, None)?;
+        let (edit, preview) = if params.dry_run {
+            let preview = preview_move_measure(&session.document(), id, table)?;
+            let history = session.document_history();
+            let unchanged = DocumentEditOut {
+                changed: false,
+                revision: history.revision,
+                dirty: history.dirty,
+                changed_object_ids: Vec::new(),
+                recalculated: Vec::new(),
+                warnings: Vec::new(),
+            };
+            (unchanged, preview)
+        } else {
+            let (result, preview) = session.move_measure(id, table).await?;
+            (DocumentEditOut::committed(ctx, &entry, &result), preview)
+        };
+        Ok(MoveMeasureOut {
+            changed: edit.changed,
+            revision: edit.revision,
+            dirty: edit.dirty,
+            changed_object_ids: edit.changed_object_ids,
+            recalculated: edit.recalculated,
+            measure_id: id.get(),
+            name: preview.measure,
+            previous_table: preview.old_table,
+            table: preview.new_table,
+            dry_run: params.dry_run,
+            rewrites: preview
+                .rewrites
+                .into_iter()
+                .map(|r| DaxRewriteOut {
+                    location: r.location,
+                    property: r.property,
+                    before: r.before,
+                    after: r.after,
+                })
+                .collect(),
+            warnings: preview.warnings,
+        })
     }
 }
 
@@ -4019,6 +4155,16 @@ pub enum EditOperation {
         #[serde(default)]
         measure: Option<String>,
     },
+    /// Like `model.measure.move` (without `dryRun`).
+    MoveMeasure {
+        #[serde(default)]
+        measure_id: Option<u64>,
+        #[serde(default)]
+        table: Option<String>,
+        #[serde(default)]
+        measure: Option<String>,
+        home_table: String,
+    },
     /// Like `model.relationship.create`.
     CreateRelationship {
         from: ColumnParam,
@@ -4384,6 +4530,20 @@ impl Command for DocumentApplyEdits {
                         table.as_deref(),
                         measure.as_deref(),
                     )?,
+                }),
+                EditOperation::MoveMeasure {
+                    measure_id,
+                    table,
+                    measure,
+                    home_table,
+                } => group.with(MoveMeasureObject {
+                    measure: measure_target(
+                        session,
+                        measure_id,
+                        table.as_deref(),
+                        measure.as_deref(),
+                    )?,
+                    table: model_object(session, None, Some(&home_table), None, None)?,
                 }),
                 EditOperation::CreateRelationship {
                     from,

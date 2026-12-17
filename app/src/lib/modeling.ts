@@ -177,6 +177,68 @@ export function newColumnError(error: string): string {
 }
 
 // -------------------------------------------------------------------------------------------------
+// New measure, new calculated table, measure home table
+// -------------------------------------------------------------------------------------------------
+
+/** `base`, else `base 2`, `base 3`, … the first not in `taken` (lower-case names). */
+function nextFreeName(base: string, taken: Set<string>): string {
+  if (!taken.has(base.toLowerCase())) return base
+  let n = 2
+  while (taken.has(`${base} ${n}`.toLowerCase())) n++
+  return `${base} ${n}`
+}
+
+/**
+ * The name a new measure starts with: "Measure", else "Measure 2", … the first that no measure of
+ * the model (measure names are model-wide) and no column of its home `table` has
+ * (case-insensitive).
+ */
+export function newMeasureName(tables: Pick<TableDto, 'measures'>[], table: Pick<TableDto, 'columns'> | null): string {
+  const taken = new Set([...tables.flatMap((t) => t.measures), ...(table?.columns ?? [])].map((o) => o.name.toLowerCase()))
+  return nextFreeName('Measure', taken)
+}
+
+/** The name a new calculated table starts with: "Table", else "Table 2", … the first no table or query has. */
+export function newTableName(tables: Pick<TableDto, 'name'>[], queries: { name: string }[] = []): string {
+  return nextFreeName('Table', new Set([...tables, ...queries].map((o) => o.name.toLowerCase())))
+}
+
+/** Whether `table` can be a measure's home table (not a calculation group). */
+export function canHoldMeasures(table: Pick<TableDto, 'kind'>): boolean {
+  return table.kind !== 'calculationGroup'
+}
+
+/**
+ * The home table of a new measure: `preferred` (the selected table, or the table of the selected
+ * field), else the first visible table that can hold measures, else the first such table.
+ */
+export function newMeasureTable<T extends Pick<TableDto, 'kind' | 'hidden'>>(tables: T[], preferred: T | null): T | null {
+  if (preferred) return preferred
+  return tables.find((t) => !t.hidden && canHoldMeasures(t)) ?? tables.find(canHoldMeasures) ?? null
+}
+
+/** Why "New measure" cannot add a measure to `table`, or `null` when it can. */
+export function newMeasureBlocker(table: Pick<TableDto, 'name' | 'kind'> | null, editable: boolean): string | null {
+  if (!editable) return 'New measure needs a document with a local model'
+  if (!table) return 'The model has no table to hold a measure'
+  if (!canHoldMeasures(table)) return `'${table.name}' is a calculation group: it cannot hold measures`
+  return null
+}
+
+/** Why "New table" cannot add a calculated table, or `null` when it can. */
+export function newTableBlocker(editable: boolean): string | null {
+  return editable ? null : 'New table needs a document with a local model'
+}
+
+/** The Home table choices of a measure in `current`: every table that can hold measures, by name. */
+export function homeTableOptions(tables: Pick<TableDto, 'name' | 'kind'>[], current: string): Option[] {
+  return withCurrent(
+    tables.filter((t) => canHoldMeasures(t)).map((t) => ({ value: t.name, label: t.name })),
+    current,
+  )
+}
+
+// -------------------------------------------------------------------------------------------------
 // Relationships
 // -------------------------------------------------------------------------------------------------
 

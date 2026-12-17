@@ -1356,6 +1356,10 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   existing Enter-data table again (the Create Table grid reopened from the table or its source
   step), written as Desktop writes it (ADR-0014, GT-4); properties (name, description, hidden);
   Mark as date table with Desktop's validation (unique, contiguous dates).
+  *Progress:* **New table** (Modeling and Table tools) opens the formula bar on `Table = `
+  (`Table 2`, … when a table or query has the name) and creates the calculated table through
+  `model.table.create` on Enter, one undo step, errors shown in the bar
+  (`scripts/app-checks/new-measure-table.mjs`). Open: Enter data, Mark as date table.
 - [ ] **M10.3 Columns.** New calculated column; properties: data type (data converted in the
   engine), format string with presets (currency, percent, thousands separator, decimals, date
   formats), data category (address, city, country, postal code, latitude, longitude, web URL,
@@ -1377,6 +1381,17 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   decimal places).
 - [ ] **M10.4 Measures.** Every measure property: home table, format presets, display folder,
   description, dynamic format string, KPI settings.
+  *Progress:* **New measure** (Home, Modeling, Table tools and the Data pane's table, column and
+  measure menus) opens the formula bar on `Measure = ` (`Measure 2`, …, unique across the model)
+  for the selected table, or the home table of the selected column or measure, and creates it
+  through `model.measure.create` on Enter. The home table changes through the new
+  `model.measure.move` (one undoable `MoveMeasure` command; calculation groups refused; DAX
+  references qualified with the old table, report fields and report-level measure references
+  follow; the measure's own unqualified columns of the old table and `COUNTROWS()` are qualified
+  with it so its value is unchanged; saved into the target table's file), from the Properties
+  pane and Measure tools → **Home table**. Description, display folder and format string were
+  already editable (M6.8). Open: format presets for measures, dynamic format strings, KPI
+  settings.
 - [ ] **M10.5 Hierarchies and folders.** Create, edit, reorder and delete hierarchies and levels;
   nested display folders; multi-select property edits.
 - [ ] **M10.6 Relationships editor.** Create, edit and delete; cardinality (one-to-one,
