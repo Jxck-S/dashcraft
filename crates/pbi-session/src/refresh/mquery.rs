@@ -102,7 +102,7 @@ pub fn m_environment(model: &Model) -> pbi_m::service::Environment {
 
 /// Arrow type requested from M for a model data type (`None`: use the
 /// query's column type).
-fn m_arrow_type(dt: &DataType) -> Option<ArrowType> {
+pub(crate) fn m_arrow_type(dt: &DataType) -> Option<ArrowType> {
     Some(match dt {
         DataType::String => ArrowType::Utf8,
         DataType::Int64 => ArrowType::Int64,

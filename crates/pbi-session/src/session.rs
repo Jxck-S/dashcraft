@@ -17,7 +17,7 @@ use pbi_model::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::convert::{ConversionError, Conversions, Step, convert_array, convert_columns};
+use crate::convert::{ConversionError, Conversions, States, Step, convert_array, convert_columns};
 use crate::derived::{Applied, DerivedEntry, synthetic_column};
 use crate::edit::{
     MeasureMovePreview, ModelRenames, MoveMeasureObject, RenameObject, RenamePreview,
@@ -712,11 +712,31 @@ impl Session {
                 .history
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            let check = |next: &Document| self.prepare_edit(&current, next, kind);
-            let (result, prepared) = step(&mut history, &mut document, &check)?;
-            let rebuild_view =
-                prepared.map(|p| self.publish_edit(&mut opened, document, result.revision, p));
-            (result, rebuild_view)
+            let from = history.current_state();
+            let to = match kind {
+                Step::Do => Some(history.state_after_edit()),
+                Step::Undo => history.state_after_undo(),
+                Step::Redo => history.state_after_redo(),
+            };
+            let states = States {
+                from,
+                to: to.unwrap_or(from),
+            };
+            let check = |next: &Document| self.prepare_edit(&current, next, kind, states);
+            let stepped = step(&mut history, &mut document, &check).map(|(result, prepared)| {
+                let rebuild_view =
+                    prepared.map(|p| self.publish_edit(&mut opened, document, result.revision, p));
+                (result, rebuild_view)
+            });
+            // Whatever happened, the checked conversion is spent and the
+            // arrays of the states undo and redo no longer reach go.
+            let mut state = self.write();
+            state.conversions.clear_pending();
+            state
+                .conversions
+                .retain_states(&history.reachable_states(0));
+            drop(state);
+            stepped?
         };
         if let Some(force) = rebuild_view {
             self.rebuild_view(force);
@@ -731,6 +751,7 @@ impl Session {
         current: &Document,
         next: &Document,
         step: Step,
+        states: States,
     ) -> Result<PreparedEdit, CommandError> {
         let empty = Model::default();
         let old = current.model.as_ref().unwrap_or(&empty);
@@ -774,12 +795,7 @@ impl Session {
         let mut recalculated = Vec::new();
         if let Some(data) = engine.as_mut() {
             if let Some(cache) = conversions.as_mut() {
-                let culture = new
-                    .culture
-                    .as_deref()
-                    .filter(|c| !c.trim().is_empty())
-                    .unwrap_or("en-US");
-                recalculated = convert_columns(data, &changes.converted, cache, culture, step)
+                recalculated = convert_columns(data, &changes.converted, cache, step, states)
                     .map_err(|e| CommandError::Rejected(e.to_string()))?;
             }
             recalculated.extend(recalculate(
@@ -913,14 +929,8 @@ impl Session {
         let Some(current) = current else {
             return Ok(());
         };
-        let (converted, _) = convert_array(
-            &current,
-            (&table, &col.name),
-            &col.data_type,
-            to,
-            &self.culture(),
-            false,
-        )?;
+        let (converted, _) =
+            convert_array(&current, (&table, &col.name), &col.data_type, to, false)?;
         self.write()
             .conversions
             .set_pending(column, current, to.clone(), converted);
@@ -1404,22 +1414,29 @@ impl Session {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let mut state = self.write();
+        // The arrays of columns the new data replaced can no longer be
+        // restored by an undo; the others stay, counted in the memory cap.
+        let mut conversions = state.conversions.clone();
+        conversions.clear_pending();
+        conversions.retain_loaded(&engine, &derived.model);
 
         let undo_dropped = {
             let per_step = history.undo_retained_ids();
             let redo_ids = history.redo_retained_ids();
-            let eviction = plan_undo_eviction(
-                engine.snapshot().storage(),
-                &state.removed,
-                &per_step,
-                &redo_ids,
-                limit,
-            )
-            .map_err(|needed| SessionError::MemoryLimit {
-                table: limit_table_name(results),
-                needed,
-                limit,
-            })?;
+            let held = UndoHeld {
+                removed: &state.removed,
+                conversions: &conversions,
+                per_step: &per_step,
+                redo_ids: &redo_ids,
+                reachable: &|dropped| history.reachable_states(dropped),
+            };
+            let eviction = plan_undo_eviction(engine.snapshot().storage(), &held, limit).map_err(
+                |needed| SessionError::MemoryLimit {
+                    table: limit_table_name(results),
+                    needed,
+                    limit,
+                },
+            )?;
             match eviction {
                 Some((drop_count, keep_ids)) => {
                     let dropped = if drop_count > 0 {
@@ -1433,11 +1450,12 @@ impl Session {
                 None => 0,
             }
         };
+        conversions.retain_states(&history.reachable_states(0));
 
         state.engine = engine;
         state.model = derived.model;
         state.derived = derived.entries;
-        state.conversions = Conversions::default();
+        state.conversions = conversions;
         for r in results {
             state.tables.insert(name_key(&r.name), r.clone());
         }
@@ -1483,18 +1501,40 @@ fn limit_table_name(results: &[TableRefresh]) -> String {
         .map_or_else(|| "model".to_owned(), |t| t.name.clone())
 }
 
+/// What undo and redo hold besides the loaded data: the data of deleted
+/// tables and columns and the arrays of type conversions.
+struct UndoHeld<'a> {
+    removed: &'a RemovedData,
+    conversions: &'a Conversions,
+    /// The ids each undo step retains, oldest first.
+    per_step: &'a [Vec<pbi_model::ids::ObjectId>],
+    redo_ids: &'a std::collections::HashSet<pbi_model::ids::ObjectId>,
+    /// The history states undo and redo reach once the given number of
+    /// oldest undo steps is dropped.
+    reachable: &'a dyn Fn(usize) -> std::collections::HashSet<u64>,
+}
+
 fn held_bytes_for(
     storage: &pbi_engine::Storage,
-    removed: &RemovedData,
-    keep_ids: Option<&std::collections::HashSet<pbi_model::ids::ObjectId>>,
+    held: &UndoHeld<'_>,
+    keep: Option<(
+        &std::collections::HashSet<pbi_model::ids::ObjectId>,
+        &std::collections::HashSet<u64>,
+    )>,
 ) -> usize {
-    let mut held = pbi_engine::HeldBuffers::new();
-    storage.add_to_held(&mut held);
-    match keep_ids {
-        Some(ids) => removed.add_ids_to_held(ids, &mut held),
-        None => removed.add_all_to_held(&mut held),
+    let mut buffers = pbi_engine::HeldBuffers::new();
+    storage.add_to_held(&mut buffers);
+    match keep {
+        Some((ids, states)) => {
+            held.removed.add_ids_to_held(ids, &mut buffers);
+            held.conversions.add_to_held(Some(states), &mut buffers);
+        }
+        None => {
+            held.removed.add_all_to_held(&mut buffers);
+            held.conversions.add_to_held(None, &mut buffers);
+        }
     }
-    held.bytes()
+    buffers.bytes()
 }
 
 fn keep_ids_after(
@@ -1510,12 +1550,11 @@ fn keep_ids_after(
 
 fn plan_undo_eviction(
     storage: &pbi_engine::Storage,
-    removed: &RemovedData,
-    per_step: &[Vec<pbi_model::ids::ObjectId>],
-    redo_ids: &std::collections::HashSet<pbi_model::ids::ObjectId>,
+    held: &UndoHeld<'_>,
     limit: usize,
 ) -> Result<Option<(usize, std::collections::HashSet<pbi_model::ids::ObjectId>)>, usize> {
-    let total_all = held_bytes_for(storage, removed, None);
+    let removed = held.removed;
+    let total_all = held_bytes_for(storage, held, None);
     if total_all <= limit {
         return Ok(None);
     }
@@ -1523,39 +1562,47 @@ fn plan_undo_eviction(
     if live_only > limit {
         return Err(live_only);
     }
-    if removed.len() == 0 {
+    if removed.len() == 0 && held.conversions.is_empty() {
         return Err(total_all);
     }
 
     let mut last_use: HashMap<pbi_model::ids::ObjectId, usize> = HashMap::new();
-    for (step_idx, ids) in per_step.iter().enumerate() {
+    for (step_idx, ids) in held.per_step.iter().enumerate() {
         for &id in ids {
             last_use.insert(id, step_idx);
         }
     }
-    for &id in redo_ids {
+    for &id in held.redo_ids {
         last_use.insert(id, usize::MAX);
     }
 
     let mut best_total = total_all;
-    // Prune any orphaned `RemovedData` entries before discarding undo steps.
+    // Prune any orphaned `RemovedData` entries and conversion arrays before
+    // discarding undo steps.
     let keep_0 = keep_ids_after(0, removed, &last_use);
-    if keep_0.len() < removed.len() {
-        best_total = held_bytes_for(storage, removed, Some(&keep_0));
+    let mut states = (held.reachable)(0);
+    let orphaned_states = held.conversions.holds_other_than(&states);
+    if keep_0.len() < removed.len() || orphaned_states {
+        best_total = held_bytes_for(storage, held, Some((&keep_0, &states)));
         if best_total <= limit {
             return Ok(Some((0, keep_0)));
         }
     }
 
-    for k in 1..=per_step.len() {
-        let step_orphans_any = per_step[k - 1]
+    for k in 1..=held.per_step.len() {
+        let next = (held.reachable)(k);
+        let frees_conversions = held
+            .conversions
+            .holds_any(&states.difference(&next).copied().collect());
+        states = next;
+        let step_orphans_any = held.per_step[k - 1]
             .iter()
             .any(|id| last_use.get(id) == Some(&(k - 1)) && removed.contains(*id));
-        if !step_orphans_any {
+        if !step_orphans_any && !frees_conversions {
             continue;
         }
         let keep = keep_ids_after(k, removed, &last_use);
-        best_total = held_bytes_for(storage, removed, Some(&keep));
+        best_total = held_bytes_for(storage, held, Some((&keep, &states)));
         if best_total <= limit {
             return Ok(Some((k, keep)));
         }
@@ -1567,10 +1614,88 @@ fn plan_undo_eviction(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RefreshOptions;
+    use std::collections::HashSet;
 
     #[test]
     fn session_is_send_sync_and_cheap_to_clone() {
         fn assert_send_sync<T: Send + Sync + Clone>() {}
         assert_send_sync::<Session>();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spent_conversion_arrays_are_released() {
+        let bim = r##"{"compatibilityLevel": 1567, "model": {"culture": "en-US", "tables": [
+  {"name": "T", "columns": [{"name": "Num", "dataType": "double", "sourceColumn": "Num"}],
+   "partitions": [{"name": "T", "mode": "import", "source": {"type": "m",
+     "expression": "#table(type table [Num = number], {{2.5}, {3.5}})"}}]},
+  {"name": "U", "columns": [{"name": "Id", "dataType": "int64", "sourceColumn": "Id"}],
+   "partitions": [{"name": "U", "mode": "import", "source": {"type": "m",
+     "expression": "#table(type table [Id = Int64.Type], {{1}})"}}]}]}}"##;
+        let opened = pbi_core::open_bytes(
+            "model.bim",
+            bim.as_bytes().to_vec(),
+            &pbi_core::OpenOptions::default(),
+        )
+        .unwrap();
+        let session = Session::from_opened(opened, SessionOptions::default()).unwrap();
+        let report = session.refresh(RefreshOptions::all()).await.unwrap();
+        assert!(report.is_ok(), "{report:#?}");
+        let model = session.base_model();
+        let num = model.column("T", "Num").unwrap().id;
+        let u = model.table("U").unwrap().id;
+        let state = || {
+            session
+                .inner
+                .history
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .current_state()
+        };
+
+        // A checked conversion whose edit is refused is dropped.
+        session
+            .check_column_conversion(num, &DataType::Int64)
+            .unwrap();
+        assert!(session.read().conversions.has_pending());
+        let refused = session
+            .execute_document_command(pbi_model::RenameTable {
+                table: u,
+                new_name: "T".into(),
+            })
+            .await;
+        assert!(refused.is_err(), "{refused:?}");
+        assert!(!session.read().conversions.has_pending());
+
+        // Undo and redo keep both arrays; a new edit after the undo discards
+        // the redo step and the converted array.
+        let before = state();
+        session
+            .execute_document_command(pbi_model::SetColumnProperties {
+                column: num,
+                data_type: Some(DataType::Int64),
+                ..pbi_model::SetColumnProperties::default()
+            })
+            .await
+            .unwrap();
+        let after = state();
+        assert_eq!(
+            session.read().conversions.states(),
+            HashSet::from([before, after])
+        );
+        session.undo_document_command().await.unwrap();
+        assert_eq!(
+            session.read().conversions.states(),
+            HashSet::from([before, after])
+        );
+        session
+            .execute_document_command(pbi_model::SetColumnProperties {
+                column: num,
+                is_hidden: Some(true),
+                ..pbi_model::SetColumnProperties::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(session.read().conversions.states(), HashSet::from([before]));
     }
 }

@@ -2024,11 +2024,6 @@ fn update_column(
             None,
         ),
     };
-    if let (ColumnKind::Data { .. }, Some(to)) = (&kind, &data_type) {
-        session
-            .check_column_conversion(id, to)
-            .map_err(|e| conversion_error(&e))?;
-    }
     let sort_by_column = match changes.sort_by_column {
         Some(Some(by)) => Some(Some(sort_by_name(session, &table, &name, by)?)),
         Some(None) => Some(None),
@@ -2060,6 +2055,12 @@ fn update_column(
         return Err(OpError::invalid_params(
             "give at least one of expression, dataType, formatString, displayFolder, description, isHidden, sortByColumn, summarizeBy, dataCategory, isKey",
         ));
+    }
+    // Last, so no later refusal leaves a checked conversion behind.
+    if let (ColumnKind::Data { .. }, Some(to)) = (&kind, &command.data_type) {
+        session
+            .check_column_conversion(id, to)
+            .map_err(|e| conversion_error(&e))?;
     }
     Ok((command, inferred))
 }

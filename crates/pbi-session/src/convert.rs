@@ -3,45 +3,42 @@
 //! Table view or Column tools: no M step is added and the next refresh
 //! loads the query result as the new type.
 //!
+//! The values convert with the rules a refresh applies to a query result
+//! ([`pbi_m::eval::arrow::coerce_values`]), so the column holds what the
+//! next refresh of an M query loads: numbers round half to even to whole
+//! numbers; text parses as an en-US number, date, date and time or
+//! `true`/`false` (whatever the model culture, as a refresh does); numbers,
+//! dates and logicals become text as `Text.From` writes them; numbers are
+//! `TRUE` unless 0; dates do not convert to numbers or `TRUE`/`FALSE`, and
+//! `TRUE`/`FALSE` not to dates. A loaded date/time column whose values are
+//! all at midnight converts as dates (it was loaded from dates). BLANK stays
+//! BLANK.
+//!
 //! A value that does not convert refuses the change
 //! ([`ConversionError::Value`], the message Desktop shows), unless the step
 //! is an undo or a redo (they must not get stuck): then it becomes BLANK
-//! and the column reports an error. The arrays of consecutive conversions
-//! are kept ([`Conversions`]) so undoing and redoing a lossy conversion
-//! (e.g. decimals to whole numbers) restores the exact values.
-//!
-//! Rules (the model culture parses and formats text):
-//! - to text: numbers, dates and booleans as `FORMAT` without a format
-//!   string shows them;
-//! - to whole number: numbers rounded half away from zero, dates as their
-//!   serial number, `TRUE`/`FALSE` as 1/0, text parsed as a number;
-//! - to decimal / fixed decimal: the same without rounding (fixed decimals
-//!   keep 4 decimals);
-//! - to date/time: numbers as serial dates, text parsed as a date, a date
-//!   and a time, or a time (on 1899-12-30); `TRUE`/`FALSE` do not convert;
-//! - to true/false: numbers are `TRUE` unless 0, text `true`/`false`;
-//!   dates do not convert;
-//! - BLANK stays BLANK; empty text does not convert to a number, a date or
-//!   a boolean (Desktop: "Cannot convert value '' of type Text …").
+//! and the column reports an error. The arrays before and after each
+//! conversion are kept per history state ([`Conversions`]) so undoing and
+//! redoing a lossy conversion (e.g. decimals to whole numbers) restores the
+//! exact values; they are released with the undo and redo steps that reach
+//! their states, and when a refresh replaces the column's data.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-use arrow::array::ArrayRef;
+use arrow::array::{Array, ArrayRef, AsArray};
+use arrow::datatypes::TimestampMicrosecondType;
 use pbi_engine::Value;
-use pbi_engine::value::{values_from_array, values_to_array};
-use pbi_locale::Culture;
-use pbi_model::{DataType, ObjectId};
+use pbi_m::MError;
+use pbi_m::eval::arrow::{CoerceError, Unconverted, coerce_values};
+use pbi_model::{DataType, Model, ObjectId};
 
+use crate::refresh::mquery::{m_arrow_type, to_engine_type};
 use crate::refresh::{millis, plain_error};
 use crate::report::{Recalculated, TableStatus};
 
-/// Fixed decimals are stored as integers scaled by 10⁴ with 19 digits.
-const DECIMAL_FACTOR: i128 = 10_000;
-const DECIMAL_LIMIT: i128 = 10_000_000_000_000_000_000;
-
-/// Converted arrays kept per column for undo and redo.
-const MAX_CHAIN: usize = 16;
+/// Microseconds per day.
+const DAY_MICROS: i64 = 86_400_000_000;
 
 /// Why a data column's loaded values cannot change to a data type.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -90,141 +87,55 @@ pub fn type_label(data_type: &DataType) -> &str {
     }
 }
 
-fn value_label(value: &Value, column: &DataType) -> DataType {
+/// The model type of an M value, for messages (`column` when it has none).
+fn value_label(value: &pbi_m::Value, column: &DataType) -> DataType {
     match value {
-        Value::String(_) => DataType::String,
-        Value::Integer(_) => DataType::Int64,
-        Value::Double(_) => DataType::Double,
-        Value::Decimal(_) => DataType::Decimal,
-        Value::DateTime(_) => DataType::DateTime,
-        Value::Boolean(_) => DataType::Boolean,
-        Value::Blank => column.clone(),
+        pbi_m::Value::Text(_) => DataType::String,
+        pbi_m::Value::Number(_) => DataType::Double,
+        pbi_m::Value::Logical(_) => DataType::Boolean,
+        pbi_m::Value::Date(_) | pbi_m::Value::DateTime(_) | pbi_m::Value::DateTimeZone(_) => {
+            DataType::DateTime
+        }
+        _ => column.clone(),
     }
 }
 
-/// Converts one value to `to` (see the module docs); `None` when it does
-/// not convert.
-#[must_use]
-pub fn convert_value(value: &Value, to: &DataType, culture: &str) -> Option<Value> {
-    if value.is_blank() {
-        return Some(Value::Blank);
-    }
-    let cult = Culture::for_dax(culture);
-    let number = |v: &Value| -> Option<f64> {
-        match v {
-            Value::Boolean(b) => Some(if *b { 1.0 } else { 0.0 }),
-            Value::String(s) => cult.parse_number(s.trim(), false),
-            other => other.as_f64(),
-        }
-    };
-    match to {
-        DataType::String => Some(match value {
-            Value::String(_) => value.clone(),
-            other => Value::string(pbi_dax::format_value(other, None, culture)),
-        }),
-        DataType::Int64 => match value {
-            Value::Integer(_) => Some(value.clone()),
-            Value::Decimal(raw) => round_decimal(*raw).map(Value::Integer),
-            other => number(other).and_then(round_to_i64).map(Value::Integer),
-        },
-        DataType::Double => match value {
-            Value::Double(_) => Some(value.clone()),
-            other => number(other).filter(|n| n.is_finite()).map(Value::Double),
-        },
-        DataType::Decimal => match value {
-            Value::Decimal(_) => Some(value.clone()),
-            Value::Integer(i) => {
-                let raw = i128::from(*i) * DECIMAL_FACTOR;
-                (raw.abs() < DECIMAL_LIMIT).then_some(Value::Decimal(raw))
+/// `true` when every value of a date/time array is at midnight.
+fn all_midnight(array: &dyn Array) -> bool {
+    array
+        .as_primitive_opt::<TimestampMicrosecondType>()
+        .is_some_and(|a| a.iter().flatten().all(|us| us.rem_euclid(DAY_MICROS) == 0))
+}
+
+/// Row `row` of an array of a canonical engine type as the M value a query
+/// would have returned.
+fn m_value(array: &ArrayRef, row: usize, dates: bool) -> Result<pbi_m::Value, MError> {
+    let value = pbi_engine::value::value_from_array(array, row)
+        .map_err(|e| MError::Internal(e.to_string()))?;
+    Ok(match value {
+        Value::Blank => pbi_m::Value::Null,
+        Value::Boolean(b) => pbi_m::Value::Logical(b),
+        // Whole numbers beyond 2^53 lose digits, as in an M query.
+        Value::Integer(i) => pbi_m::Value::Number(i as f64),
+        Value::Double(d) => pbi_m::Value::Number(d),
+        Value::Decimal(raw) => pbi_m::Value::Number(pbi_engine::value::decimal_to_f64(raw)),
+        Value::String(s) => pbi_m::Value::Text(s),
+        Value::DateTime(us) => {
+            let at = chrono::DateTime::from_timestamp_micros(us)
+                .ok_or_else(|| MError::Internal(format!("date/time {us} out of range")))?
+                .naive_utc();
+            if dates {
+                pbi_m::Value::Date(at.date())
+            } else {
+                pbi_m::Value::DateTime(at)
             }
-            other => number(other)
-                .and_then(Value::decimal_from_f64)
-                .filter(|d| matches!(d, Value::Decimal(raw) if raw.abs() < DECIMAL_LIMIT)),
-        },
-        DataType::DateTime => match value {
-            Value::DateTime(_) => Some(value.clone()),
-            Value::Boolean(_) => None,
-            Value::String(s) => parse_datetime(cult, s.trim()),
-            other => other.as_f64().and_then(Value::from_oadate),
-        },
-        DataType::Boolean => match value {
-            Value::Boolean(_) => Some(value.clone()),
-            Value::DateTime(_) => None,
-            Value::String(s) => {
-                let s = s.trim();
-                if s.eq_ignore_ascii_case("true") {
-                    Some(Value::Boolean(true))
-                } else if s.eq_ignore_ascii_case("false") {
-                    Some(Value::Boolean(false))
-                } else {
-                    None
-                }
-            }
-            other => other.as_f64().map(|n| Value::Boolean(n != 0.0)),
-        },
-        DataType::Binary | DataType::Variant | DataType::Automatic | DataType::Unknown(_) => None,
-    }
-}
-
-fn round_to_i64(n: f64) -> Option<i64> {
-    let r = n.round();
-    // `i64::MAX as f64` rounds up to 2^63, which is out of range.
-    (r.is_finite() && (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&r))
-        .then_some(r as i64)
-}
-
-fn round_decimal(raw: i128) -> Option<i64> {
-    let quotient = raw / DECIMAL_FACTOR;
-    let remainder = raw % DECIMAL_FACTOR;
-    let rounded = if remainder.abs() * 2 >= DECIMAL_FACTOR {
-        quotient + raw.signum()
-    } else {
-        quotient
-    };
-    i64::try_from(rounded).ok()
-}
-
-/// A date, a date and a time (`T` or white space between them) or a time.
-fn parse_datetime(cult: &Culture, text: &str) -> Option<Value> {
-    let at = |(y, m, d): (i32, u32, u32), (h, mi, s, nanos): (u32, u32, u32, u32)| {
-        let micros = i64::from(nanos / 1000);
-        match Value::datetime(i64::from(y), m, d, h, mi, s)? {
-            Value::DateTime(us) => us.checked_add(micros).map(Value::DateTime),
-            _ => None,
         }
-    };
-    if text.is_empty() {
-        return None;
-    }
-    if let Some(date) = cult.parse_date(text) {
-        return at(date, (0, 0, 0, 0));
-    }
-    let splits = text
-        .char_indices()
-        .filter(|(_, c)| c.is_whitespace() || *c == 'T')
-        .map(|(i, c)| (i, c.len_utf8()));
-    for (i, len) in splits {
-        let (date, time) = (text.get(..i)?, text.get(i + len..)?);
-        if let (Some(date), Some(time)) =
-            (cult.parse_date(date.trim()), cult.parse_time(time.trim()))
-        {
-            return at(date, time);
-        }
-    }
-    cult.parse_time(text)
-        .and_then(|time| at((1899, 12, 30), time))
+    })
 }
 
-fn value_text(value: &Value, culture: &str) -> String {
-    match value {
-        Value::String(s) => s.to_string(),
-        other => pbi_dax::format_value(other, None, culture),
-    }
-}
-
-/// Converts a column's values (`from` is the column's current model type).
-/// With `lenient`, values that do not convert become BLANK and the first
-/// one is returned with the array.
+/// Converts a column's values (`from` is the column's current model type;
+/// see the module docs). With `lenient`, values that do not convert become
+/// BLANK and the first one is returned with the array.
 ///
 /// # Errors
 /// [`ConversionError::Value`] for the first value that does not convert
@@ -235,7 +146,6 @@ pub fn convert_array(
     location: (&str, &str),
     from: &DataType,
     to: &DataType,
-    culture: &str,
     lenient: bool,
 ) -> Result<(ArrayRef, Option<ConversionError>), Box<ConversionError>> {
     let (table, column) = location;
@@ -247,32 +157,31 @@ pub fn convert_array(
             message,
         })
     };
-    let values = values_from_array(array).map_err(|e| data_error(e.to_string()))?;
-    let mut out = Vec::with_capacity(values.len());
-    let mut first = None;
-    for (row, value) in values.iter().enumerate() {
-        match convert_value(value, to, culture) {
-            Some(v) => out.push(v),
-            None => {
-                let error = ConversionError::Value {
-                    table: table.to_owned(),
-                    column: column.to_owned(),
-                    row,
-                    value: value_text(value, culture),
-                    from: value_label(value, from),
-                    to: to.clone(),
-                };
-                if !lenient {
-                    return Err(Box::new(error));
-                }
-                first.get_or_insert(error);
-                out.push(Value::Blank);
-            }
+    let value_error = |u: Unconverted| ConversionError::Value {
+        table: table.to_owned(),
+        column: column.to_owned(),
+        row: u.row,
+        from: value_label(&u.value, from),
+        value: u.text,
+        to: to.clone(),
+    };
+    let target = m_arrow_type(to)
+        .ok_or_else(|| data_error(format!("values cannot be stored as {}", to.as_str())))?;
+    let canonical =
+        pbi_engine::value::to_canonical(array).map_err(|e| data_error(e.to_string()))?;
+    let dates = all_midnight(canonical.as_ref());
+    let cell = |row: usize| m_value(&canonical, row, dates);
+    let (converted, first) = match coerce_values(canonical.len(), &target, cell, lenient) {
+        Ok(done) => done,
+        Err(CoerceError::Value(u)) => return Err(Box::new(value_error(u))),
+        Err(CoerceError::Cell(e)) => return Err(data_error(e.to_string())),
+        Err(CoerceError::Unsupported(t)) => {
+            return Err(data_error(format!("Arrow type {t} is not supported")));
         }
-    }
-    let target = pbi_engine::arrow_type(to);
-    let converted = values_to_array(&out, &target).map_err(|e| data_error(e.to_string()))?;
-    Ok((converted, first))
+    };
+    let stored = to_engine_type(&converted, to)
+        .map_err(|e| data_error(format!("cannot store the values: {e}")))?;
+    Ok((stored, first.map(value_error)))
 }
 
 /// Which history step an edit is.
@@ -288,6 +197,14 @@ impl Step {
     pub fn strict(self) -> bool {
         self == Step::Do
     }
+}
+
+/// The history states (see [`pbi_model::History::current_state`]) a step
+/// goes from and to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct States {
+    pub from: u64,
+    pub to: u64,
 }
 
 /// A data column whose data type an edit changed.
@@ -311,11 +228,11 @@ struct Pending {
     converted: ArrayRef,
 }
 
-/// The arrays of the consecutive conversions of data columns, in history
-/// order, so undo and redo restore exact values.
+/// The arrays of converted data columns in the history states before and
+/// after each conversion, so undo and redo restore exact values.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Conversions {
-    chains: HashMap<ObjectId, Vec<(DataType, ArrayRef)>>,
+    arrays: HashMap<(ObjectId, u64), ArrayRef>,
     pending: Option<Pending>,
 }
 
@@ -340,13 +257,21 @@ impl Conversions {
         });
     }
 
-    /// The array a step converting `current` to `to` produced before.
+    /// Forgets the checked conversion (the edit is done or did not happen).
+    pub fn clear_pending(&mut self) {
+        self.pending = None;
+    }
+
+    /// The array a step converting `current` to `to` produced before: the
+    /// checked one for a new edit, the one of the target state for an undo
+    /// or a redo that starts from the array it recorded.
     fn cached(
         &self,
         id: ObjectId,
         current: &ArrayRef,
         to: &DataType,
         step: Step,
+        states: States,
     ) -> Option<ArrayRef> {
         if step == Step::Do {
             return self
@@ -355,42 +280,77 @@ impl Conversions {
                 .filter(|p| p.id == id && &p.to == to && same_array(&p.source, current))
                 .map(|p| p.converted.clone());
         }
-        let chain = self.chains.get(&id)?;
-        let at = chain.iter().position(|(_, a)| same_array(a, current))?;
-        let next = match step {
-            Step::Undo => at.checked_sub(1)?,
-            _ => at.checked_add(1)?,
-        };
-        chain
-            .get(next)
-            .filter(|(t, _)| t == to)
-            .map(|(_, a)| a.clone())
+        let before = self.arrays.get(&(id, states.from))?;
+        if !same_array(before, current) {
+            return None;
+        }
+        self.arrays.get(&(id, states.to)).cloned()
     }
 
-    /// Records a conversion of `current` (of type `from`) to `converted`.
-    fn record(
-        &mut self,
-        id: ObjectId,
-        (from, current): (&DataType, &ArrayRef),
-        (to, converted): (&DataType, &ArrayRef),
-        step: Step,
-    ) {
-        let chain = self.chains.entry(id).or_default();
-        let at = chain.iter().position(|(_, a)| same_array(a, current));
-        let new_pair = (to.clone(), converted.clone());
-        let old_pair = (from.clone(), current.clone());
-        match (step, at) {
-            (Step::Undo, _) => *chain = vec![new_pair, old_pair],
-            (_, Some(at)) => {
-                chain.truncate(at + 1);
-                chain.push(new_pair);
+    /// Records a step that converted `current` to `converted`.
+    fn record(&mut self, id: ObjectId, current: &ArrayRef, converted: &ArrayRef, states: States) {
+        self.arrays.insert((id, states.from), current.clone());
+        self.arrays.insert((id, states.to), converted.clone());
+    }
+
+    /// Keeps only the arrays of `states` (the states undo and redo can
+    /// still reach).
+    pub fn retain_states(&mut self, states: &HashSet<u64>) {
+        self.arrays.retain(|(_, state), _| states.contains(state));
+    }
+
+    /// Drops the arrays of the columns whose loaded array in `engine` is
+    /// none of them (a refresh or a load replaced it). Columns not in
+    /// `model` keep theirs (an undo can bring a deleted column back).
+    pub fn retain_loaded(&mut self, engine: &pbi_engine::Engine, model: &Model) {
+        let ids: HashSet<ObjectId> = self.arrays.keys().map(|(id, _)| *id).collect();
+        for id in ids {
+            let loaded = model.tables.iter().find_map(|t| {
+                let c = t.columns.iter().find(|c| c.id == id)?;
+                engine.table(&t.name).ok()?.column(&c.name).ok().cloned()
+            });
+            let Some(loaded) = loaded else { continue };
+            let known = self
+                .arrays
+                .iter()
+                .any(|((i, _), a)| *i == id && same_array(a, &loaded));
+            if !known {
+                self.arrays.retain(|(i, _), _| *i != id);
             }
-            (_, None) => *chain = vec![old_pair, new_pair],
         }
-        if chain.len() > MAX_CHAIN {
-            let excess = chain.len() - MAX_CHAIN;
-            chain.drain(..excess);
+    }
+
+    /// `true` if an array of one of `states` is kept.
+    pub fn holds_any(&self, states: &HashSet<u64>) -> bool {
+        self.arrays.keys().any(|(_, state)| states.contains(state))
+    }
+
+    /// `true` if an array of a state other than `states` is kept.
+    pub fn holds_other_than(&self, states: &HashSet<u64>) -> bool {
+        self.arrays.keys().any(|(_, state)| !states.contains(state))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.arrays.is_empty()
+    }
+
+    /// Adds the arrays of `states` (all with `None`) to `held`.
+    pub fn add_to_held(&self, states: Option<&HashSet<u64>>, held: &mut pbi_engine::HeldBuffers) {
+        for ((_, state), array) in &self.arrays {
+            if states.is_none_or(|s| s.contains(state)) {
+                held.add_array_data(&array.to_data());
+            }
         }
+    }
+
+    #[cfg(test)]
+    pub fn has_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    #[cfg(test)]
+    pub fn states(&self) -> HashSet<u64> {
+        self.arrays.keys().map(|(_, state)| *state).collect()
     }
 }
 
@@ -406,8 +366,8 @@ pub(crate) fn convert_columns(
     engine: &mut pbi_engine::Engine,
     converted: &[Converted],
     conversions: &mut Conversions,
-    culture: &str,
     step: Step,
+    states: States,
 ) -> Result<Vec<Recalculated>, Box<ConversionError>> {
     let mut out = Vec::new();
     for c in converted {
@@ -420,7 +380,7 @@ pub(crate) fn convert_columns(
         };
         let start = Instant::now();
         let mut status = TableStatus::Ok;
-        let array = match conversions.cached(c.id, &current, &c.to, step) {
+        let array = match conversions.cached(c.id, &current, &c.to, step, states) {
             Some(array) => array,
             None => {
                 let (array, failed) = convert_array(
@@ -428,7 +388,6 @@ pub(crate) fn convert_columns(
                     (&c.table, &c.column),
                     &c.from,
                     &c.to,
-                    culture,
                     !step.strict(),
                 )?;
                 if let Some(e) = failed {
@@ -450,7 +409,7 @@ pub(crate) fn convert_columns(
                     message: format!("cannot store the column: {e}"),
                 })
             })?;
-        conversions.record(c.id, (&c.from, &current), (&c.to, &array), step);
+        conversions.record(c.id, &current, &array, states);
         if loaded {
             out.push(Recalculated {
                 table: c.table.clone(),
@@ -462,7 +421,7 @@ pub(crate) fn convert_columns(
         }
     }
     if step == Step::Do {
-        conversions.pending = None;
+        conversions.clear_pending();
     }
     Ok(out)
 }
@@ -470,100 +429,118 @@ pub(crate) fn convert_columns(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use arrow::array::{Float64Array, Int64Array, StringArray};
+    use arrow::array::{
+        BooleanArray, Decimal128Array, Float64Array, Int64Array, StringArray,
+        TimestampMicrosecondArray,
+    };
     use std::sync::Arc;
 
-    fn conv(v: Value, to: DataType) -> Option<Value> {
-        convert_value(&v, &to, "en-US")
+    fn convert(array: ArrayRef, from: DataType, to: DataType) -> ArrayRef {
+        match convert_array(&array, ("T", "C"), &from, &to, false) {
+            Ok((out, None)) => out,
+            other => panic!("conversion failed: {other:?}"),
+        }
+    }
+
+    fn micros(y: i32, m: u32, d: u32, h: u32, mi: u32) -> i64 {
+        chrono::NaiveDate::from_ymd_opt(y, m, d)
+            .and_then(|date| date.and_hms_opt(h, mi, 0))
+            .map(|at| at.and_utc().timestamp_micros())
+            .unwrap_or_default()
     }
 
     #[test]
-    fn numbers_round_half_away_from_zero() {
+    fn numbers_round_half_to_even_as_a_refresh_does() {
+        let doubles: ArrayRef = Arc::new(Float64Array::from(vec![
+            Some(2.5),
+            Some(-2.5),
+            Some(3.5),
+            Some(1.4),
+            None,
+        ]));
+        let out = convert(doubles, DataType::Double, DataType::Int64);
         assert_eq!(
-            conv(Value::Double(2.5), DataType::Int64),
-            Some(Value::Integer(3))
+            out.as_primitive_opt::<arrow::datatypes::Int64Type>()
+                .map(|a| a.iter().collect::<Vec<_>>()),
+            Some(vec![Some(2), Some(-2), Some(4), Some(1), None])
         );
+        let decimals: ArrayRef = Arc::new(
+            Decimal128Array::from(vec![15_000, -25_000])
+                .with_precision_and_scale(19, 4)
+                .unwrap_or_else(|e| panic!("{e}")),
+        );
+        let out = convert(decimals, DataType::Decimal, DataType::Int64);
         assert_eq!(
-            conv(Value::Double(-2.5), DataType::Int64),
-            Some(Value::Integer(-3))
+            out.as_primitive_opt::<arrow::datatypes::Int64Type>()
+                .map(|a| a.values().to_vec()),
+            Some(vec![2, -2])
         );
-        assert_eq!(
-            conv(Value::Decimal(15_000), DataType::Int64),
-            Some(Value::Integer(2))
-        );
-        assert_eq!(
-            conv(Value::Decimal(-14_999), DataType::Int64),
-            Some(Value::Integer(-1))
-        );
-        assert_eq!(
-            conv(Value::Boolean(true), DataType::Int64),
-            Some(Value::Integer(1))
-        );
-        assert_eq!(conv(Value::Double(f64::NAN), DataType::Int64), None);
-        assert_eq!(conv(Value::Double(1e300), DataType::Int64), None);
+        let ints: ArrayRef = Arc::new(Int64Array::from(vec![7]));
+        let out = convert(ints, DataType::Int64, DataType::Decimal);
+        assert_eq!(out.data_type(), &pbi_engine::arrow_type(&DataType::Decimal));
     }
 
     #[test]
-    fn text_parses_with_the_culture() {
+    fn text_parses_as_en_us_and_values_format_as_text_from() {
+        let texts: ArrayRef =
+            Arc::new(StringArray::from(vec![Some(" 42 "), Some("1,234.5"), None]));
+        let out = convert(texts, DataType::String, DataType::Double);
         assert_eq!(
-            conv(Value::string(" 42 "), DataType::Int64),
-            Some(Value::Integer(42))
+            out.as_primitive_opt::<arrow::datatypes::Float64Type>()
+                .map(|a| a.iter().collect::<Vec<_>>()),
+            Some(vec![Some(42.0), Some(1234.5), None])
         );
+        let dates: ArrayRef =
+            Arc::new(StringArray::from(vec!["03/04/2024", "2024-03-15T10:30:00"]));
+        let out = convert(dates, DataType::String, DataType::DateTime);
         assert_eq!(
-            conv(Value::string("1,234.5"), DataType::Double),
-            Some(Value::Double(1234.5))
+            out.as_primitive_opt::<TimestampMicrosecondType>()
+                .map(|a| a.values().to_vec()),
+            Some(vec![micros(2024, 3, 4, 0, 0), micros(2024, 3, 15, 10, 30)])
         );
+        let flags: ArrayRef = Arc::new(BooleanArray::from(vec![true, false]));
+        let out = convert(flags, DataType::Boolean, DataType::String);
         assert_eq!(
-            convert_value(&Value::string("1.234,5"), &DataType::Double, "de-DE"),
-            Some(Value::Double(1234.5))
-        );
-        assert_eq!(conv(Value::string("abc"), DataType::Int64), None);
-        assert_eq!(conv(Value::string(""), DataType::Double), None);
-        assert_eq!(conv(Value::Blank, DataType::Double), Some(Value::Blank));
-        assert_eq!(
-            conv(Value::string("TRUE"), DataType::Boolean),
-            Some(Value::Boolean(true))
-        );
-        assert_eq!(conv(Value::string("yes"), DataType::Boolean), None);
-    }
-
-    #[test]
-    fn dates_convert_to_and_from_text_and_numbers() {
-        let day = Value::date(2024, 3, 15);
-        assert_eq!(conv(Value::string("2024-03-15"), DataType::DateTime), day);
-        assert_eq!(
-            conv(Value::string("2024-03-15T10:30:00"), DataType::DateTime),
-            Value::datetime(2024, 3, 15, 10, 30, 0)
-        );
-        assert_eq!(
-            conv(Value::string("3/15/2024 10:30 PM"), DataType::DateTime),
-            Value::datetime(2024, 3, 15, 22, 30, 0)
-        );
-        assert_eq!(conv(Value::string("not a date"), DataType::DateTime), None);
-        let Some(Value::String(text)) = conv(day.clone().unwrap_or(Value::Blank), DataType::String)
-        else {
-            panic!("a date converts to text");
-        };
-        assert!(text.starts_with("3/15/2024"), "{text}");
-        assert_eq!(conv(Value::Integer(45366), DataType::DateTime), day);
-        assert_eq!(conv(Value::Boolean(true), DataType::DateTime), None);
-        assert_eq!(
-            conv(day.unwrap_or(Value::Blank), DataType::Int64),
-            Some(Value::Integer(45366))
+            out.as_string_opt::<i32>()
+                .map(|a| a.iter().collect::<Vec<_>>()),
+            Some(vec![Some("true"), Some("false")])
         );
     }
 
     #[test]
-    fn fixed_decimals_keep_four_decimals_and_19_digits() {
+    fn date_columns_convert_as_dates_and_date_times_as_date_times() {
+        let dates: ArrayRef = Arc::new(TimestampMicrosecondArray::from(vec![
+            Some(micros(2024, 3, 15, 0, 0)),
+            None,
+        ]));
+        let out = convert(dates.clone(), DataType::DateTime, DataType::String);
         assert_eq!(
-            conv(Value::Double(1.23456), DataType::Decimal),
-            Some(Value::Decimal(12_346))
+            out.as_string_opt::<i32>().map(|a| a.value(0).to_owned()),
+            Some("3/15/2024".to_owned())
         );
+        let times: ArrayRef = Arc::new(TimestampMicrosecondArray::from(vec![
+            micros(2024, 3, 15, 0, 0),
+            micros(2024, 3, 15, 22, 30),
+        ]));
+        let out = convert(times, DataType::DateTime, DataType::String);
         assert_eq!(
-            conv(Value::Integer(7), DataType::Decimal),
-            Some(Value::Decimal(70_000))
+            out.as_string_opt::<i32>().map(|a| a.value(1).to_owned()),
+            Some("3/15/2024 10:30:00 PM".to_owned())
         );
-        assert_eq!(conv(Value::Integer(i64::MAX), DataType::Decimal), None);
+        // A refresh does not turn dates into numbers either.
+        let err = convert_array(
+            &dates,
+            ("T", "C"),
+            &DataType::DateTime,
+            &DataType::Int64,
+            false,
+        )
+        .err()
+        .map(|e| e.to_string());
+        assert_eq!(
+            err.as_deref(),
+            Some("Cannot convert value '3/15/2024' of type Date to type Number.")
+        );
     }
 
     #[test]
@@ -579,7 +556,6 @@ mod tests {
             ("T", "C"),
             &DataType::String,
             &DataType::Int64,
-            "en-US",
             false,
         )
         .err();
@@ -596,7 +572,6 @@ mod tests {
             ("T", "C"),
             &DataType::String,
             &DataType::Int64,
-            "en-US",
             true,
         ) else {
             panic!("lenient conversion succeeds");
@@ -607,40 +582,73 @@ mod tests {
             .downcast_ref::<Int64Array>()
             .map(|a| a.iter().collect::<Vec<_>>());
         assert_eq!(ints, Some(vec![Some(1), None, None, None]));
+        assert!(matches!(
+            convert_array(
+                &array,
+                ("T", "C"),
+                &DataType::String,
+                &DataType::Binary,
+                false
+            )
+            .err()
+            .as_deref(),
+            Some(ConversionError::Data { .. })
+        ));
     }
 
+    /// The column's array after each step, as `convert_columns` sees it:
+    /// `cached` first, `record` after every step.
     #[test]
-    fn undo_and_redo_restore_the_exact_arrays() {
+    fn undo_and_redo_restore_the_exact_arrays_of_consecutive_conversions() {
         let id = ObjectId(7);
         let original: ArrayRef = Arc::new(Float64Array::from(vec![1.4, 2.6]));
-        let mut conversions = Conversions::default();
         let rounded: ArrayRef = Arc::new(Int64Array::from(vec![1, 3]));
-        conversions.record(
-            id,
-            (&DataType::Double, &original),
-            (&DataType::Int64, &rounded),
-            Step::Do,
-        );
-        let undo = conversions.cached(id, &rounded, &DataType::Double, Step::Undo);
-        assert!(undo.is_some_and(|a| same_array(&a, &original)));
-        let redo = conversions.cached(id, &original, &DataType::Int64, Step::Redo);
-        assert!(redo.is_some_and(|a| same_array(&a, &rounded)));
-        // A new conversion back to Double is fresh, not the original values.
+        let again: ArrayRef = Arc::new(Float64Array::from(vec![1.0, 3.0]));
+        let mut conversions = Conversions::default();
+        let mut current = original.clone();
+        let step = |conversions: &mut Conversions,
+                    current: &mut ArrayRef,
+                    step: Step,
+                    (from, to): (u64, u64),
+                    fresh: &ArrayRef| {
+            let states = States { from, to };
+            let next = conversions
+                .cached(id, current, &DataType::Double, step, states)
+                .unwrap_or_else(|| fresh.clone());
+            conversions.record(id, current, &next, states);
+            *current = next;
+        };
+        let lossy: ArrayRef = Arc::new(Float64Array::from(vec![0.0, 0.0]));
+        step(&mut conversions, &mut current, Step::Do, (0, 1), &rounded);
+        step(&mut conversions, &mut current, Step::Do, (1, 2), &again);
+        step(&mut conversions, &mut current, Step::Undo, (2, 1), &lossy);
+        assert!(same_array(&current, &rounded));
+        step(&mut conversions, &mut current, Step::Undo, (1, 0), &lossy);
+        assert!(same_array(&current, &original));
+        step(&mut conversions, &mut current, Step::Redo, (0, 1), &lossy);
+        assert!(same_array(&current, &rounded));
+        step(&mut conversions, &mut current, Step::Redo, (1, 2), &lossy);
+        assert!(same_array(&current, &again));
+        step(&mut conversions, &mut current, Step::Undo, (2, 1), &lossy);
+        step(&mut conversions, &mut current, Step::Undo, (1, 0), &lossy);
+        assert!(same_array(&current, &original));
+        // A new edit from the same state is fresh, not the old result.
         assert!(
             conversions
-                .cached(id, &rounded, &DataType::Double, Step::Do)
+                .cached(
+                    id,
+                    &original,
+                    &DataType::Int64,
+                    Step::Do,
+                    States { from: 0, to: 3 }
+                )
                 .is_none()
         );
-        let again: ArrayRef = Arc::new(Float64Array::from(vec![1.0, 3.0]));
-        conversions.record(
-            id,
-            (&DataType::Int64, &rounded),
-            (&DataType::Double, &again),
-            Step::Do,
-        );
-        let back = conversions.cached(id, &again, &DataType::Int64, Step::Undo);
-        assert!(back.is_some_and(|a| same_array(&a, &rounded)));
-        let first = conversions.cached(id, &rounded, &DataType::Double, Step::Undo);
-        assert!(first.is_some_and(|a| same_array(&a, &original)));
+        // Unreachable states and replaced data release their arrays.
+        conversions.retain_states(&HashSet::from([0, 1]));
+        assert_eq!(conversions.states(), HashSet::from([0, 1]));
+        assert!(!conversions.holds_any(&HashSet::from([2])));
+        conversions.retain_states(&HashSet::new());
+        assert!(conversions.is_empty());
     }
 }

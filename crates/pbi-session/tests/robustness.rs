@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 use arrow::array::AsArray;
 use arrow::datatypes::Int64Type;
 use chrono::TimeZone;
-use pbi_model::{DeleteColumn, DeleteTable, ObjectId, SetColumnProperties, SetMeasureExpression};
+use pbi_model::{
+    DataType, DeleteColumn, DeleteTable, ObjectId, SetColumnProperties, SetMeasureExpression,
+};
 use pbi_session::{
     CancellationToken, ColumnFilterSpec, CsvExportOptions, CsvOptions, DateTableIssue,
     DerivedColumn, DerivedKind, FilterSpec, FixedClock, ModelDocOptions, OFFLINE_HINT, PageRequest,
@@ -58,8 +60,13 @@ fn bim_session(tables: &str) -> Session {
 
 /// [`bim_session`] with roles.
 fn bim_session_with_roles(tables: &str, roles: &str) -> Session {
+    bim_session_in("en-US", tables, roles)
+}
+
+/// [`bim_session_with_roles`] with the model's culture.
+fn bim_session_in(culture: &str, tables: &str, roles: &str) -> Session {
     let bim = format!(
-        r#"{{"compatibilityLevel": 1567, "model": {{"culture": "en-US", "tables": {tables}, "roles": {roles}}}}}"#
+        r#"{{"compatibilityLevel": 1567, "model": {{"culture": "{culture}", "tables": {tables}, "roles": {roles}}}}}"#
     );
     let opened = pbi_core::open_bytes(
         "model.bim",
@@ -1635,4 +1642,138 @@ fn date_tables_must_be_imported_tables() {
     assert_eq!(issue("Remote", "Date"), DateTableIssue::Remote);
     assert_eq!(issue("Remote", "Date").code(), "remoteTable");
     assert_eq!(issue("Group", "Day"), DateTableIssue::CalculationGroup);
+}
+
+/// An en-GB model whose `T` holds numbers ending in .5 and US-style date
+/// texts, and an unrelated `U`.
+async fn conversion_session() -> Session {
+    const T: &str = r##"{
+  "name": "T",
+  "columns": [
+    {"name": "Id", "dataType": "int64", "sourceColumn": "Id"},
+    {"name": "Num", "dataType": "double", "sourceColumn": "Num"},
+    {"name": "When", "dataType": "string", "sourceColumn": "When"}
+  ],
+  "partitions": [{"name": "T", "mode": "import", "source": {"type": "m",
+    "expression": "#table(type table [Id = Int64.Type, Num = number, When = text], {{1, 2.5, \"03/04/2024\"}, {2, -2.5, \"12/31/2024\"}, {3, 3.5, \"01/02/2024 10:30\"}})"}}]
+}"##;
+    const U: &str = r##"{
+  "name": "U",
+  "columns": [{"name": "Id", "dataType": "int64", "sourceColumn": "Id"}],
+  "partitions": [{"name": "U", "mode": "import", "source": {"type": "m",
+    "expression": "#table(type table [Id = Int64.Type], {{1}, {2}})"}}]
+}"##;
+    let session = bim_session_in("en-GB", &format!("[{T}, {U}]"), "[]");
+    let report = session.refresh(RefreshOptions::all()).await.unwrap();
+    assert!(report.is_ok(), "{report:#?}");
+    session
+}
+
+async fn set_type(session: &Session, column: &str, to: DataType) {
+    let column = session.base_model().column("T", column).unwrap().id;
+    session
+        .execute_document_command(SetColumnProperties {
+            column,
+            data_type: Some(to),
+            ..SetColumnProperties::default()
+        })
+        .await
+        .unwrap();
+}
+
+fn loaded(session: &Session, column: &str) -> arrow::array::ArrayRef {
+    session
+        .table_batch("T")
+        .unwrap()
+        .column_by_name(column)
+        .unwrap()
+        .clone()
+}
+
+fn doubles(session: &Session, column: &str) -> Vec<Option<f64>> {
+    loaded(session, column)
+        .as_primitive::<arrow::datatypes::Float64Type>()
+        .iter()
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn type_changes_convert_as_the_next_refresh_does() {
+    let session = conversion_session().await;
+    set_type(&session, "Num", DataType::Int64).await;
+    set_type(&session, "When", DataType::DateTime).await;
+    let num = loaded(&session, "Num");
+    let when = loaded(&session, "When");
+    // Half to even, and the texts read as en-US whatever the model culture.
+    assert_eq!(
+        num.as_primitive::<Int64Type>().values().to_vec(),
+        [2, -2, 4]
+    );
+    let day = |y, m, d, h, mi| {
+        chrono::NaiveDate::from_ymd_opt(y, m, d)
+            .and_then(|date| date.and_hms_opt(h, mi, 0))
+            .unwrap()
+            .and_utc()
+            .timestamp_micros()
+    };
+    let instants: Vec<i64> = match when.data_type() {
+        arrow::datatypes::DataType::Timestamp(arrow::datatypes::TimeUnit::Microsecond, _) => when
+            .as_primitive::<arrow::datatypes::TimestampMicrosecondType>()
+            .values()
+            .to_vec(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        instants,
+        [
+            day(2024, 3, 4, 0, 0),
+            day(2024, 12, 31, 0, 0),
+            day(2024, 1, 2, 10, 30)
+        ]
+    );
+
+    let report = session
+        .refresh(RefreshOptions::tables(["T"]))
+        .await
+        .unwrap();
+    assert!(report.is_ok(), "{report:#?}");
+    assert_eq!(loaded(&session, "Num").as_ref(), num.as_ref());
+    assert_eq!(loaded(&session, "When").as_ref(), when.as_ref());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn undoing_lossy_conversions_restores_the_exact_values() {
+    let session = conversion_session().await;
+    let original = vec![Some(2.5), Some(-2.5), Some(3.5)];
+    let rounded = vec![Some(2.0), Some(-2.0), Some(4.0)];
+    let whole = |session: &Session| {
+        loaded(session, "Num")
+            .as_primitive::<Int64Type>()
+            .values()
+            .to_vec()
+    };
+    set_type(&session, "Num", DataType::Int64).await;
+    set_type(&session, "Num", DataType::Double).await;
+    assert_eq!(doubles(&session, "Num"), rounded);
+
+    for _ in 0..2 {
+        session.undo_document_command().await.unwrap();
+        assert_eq!(whole(&session), [2, -2, 4]);
+        session.undo_document_command().await.unwrap();
+        assert_eq!(doubles(&session, "Num"), original);
+        session.redo_document_command().await.unwrap();
+        assert_eq!(whole(&session), [2, -2, 4]);
+        session.redo_document_command().await.unwrap();
+        assert_eq!(doubles(&session, "Num"), rounded);
+    }
+
+    // Refreshing another table keeps what the undo of `T` needs.
+    session.undo_document_command().await.unwrap();
+    let report = session
+        .refresh(RefreshOptions::tables(["U"]))
+        .await
+        .unwrap();
+    assert!(report.is_ok(), "{report:#?}");
+    session.undo_document_command().await.unwrap();
+    assert_eq!(doubles(&session, "Num"), original);
 }

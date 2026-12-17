@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use pbi_core::{OpenOptions, open_bytes};
-use pbi_model::{DeleteTable, ObjectId, RenameTable};
+use pbi_model::{DataType, DeleteTable, ObjectId, RenameTable, SetColumnProperties};
 use pbi_session::{CsvOptions, CsvSource, Session, SessionError, SessionLimits, SessionOptions};
 
 fn open_three_table_session(max_memory_bytes: usize) -> (Session, ObjectId, ObjectId, ObjectId) {
@@ -196,5 +196,45 @@ async fn over_cap_load_fails_without_dropping_undo_or_existing_data() {
             .await
             .unwrap(),
         500
+    );
+}
+
+#[tokio::test]
+async fn arrays_kept_to_undo_a_type_change_count_toward_the_cap() {
+    // 4_000-row tables hold ~64 KiB each; the Int64 `Val` kept to undo the
+    // conversion of A adds ~32 KiB: both tables fit in 144 KiB, not with it.
+    let (session, _a_id, _b_id, _c_id) = open_three_table_session(144 * 1024);
+    session
+        .load_csv(
+            "A",
+            CsvSource::Bytes(big_csv(4_000).into_bytes()),
+            CsvOptions::default(),
+        )
+        .await
+        .unwrap();
+    let val = session.base_model().column("A", "Val").unwrap().id;
+    session
+        .execute_document_command(SetColumnProperties {
+            column: val,
+            data_type: Some(DataType::Double),
+            ..SetColumnProperties::default()
+        })
+        .await
+        .unwrap();
+    assert!(session.can_undo_document_command());
+
+    let report = session
+        .load_csv(
+            "B",
+            CsvSource::Bytes(big_csv(4_000).into_bytes()),
+            CsvOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(report.undo_dropped, 1, "{report:?}");
+    assert!(!session.can_undo_document_command());
+    assert_eq!(
+        session.base_model().column("A", "Val").unwrap().data_type,
+        DataType::Double
     );
 }

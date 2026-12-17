@@ -1389,11 +1389,15 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   *Progress (#115, #150):* The Properties pane edits sort by, summarize by, data category, key,
   hidden, description, display folder and custom or preset format strings. Calculated columns
   also offer data type changes through `model.column.update`, which recalculates loaded values.
-  Data (source) columns change type too: the engine converts the loaded values (whole numbers
-  rounded half away from zero, text parsed with the model's culture, values shown as text as
-  `FORMAT` shows them), recomputes the dependants and saves the new `dataType`, one undo step that
-  restores the exact values; as in Desktop the first value that does not convert refuses the
-  change ("Cannot convert value 'West' of type Text to type Number."), nothing changed.
+  Data (source) columns change type too: the engine converts the loaded values with the
+  refresh's own coercion (`pbi-m` `coerce_values`: whole numbers rounded half to even, text read
+  as en-US numbers and dates, values written as text as `Text.From` writes them), so the next
+  refresh loads the same values; it recomputes the dependants and saves the new `dataType`, one
+  undo step that restores the exact values (the arrays kept for undo and redo count toward the
+  memory cap and go with their steps); as in Desktop the first value that does not convert
+  refuses the change ("Cannot convert value 'West' of type Text to type Number."), nothing
+  changed. Open: Desktop turns dates into whole numbers (day serials), refused here as a refresh
+  refuses them; whether Desktop parses text in the model's culture rather than en-US.
   Calculated-table columns keep the type of their expression; their selector explains it.
   **New column** (Modeling, Table tools, Column tools and
   the Data pane menus) opens the formula bar on `Column = ` for the table and creates the

@@ -7,6 +7,33 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-17
 
+### M10.3 follow-up: exact undo of type conversions, refresh semantics, memory
+
+- **What**: the arrays `pbi-session` (`convert.rs`) keeps to undo and redo a data column's type
+  change are keyed by history state (`pbi-model` `History::current_state`, `state_after_edit`,
+  `state_after_undo`, `state_after_redo`, `reachable_states`) instead of a chain rebuilt on undo,
+  so two lossy conversions undone in a row restore the original values (the second undo
+  re-converted the rounded ones). The conversion now runs the refresh's coercion (`pbi-m`
+  `coerce_values`, which `build_array` wraps): half-to-even rounding, en-US parsing of text,
+  `Text.From` text, so an edit gives what the next `data.refresh` loads (it rounded half away
+  from zero and parsed in the model's culture; `pbi-session` no longer depends on
+  `pbi-locale`). A refresh keeps the arrays of the columns it did not replace (it cleared them
+  all). The arrays go with the undo and redo steps that reach them (redo discarded, history
+  trimmed, oldest undo evicted), count toward `max_memory_bytes` in the undo eviction, and are
+  converted Arrow to Arrow without whole-column value copies; the checked conversion is dropped
+  when the edit fails (`model.column.update` now checks it last).
+- **Why**: code review of #166 (one high, three medium findings).
+- **Numbers**: new tests `pbi-model` 1 (`history_states_are_stable_across_undo_and_redo`),
+  `pbi-session` 4 (refresh-equal conversion in en-GB, double undo / redo and a refresh of
+  another table, conversion arrays in the memory cap, spent arrays released) and the 7
+  `convert.rs` unit tests rewritten; the `pbi-ops` e2e checks the Discount rounding against
+  `data.refresh`. `pbi-m` 194, `pbi-model` 104, `pbi-session` 127, `pbi-ops` 191, `pbi-ai`
+  registry 18 and `dashcraft-app` 33 pass; `table-view-edit.mjs` 44 of 44 checks pass.
+  Open: Desktop turns dates into whole numbers (day serials), refused here as a refresh refuses
+  them; the refresh reads text as en-US, which may differ from Desktop for other model
+  cultures; edits do not enforce the memory cap themselves (the kept arrays count at the next
+  refresh or load).
+
 ### M10.10, M10.3: Table view editing, source-column type conversion
 
 - **What**: `model.column.update` with `dataType` on a data column of an import table now

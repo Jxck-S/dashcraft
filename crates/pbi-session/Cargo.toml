@@ -17,7 +17,6 @@ pbi-m = { workspace = true }
 pbi-dax = { workspace = true }
 pbi-engine = { workspace = true }
 pbi-vertipaq = { workspace = true }
-pbi-locale = { workspace = true }
 arrow = { workspace = true }
 parquet = { workspace = true }
 tokio = { workspace = true }

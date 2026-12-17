@@ -298,6 +298,44 @@ impl History {
         self.revision
     }
 
+    /// Identity of the current content state. Undo and redo return to the
+    /// identity a state had, so data kept per state (e.g. arrays to restore)
+    /// can be keyed by it.
+    #[must_use]
+    pub fn current_state(&self) -> u64 {
+        self.current_state
+    }
+
+    /// The state a new edit would produce.
+    #[must_use]
+    pub fn state_after_edit(&self) -> u64 {
+        self.next_state
+    }
+
+    /// The state [`History::undo`] would return to.
+    #[must_use]
+    pub fn state_after_undo(&self) -> Option<u64> {
+        self.undo.last().map(|e| e.previous_state)
+    }
+
+    /// The state [`History::redo`] would return to.
+    #[must_use]
+    pub fn state_after_redo(&self) -> Option<u64> {
+        self.redo.last().map(|e| e.next_state)
+    }
+
+    /// The states undo and redo can still reach (with the current one) once
+    /// the `dropped` oldest undo steps are gone.
+    #[must_use]
+    pub fn reachable_states(&self, dropped: usize) -> std::collections::HashSet<u64> {
+        let mut states = std::collections::HashSet::from([self.current_state]);
+        for entry in self.undo.iter().skip(dropped).chain(&self.redo) {
+            states.insert(entry.previous_state);
+            states.insert(entry.next_state);
+        }
+        states
+    }
+
     /// `true` if the document differs from the last saved state.
     pub fn is_dirty(&self) -> bool {
         self.saved_state != Some(self.current_state)

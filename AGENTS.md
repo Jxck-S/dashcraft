@@ -66,7 +66,7 @@ and the crates that depend on it (`dashcraft-cli`, `dashcraft-app`).
 
 Current edges: `cli → ops, ai, core, session, render, model`; `app → ops, ai, core, session, m,
 tmdl, model`; `ai → ops, session, dax, engine, model`; `ops → core, session, render, engine, model`; `render → session, dax, engine, pbir, locale,
-model`; `session → core, m, dax, engine, vertipaq, locale, model`; `core → tmdl, tmsl, pbir, vertipaq, dax,
+model`; `session → core, m, dax, engine, vertipaq, model`; `core → tmdl, tmsl, pbir, vertipaq, dax,
 m, model`; `dax → engine, locale, model`; `engine, tmdl, tmsl, pbir, vertipaq → model`; `m → locale`; `model, locale → none`.
 Never add an upward or cyclic edge: put orchestration in `pbi-session` or `pbi-ops`. When an edge is
 intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` together.

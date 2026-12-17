@@ -5936,13 +5936,13 @@ async fn data_column_type_changes_convert_the_loaded_values() {
         "byte-identical after undo"
     );
 
-    // Decimal to whole number rounds; undo and redo restore the exact
-    // values of each side.
+    // Decimal to whole number rounds half to even, as a refresh does; undo
+    // and redo restore the exact values of each side.
     let discounts = values("Orders", "Order ID", "Discount").await;
     update("Orders", "Discount", "int64").await.unwrap();
     let rounded = values("Orders", "Order ID", "Discount").await;
     assert!(rounded.iter().all(Value::is_i64), "{rounded:?}");
-    let round = |v: &Value| v.as_f64().map(|n| n.round() as i64);
+    let round = |v: &Value| v.as_f64().map(|n| n.round_ties_even() as i64);
     assert_eq!(
         rounded.iter().map(Value::as_i64).collect::<Vec<_>>(),
         discounts.iter().map(round).collect::<Vec<_>>()
@@ -5951,9 +5951,15 @@ async fn data_column_type_changes_convert_the_loaded_values() {
     assert_eq!(values("Orders", "Order ID", "Discount").await, discounts);
     redo().await;
     assert_eq!(values("Orders", "Order ID", "Discount").await, rounded);
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    assert_eq!(values("Orders", "Order ID", "Discount").await, rounded);
     undo().await;
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    assert_eq!(values("Orders", "Order ID", "Discount").await, discounts);
 
-    // Decimal to text, shown as FORMAT shows it.
+    // Decimal to text, as M's Text.From writes it.
     let prices = values("Orders", "Order ID", "Unit Price").await;
     update("Orders", "Unit Price", "string").await.unwrap();
     let texts = values("Orders", "Order ID", "Unit Price").await;

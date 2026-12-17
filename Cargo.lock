@@ -4744,7 +4744,6 @@ dependencies = [
  "pbi-core",
  "pbi-dax",
  "pbi-engine",
- "pbi-locale",
  "pbi-m",
  "pbi-model",
  "pbi-vertipaq",
