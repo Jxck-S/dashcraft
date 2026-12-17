@@ -5,7 +5,8 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 ## [Unreleased]
 
 ### Added
-- New column (M10.3): Modeling, Table tools and Column tools → **New column** and the Data pane's table and column menus open the formula bar on `Column = ` (then `Column 2`, …) for the table; Enter creates the calculated column through `model.column.create` (computed at once, data type inferred, one undo step) and selects it, Esc drops it. Calculation groups, remote tables and read-only models refuse it with the reason; without loaded rows the bar asks for a refresh first (`scripts/app-checks/new-column.mjs`).
+- New column (M10.3): Modeling, Table tools and Column tools → **New column** and the Data pane's table and column menus open the formula bar on `Column = ` (then `Column 2`, …) for the table; Enter creates the calculated column through `model.column.create` (computed at once, data type inferred, one undo step) and selects it, Esc drops it. Calculation groups, remote tables and read-only models refuse it with the reason; without loaded rows the column is typed from its formula (`scripts/app-checks/new-column.mjs`).
+- Static DAX type inference (M10.3): `model.column.create`/`update` and `model.table.create`/`update` type a calculated column or table from its formula when the loaded data cannot decide (no rows loaded, e.g. a PBIP opened without its data, or every value blank), following DAX's operator and function result types over the model (`pbi_dax::static_scalar_type`, `static_table_columns`); the formula's type also wins over integer-valued results of a wider formula, and `dataType` is required only when neither decides (e.g. `BLANK()`).
 
 ## [0.5.0] — 2026-12-14 — Format pane and column editor
 

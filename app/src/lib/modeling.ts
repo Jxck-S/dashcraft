@@ -172,7 +172,7 @@ export function newColumnBlocker(table: Pick<TableDto, 'name' | 'kind'> | null, 
 /** A failed `model.column.create` in the formula bar's words (it has no data type field). */
 export function newColumnError(error: string): string {
   return error.includes('give dataType')
-    ? "The new column's data type cannot be inferred: its table has no rows loaded or every value is blank. Refresh the table's data or change the expression."
+    ? "The new column's data type cannot be inferred from its formula or its values. Change the expression (for example with CONVERT) or refresh the table's data."
     : error
 }
 

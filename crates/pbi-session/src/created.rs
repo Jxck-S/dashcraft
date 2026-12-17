@@ -1,24 +1,37 @@
 //! Data types of calculated tables and columns before they are created or
-//! changed, inferred from their values over the loaded data (their values
-//! are computed when the edit is published: [`crate::recalc`]).
+//! changed (their values are computed when the edit is published:
+//! [`crate::recalc`]).
+//!
+//! Power BI Desktop types a formula statically. DashCraft infers the type
+//! from the values over the loaded data, and from the formula
+//! ([`pbi_dax::typing`]) where the values cannot decide: no rows are
+//! loaded, or every value is blank. Where both are known, the values win
+//! unless the formula's type is a wider number (an integer that the formula
+//! types as a currency or a double, a currency that it types as a double):
+//! `IF(…, 1, 2.5)` is a double even when every row takes the integer
+//! branch, as Desktop types it.
 
+use pbi_dax::service::{Schema, SourceKind, diagnostics};
 use pbi_engine::{EngineSnapshot, FilterContext};
 use pbi_model::names::{dax_column_ref, names_eq};
-use pbi_model::{Column, ColumnKind, CommandError, DataType, Model, TableKind};
+use pbi_model::{Column, ColumnKind, CommandError, DataType, Model, Severity, TableKind};
 
 use crate::derived::data_type_of;
 use crate::session::Session;
 
 impl Session {
     /// The data type a calculated column `name` with DAX `expression` would
-    /// have on `table`, from its values over the loaded data (as Power BI
-    /// Desktop infers it). `None` when it cannot be inferred: the table is
-    /// unknown, not loaded or empty, or every value is blank.
+    /// have on `table`, from its values over the loaded data, else from the
+    /// formula (see the [module](self) documentation). `None` when it cannot
+    /// be inferred: the table is unknown, or every value is blank (or no
+    /// rows are loaded) and the formula has no static type.
     ///
     /// # Errors
     /// [`CommandError::NameConflict`] when the table has a column or measure
     /// named `name`; [`CommandError::Rejected`] with the DAX error when the
-    /// expression does not parse or fails on a row.
+    /// expression does not parse or fails on a row (without rows: refers to
+    /// an unknown name or calls a function with the wrong number of
+    /// arguments).
     pub fn infer_column_type(
         &self,
         table: &str,
@@ -50,16 +63,16 @@ impl Session {
     }
 
     /// The data type the calculated column `column` of `table` would have
-    /// with DAX `expression` instead of its own, from its values over the
-    /// loaded data (as Power BI Desktop infers it when a calculated column's
-    /// formula changes). `None` when it cannot be inferred: the table or
-    /// column is unknown, the table is not loaded or empty, or every value
-    /// is blank.
+    /// with DAX `expression` instead of its own, as
+    /// [`Session::infer_column_type`] infers it (as Power BI Desktop does
+    /// when a calculated column's formula changes). `None` when it cannot be
+    /// inferred: the table or column is unknown, or every value is blank (or
+    /// no rows are loaded) and the formula has no static type.
     ///
     /// # Errors
     /// [`CommandError::Rejected`] when the column is not a calculated column,
     /// or with the DAX error when the expression fails on a row (a circular
-    /// dependency included).
+    /// dependency included) or, without rows, refers to an unknown name.
     pub fn infer_changed_column_type(
         &self,
         table: &str,
@@ -89,15 +102,27 @@ impl Session {
 }
 
 /// The data type of the calculated column `name` of `table` in `model`, from
-/// its values over `snapshot` (`None` without rows or with only blanks).
+/// its values over `snapshot` and its formula (see the [module](self)
+/// documentation).
 fn infer_type(
     snapshot: &EngineSnapshot,
     model: &Model,
     table: &str,
     name: &str,
 ) -> Result<Option<DataType>, CommandError> {
+    let expression = model
+        .table(table)
+        .and_then(|t| t.column(name))
+        .and_then(|c| match &c.kind {
+            ColumnKind::Calculated { expression } => Some(expression.as_str()),
+            _ => None,
+        });
+    let from_formula = expression.and_then(|e| pbi_dax::static_scalar_type(model, Some(table), e));
     if snapshot.table(table).map_or(true, |d| d.row_count() == 0) {
-        return Ok(None);
+        if let Some(e) = expression {
+            check_formula(model, e, &dax_column_ref(table, name))?;
+        }
+        return Ok(from_formula);
     }
     let array = pbi_dax::compute_calculated_column(snapshot, model, table, name).map_err(|e| {
         CommandError::Rejected(format!(
@@ -105,13 +130,45 @@ fn infer_type(
             dax_column_ref(table, name)
         ))
     })?;
-    if array.null_count() == array.len() {
-        return Ok(None);
+    let from_values = (array.null_count() < array.len())
+        .then(|| data_type_of(array.data_type()))
+        .filter(|t| *t != DataType::Variant);
+    Ok(prefer(from_values, from_formula))
+}
+
+/// The type from the values, else from the formula; the formula's when it
+/// is a wider number than the values'.
+fn prefer(from_values: Option<DataType>, from_formula: Option<DataType>) -> Option<DataType> {
+    match (from_values, from_formula) {
+        (Some(values), Some(formula))
+            if matches!(
+                (&values, &formula),
+                (DataType::Int64, DataType::Decimal | DataType::Double)
+                    | (DataType::Decimal, DataType::Double)
+            ) =>
+        {
+            Some(formula)
+        }
+        (Some(values), _) => Some(values),
+        (None, formula) => formula,
     }
-    Ok(match data_type_of(array.data_type()) {
-        DataType::Variant => None,
-        other => Some(other),
-    })
+}
+
+/// Refuses `expression` when the language service finds an error in it (an
+/// unknown table, column, measure or variable, a wrong number of
+/// arguments): without rows, nothing evaluates the formula to find it.
+fn check_formula(model: &Model, expression: &str, what: &str) -> Result<(), CommandError> {
+    let schema = Schema::from_model(model);
+    match diagnostics(expression, SourceKind::Expression, &schema)
+        .into_iter()
+        .find(|d| d.severity == Severity::Error)
+    {
+        Some(d) => Err(CommandError::Rejected(format!(
+            "{what} cannot be calculated: {}",
+            d.message
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// A column of a new calculated table, from its expression's result.
@@ -127,15 +184,16 @@ pub struct InferredColumn {
 
 impl Session {
     /// The columns a calculated table `name` with DAX `expression` would
-    /// have, in order, with data types from the values over the loaded data
-    /// (else from the model column they come from), as Power BI Desktop
-    /// infers them.
+    /// have, in order, with data types from the values over the loaded data,
+    /// else from the model column they come from, else from the formula
+    /// (see the [module](self) documentation).
     ///
     /// # Errors
     /// [`CommandError::NameConflict`] when the model has a table named
     /// `name`; [`CommandError::Rejected`] when the expression does not parse
-    /// or fails, or a column's type cannot be inferred (no rows or only
-    /// blanks, and not a model column).
+    /// or fails (without rows: refers to an unknown name), or a column's
+    /// type cannot be inferred (no rows or only blanks, not a model column,
+    /// and no static type).
     pub fn infer_table_columns(
         &self,
         name: &str,
@@ -187,14 +245,31 @@ fn infer_columns(
     name: &str,
     expression: &str,
 ) -> Result<Vec<InferredColumn>, CommandError> {
+    let what = format!("table '{name}'");
     let table = pbi_dax::evaluate_table(snapshot, model, expression, &FilterContext::new())
-        .map_err(|e| CommandError::Rejected(format!("table '{name}' cannot be calculated: {e}")))?;
+        .map_err(|e| CommandError::Rejected(format!("{what} cannot be calculated: {e}")))?;
+    if table.row_count() == 0 {
+        check_formula(model, expression, &what)?;
+    }
+    let statics = pbi_dax::static_table_columns(model, expression).unwrap_or_default();
+    let aligned = statics.len() == table.columns().len();
+    let from_formula = |i: usize, column: &str| {
+        let by_index = statics
+            .get(i)
+            .filter(|c| aligned && names_eq(&c.name, column));
+        let by_name = || {
+            let mut same = statics.iter().filter(|c| names_eq(&c.name, column));
+            same.next().filter(|_| same.next().is_none())
+        };
+        by_index.or_else(by_name)?.data_type.clone()
+    };
     let batch = pbi_dax::to_record_batch(&table);
     let mut out = Vec::with_capacity(table.columns().len());
-    for (column, array) in table.columns().iter().zip(batch.columns()) {
+    for (i, (column, array)) in table.columns().iter().zip(batch.columns()).enumerate() {
         let from_values = (array.null_count() < array.len())
             .then(|| data_type_of(array.data_type()))
             .filter(|t| *t != DataType::Variant);
+        let from_formula = from_formula(i, &column.name);
         let from_model = || {
             let lineage = column.lineage.as_ref()?;
             let data_type = &model
@@ -204,9 +279,13 @@ fn infer_columns(
             (!matches!(data_type, DataType::Variant | DataType::Automatic))
                 .then(|| data_type.clone())
         };
-        let Some(data_type) = from_values.or_else(from_model) else {
+        let data_type = match from_values {
+            Some(values) => prefer(Some(values), from_formula),
+            None => from_model().or(from_formula),
+        };
+        let Some(data_type) = data_type else {
             return Err(CommandError::Rejected(format!(
-                "table '{name}': the type of column [{}] cannot be inferred: the expression returns no rows or only blanks (refresh the data first when it is not loaded)",
+                "{what}: the type of column [{}] cannot be inferred from its formula or its values",
                 column.name
             )));
         };

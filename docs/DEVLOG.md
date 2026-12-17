@@ -5,6 +5,42 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-17
+
+### M10.3: static DAX type inference for new calculated columns and tables
+
+- **What**: `pbi-dax` gains `typing` (`static_scalar_type`, `static_table_columns`,
+  `StaticColumn`): the result type of a DAX expression over the model without evaluating it.
+  Literals; column references (the model's type); measures (their expression, with a recursion
+  guard and memo); `VAR`/`RETURN`; operators as DAX types them (`int64` for `+ - *` of integers,
+  `/` and `^` `double`, currency kept by `+ -` and scaled by `*` or `/` with a number, dates
+  shifted by numbers, `&` text, comparisons and logic boolean, BLANK the other side's type);
+  functions from the catalog's return types plus argument-dependent rules (IF, SWITCH, COALESCE,
+  IFERROR, DIVIDE: the common type of the results; SUM, MIN, MAX, the X iterators, CALCULATE,
+  RELATED, LOOKUPVALUE, SELECTEDVALUE: the argument's type; AVERAGE and ROUND*: `double`, or
+  currency for currency; INT `int64`; CONVERT the named type); table functions give their
+  columns (VALUES, DISTINCT, ALL, FILTER, ADDCOLUMNS, SELECTCOLUMNS, SUMMARIZE(COLUMNS),
+  CALENDAR, GENERATESERIES, DATATABLE, ROW, UNION, TOPN, …). Unknown → `None`, never a guess;
+  depth-limited, no panics. `pbi-session::created` uses it when the values cannot decide (no
+  rows loaded, every value blank; without rows the formula must also pass the language
+  service's error diagnostics, since conditions are not evaluated), and lets the formula win
+  when it is wider than the values (`int64` values of a `double` or currency formula, currency
+  values of a `double` formula); values otherwise stay first, as the ground truth of what was
+  computed. Error text, command docs, `docs/COMMANDS.md` and `app/src/lib/ops.gen.ts` follow;
+  the app's no-type hint and `scripts/app-checks/new-column.mjs` now create
+  `Column = Orders[Quantity] * 2` before any refresh (`int64`) and refuse `BLANK()`.
+- **Why**: DESKTOP-PLAN M10.3 open item: a PBIP without a data cache opens with no rows, so
+  New column asked for a refresh, while Desktop types the formula statically. Desktop's
+  recordings hold values, not types (GT-4 s24), so the operator rules follow the documented
+  DAX/Analysis Services result types; less certain: ROUND/TRUNC of integers (`double`), AVERAGE
+  of currency (currency), date × number (`double`), integer ÷ currency (currency).
+- **Numbers**: `crates/pbi-dax/tests/typing.rs` 16 tests (every Acme calculated column and the
+  Date and Products Never Sold tables type as declared, except `Orders[Line Cost]`, which the
+  fixture declares `double` and the formula types currency); pbi-dax 213, pbi-session 112
+  (ground truth included), pbi-ops 184 tests pass (e2e column and table creates without data,
+  new `columns_typed_from_their_formula_save_without_data` in `save.rs`); app unit tests 94;
+  `new-column.mjs` 24 of 24 checks.
+
 ## 2026-12-14
 
 ### M10.3: New column in the app

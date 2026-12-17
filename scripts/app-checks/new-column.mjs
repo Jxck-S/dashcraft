@@ -1,7 +1,8 @@
 // M10.3 New column check of the desktop app (Windows, WebView2): the Data pane's "New column"
-// opens the formula bar on `Column = ` with the focus, an empty expression and a taken name are
-// refused, Enter creates the column (computed, selected, one undo step, saved to TMDL), the
-// ribbon offers the next free name and Esc drops it, and a calculation group refuses it.
+// opens the formula bar on `Column = ` with the focus, an empty expression, a taken name and a
+// formula without a data type (`BLANK()`) are refused, Enter creates the column before any data is
+// loaded with its type from the formula (selected, one undo step, computed by a refresh, saved to
+// TMDL), the ribbon offers the next free name and Esc drops it, and a calculation group refuses it.
 //
 //   (cd app && npx tauri build --debug --no-bundle)
 //   node scripts/app-checks/new-column.mjs [path/to/dashcraft-app.exe]
@@ -53,24 +54,27 @@ try {
   check('still nothing created', !(await evaluate(title)).includes('*'))
 
   await evaluate(`(() => { const t = ${bar}; t.focus(); t.select(); return true })()`)
+  await type('Column = BLANK()')
+  await key('Enter', 'Enter', 13)
+  const untyped = await waitFor(`${barError}.includes('cannot be inferred') && ${barError}`, 10000)
+  check('a formula without a data type is refused with a hint', untyped && !untyped.includes('dataType'), untyped ?? (await evaluate(barError)))
+  check('still nothing created after BLANK()', !(await evaluate(title)).includes('*'))
+
+  // A PBIP without a data cache opens empty (as in Desktop): the type comes from the formula.
+  await evaluate(`(() => { const t = ${bar}; t.focus(); t.select(); return true })()`)
   await type('Column = Orders[Quantity] * 2')
   await key('Enter', 'Enter', 13)
-  const unloaded = await waitFor(`${barError}.includes('Refresh') && ${barError}`, 10000)
-  check('without data the type cannot be inferred: refresh hint', unloaded, unloaded ?? (await evaluate(barError)))
+  check('Enter creates the column without data and marks the title', await waitFor(`${title}.includes('*')`, 30000), await evaluate(barError))
+  const created = await waitFor(`${bar}?.value === 'Column = Orders[Quantity] * 2' && ${selectedLeaf} === 'Column'`, 15000)
+  check('the new column is selected with its formula', created, `${await evaluate(`${bar}?.value`)} / ${await evaluate(selectedLeaf)}`)
+  check('QAT Undo names the creation', (await evaluate(qatUndo)).includes("Create column 'Column'"), await evaluate(qatUndo))
 
-  // A PBIP without a data cache opens empty (as in Desktop): load the data, then commit again.
   const refresh = `document.querySelector('button[title^="Refresh all tables"]')`
   await evaluate(`[...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent.trim() === 'Home')?.click(), true`)
   await waitFor(`${refresh} && !${refresh}.disabled && (${refresh}.click(), true)`, 10000)
   const refreshed = await waitFor(`${message}.startsWith('Refreshed') && ${message}`, 120000)
-  check('Home → Refresh loads the data', refreshed, (await evaluate(message)) || 'no message')
-  check('the pending column survives the refresh', (await evaluate(`${bar}?.value`)) === 'Column = Orders[Quantity] * 2', js(await evaluate(`${bar}?.value`)))
-  await evaluate(`(() => { const t = ${bar}; t.focus(); t.setSelectionRange(t.value.length, t.value.length); return true })()`)
-  await key('Enter', 'Enter', 13)
-  check('Enter creates the column and marks the title', await waitFor(`${title}.includes('*')`, 30000), await evaluate(barError))
-  const created = await waitFor(`${bar}?.value === 'Column = Orders[Quantity] * 2' && ${selectedLeaf} === 'Column'`, 15000)
-  check('the new column is selected with its formula', created, `${await evaluate(`${bar}?.value`)} / ${await evaluate(selectedLeaf)}`)
-  check('QAT Undo names the creation', (await evaluate(qatUndo)).includes("Create column 'Column'"), await evaluate(qatUndo))
+  check('Home → Refresh loads the data with the new column', refreshed, (await evaluate(message)) || 'no message')
+  check('QAT Undo still names the creation', (await evaluate(qatUndo)).includes("Create column 'Column'"), await evaluate(qatUndo))
 
   // Ribbon: the next free name, Esc drops it.
   await evaluate(`[...document.querySelectorAll('[role="tab"]')].find((t) => t.textContent.trim() === 'Modeling')?.click(), true`)
@@ -98,7 +102,7 @@ try {
   const start = lines.findIndex((l) => l.startsWith('\tcolumn Column = '))
   const body = []
   for (let i = start + 1; start >= 0 && i < lines.length && lines[i].startsWith('\t\t'); i++) body.push(lines[i])
-  check('its data type was inferred', body.includes('\t\tdataType: int64'), body.join(' | '))
+  check('its data type was inferred from the formula', body.includes('\t\tdataType: int64'), body.join(' | '))
 } catch (e) {
   check('no error', false, e.message)
 } finally {
