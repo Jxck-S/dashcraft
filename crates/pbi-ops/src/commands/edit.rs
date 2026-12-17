@@ -3208,7 +3208,7 @@ fn column_target(
 }
 
 /// A table: `tableId` or `table`.
-fn table_target(
+pub(super) fn table_target(
     session: &Session,
     table_id: Option<u64>,
     table: Option<&str>,

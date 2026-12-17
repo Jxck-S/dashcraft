@@ -903,6 +903,75 @@ fn pbix_schema_options_and_save_as_pbip() {
     );
 }
 
+/// The tables made with Power BI Desktop's Create Table dialog (Enter data) in the samples: 7 in
+/// Revenue Opportunities and 3 in the COVID-19 template. A partition that is only the dialog's
+/// steps reads as Enter data with its columns, types and rows, and its M evaluates to those rows;
+/// one with later steps (merges, removed columns) is not editable as Enter data.
+#[test]
+fn enter_data_tables_of_the_samples_read_and_evaluate() {
+    use pbi_core::enter_data::EnterData;
+    for (id, count, editable) in [
+        ("revenue-opportunities", 7, 7),
+        ("covid-19-us-tracking", 3, 1),
+    ] {
+        let Some((path, _)) = microsoft_sample(id) else {
+            continue;
+        };
+        let opened = open(&path);
+        let (mut found, mut parsed) = (0, 0);
+        for table in &model(&opened).tables {
+            for partition in &table.partitions {
+                let pbi_model::PartitionSource::M { expression } = &partition.source else {
+                    continue;
+                };
+                if !expression.contains("Binary.Decompress(Binary.FromText(") {
+                    continue;
+                }
+                found += 1;
+                let Some(data) = EnterData::parse(expression) else {
+                    eprintln!("{id}: {} has steps after Enter data", table.name);
+                    continue;
+                };
+                parsed += 1;
+                let names: Vec<&str> = table
+                    .columns
+                    .iter()
+                    .filter_map(|c| c.source_column())
+                    .collect();
+                for c in &data.columns {
+                    assert!(
+                        names.contains(&c.name.as_str()),
+                        "{id}: {}[{}]",
+                        table.name,
+                        c.name
+                    );
+                }
+                data.check_values()
+                    .unwrap_or_else(|e| panic!("{id}: {}: {e}", table.name));
+                let value = pbi_m::Engine::default()
+                    .evaluate(expression)
+                    .unwrap_or_else(|e| panic!("{id}: {}: {e}", table.name));
+                let batch = pbi_m::table_to_record_batch(value.as_table().unwrap(), None)
+                    .unwrap_or_else(|e| panic!("{id}: {}: {e}", table.name));
+                assert_eq!(batch.num_rows(), data.rows.len(), "{id}: {}", table.name);
+                assert_eq!(
+                    batch.num_columns(),
+                    data.columns.len(),
+                    "{id}: {}",
+                    table.name
+                );
+                // Written back, the content reads the same.
+                assert_eq!(EnterData::parse(&data.to_m().unwrap()), Some(data));
+            }
+        }
+        assert_eq!(
+            (found, parsed),
+            (count, editable),
+            "{id}: Enter data tables"
+        );
+    }
+}
+
 /// The COVID-19 template's `DataModelSchema` is UTF-16LE TMSL (CRLF, no
 /// BOM): it reads with the expected facts and writes back in the same
 /// encoding and layout, JSON-identical (TMSL keys are written in canonical

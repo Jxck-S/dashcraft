@@ -2604,7 +2604,10 @@ fn calculated_tables_are_created_with_fresh_ids_and_deleted_by_undo() {
     let m = PartitionSource::M {
         expression: "let Source = 1 in Source".into(),
     };
-    assert!(refuse(table("T", one(), m)).contains("only calculated tables"));
+    assert!(refuse(table("T", one(), m.clone())).contains("come from its query"));
+    let mut direct = table("T", one(), m);
+    direct.partitions[0].mode = PartitionMode::DirectQuery;
+    assert!(refuse(direct).contains("only calculated tables"));
     assert!(refuse(table("T", Vec::new(), dax())).contains("has no columns"));
     let twice = vec![from_expression("Region"), from_expression("region")];
     assert!(refuse(table("T", twice, dax())).contains("already"));
@@ -2809,7 +2812,16 @@ fn table_definitions_change_columns_with_exact_inverses() {
         .unwrap()
         .clone();
     orders.columns.pop();
-    assert!(refuse(orders).contains("not a calculated table"));
+    assert!(refuse(orders).contains("used by relationship"));
+    let mut stores = before
+        .model
+        .as_ref()
+        .unwrap()
+        .table("Stores")
+        .unwrap()
+        .clone();
+    stores.columns.retain(|c| !c.is_calculated());
+    assert!(refuse(stores).contains("delete it with its own command"));
     let foreign = column_id(&before, "Stores", "Region");
     assert!(
         refuse(edited(&|t| {
@@ -2826,6 +2838,88 @@ fn table_definitions_change_columns_with_exact_inverses() {
         }))
         .contains("used by relationship")
     );
+}
+
+#[test]
+fn query_tables_are_created_and_redefined_with_exact_inverses() {
+    use crate::semantic::{Partition, PartitionMode, PartitionSource, Table};
+    let mut doc = sample_document();
+    let original = doc.clone();
+    let query = |expression: &str| PartitionSource::M {
+        expression: expression.into(),
+    };
+    let table = Table {
+        name: "Static".into(),
+        columns: vec![
+            Column::data("A", DataType::String),
+            Column::data("B", DataType::Int64),
+        ],
+        partitions: vec![Partition {
+            name: "Static-1".into(),
+            mode: PartitionMode::Import,
+            source: query("let Source = 1 in Source"),
+            ..Partition::default()
+        }],
+        ..Table::default()
+    };
+    let id = CreateTable::created_id(&doc);
+    let mut history = History::new();
+    let events = history
+        .execute(&mut doc, CreateTable { table, index: None })
+        .unwrap();
+    assert_eq!(events, [ChangeEvent::ObjectAdded { id }]);
+    let created = doc.model.as_ref().unwrap().table("Static").unwrap().clone();
+    assert_eq!(created.id, id);
+    let created_doc = doc.clone();
+
+    // A new query: A is kept (its type changes), B is dropped, C is new.
+    let mut changed = created.clone();
+    changed.partitions[0].source = query("let Source = 2 in Source");
+    changed.columns.retain(|c| c.name != "B");
+    changed.columns[0].data_type = DataType::Int64;
+    changed.columns.push(Column::data("C", DataType::Double));
+    let (a, b) = (created.columns[0].id, created.columns[1].id);
+    let c = doc.ids.peek();
+    let events = history
+        .execute(&mut doc, SetTableDefinition { table: changed })
+        .unwrap();
+    for event in [
+        ChangeEvent::ObjectChanged { id: a },
+        ChangeEvent::ObjectAdded { id: c },
+        ChangeEvent::ObjectRemoved { id: b },
+    ] {
+        assert!(events.contains(&event), "{events:?}");
+    }
+    let after = doc.model.as_ref().unwrap().table("Static").unwrap().clone();
+    assert_eq!(
+        after
+            .columns
+            .iter()
+            .map(|c| (c.id, c.name.as_str()))
+            .collect::<Vec<_>>(),
+        [(a, "A"), (c, "C")]
+    );
+    let redefined = doc.clone();
+    history.undo(&mut doc).unwrap();
+    assert_same_content(&doc, &created_doc);
+    history.redo(&mut doc).unwrap();
+    assert_eq!(doc, redefined, "redo keeps the new column's ID");
+    history.undo(&mut doc).unwrap();
+    history.undo(&mut doc).unwrap();
+    assert_same_content(&doc, &original);
+
+    // Calculated columns of a query table are not part of its query.
+    history.redo(&mut doc).unwrap();
+    let mut with_calculated = created.clone();
+    with_calculated
+        .columns
+        .push(Column::calculated("D", DataType::String, "\"d\""));
+    let error = SetTableDefinition {
+        table: with_calculated,
+    }
+    .apply(&mut doc)
+    .unwrap_err();
+    assert!(error.to_string().contains("must come from the expression"));
 }
 
 #[test]

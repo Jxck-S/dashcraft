@@ -2760,6 +2760,98 @@ export interface EffectiveLimits {
   maxInputChars: number
 }
 
+/** A column of an Enter-data table. */
+export interface EnterDataColumnOut {
+  /**
+   * The model column (absent when the model has no column for this
+   * query column).
+   */
+  columnId?: number | null
+  /** The column name in the query (and the dialog). */
+  name: string
+  /** The model column's name when it was renamed in the model. */
+  modelName?: string | null
+  dataType: EnterDataTypeParam
+}
+
+/** A column of the table being entered. */
+export interface EnterDataColumnParam {
+  /** The column name (unique, case-insensitive). */
+  name: string
+  /**
+   * The column type; absent: detected from the values as Desktop does
+   * (whole number, decimal number, percentage, true/false, date,
+   * date/time, else text).
+   */
+  dataType?: EnterDataTypeParam | null
+}
+
+/** Result of `model.enterData.get`. */
+export interface EnterDataGetOut {
+  tableId: number
+  name: string
+  /**
+   * `false` when the table was not created with Enter data (`columns`
+   * and `rows` are then empty).
+   */
+  enterData: boolean
+  columns: EnterDataColumnOut[]
+  /** The rows as stored: one value per column, as text (`null`: blank). */
+  rows: Array<Array<string | null>>
+}
+
+/** Result of `model.enterData` and `model.enterData.update`. */
+export interface EnterDataOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The table (its query evaluated) and the calculated tables and
+   * columns the edit recomputed, in order (absent when none).
+   */
+  recalculated?: RecalculatedOut[]
+  tableId: number
+  name: string
+  /** The query's columns with their types and model columns. */
+  columns: EnterDataColumnOut[]
+  /** The number of rows. */
+  rows: number
+  /** `model.enterData.update`: model columns added (absent when none). */
+  addedColumns?: string[]
+  /**
+   * `model.enterData.update`: model columns removed with their query
+   * column (absent when none).
+   */
+  removedColumns?: string[]
+  /**
+   * `model.enterData.update`: what refers to a removed column and is now
+   * broken (DAX, report fields; absent when none).
+   */
+  dependents?: DependentOut[]
+}
+
+export interface EnterDataParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The table name: not used by another table or M query (shared
+   * expressions and query tables share one namespace).
+   */
+  name: string
+  /** The columns, in order (at least one). */
+  columns: EnterDataColumnParam[]
+  /** The rows: one value per column, as text (`null`: blank). */
+  rows?: Array<Array<string | null>>
+  description?: string | null
+}
+
+/**
+ * The type of an Enter-data column, as Power BI Desktop's Create Table
+ * dialog sets it (the `Changed Type` step).
+ */
+export type EnterDataTypeParam = 'text' | 'wholeNumber' | 'decimalNumber' | 'fixedDecimalNumber' | 'percentage' | 'dateTime' | 'date' | 'time' | 'trueFalse'
+
 export interface EvaluateMeasureOut {
   /** Semantic document revision captured with the query engine snapshot. */
   documentRevision: number
@@ -3274,6 +3366,15 @@ export interface GenerateMeasureParams {
    * and a `sample` consent).
    */
   sampleRows?: number | null
+}
+
+export interface GetEnterDataParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The table's name. */
+  table?: string | null
 }
 
 /** One header of a preview. */
@@ -5896,6 +5997,24 @@ export interface UpdateColumnParams {
   isKey?: boolean | null
 }
 
+export interface UpdateEnterDataParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The table's name. */
+  table?: string | null
+  /**
+   * The columns, in order (at least one). A column named like one of the
+   * query's (case-insensitively) keeps its model column; others are
+   * added, and model columns of query columns left out are removed
+   * (refused while a relationship, hierarchy or sort order uses one).
+   */
+  columns: EnterDataColumnParam[]
+  /** The rows: one value per column, as text (`null`: blank). */
+  rows?: Array<Array<string | null>>
+}
+
 export interface UpdateHierarchyParams {
   /** The document id from `doc.open` (`d1`, …). */
   docId: string
@@ -6349,6 +6468,12 @@ export interface OpsCommands {
   'model.table.markAsDate': { params: MarkAsDateParams; output: MarkAsDateOut }
   /** Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
   'model.table.delete': { params: DeleteTableParams; output: ObjectDeleteOut }
+  /** Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. */
+  'model.enterData': { params: EnterDataParams; output: EnterDataOut }
+  /** Replaces the columns and rows of a table created with Enter data as one undoable edit; kept columns keep their identity, lineage tags, measures and relationships, and the table is loaded again. */
+  'model.enterData.update': { params: UpdateEnterDataParams; output: EnterDataOut }
+  /** Returns the columns, types and rows stored in the query of a table created with Enter data (to edit them again), or says that the table is not one. */
+  'model.enterData.get': { params: GetEnterDataParams; output: EnterDataGetOut }
   /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
   'model.hierarchy.create': { params: CreateHierarchyParams; output: HierarchyCreateOut }
   /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
@@ -6600,6 +6725,9 @@ export const OPS_META = {
   'model.table.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.table.markAsDate': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.table.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.enterData': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.enterData.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.enterData.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -6797,6 +6925,12 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelTableMarkAsDate: (params: MarkAsDateParams, options?: O) => run('model.table.markAsDate', params, options),
     /** Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
     modelTableDelete: (params: DeleteTableParams, options?: O) => run('model.table.delete', params, options),
+    /** Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. */
+    modelEnterData: (params: EnterDataParams, options?: O) => run('model.enterData', params, options),
+    /** Replaces the columns and rows of a table created with Enter data as one undoable edit; kept columns keep their identity, lineage tags, measures and relationships, and the table is loaded again. */
+    modelEnterDataUpdate: (params: UpdateEnterDataParams, options?: O) => run('model.enterData.update', params, options),
+    /** Returns the columns, types and rows stored in the query of a table created with Enter data (to edit them again), or says that the table is not one. */
+    modelEnterDataGet: (params: GetEnterDataParams, options?: O) => run('model.enterData.get', params, options),
     /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
     modelHierarchyCreate: (params: CreateHierarchyParams, options?: O) => run('model.hierarchy.create', params, options),
     /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */

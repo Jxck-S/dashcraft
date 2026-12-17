@@ -179,3 +179,10 @@ path = "fuzz_targets/xlsx.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "enter_data"
+path = "fuzz_targets/enter_data.rs"
+test = false
+doc = false
+bench = false

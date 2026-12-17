@@ -1215,6 +1215,76 @@ fn binary_text_encodings_are_strict() {
 }
 
 #[test]
+fn binary_decompress_deflate_and_gzip() {
+    check(
+        r#"Text.FromBinary(Binary.Decompress(Binary.FromText("y0jNyckHAA=="), Compression.Deflate))"#,
+        r#""hello""#,
+    );
+    check(
+        r#"Text.FromBinary(Binary.Decompress(Binary.FromText("H4sIAAAAAAAC/8tIzcnJBwCGphA2BQAAAA=="), Compression.GZip))"#,
+        r#""hello""#,
+    );
+    check("Binary.Decompress(null, Compression.Deflate)", "null");
+    check(
+        "{Compression.None, Compression.GZip, Compression.Deflate, Compression.Zstandard}",
+        "{-1, 0, 1, 5}",
+    );
+    // A zlib header is not raw DEFLATE.
+    fails(
+        r#"Binary.Buffer(Binary.Decompress(Binary.FromText("eJzLSM3JyQcABiwCFQ=="), Compression.Deflate))"#,
+        "could not be decompressed",
+    );
+    fails(
+        r#"Binary.Decompress(Binary.FromText("y0jNyckHAA=="), 9)"#,
+        "Invalid compression type",
+    );
+    fails(
+        r#"Binary.Decompress(Binary.FromText("y0jNyckHAA=="), Compression.Brotli)"#,
+        "Compression.Deflate",
+    );
+}
+
+#[test]
+fn binary_decompress_output_is_capped() {
+    let engine = Engine::new(EvalOptions {
+        limits: pbi_m::Limits {
+            max_binary_bytes: 3,
+            ..pbi_m::Limits::default()
+        },
+        ..EvalOptions::default()
+    });
+    let src = r#"Binary.Decompress(Binary.FromText("y0jNyckHAA=="), Compression.Deflate)"#;
+    match engine.evaluate(src) {
+        Ok(v) => panic!("expected the size limit, got {v}"),
+        Err(e) => assert!(matches!(e, MError::LimitExceeded { .. }), "{e}"),
+    }
+}
+
+/// The M Power BI Desktop writes for an "Enter data" table (from the
+/// Revenue Opportunities sample's `Sales stage`), and one with a null.
+#[test]
+fn enter_data_tables_evaluate() {
+    let desktop = r#"let
+    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45WMjRQVdJR8klNTAFShkqxOtFKRmChwNLEnMy0SiDLCCxqAhYNzs8pLcnMzwMyjcHCZmDhgKL8gvzixBwg0wQsbAEWdsvMAxpSlQpkmirFxgIA", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Probability = _t, #"Sales Stage" = _t, #"Sales Stage ID" = _t]),
+    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Probability", Percentage.Type}, {"Sales Stage", type text}, {"Sales Stage ID", Int64.Type}})
+in
+    #"Changed Type""#;
+    check(
+        desktop,
+        r#"#table({"Probability", "Sales Stage", "Sales Stage ID"}, {{0.1, "Lead", 1}, {0.2, "Qualify", 2}, {0.4, "Solution", 3}, {0.6, "Proposal", 4}, {0.8, "Finalize", 5}})"#,
+    );
+    let with_null = r#"let
+    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45WSlTSUTJUitWJVkpS0skrzcmJjQUA", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Name = _t, #"Order Qty" = _t]),
+    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Name", type text}, {"Order Qty", Int64.Type}})
+in
+    #"Changed Type""#;
+    check(
+        with_null,
+        r#"#table({"Name", "Order Qty"}, {{"a", 1}, {"b", null}})"#,
+    );
+}
+
+#[test]
 fn library_lists_spec_functions() {
     let names = pbi_m::library_names();
     for required in [

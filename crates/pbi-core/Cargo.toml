@@ -24,6 +24,8 @@ indexmap = { workspace = true }
 thiserror = { workspace = true }
 encoding_rs = { workspace = true }
 zip = { workspace = true }
+flate2 = { workspace = true }
+base64 = { workspace = true }
 walkdir = { workspace = true }
 tracing = { workspace = true }
 # Read-only XML DOM for RDL (no DTDs, node limit; MIT OR Apache-2.0).

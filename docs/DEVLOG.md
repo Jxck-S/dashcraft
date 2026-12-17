@@ -7,6 +7,41 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-17
 
+### M10.2: Enter data
+
+- **What**: `pbi-m` gains `Binary.Decompress` (raw Deflate as .NET writes it, and GZip; output
+  capped by `max_binary_bytes`; corrupt input is a `DataFormat.Error`; other `Compression.*` kinds
+  are typed unsupported), the 7 `Compression.*` constants and `Compression.Type`. `pbi-core` gains
+  `enter_data`: Desktop's Create Table M (`Table.FromRows(Json.Document(Binary.Decompress(
+  Binary.FromText(…), Compression.Deflate)), let _t = … in type table […])` plus `Changed Type`)
+  built from columns, types and text cells (`EnterData::to_m`) and parsed back (`parse`; any other
+  shape, such as later merge steps, is not Enter data), type inference and value checks.
+  `pbi-model`'s `CreateTable`/`SetTableDefinition` carry M import partitions (one undo step with
+  their columns; a new M table's name must not be a shared expression's, as queries share one
+  namespace); `pbi-session` loads such a table right after the edit. `pbi-ops` gains
+  `model.enterData`, `model.enterData.update` (kept columns keep identity and lineage tags;
+  dropping a column used by relationships, hierarchies or sort-by is refused with the
+  dependents) and `model.enterData.get` (since 0.6.0); TMDL and `model.bim` save the table in
+  Desktop's shape. App: Home → **Enter data** and the Data pane's **Edit data** open the new
+  `EnterDataDialog` (grid editing, Tab/Enter, `*` row and column, rename, context menus,
+  tab-separated paste, inferred types with an override; pure helpers in `lib/enterData.ts`).
+  Fuzzing: a new `enter_data` target (`EnterData::parse`, `check_values`, `to_m` read back the
+  same), an Enter-data seed for `m_eval` and dictionary entries; `fuzz/Cargo.lock` gains the
+  `flate2`/`base64` edges.
+- **Why**: DESKTOP-PLAN M10.2 (Enter data) and the GAPS §10 modeling row; the samples' Enter-data
+  tables stopped at `Binary.Decompress` on refresh.
+- **Numbers**: the 7 Enter-data tables of Revenue Opportunities and the editable 1 of the COVID-19
+  template's 3 parse and evaluate to their rows (`crates/pbi-core/tests/readers.rs`); new Rust
+  tests in `pbi-m` (3), `pbi-core` (9 unit + 1), `pbi-model` (1), `pbi-ops` (2 unit, e2e
+  `enter_data_tables_through_the_registry`, save
+  `enter_data_tables_save_like_power_bi_desktop_and_reopen`); app unit tests 120 → 130
+  (`app/tests/enterData.test.ts`); `scripts/app-checks/enter-data.mjs` 35 of 35 checks pass
+  (create, Table view rows, Edit data, undo/redo, Ctrl+S, saved TMDL, relaunch and refresh).
+  M library 517 → 526 names (388 functions, 51 types, 87 constants). Registry 134 → 137 commands;
+  fuzz targets 20 → 21.
+  Open: Edit data from the Power Query Source step; DEFLATE bytes differ from Desktop's (decoded
+  content is equal; ADR-0014).
+
 ### M10.6: Relationship autodetect, data cardinality checks, security filter option
 
 - **What**: `pbi-session` gains `Session::detect_relationships` (`detect.rs`: Desktop's

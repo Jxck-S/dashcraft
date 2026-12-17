@@ -151,7 +151,7 @@ fn is_query(table: &crate::semantic::Table) -> bool {
 
 /// Queries share one namespace in M: a table with an M partition or a shared
 /// expression other than `id` that is already named `name`.
-fn query_name_conflict(model: &Model, id: ObjectId, name: &str) -> Option<CommandError> {
+pub(super) fn query_name_conflict(model: &Model, id: ObjectId, name: &str) -> Option<CommandError> {
     if let Some(e) = model
         .expressions
         .iter()
