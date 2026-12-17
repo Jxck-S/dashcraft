@@ -4568,7 +4568,9 @@ dependencies = [
 name = "pbi-core"
 version = "0.5.0"
 dependencies = [
+ "base64 0.23.1",
  "encoding_rs",
+ "flate2",
  "indexmap 2.14.2",
  "insta",
  "pbi-dax",
@@ -4634,6 +4636,7 @@ dependencies = [
  "chrono",
  "csv",
  "encoding_rs",
+ "flate2",
  "indexmap 2.14.2",
  "parquet",
  "pbi-locale",

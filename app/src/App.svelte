@@ -11,6 +11,7 @@
   import RefreshPanel from './components/RefreshPanel.svelte'
   import RelationshipsDialog from './components/RelationshipsDialog.svelte'
   import DateTableDialog from './components/DateTableDialog.svelte'
+  import EnterDataDialog from './components/EnterDataDialog.svelte'
   import Toasts, { type Toast } from './components/Toasts.svelte'
   import ViewAsDialog from './components/ViewAsDialog.svelte'
   import DataPane, { fieldKey, type DataTarget } from './components/panes/DataPane.svelte'
@@ -60,6 +61,7 @@
   import { applyProgress, applyReport, newRun, runProgress, stopRun, type RefreshRun } from './lib/data'
   import * as editing from './lib/editing'
   import * as modeling from './lib/modeling'
+  import * as enterData from './lib/enterData'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
   import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type RelationshipEditParam } from './lib/ops'
@@ -161,6 +163,9 @@
   let relationshipsOpen = $state(false)
   /** Mark as date table / Date table settings: the table's id. */
   let dateTableId = $state<number | null>(null)
+  /** Enter data: the Create Table dialog, for a new table or an Enter-data table's content. */
+  let enterDataDialog = $state.raw<{ key: number; tableId: number | null; name: string; grid: enterData.EnterDataGrid } | null>(null)
+  let enterDataSeq = 0
 
   // Editing: undo / redo and unsaved edits (`doc.history`), a save in progress, and a question
   // waiting for the user (save before closing, a file changed on disk, Save as).
@@ -480,6 +485,7 @@
         newColumn: (t) => startNewColumn(t),
         newMeasure: (t) => startNewMeasure(t),
         newTable: () => startNewTable(),
+        enterData: () => startEnterData(),
         moveMeasure: (m, table) =>
           void moveMeasure(m, table).then((error) => {
             if (error) fail(error)
@@ -665,6 +671,7 @@
     powerQuery = null
     relationshipsOpen = false
     dateTableId = null
+    enterDataDialog = null
     viewAsOpen = false
     explainTarget = null
     suggestOpen = false
@@ -1031,6 +1038,51 @@
     if (!result.ok) return result.error
     if (!result.value.changed) return null
     status = { message: label, isError: false }
+    await afterEdit()
+    return null
+  }
+
+  /** Home → Enter data: the Create Table dialog for a new table named "Table" (or the first free "Table N"). */
+  function startEnterData() {
+    const blocker = modeling.enterDataBlocker(canEdit)
+    if (blocker) {
+      status = { message: blocker, isError: true }
+      return
+    }
+    const name = modeling.newTableName(doc?.tree.tables ?? [], doc?.tree.expressions ?? [])
+    enterDataDialog = { key: ++enterDataSeq, tableId: null, name, grid: enterData.emptyGrid() }
+  }
+
+  /** The Data pane's Edit data: the Create Table dialog with an Enter-data table's content (`model.enterData.get`). */
+  async function editData(table: TableDto) {
+    if (!doc || !canEdit) return
+    const docId = doc.summary.docId
+    const result = await ops.modelEnterDataGet({ docId, tableId: table.id })
+    if (docId !== doc?.summary.docId) return
+    if (!result.ok) {
+      fail(result.error)
+      return
+    }
+    if (!result.value.enterData) {
+      fail(`'${table.name}' is not an Enter data table: its query does not hold typed-in rows.`)
+      return
+    }
+    enterDataDialog = { key: ++enterDataSeq, tableId: table.id, name: result.value.name, grid: enterData.gridOf(result.value) }
+  }
+
+  /**
+   * Load in the Create Table dialog: creates the table (`model.enterData`) or replaces an Enter-data
+   * table's content (`model.enterData.update`) as one undo step, then selects the table.
+   */
+  async function loadEnterData(tableId: number | null, name: string, content: ReturnType<typeof enterData.enterDataParams>): Promise<string | null> {
+    if (!doc || !canEdit) return 'This document cannot be edited: it has no local model.'
+    const docId = doc.summary.docId
+    const result = tableId === null ? await ops.modelEnterData({ docId, name, ...content }) : await ops.modelEnterDataUpdate({ docId, tableId, ...content })
+    if (!result.ok) return result.error
+    if (docId !== doc?.summary.docId) return null
+    status = { message: tableId === null ? `Create table '${result.value.name}'` : `Edit data of '${result.value.name}'`, isError: false }
+    selected = result.value.tableId
+    newObject = null
     await afterEdit()
     return null
   }
@@ -1763,6 +1815,17 @@
         newMeasureItem(t),
         newColumnItem(t),
         ...modeling.dateTableMenu(t, canEdit, openDateTable),
+        ...(enterData.isEnterDataTable(t)
+          ? [
+              {
+                label: 'Edit data',
+                icon: 'enterData' as const,
+                enabled: canEdit,
+                title: canEdit ? `Edit the rows of '${t.name}' in the Create Table dialog` : 'Edit data needs a document with a local model',
+                onclick: () => void editData(t),
+              },
+            ]
+          : []),
         { separator: true, label: '' },
         { label: 'Refresh data', icon: 'refresh', enabled: canRefresh && !refreshing && t.kind !== 'remote', onclick: () => void startRefresh([t.name]) },
         { label: 'Load CSV manually…', icon: 'csv', enabled: (s?.canLoadCsv ?? false) && backend.hasBackend && !refreshing, onclick: () => (csvTarget = { table: t.name, reason: reasonOf(t.name) }) },
@@ -2647,6 +2710,22 @@
       ondetect={detectRelationships}
       onclose={() => (relationshipsOpen = false)}
     />
+  {/if}
+
+  {#if enterDataDialog && doc}
+    {@const d = enterDataDialog}
+    {@const tree = doc.tree}
+    {#key d.key}
+      <EnterDataDialog
+        title={d.tableId === null ? 'Create Table' : `Edit data: ${d.name}`}
+        initialName={d.name}
+        nameEditable={d.tableId === null}
+        initial={d.grid}
+        taken={[...tree.tables.map((t) => t.name), ...tree.expressions.map((e) => e.name)]}
+        load={(name, content) => loadEnterData(d.tableId, name, content)}
+        onclose={() => (enterDataDialog = null)}
+      />
+    {/key}
   {/if}
 
   {#if suggestOpen && doc}

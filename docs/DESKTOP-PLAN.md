@@ -55,7 +55,7 @@ there; this table is an orientation, not a claim that every remaining gap has be
 | Registry, MCP, AI | `pbi-ops` with 127 core commands plus 9 opt-in AI commands; CLI, RPC, MCP and app adapters; undoable model/report editing and save commands. Broader editing and agent-client verification remain | 3.4 |
 | App UX | Desktop-style shell and interactive Report/Table/Model/DAX/TMDL views; report pages and visuals are editable, and column properties and relationships have editors. Full model, format-pane and Power Query editing remain | 2.0 |
 | Platform and packaging | CI on macOS, Windows, Linux; dmg, msi, nsis, AppImage, deb; unsigned; no auto-update | 2.7 |
-| Security and fuzzing | No `unsafe`, bounded readers and containers, 20 fuzz targets, `cargo-deny` and hardened CI; the legal review of ADR-0003 and further security gaps remain | 3.3 |
+| Security and fuzzing | No `unsafe`, bounded readers and containers, 21 fuzz targets, `cargo-deny` and hardened CI; the legal review of ADR-0003 and further security gaps remain | 3.3 |
 
 The M6 editing foundation is exposed through the registry and app: model edits, undo/redo,
 revisioned state, PBIP save and Save As, plus report-page and visual authoring. M10 continues the
@@ -1369,8 +1369,18 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   the table (CALCULATE treats a date table's date filter differently). Table tools → Calendars →
   Mark as date table (with Date table settings) and the Data pane's table menu open the dialog,
   which validates the chosen column before OK (`scripts/app-checks/date-table.mjs`). Marking does
-  not touch auto date/time local tables (M10.9). Open: Enter data in the app, and editing an
-  Enter-data table again.
+  not touch auto date/time local tables (M10.9). **Enter data** (Home) opens the Create Table
+  dialog (grid with Tab/Enter navigation, `*` row and column, header rename, context menus,
+  tab-separated paste, types inferred per column with an override); Load runs `model.enterData`,
+  which writes Desktop's M (`Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText(…),
+  Compression.Deflate)), …)` then `Changed Type`) as one undo step and loads the rows. The Data
+  pane's **Edit data** reopens it (`model.enterData.get`) and `model.enterData.update` replaces
+  columns and rows, keeping kept columns' identity, measures and relationships and refusing to
+  drop a column that relationships, hierarchies or sort-by use. The compressed payload decodes
+  equal to Desktop's but is not byte-equal (.NET's DeflateStream); when a GT-4 session records
+  Desktop's Create Table, that line becomes its deviation entry (ADR-0014)
+  (`scripts/app-checks/enter-data.mjs`). Open: Edit data from the Power Query editor's Source
+  step; a GT-4 recording of Enter data.
 - [ ] **M10.3 Columns.** New calculated column; properties: data type (data converted in the
   engine), format string with presets (currency, percent, thousands separator, decimals, date
   formats), data category (address, city, country, postal code, latitude, longitude, web URL,

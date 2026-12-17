@@ -6,6 +6,7 @@ pub mod canvas;
 pub mod data;
 pub mod dax;
 pub mod edit;
+pub mod enter_data;
 pub mod export;
 pub mod format;
 pub mod inspect;
@@ -110,6 +111,9 @@ pub fn catalog() -> Registry {
         .with::<edit::ModelTableUpdate>()
         .with::<edit::ModelTableMarkAsDate>()
         .with::<edit::ModelTableDelete>()
+        .with::<enter_data::ModelEnterData>()
+        .with::<enter_data::ModelEnterDataUpdate>()
+        .with::<enter_data::ModelEnterDataGet>()
         .with::<edit::ModelHierarchyCreate>()
         .with::<edit::ModelHierarchyDelete>()
         .with::<edit::ModelHierarchyUpdate>()

@@ -415,6 +415,14 @@ impl Session {
             .find(|tag| !used.contains(tag.as_str()))
     }
 
+    /// A name for the partition of a new table `table` loaded by a query:
+    /// the table name and a GUID from the session's [`IdentifierGenerator`],
+    /// as Power BI Desktop names them (`Table-0f8e…`).
+    #[must_use]
+    pub fn new_partition_name(&self, table: &str) -> String {
+        format!("{table}-{}", self.inner.identifiers.lineage_tag())
+    }
+
     /// A name for a relationship about to be created: a GUID from the
     /// session's [`IdentifierGenerator`], as Power BI Desktop names them,
     /// not in use by another relationship.
@@ -753,7 +761,16 @@ impl Session {
         }
         let mut recalculated = Vec::new();
         if let Some(data) = engine.as_mut() {
-            recalculated = recalculate(data, old, new, &model, &changes, &mut tables, strict)?;
+            recalculated = recalculate(
+                data,
+                self.limits().m,
+                old,
+                new,
+                &model,
+                &changes,
+                &mut tables,
+                strict,
+            )?;
             let rederived =
                 recompute_derived(data, new, &mut model, &mut derived, &recalculated, &changes);
             if !synced && recalculated.is_empty() && !rederived {

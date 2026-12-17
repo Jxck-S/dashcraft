@@ -105,6 +105,7 @@ pub(super) fn register(b: &mut Builder) {
     for name in [
         "BinaryEncoding.Type",
         "BinaryOccurrence.Type",
+        "Compression.Type",
         "CsvStyle.Type",
         "Day.Type",
         "ExtraValues.Type",

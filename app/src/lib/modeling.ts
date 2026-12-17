@@ -241,6 +241,11 @@ export function newTableBlocker(editable: boolean): string | null {
   return editable ? null : 'New table needs a document with a local model'
 }
 
+/** Why "Enter data" cannot create a table, or `null` when it can. */
+export function enterDataBlocker(editable: boolean): string | null {
+  return editable ? null : 'Enter data needs a document with a local model'
+}
+
 /** The Home table choices of a measure in `current`: every table that can hold measures, by name. */
 export function homeTableOptions(tables: Pick<TableDto, 'name' | 'kind'>[], current: string): Option[] {
   return withCurrent(

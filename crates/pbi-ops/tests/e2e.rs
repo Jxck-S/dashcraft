@@ -4519,6 +4519,192 @@ async fn calculated_table_create_through_the_registry() {
 }
 
 #[tokio::test]
+async fn enter_data_tables_through_the_registry() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query", "autoRefresh": false}))
+        .await;
+    let with_doc = |params: Value| {
+        let mut params = params;
+        params["docId"] = json!(doc);
+        params
+    };
+    let number = |v: Value| v.as_f64().unwrap_or_else(|| panic!("not a number: {v}"));
+    let rows = json!([
+        ["North", "1200", "10%"],
+        ["South", null, "25%"],
+        ["Ünïcode \"q\" , [x]", "-3", null]
+    ]);
+
+    // Created on a document without data: the table is loaded at once.
+    let out = r
+        .run(
+            "model.enterData",
+            with_doc(json!({"name": "Goals", "columns": [
+                {"name": "Region"}, {"name": "Goal"},
+                {"name": "Share", "dataType": "percentage"}
+            ], "rows": rows})),
+        )
+        .await;
+    let id = out["tableId"].as_u64().unwrap();
+    assert_eq!(
+        (
+            &out["changed"],
+            &out["revision"],
+            &out["name"],
+            &out["rows"]
+        ),
+        (&json!(true), &json!(1), &json!("Goals"), &json!(3)),
+        "{out}"
+    );
+    assert_eq!(
+        out["columns"],
+        json!([
+            {"columnId": id + 1, "name": "Region", "dataType": "text"},
+            {"columnId": id + 2, "name": "Goal", "dataType": "wholeNumber"},
+            {"columnId": id + 3, "name": "Share", "dataType": "percentage"}
+        ]),
+        "{out}"
+    );
+    assert_eq!(
+        scalar(&r, &doc, "COUNTROWS(Goals)").await,
+        json!(3),
+        "the new table is loaded"
+    );
+    assert_eq!(number(scalar(&r, &doc, "SUM(Goals[Goal])").await), 1197.0);
+    let share = number(scalar(&r, &doc, "SUM(Goals[Share])").await);
+    assert!((share - 0.35).abs() < 1e-9, "{share}");
+    let got = r
+        .run("model.enterData.get", with_doc(json!({"table": "goals"})))
+        .await;
+    assert_eq!(
+        (&got["tableId"], &got["enterData"], &got["rows"]),
+        (&json!(id), &json!(true), &rows),
+        "{got}"
+    );
+    let model = r.run("model.tables", with_doc(json!({}))).await;
+    let goals = table(&model["tables"], "Goals");
+    assert_eq!(goals["columns"].as_array().unwrap().len(), 3, "{goals}");
+
+    // A measure on it, then an edit: a row more, a column retyped, one
+    // removed and one added. The table keeps its id, the kept columns
+    // theirs, and the measure works on the new values.
+    r.run(
+        "model.measure.create",
+        with_doc(json!({"table": "Goals", "name": "Total Goal",
+            "expression": "SUM(Goals[Goal])"})),
+    )
+    .await;
+    let edited = json!([
+        ["North", "1200.5", "a"],
+        ["South", null, null],
+        ["West", "800", ""]
+    ]);
+    let update = |columns: Value, rows: Value| {
+        r.try_run(
+            "model.enterData.update",
+            with_doc(json!({"table": "Goals", "columns": columns, "rows": rows})),
+        )
+    };
+    let out = update(
+        json!([{"name": "Region"}, {"name": "goal", "dataType": "decimalNumber"},
+            {"name": "Note"}]),
+        edited.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (
+            &out["tableId"],
+            &out["revision"],
+            &out["addedColumns"],
+            &out["removedColumns"]
+        ),
+        (&json!(id), &json!(3), &json!(["Note"]), &json!(["Share"])),
+        "{out}"
+    );
+    assert_eq!(out["columns"][0]["columnId"], json!(id + 1), "{out}");
+    assert_eq!(
+        (
+            &out["columns"][1]["columnId"],
+            &out["columns"][1]["modelName"]
+        ),
+        (&json!(id + 2), &json!("Goal")),
+        "{out}"
+    );
+    assert_eq!(
+        number(scalar(&r, &doc, "[Total Goal]").await),
+        2000.5,
+        "the measure sees the new rows"
+    );
+    assert_eq!(scalar(&r, &doc, "COUNTROWS(Goals)").await, json!(3));
+    let got = r
+        .run("model.enterData.get", with_doc(json!({"tableId": id})))
+        .await;
+    assert_eq!(got["rows"], edited, "{got}");
+
+    // Undo brings the first content back, redo the edit.
+    r.run("doc.undo", with_doc(json!({}))).await;
+    assert_eq!(number(scalar(&r, &doc, "[Total Goal]").await), 1197.0);
+    let got = r
+        .run("model.enterData.get", with_doc(json!({"tableId": id})))
+        .await;
+    assert_eq!(got["rows"], rows, "{got}");
+    r.run("doc.redo", with_doc(json!({}))).await;
+    assert_eq!(number(scalar(&r, &doc, "[Total Goal]").await), 2000.5);
+
+    // Refusals: names, shapes, values, a taken table name, a table that is
+    // not an Enter data table, a removed column a hierarchy uses.
+    let create = |params: Value| r.try_run("model.enterData", with_doc(params));
+    for bad in [
+        json!({"name": "orders", "columns": [{"name": "A"}]}),
+        json!({"name": " ", "columns": [{"name": "A"}]}),
+        json!({"name": "T", "columns": []}),
+        json!({"name": "T", "columns": [{"name": "A"}, {"name": " "}]}),
+        json!({"name": "T", "columns": [{"name": "A"}, {"name": "a"}]}),
+        json!({"name": "T", "columns": [{"name": "A"}], "rows": [["1", "2"]]}),
+        json!({"name": "T", "columns": [{"name": "A", "dataType": "wholeNumber"}],
+            "rows": [["x"]]}),
+        json!({"name": "T", "columns": [{"name": "A", "dataType": "bogus"}]}),
+        json!({"name": "T", "columns": [{"name": "A"}], "extra": 1}),
+    ] {
+        assert_eq!(
+            error_code(create(bad.clone()).await),
+            OpErrorCode::InvalidParams,
+            "{bad}"
+        );
+    }
+    let not_enter_data = r
+        .try_run(
+            "model.enterData.update",
+            with_doc(json!({"table": "Orders", "columns": [{"name": "A"}]})),
+        )
+        .await;
+    assert_eq!(error_code(not_enter_data), OpErrorCode::InvalidParams);
+    let orders = r
+        .run("model.enterData.get", with_doc(json!({"table": "Orders"})))
+        .await;
+    assert_eq!(
+        (&orders["enterData"], &orders["rows"]),
+        (&json!(false), &json!([]))
+    );
+    r.run(
+        "model.hierarchy.create",
+        with_doc(json!({"table": "Goals", "name": "By Region",
+            "levels": [{"column": "Region"}]})),
+    )
+    .await;
+    let refused = update(json!([{"name": "Goal"}]), json!([["1"]])).await;
+    let message = refused.expect_err("a hierarchy uses Region").message;
+    assert!(message.contains("hierarch"), "{message}");
+    assert_eq!(scalar(&r, &doc, "COUNTROWS(Goals)").await, json!(3));
+}
+
+#[tokio::test]
 async fn calculated_table_update_through_the_registry() {
     let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
         eprintln!("SKIP: {PBIP} missing");

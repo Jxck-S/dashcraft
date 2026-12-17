@@ -2115,6 +2115,178 @@ async fn updated_table_saves_and_reopens() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn enter_data_tables_save_like_power_bi_desktop_and_reopen() {
+    use pbi_core::enter_data::{EnterData, EnterDataColumn, EnterDataType};
+    const DEF: &str = "AcmeOutfitters.SemanticModel/definition";
+    const GOALS: &str = "tables/Goals.tmdl";
+    let Some(acme) = fixture(ACME) else {
+        eprintln!("SKIP: {ACME} missing");
+        return;
+    };
+    let tag = |n: u64| format!("000000ed-0000-4000-8000-{n:012x}");
+    let dir = tmp_dir("enter-data-");
+    copy_dir(&acme, dir.path());
+    let pbip = dir.path().join("AcmeOutfitters.pbip");
+    let before = files(dir.path());
+    let saved = |f: &str| fs::read_to_string(dir.path().join(DEF).join(f)).unwrap();
+    let r = Runner::new();
+    r.ws.set_open_hook(Some(Arc::new(|o: &mut SessionOptions| {
+        o.identifiers = Some(Arc::new(SequentialIdentifiers::new(0xed)));
+    })));
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let rows = json!([["North", "1200"], ["Ünïcode \"q\", [x]", null]]);
+    r.run(
+        "model.enterData",
+        json!({"docId": doc, "name": "Goals", "columns": [{"name": "Region"},
+            {"name": "Goal", "dataType": "wholeNumber"}], "rows": rows}),
+    )
+    .await;
+    let out = r.run("doc.save", json!({"docId": doc})).await;
+    assert_eq!(
+        sorted(&out["written"]),
+        [format!("{DEF}/model.tmdl"), format!("{DEF}/{GOALS}")],
+        "{out}"
+    );
+    // Like Power BI Desktop's Create Table dialog: lineage tags, columns
+    // by type, an import partition named after the table and a GUID whose
+    // M holds the compressed rows, and the result type annotation.
+    let m = EnterData {
+        columns: vec![
+            EnterDataColumn {
+                name: "Region".to_owned(),
+                data_type: EnterDataType::Text,
+            },
+            EnterDataColumn {
+                name: "Goal".to_owned(),
+                data_type: EnterDataType::WholeNumber,
+            },
+        ],
+        rows: vec![
+            vec![Some("North".to_owned()), Some("1200".to_owned())],
+            vec![Some("Ünïcode \"q\", [x]".to_owned()), None],
+        ],
+    }
+    .to_m()
+    .unwrap();
+    let source: String = m.lines().map(|l| format!("\t\t\t\t{l}\n")).collect();
+    let goals = saved(GOALS);
+    assert_eq!(
+        goals,
+        format!(
+            "table Goals\n\
+             \tlineageTag: {}\n\
+             \n\
+             \tcolumn Region\n\
+             \t\tdataType: string\n\
+             \t\tlineageTag: {}\n\
+             \t\tsummarizeBy: none\n\
+             \t\tsourceColumn: Region\n\
+             \n\
+             \t\tannotation SummarizationSetBy = Automatic\n\
+             \n\
+             \tcolumn Goal\n\
+             \t\tdataType: int64\n\
+             \t\tformatString: 0\n\
+             \t\tlineageTag: {}\n\
+             \t\tsummarizeBy: sum\n\
+             \t\tsourceColumn: Goal\n\
+             \n\
+             \t\tannotation SummarizationSetBy = Automatic\n\
+             \n\
+             \tpartition Goals-{} = m\n\
+             \t\tmode: import\n\
+             \t\tsource =\n\
+             {source}\n\
+             \tannotation PBI_ResultType = Table\n",
+            tag(2),
+            tag(3),
+            tag(4),
+            tag(1)
+        )
+    );
+    let model = String::from_utf8(before[&format!("{DEF}/model.tmdl")].clone()).unwrap();
+    let last = "ref table 'Last Refreshed'\n";
+    let at = model.find(last).unwrap() + last.len();
+    assert_eq!(
+        saved("model.tmdl"),
+        format!("{}ref table Goals\n{}", &model[..at], &model[at..])
+    );
+
+    // Undo saves the original project, redo the same table again.
+    r.run("doc.undo", json!({"docId": doc})).await;
+    r.run("doc.save", json!({"docId": doc})).await;
+    assert!(
+        files(dir.path()) == before,
+        "undoing the create saves the original project"
+    );
+    r.run("doc.redo", json!({"docId": doc})).await;
+    r.run("doc.save", json!({"docId": doc})).await;
+    assert_eq!(saved(GOALS), goals);
+
+    // A PBIT keeps it too (model.bim's shape is tested in pbi-core).
+    let pbit_dir = tmp_dir("enter-data-pbit-");
+    let pbit = pbit_dir.path().join("goals.pbit");
+    r.run("convert.pbit", json!({"docId": doc, "outPath": pbit}))
+        .await;
+    let fresh = Runner::new();
+    let template = fresh
+        .open(json!({"path": pbit, "autoRefresh": false}))
+        .await;
+    let got = fresh
+        .run(
+            "model.enterData.get",
+            json!({"docId": template, "table": "Goals"}),
+        )
+        .await;
+    assert_eq!((&got["enterData"], &got["rows"]), (&json!(true), &rows));
+
+    // Reopened, the M evaluates; an edit there saves and reopens again.
+    let reopen = json!({"path": pbip, "blobMap": dir.path().join("blob-map.json"),
+        "source": "query"});
+    let fresh = Runner::new();
+    let reopened = fresh.open(reopen.clone()).await;
+    let count = "EVALUATE ROW(\"n\", COUNTROWS(Goals), \"s\", SUM(Goals[Goal]))";
+    let q = fresh
+        .run("dax.query", json!({"docId": reopened, "query": count}))
+        .await;
+    assert_eq!(q["tables"][0]["rows"][0], json!([2, 1200]), "{q}");
+    let edited = json!([
+        ["North", "1200"],
+        ["Ünïcode \"q\", [x]", null],
+        ["West", "800"]
+    ]);
+    fresh
+        .run(
+            "model.enterData.update",
+            json!({"docId": reopened, "table": "Goals", "columns": [{"name": "Region"},
+                {"name": "Goal", "dataType": "wholeNumber"}], "rows": edited}),
+        )
+        .await;
+    let out = fresh.run("doc.save", json!({"docId": reopened})).await;
+    assert_eq!(sorted(&out["written"]), [format!("{DEF}/{GOALS}")], "{out}");
+    let third = Runner::new();
+    let again = third.open(reopen).await;
+    let q = third
+        .run("dax.query", json!({"docId": again, "query": count}))
+        .await;
+    assert_eq!(q["tables"][0]["rows"][0], json!([3, 2000]), "{q}");
+    let got = third
+        .run(
+            "model.enterData.get",
+            json!({"docId": again, "table": "Goals"}),
+        )
+        .await;
+    assert_eq!(got["rows"], edited, "{got}");
+    let kept = saved(GOALS);
+    assert_eq!(
+        kept.split("lineageTag: ").count(),
+        goals.split("lineageTag: ").count(),
+        "{kept}"
+    );
+    assert!(kept.contains(&format!("partition Goals-{} = m", tag(1))));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn renamed_queries_save_and_reopen() {
     const DEF: &str = "AcmeOutfitters.SemanticModel/definition";
     let (Some(acme), Some(exp)) = (fixture(ACME), expected()) else {

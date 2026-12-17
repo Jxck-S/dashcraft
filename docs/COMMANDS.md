@@ -128,6 +128,9 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.table.update`](#modeltableupdate) | Changes a calculated table's DAX expression, its columns following the result, or a table's description or visibility; the table and what depends on it are recomputed. | M A |
 | [`model.table.markAsDate`](#modeltablemarkasdate) | Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step. | M A |
 | [`model.table.delete`](#modeltabledelete) | Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. | M A |
+| [`model.enterData`](#modelenterdata) | Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. | M A |
+| [`model.enterData.update`](#modelenterdataupdate) | Replaces the columns and rows of a table created with Enter data as one undoable edit; kept columns keep their identity, lineage tags, measures and relationships, and the table is loaded again. | M A |
+| [`model.enterData.get`](#modelenterdataget) | Returns the columns, types and rows stored in the query of a table created with Enter data (to edit them again), or says that the table is not one. | A |
 | [`model.hierarchy.create`](#modelhierarchycreate) | Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. | M A |
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
 | [`model.hierarchy.update`](#modelhierarchyupdate) | Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. | M A |
@@ -872,6 +875,34 @@ Result:
 Examples:
 
 - Roles of d1: `{"docId":"d1"}`
+
+### `model.enterData.get`
+
+**Read an Enter data table.** Returns the columns, types and rows stored in the query of a table created with Enter data (to edit them again), or says that the table is not one.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The table's name. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `tableId` | integer |  |
+| `name` | string |  |
+| `enterData` | boolean | `false` when the table was not created with Enter data (`columns` and `rows` are then empty). |
+| `columns` | EnterDataColumnOut[] |  |
+| `rows` | string \| null[][] | The rows as stored: one value per column, as text (`null`: blank). |
+
+Examples:
+
+- Read a table: `{"docId":"d1","table":"Targets"}`
 
 ### `model.dependencies`
 
@@ -3897,6 +3928,80 @@ Examples:
 
 - What a table delete breaks: `{"docId":"d1","table":"Stores","dryRun":true}`
 - Delete by id: `{"docId":"d1","tableId":3}`
+
+### `model.enterData`
+
+**Enter data.** Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` | string | The table name: not used by another table. |
+| `columns` | EnterDataColumnParam[] | The columns, in order (at least one). |
+| `rows` (optional) | string \| null[][] | The rows: one value per column, as text (`null`: blank). |
+| `description` (optional) | string \| null |  |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The table (its query evaluated) and the calculated tables and columns the edit recomputed, in order (absent when none). |
+| `tableId` | integer |  |
+| `name` | string |  |
+| `columns` | EnterDataColumnOut[] | The query's columns with their types and model columns. |
+| `rows` | integer | The number of rows. |
+| `addedColumns`? | string[] | `model.enterData.update`: model columns added (absent when none). |
+| `removedColumns`? | string[] | `model.enterData.update`: model columns removed with their query column (absent when none). |
+| `dependents`? | DependentOut[] | `model.enterData.update`: what refers to a removed column and is now broken (DAX, report fields; absent when none). |
+
+Examples:
+
+- A small lookup table: `{"docId":"d1","name":"Targets","columns":[{"name":"Region"},{"name":"Target","dataType":"wholeNumber"}],"rows":[["North","1200"],["South",null]]}`
+
+### `model.enterData.update`
+
+**Edit an Enter data table.** Replaces the columns and rows of a table created with Enter data as one undoable edit; kept columns keep their identity, lineage tags, measures and relationships, and the table is loaded again.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The table's name. |
+| `columns` | EnterDataColumnParam[] | The columns, in order (at least one). A column named like one of the query's (case-insensitively) keeps its model column; others are added, and model columns of query columns left out are removed (refused while a relationship, hierarchy or sort order uses one). |
+| `rows` (optional) | string \| null[][] | The rows: one value per column, as text (`null`: blank). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The table (its query evaluated) and the calculated tables and columns the edit recomputed, in order (absent when none). |
+| `tableId` | integer |  |
+| `name` | string |  |
+| `columns` | EnterDataColumnOut[] | The query's columns with their types and model columns. |
+| `rows` | integer | The number of rows. |
+| `addedColumns`? | string[] | `model.enterData.update`: model columns added (absent when none). |
+| `removedColumns`? | string[] | `model.enterData.update`: model columns removed with their query column (absent when none). |
+| `dependents`? | DependentOut[] | `model.enterData.update`: what refers to a removed column and is now broken (DAX, report fields; absent when none). |
+
+Examples:
+
+- Add a row: `{"docId":"d1","table":"Targets","columns":[{"name":"Region"},{"name":"Target","dataType":"wholeNumber"}],"rows":[["North","1200"],["South",null],["West","800"]]}`
 
 ### `model.hierarchy.create`
 

@@ -20,6 +20,7 @@ indexmap = { workspace = true }
 csv = { workspace = true }
 chrono = { workspace = true }
 encoding_rs = { workspace = true }
+flate2 = { workspace = true }
 quick-xml = { workspace = true }
 regex = { workspace = true }
 tracing = { workspace = true }

@@ -24,8 +24,62 @@ pub(super) fn register(b: &mut Builder) {
     b.func("Binary.Split", &["binary", "pageSize"], split);
     b.func("Binary.ApproximateLength", &["binary"], approximate_length);
     b.func("Binary.Buffer", &["binary"], buffer);
+    b.func(
+        "Binary.Decompress",
+        &["binary", "compressionType"],
+        decompress,
+    );
     b.func("Json.FromValue", &["value", "?encoding"], json_from_value);
     b.consts(&[("BinaryEncoding.Base64", 0.0), ("BinaryEncoding.Hex", 1.0)]);
+    b.consts(&[
+        ("Compression.None", -1.0),
+        ("Compression.GZip", 0.0),
+        ("Compression.Deflate", 1.0),
+        ("Compression.Snappy", 2.0),
+        ("Compression.Brotli", 3.0),
+        ("Compression.LZ4", 4.0),
+        ("Compression.Zstandard", 5.0),
+    ]);
+}
+
+/// `Binary.Decompress(binary, compressionType)`: raw DEFLATE (no zlib
+/// header, as .NET's `DeflateStream` writes it, e.g. Desktop's "Enter data"
+/// tables) or GZip. The output is capped at the binary size limit.
+fn decompress(it: &Interp, args: &[Value]) -> Result<Value, MError> {
+    use std::io::Read as _;
+    let bytes = match arg(args, 0) {
+        Value::Null => return Ok(Value::Null),
+        Value::Binary(b) => bytes_of(it, b)?,
+        other => return Err(convert_error(other, "Binary")),
+    };
+    let kind = int_arg(args, 1).map_err(|_| invalid_compression())?;
+    let limit = it.opts.limits.max_binary_bytes;
+    let mut out = Vec::new();
+    let read = match kind {
+        Some(1) => flate2::read::DeflateDecoder::new(bytes.as_ref())
+            .take(limit.saturating_add(1))
+            .read_to_end(&mut out),
+        Some(0) => flate2::read::MultiGzDecoder::new(bytes.as_ref())
+            .take(limit.saturating_add(1))
+            .read_to_end(&mut out),
+        Some(-1 | 2..=5) => {
+            return Err(MError::unsupported(
+                "Binary.Decompress",
+                "only Compression.Deflate and Compression.GZip are supported",
+            ));
+        }
+        _ => return Err(invalid_compression()),
+    };
+    if let Err(e) = read {
+        return Err(MError::data_format(format!(
+            "The binary could not be decompressed: {e}"
+        )));
+    }
+    binary(it, out)
+}
+
+fn invalid_compression() -> MError {
+    MError::expression("Invalid compression type.")
 }
 
 fn bytes_of(it: &Interp, b: &BinaryValue) -> Result<std::sync::Arc<[u8]>, MError> {

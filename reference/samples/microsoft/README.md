@@ -138,12 +138,13 @@ structure matches a raw parse of the package (see [Cross-checks](#cross-checks))
   without data, legacy `Report/Layout`, a `DataMashup` (listed, not decoded), base theme `CY19SU12`.
 - **Model:** 6 tables incl. two auto date tables (`DateTableTemplate_…`, `LocalDateTable_…`), 16
   calculated columns, 10 measures, 2 relationships, 5 shared M expressions and 1 parameter.
-- **Offline refresh:** only `DateTableTemplate_…` loads (1 row, DAX `Calendar`). `COVID` and `StateDim`
-  stop at the unsupported M function `Table.ExpandTableColumn` (after `Table.NestedJoin`; `COVID` also
-  needs `Web.Contents` through `fxGetReportDetails`, which stays offline by design); `Table` and
-  `COVID measures` are "Enter data" tables that stop at `Binary.Decompress`; `LocalDateTable_…` and
-  the dependent calculated columns are skipped. `refresh`, `measures` and `render` exit 2, as
-  documented for failed tables.
+- **Offline refresh:** `DateTableTemplate_…` (1 row, DAX `Calendar`) and the three "Enter data"
+  tables load: `Table` (3 rows), `COVID measures` (no rows: its only column is removed) and
+  `StateDim` (51 rows, merged with the `US Counties` query). `COVID` fails in `Calendar_Raw` (the
+  template saves no `Start Date`; its data would also need `Web.Contents` through
+  `fxGetReportDetails`, which stays offline by design); `LocalDateTable_…` and the dependent
+  calculated columns are skipped. `refresh`, `measures` and `render` exit 2, as documented for
+  failed tables.
 - **Measures:** all 10 evaluate (none unsupported); the 4 text measures return their text, the 6
   numeric ones BLANK because their tables have no data.
 - **Report:** 2 pages, 1280×720 (older canvas size); 37 action buttons, 9 groups and bookmark-toggled
@@ -225,8 +226,7 @@ Reported, not fixed here (the crates belong to other owners).
 Known gaps seen (not bugs): the placeholder types above; conditional formatting on objects listed in
 the render warnings; the relative-date slicer (AdventureWorks, `mode: 'RelativeDatePicker'`) is drawn
 as a date range unless it has a relative setting; new-card callouts are clipped rather than shrunk when the value is wider
-than the card (Revenue, Store Sales, Regional Sales); M `Table.ExpandTableColumn` and
-`Binary.Decompress` ("Enter data" tables); `refresh --include-system-tables` reports every `H$`, `R$`
+than the card (Revenue, Store Sales, Regional Sales); `refresh --include-system-tables` reports every `H$`, `R$`
 and `U$` table as an error ("unsupported dictionary encoding: type 0").
 
 ## expected.json

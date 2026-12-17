@@ -5,7 +5,7 @@
 
 import type { BlobMapDto, ColumnDto, MeasureDto, ReportThemeDto, TableDto } from './bindings'
 import { dataTypeLabel } from './data'
-import { dateTableBlocker, dateTableMenu, homeTableOptions, isDateTable, newColumnBlocker, newMeasureBlocker, newMeasureTable, newTableBlocker } from './modeling'
+import { dateTableBlocker, dateTableMenu, enterDataBlocker, homeTableOptions, isDateTable, newColumnBlocker, newMeasureBlocker, newMeasureTable, newTableBlocker } from './modeling'
 import { button, field, group, small, stack, type MenuItem, type RibbonGroup, type RibbonTab, type ViewId, type ZoomMode } from './shell'
 
 /** The model object selected in the Data pane, for the contextual tabs. */
@@ -47,6 +47,8 @@ export interface RibbonActions {
   newMeasure: (table: TableDto) => void
   /** New table: a calculated table, written in the formula bar. */
   newTable: () => void
+  /** Enter data: the Create Table dialog (a static table typed or pasted in). */
+  enterData: () => void
   /** Measure tools → Home table: moves `measure` to the table named `table`. */
   moveMeasure: (measure: MeasureDto, table: string) => void
   /** Mark as date table / Date table settings: the dialog for `table`. */
@@ -100,7 +102,7 @@ function clipboard(): RibbonGroup {
   )
 }
 
-function data(): RibbonGroup {
+function data(ctx: RibbonContext): RibbonGroup {
   return group(
     'data',
     'Data',
@@ -108,7 +110,7 @@ function data(): RibbonGroup {
     off('excel', 'Excel workbook', 'excel'),
     off('onelake', 'OneLake catalog', 'onelake'),
     off('sql-server', 'SQL Server', 'sqlServer'),
-    off('enter-data', 'Enter data', 'enterData'),
+    enterData(ctx),
     off('dataverse', 'Dataverse', 'dataverse'),
     off('recent-sources', 'Recent sources', 'recentSources'),
   )
@@ -246,6 +248,16 @@ function markDateTable(ctx: RibbonContext, t: TableDto) {
   })
 }
 
+/** Enter data: a static table typed or pasted into the Create Table dialog. */
+function enterData(ctx: RibbonContext) {
+  const blocker = enterDataBlocker(ctx.hasBackend && ctx.localModel)
+  return button('enter-data', 'Enter data', 'enterData', {
+    enabled: blocker === null,
+    title: blocker ?? 'Enter data: type or paste a small table and load it into the model',
+    onclick: ctx.act.enterData,
+  })
+}
+
 /** Security: Manage roles (not available) and View as (row-level security, `security.viewAs`). */
 function security(ctx: RibbonContext): RibbonGroup {
   const { roles, active, label } = ctx.security
@@ -278,7 +290,7 @@ function homeTab(ctx: RibbonContext): RibbonTab {
   switch (ctx.view) {
     case 'report':
       groups.push(
-        data(),
+        data(ctx),
         queries(ctx),
         group('insert', 'Insert', off('new-visual', 'New visual', 'newVisual'), off('text-box', 'Text box', 'textBox'), off('more-visuals', 'More visuals', 'moreVisuals')),
         calculations(ctx),
@@ -287,11 +299,11 @@ function homeTab(ctx: RibbonContext): RibbonTab {
       )
       break
     case 'table':
-      groups.push(data(), queries(ctx), calculations(ctx), aiGroup(ctx, selectedMeasure(ctx)), ...share())
+      groups.push(data(ctx), queries(ctx), calculations(ctx), aiGroup(ctx, selectedMeasure(ctx)), ...share())
       break
     case 'model':
       groups.push(
-        data(),
+        data(ctx),
         queries(ctx),
         group('relationships', 'Relationships', manageRelationships(ctx)),
         calculations(ctx),

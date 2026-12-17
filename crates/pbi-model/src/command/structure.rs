@@ -16,7 +16,8 @@ use crate::names::{dax_column_ref, names_eq};
 use crate::rewrite::renames_between;
 use crate::semantic::{
     Cardinality, Column, ColumnKind, ColumnRef, CrossFilter, Hierarchy, Level, Measure, Model,
-    PartitionSource, Relationship, SecurityFilteringBehavior, Table, TableKind, TablePermission,
+    PartitionMode, PartitionSource, Relationship, SecurityFilteringBehavior, Table, TableKind,
+    TablePermission,
 };
 
 /// Adds a measure to a table. The measure's `id` is ignored: it gets a fresh
@@ -851,16 +852,18 @@ impl Command for RestoreTable {
     }
 }
 
-/// Adds a calculated table. Its `id` and its columns' and partition's ids
-/// are ignored: the table gets a fresh one (see [`CreateTable::created_id`])
-/// and its columns, then its partition, the next ones in order.
+/// Adds a calculated table or an import table loaded by one M query (an
+/// "Enter data" table). Its `id` and its columns' and partition's ids are
+/// ignored: the table gets a fresh one (see [`CreateTable::created_id`]) and
+/// its columns, then its partition, the next ones in order.
 ///
-/// Only calculated tables can be created (data tables come from a query):
-/// one partition with a DAX source, columns that come from the expression
-/// or are calculated, and no measures or hierarchies (add them with their
-/// own commands). The name must be valid and not used by another table; the
-/// column names valid and unique. The caller computes the columns and their
-/// data types from the expression (the session does).
+/// A calculated table has one partition with a DAX source and columns that
+/// come from the expression or are calculated; an M table one import
+/// partition with an M source and data columns. Neither has measures or
+/// hierarchies (add them with their own commands). The name must be valid
+/// and not used by another table; the column names valid and unique. The
+/// caller computes the columns and their data types from the expression
+/// (the session does).
 #[derive(Debug, Clone, PartialEq)]
 pub struct CreateTable {
     pub table: Table,
@@ -875,15 +878,25 @@ impl CreateTable {
     }
 }
 
+/// Whether `table` is an import table loaded by exactly one M partition.
+fn is_m_import_table(table: &Table) -> bool {
+    table.calculation_group.is_none()
+        && matches!(
+            table.partitions.as_slice(),
+            [p] if matches!(p.source, PartitionSource::M { .. }) && p.mode == PartitionMode::Import
+        )
+}
+
 impl Command for CreateTable {
     fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
         let new = &self.table;
         let calculated = new.partitions.len() == 1
             && new.calculation_group.is_none()
             && new.kind() == TableKind::CalculatedTable;
-        if !calculated {
+        let query = is_m_import_table(new);
+        if !calculated && !query {
             return Err(CommandError::Rejected(
-                "only calculated tables can be created: one partition with a DAX expression"
+                "only calculated tables and import tables of one M query can be created: one partition with a DAX or M expression"
                     .to_owned(),
             ));
         }
@@ -908,12 +921,20 @@ impl Command for CreateTable {
         }
         for (i, column) in new.columns.iter().enumerate() {
             validate_name(&column.name)?;
-            if !matches!(
-                column.kind,
-                ColumnKind::CalculatedTableColumn { .. } | ColumnKind::Calculated { .. }
-            ) {
+            if calculated
+                && !matches!(
+                    column.kind,
+                    ColumnKind::CalculatedTableColumn { .. } | ColumnKind::Calculated { .. }
+                )
+            {
                 return Err(CommandError::Rejected(format!(
                     "column '{}': a calculated table's columns come from its expression or are calculated",
+                    column.name
+                )));
+            }
+            if query && !matches!(column.kind, ColumnKind::Data { .. }) {
+                return Err(CommandError::Rejected(format!(
+                    "column '{}': a new query table's columns come from its query; add calculated columns after the table",
                     column.name
                 )));
             }
@@ -953,21 +974,23 @@ impl Command for CreateTable {
 }
 
 /// Changes a table's definition as one exactly reversible step: a
-/// calculated table's expression and the columns it returns, and any
-/// table's own properties (description, visibility, …).
+/// calculated table's expression or an M import table's query and the
+/// columns they return, and any table's own properties (description,
+/// visibility, …).
 ///
 /// `table` is the table as it should be, with the same ID and name (rename
 /// with [`super::RenameTable`], which also updates references), measures,
 /// hierarchies and calculation group, and the same partitions except for a
-/// calculated partition's expression. Only a calculated table's columns can
-/// change: a column with an assigned ID must be one of the table's and keep
-/// its name and kind; one with an unassigned ID is new, comes from the
-/// expression and gets the next ID in order; a column left out must come
-/// from the expression and must not be used by a relationship, a hierarchy
-/// level or another column's sort order (unless a column of the same name
-/// takes its place). Column names must be valid and unique among the
-/// table's columns and measures. The caller computes the columns from the
-/// expression (the session does).
+/// calculated or M partition's expression. Only the columns of a calculated
+/// table or of an import table loaded by one M query (an "Enter data"
+/// table) can change: a column with an assigned ID must be one of the
+/// table's and keep its name and kind; one with an unassigned ID is new,
+/// comes from the expression or query and gets the next ID in order; a
+/// column left out must come from the expression or query and must not be
+/// used by a relationship, a hierarchy level or another column's sort order
+/// (unless a column of the same name takes its place). Column names must be
+/// valid and unique among the table's columns and measures. The caller
+/// computes the columns from the expression (the session does).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetTableDefinition {
     pub table: Table,
@@ -1011,24 +1034,33 @@ impl Command for SetTableDefinition {
                             (
                                 PartitionSource::Calculated { .. },
                                 PartitionSource::Calculated { .. }
-                            )
+                            ) | (PartitionSource::M { .. }, PartitionSource::M { .. })
                         ))
             });
         if !same_partitions {
             return rejected(
-                "only a calculated partition's expression can change, not the partitions"
+                "only a calculated or M partition's expression can change, not the partitions"
                     .to_owned(),
             );
         }
         if new.columns != old.columns {
-            if old.kind() != TableKind::CalculatedTable {
+            let query = is_m_import_table(old);
+            if old.kind() != TableKind::CalculatedTable && !query {
                 return rejected(
-                    "it is not a calculated table: change its columns with their own commands"
+                    "it is not a calculated table or a table of one M query: change its columns with their own commands"
                         .to_owned(),
                 );
             }
+            // The columns an M query or a DAX table expression returns.
+            let from_source = |kind: &ColumnKind| {
+                if query {
+                    matches!(kind, ColumnKind::Data { .. })
+                } else {
+                    matches!(kind, ColumnKind::CalculatedTableColumn { .. })
+                }
+            };
             if new.columns.is_empty() {
-                return rejected("a calculated table needs at least one column".to_owned());
+                return rejected("a table needs at least one column".to_owned());
             }
             for (i, column) in new.columns.iter().enumerate() {
                 validate_name(&column.name)?;
@@ -1048,7 +1080,7 @@ impl Command for SetTableDefinition {
                     if std::mem::discriminant(&prior.kind) != std::mem::discriminant(&column.kind) {
                         return rejected(format!("column [{}] cannot change kind", prior.name));
                     }
-                } else if !matches!(column.kind, ColumnKind::CalculatedTableColumn { .. }) {
+                } else if !from_source(&column.kind) {
                     return rejected(format!(
                         "new column [{}] must come from the expression; create calculated columns with their own command",
                         column.name
@@ -1075,7 +1107,7 @@ impl Command for SetTableDefinition {
                 .iter()
                 .filter(|c| !new.columns.iter().any(|n| n.id == c.id))
             {
-                if !matches!(removed.kind, ColumnKind::CalculatedTableColumn { .. }) {
+                if !from_source(&removed.kind) {
                     return rejected(format!(
                         "column [{}] does not come from the expression: delete it with its own command",
                         removed.name
