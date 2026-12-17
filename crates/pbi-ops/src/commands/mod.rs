@@ -107,6 +107,7 @@ pub fn catalog() -> Registry {
         .with::<edit::ModelColumnDelete>()
         .with::<edit::ModelTableCreate>()
         .with::<edit::ModelTableUpdate>()
+        .with::<edit::ModelTableMarkAsDate>()
         .with::<edit::ModelTableDelete>()
         .with::<edit::ModelHierarchyCreate>()
         .with::<edit::ModelHierarchyDelete>()

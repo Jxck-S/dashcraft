@@ -195,5 +195,7 @@ pub use security::{VIEW_AS_FAILED, ViewAs};
 pub use session::{
     DocumentHistory, RevisionSnapshot, SaveAsReport, SaveReport, Session, TableInfo,
 };
-pub use validate::{DuplicateKeys, EditIssue, RelationshipCheck, SortByConflict};
+pub use validate::{
+    DateTableCheck, DateTableIssue, DuplicateKeys, EditIssue, RelationshipCheck, SortByConflict,
+};
 pub use xlsx_load::inspect_xlsx;

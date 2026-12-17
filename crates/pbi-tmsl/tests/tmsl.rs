@@ -678,6 +678,39 @@ fn edits_win_over_shadows() {
     assert_eq!(out["model"]["tables"][1]["isHidden"], json!(true));
 }
 
+/// M10.2: unmarking a date table drops the table's `dataCategory` and the
+/// date column's `isKey`; marking it again writes them where Desktop does.
+#[test]
+fn date_table_marking_writes_the_desktop_shape() {
+    let text = data("acme.bim");
+    let loaded = read_bim(&text).unwrap();
+    assert!(table(&loaded.model, "Date").is_date_table());
+    assert!(column(&loaded.model, "Date", "Date").is_key);
+    let mut model = loaded.model.clone();
+    let set = |model: &mut Model, category: Option<&str>, key: bool| {
+        let date = model.table_mut("Date").unwrap();
+        date.data_category = category.map(str::to_owned);
+        date.column_mut("Date").unwrap().is_key = key;
+        to_json(model, &loaded.write_options())
+    };
+    let out = set(&mut model, None, false);
+    let date = out["model"]["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "Date")
+        .unwrap();
+    assert!(date.get("dataCategory").is_none(), "{date}");
+    assert!(
+        date["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c.get("isKey").is_none())
+    );
+    let out = set(&mut model, Some(Table::DATE_CATEGORY), true);
+    assert_eq!(out, value(&text));
+}
 #[test]
 fn calculation_groups_are_typed_and_round_trip() {
     let text = r#"{

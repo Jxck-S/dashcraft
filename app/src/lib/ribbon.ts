@@ -5,7 +5,7 @@
 
 import type { BlobMapDto, ColumnDto, MeasureDto, ReportThemeDto, TableDto } from './bindings'
 import { dataTypeLabel } from './data'
-import { homeTableOptions, newColumnBlocker, newMeasureBlocker, newMeasureTable, newTableBlocker } from './modeling'
+import { dateTableBlocker, dateTableMenu, homeTableOptions, isDateTable, newColumnBlocker, newMeasureBlocker, newMeasureTable, newTableBlocker } from './modeling'
 import { button, field, group, small, stack, type MenuItem, type RibbonGroup, type RibbonTab, type ViewId, type ZoomMode } from './shell'
 
 /** The model object selected in the Data pane, for the contextual tabs. */
@@ -49,6 +49,8 @@ export interface RibbonActions {
   newTable: () => void
   /** Measure tools → Home table: moves `measure` to the table named `table`. */
   moveMeasure: (measure: MeasureDto, table: string) => void
+  /** Mark as date table / Date table settings: the dialog for `table`. */
+  markDateTable: (table: TableDto) => void
 }
 
 export interface RibbonContext {
@@ -230,6 +232,17 @@ function newTable(ctx: RibbonContext) {
     enabled: blocker === null,
     title: blocker ?? 'Add a calculated table: write its DAX table expression in the formula bar',
     onclick: ctx.act.newTable,
+  })
+}
+
+/** Table tools → Calendars → Mark as date table: a dropdown with Mark as date table and Date table settings. */
+function markDateTable(ctx: RibbonContext, t: TableDto) {
+  const editable = ctx.hasBackend && ctx.localModel
+  const blocker = dateTableBlocker(t, editable)
+  return button('mark-date-table', 'Mark as date table', 'markDateTable', {
+    enabled: blocker === null,
+    title: blocker ?? (isDateTable(t) ? `'${t.name}' is marked as a date table: change its date column or unmark it` : `Mark '${t.name}' as a date table: choose its date column`),
+    menu: dateTableMenu(t, editable, ctx.act.markDateTable),
   })
 }
 
@@ -530,7 +543,7 @@ function columnTools(ctx: RibbonContext, c: { name: string; dataType: string; fo
 function tableTools(ctx: RibbonContext, t: TableDto): RibbonTab {
   const groups: RibbonGroup[] = [
     group('structure', 'Structure', field('name', 'Name', t.name, { icon: 'tag', width: 170 })),
-    group('calendars', 'Calendars', off('mark-date-table', 'Mark as date table', 'markDateTable')),
+    group('calendars', 'Calendars', markDateTable(ctx, t)),
     group('relationships', 'Relationships', manageRelationships(ctx)),
     group('calculations', 'Calculations', newMeasure(ctx, t), off('quick-measure', 'Quick measure', 'quickMeasure'), newColumn(ctx, t), newTable(ctx)),
   ]

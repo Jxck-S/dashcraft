@@ -5280,3 +5280,252 @@ async fn relationship_validation_through_the_registry() {
         all
     );
 }
+
+/// M10.2: `model.table.markAsDate` validates the date column over the
+/// loaded data as Desktop does (dry run, typed refusals naming the problem),
+/// unmarks and marks again as one undo step each.
+#[tokio::test(flavor = "multi_thread")]
+async fn mark_as_date_table_through_the_registry() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query"}))
+        .await;
+    let mark = |params: Value| {
+        let mut params = params;
+        params["docId"] = json!(doc);
+        r.try_run("model.table.markAsDate", params)
+    };
+    let revision =
+        || async { r.run("doc.history", json!({"docId": doc})).await["revision"].clone() };
+    let state = || async {
+        let tables = r.run("model.tables", json!({"docId": doc})).await;
+        let date = table(&tables["tables"], "Date").clone();
+        let keys: Vec<Value> = date["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["isKey"] == true)
+            .map(|c| c["name"].clone())
+            .collect();
+        (date["dataCategory"].clone(), keys)
+    };
+    let marked = (json!("Time"), vec![json!("Date")]);
+    assert_eq!(state().await, marked);
+    let start = revision().await;
+
+    // A dry run validates and changes nothing.
+    let ok = mark(json!({"table": "date", "dateColumn": "date", "dryRun": true}))
+        .await
+        .unwrap();
+    let days = expected().map_or(731, |e| e.rows("Date"));
+    assert_eq!(
+        (
+            &ok["validation"]["valid"],
+            &ok["validation"]["message"],
+            &ok["validation"]["rows"],
+            &ok["validation"]["first"],
+            &ok["validation"]["last"],
+        ),
+        (
+            &json!(true),
+            &json!("Validated successfully"),
+            &json!(days),
+            &json!("2024-01-01"),
+            &json!("2025-12-31"),
+        ),
+        "{ok}"
+    );
+    assert_eq!(
+        (
+            &ok["table"],
+            &ok["dateColumn"],
+            &ok["wasMarked"],
+            &ok["previousDateColumn"],
+            &ok["changed"],
+        ),
+        (
+            &json!("Date"),
+            &json!("Date"),
+            &json!(true),
+            &json!("Date"),
+            &json!(false),
+        )
+    );
+    let checks = [
+        ("Date", "Month Start", "duplicates", "2024-01-01"),
+        ("Date", "Year", "notDate", "int64"),
+        ("Orders", "Ship Date", "blanks", "blank"),
+        (
+            "Time Calc",
+            "Time Calculation",
+            "calculationGroup",
+            "calculation group",
+        ),
+    ];
+    for (table, column, issue, text) in checks {
+        let dry = mark(json!({"table": table, "dateColumn": column, "dryRun": true}))
+            .await
+            .unwrap();
+        let validation = &dry["validation"];
+        assert_eq!(validation["valid"], false, "{dry}");
+        assert_eq!(validation["issue"], issue, "{dry}");
+        let message = validation["message"].as_str().unwrap();
+        assert!(message.contains(text), "{message}");
+        let err = mark(json!({"table": table, "dateColumn": column}))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, OpErrorCode::InvalidParams, "{err:?}");
+        assert_eq!(err.message, message);
+        assert_eq!(err.data.as_ref().unwrap()["issue"], issue, "{err:?}");
+    }
+    let missing = mark(json!({"table": "Date", "dateColumn": "Nope"}))
+        .await
+        .unwrap_err();
+    assert_eq!(missing.code, OpErrorCode::NotFound);
+    assert_eq!(revision().await, start, "validation changes nothing");
+    assert_eq!(state().await, marked);
+
+    // Marking with the same column again changes nothing.
+    let same = mark(json!({"table": "Date", "dateColumn": "Date"}))
+        .await
+        .unwrap();
+    assert_eq!(same["changed"], false, "{same}");
+
+    // Unmark, undo, redo: one step each.
+    let unmarked = mark(json!({"table": "Date", "dateColumn": null}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            &unmarked["changed"],
+            &unmarked["marked"],
+            &unmarked["wasMarked"],
+            &unmarked["previousDateColumn"],
+        ),
+        (&json!(true), &json!(false), &json!(true), &json!("Date")),
+        "{unmarked}"
+    );
+    assert!(unmarked.get("dateColumn").is_none() && unmarked.get("validation").is_none());
+    assert_eq!(state().await, (Value::Null, vec![]));
+    r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(state().await, marked);
+    r.run("doc.redo", json!({"docId": doc})).await;
+    assert_eq!(state().await, (Value::Null, vec![]));
+    let again = mark(json!({"table": "Date"})).await.unwrap();
+    assert_eq!(
+        again["changed"], false,
+        "unmarking an unmarked table: {again}"
+    );
+
+    // Mark again.
+    let remarked = mark(json!({"table": "Date", "dateColumn": "Date"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            &remarked["changed"],
+            &remarked["marked"],
+            &remarked["dateColumn"],
+            &remarked["wasMarked"],
+            &remarked["validation"]["valid"],
+        ),
+        (
+            &json!(true),
+            &json!(true),
+            &json!("Date"),
+            &json!(false),
+            &json!(true)
+        ),
+        "{remarked}"
+    );
+    assert_eq!(state().await, marked);
+    let history = r.run("doc.history", json!({"docId": doc})).await;
+    assert!(
+        history.to_string().contains("Mark as date table"),
+        "{history}"
+    );
+}
+
+/// Marking a table as a date table changes what a filter on its date column
+/// removes (the whole table's filters), so mark, unmark, undo and redo
+/// recompute the calculated columns that use the table (here a calendar
+/// joined on an integer key, so its date column is not a relationship key).
+#[tokio::test(flavor = "multi_thread")]
+async fn marking_a_date_table_recalculates_its_users() {
+    let days = r#"#table({"Date", "DateKey"}, {{#date(2024, 1, 1), 20240101}, {#date(2024, 1, 2), 20240102}, {#date(2024, 1, 3), 20240103}, {#date(2024, 1, 4), 20240104}})"#;
+    let sales = r#"#table({"DateKey", "Amount"}, {{20240101, 1}, {20240103, 2}})"#;
+    let partition = |name: &str, m: &str| json!([{"name": name, "mode": "import", "source": {"type": "m", "expression": m}}]);
+    let bim = json!({
+        "compatibilityLevel": 1567,
+        "model": {
+            "culture": "en-US",
+            "tables": [
+                {
+                    "name": "Date",
+                    "columns": [
+                        {"name": "Date", "dataType": "dateTime", "sourceColumn": "Date"},
+                        {"name": "DateKey", "dataType": "int64", "sourceColumn": "DateKey"},
+                        {"type": "calculated", "name": "N", "dataType": "int64",
+                         "expression": "CALCULATE(COUNTROWS('Date'), 'Date'[Date] <= DATE(2024, 1, 2))"}
+                    ],
+                    "partitions": partition("Date", days)
+                },
+                {
+                    "name": "Sales",
+                    "columns": [
+                        {"name": "DateKey", "dataType": "int64", "sourceColumn": "DateKey"},
+                        {"name": "Amount", "dataType": "int64", "sourceColumn": "Amount"}
+                    ],
+                    "partitions": partition("Sales", sales)
+                }
+            ],
+            "relationships": [{"name": "Sales-Date", "fromTable": "Sales", "fromColumn": "DateKey",
+                               "toTable": "Date", "toColumn": "DateKey"}]
+        }
+    });
+    let dir = tmp_dir("pbi-ops-date-table-");
+    let path = dir.path().join("calendar.bim");
+    std::fs::write(&path, bim.to_string()).unwrap();
+    let r = Runner::new();
+    let doc = r.open(json!({"path": path, "autoRefresh": false})).await;
+    let report = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(report["ok"], true, "{report}");
+    let total = || scalar(&r, &doc, "SUM('Date'[N])");
+    let mark = |column: Value| {
+        r.run(
+            "model.table.markAsDate",
+            json!({"docId": doc, "table": "Date", "dateColumn": column}),
+        )
+    };
+    // Unmarked, the filter replaces only the context's Date[Date] filter:
+    // the row's DateKey filter stays, so N is 1 on the first two days.
+    assert_eq!(total().await, json!(2));
+
+    // Marked, it removes every filter on Date: N counts both days on every row.
+    let marked = mark(json!("Date")).await;
+    assert_eq!(recalculated(&marked), ["Date[N] ok"], "{marked}");
+    assert_eq!(total().await, json!(8));
+
+    let unmarked = mark(Value::Null).await;
+    assert_eq!(recalculated(&unmarked), ["Date[N] ok"], "{unmarked}");
+    assert_eq!(total().await, json!(2));
+
+    let undone = r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(recalculated(&undone), ["Date[N] ok"], "{undone}");
+    assert_eq!(total().await, json!(8));
+    let undone = r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(recalculated(&undone), ["Date[N] ok"], "{undone}");
+    assert_eq!(total().await, json!(2));
+    let redone = r.run("doc.redo", json!({"docId": doc})).await;
+    assert_eq!(recalculated(&redone), ["Date[N] ok"], "{redone}");
+    assert_eq!(total().await, json!(8));
+
+    // The values match a refresh under the marking.
+    let report = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(report["ok"], true, "{report}");
+    assert_eq!(total().await, json!(8));
+}

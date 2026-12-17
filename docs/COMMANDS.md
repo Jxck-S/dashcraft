@@ -125,6 +125,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.column.delete`](#modelcolumndelete) | Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. | M A |
 | [`model.table.create`](#modeltablecreate) | Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data (else its formula), and it is computed at once. | M A |
 | [`model.table.update`](#modeltableupdate) | Changes a calculated table's DAX expression, its columns following the result, or a table's description or visibility; the table and what depends on it are recomputed. | M A |
+| [`model.table.markAsDate`](#modeltablemarkasdate) | Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step. | M A |
 | [`model.table.delete`](#modeltabledelete) | Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. | M A |
 | [`model.hierarchy.create`](#modelhierarchycreate) | Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. | M A |
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
@@ -3784,6 +3785,46 @@ Examples:
 
 - New expression: `{"docId":"d1","table":"Regions","expression":"DISTINCT(Stores[Region])"}`
 - Hide a table: `{"docId":"d1","tableId":42,"isHidden":true}`
+
+### `model.table.markAsDate`
+
+**Mark as date table.** Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The table's name. |
+| `dateColumn` (optional) | string \| null | The date column that makes the table a date table: a date or date/time column of the table whose loaded data has no blanks, one row per date, every day between its first and last date and one time of day. Absent or null unmarks the table. |
+| `dryRun` (optional) | boolean | Only validate the date column and report the result; the document is unchanged. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `tableId` | integer |  |
+| `table` | string |  |
+| `dryRun` | boolean |  |
+| `marked` | boolean | The table is a date table after the edit (with `dryRun`, as the edit would leave it). |
+| `dateColumn`? | string \| null | Its date column after the edit (with `dryRun`, as the edit would leave it; absent when it has none). |
+| `wasMarked` | boolean | The table was a date table before the edit. |
+| `previousDateColumn`? | string \| null | Its date column before the edit (absent when it had none). |
+| `validation`? | DateTableValidationOut \| null | The checks of `dateColumn` (absent when unmarking). |
+
+Examples:
+
+- Mark a date table: `{"docId":"d1","table":"Date","dateColumn":"Date"}`
+- Only validate a date column: `{"docId":"d1","table":"Date","dateColumn":"Date","dryRun":true}`
+- Unmark: `{"docId":"d1","table":"Date","dateColumn":null}`
 
 ### `model.table.delete`
 

@@ -1626,6 +1626,95 @@ async fn updated_columns_save_and_reopen() {
     );
 }
 
+/// M10.2: unmarking the date table saves its TMDL without the table's
+/// `dataCategory: Time` and the date column's `isKey`; marking it again
+/// writes Desktop's shape, byte-identical to the example; marking needs the
+/// data loaded.
+#[tokio::test]
+async fn date_table_marking_saves_and_reopens() {
+    const DEF: &str = "AcmeOutfitters.SemanticModel/definition";
+    const DATE: &str = "tables/Date.tmdl";
+    const CATEGORY: &str = "\tdataCategory: Time\n";
+    const KEY: &str = "\tcolumn Date\n\t\tdataType: dateTime\n\t\tisKey\n";
+    let Some(acme) = fixture(ACME) else {
+        eprintln!("SKIP: {ACME} missing");
+        return;
+    };
+    let dir = tmp_dir("date-table-");
+    copy_dir(&acme, dir.path());
+    let pbip = dir.path().join("AcmeOutfitters.pbip");
+    let before = files(dir.path());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let mark = |column: Value| {
+        r.try_run(
+            "model.table.markAsDate",
+            json!({"docId": doc, "table": "Date", "dateColumn": column}),
+        )
+    };
+
+    // Without data the dates cannot be checked: refused, nothing changes.
+    let err = mark(json!("Date")).await.unwrap_err();
+    assert_eq!(err.code, OpErrorCode::InvalidParams, "{err:?}");
+    assert_eq!(err.data.as_ref().unwrap()["issue"], "notLoaded", "{err:?}");
+    assert!(err.message.contains("refresh"), "{}", err.message);
+
+    // Unmarking needs no data.
+    let out = mark(Value::Null).await.unwrap();
+    assert_eq!(out["changed"], true, "{out}");
+    let out = r.run("doc.save", json!({"docId": doc})).await;
+    assert_eq!(sorted(&out["written"]), [format!("{DEF}/{DATE}")], "{out}");
+    let original = String::from_utf8(before[&format!("{DEF}/{DATE}")].clone()).unwrap();
+    let original = original.replace("\r\n", "\n");
+    assert_eq!(
+        (
+            original.matches(CATEGORY).count(),
+            original.matches(KEY).count()
+        ),
+        (1, 1)
+    );
+    let unmarked = original
+        .replace(CATEGORY, "")
+        .replace(KEY, "\tcolumn Date\n\t\tdataType: dateTime\n");
+    let saved = fs::read_to_string(dir.path().join(DEF).join(DATE)).unwrap();
+    assert_eq!(saved.replace("\r\n", "\n"), unmarked);
+
+    let fresh = Runner::new();
+    let reopened = fresh
+        .open(json!({"path": pbip, "autoRefresh": false}))
+        .await;
+    let tables = fresh.run("model.tables", json!({"docId": reopened})).await;
+    let date = tables["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "Date")
+        .unwrap();
+    assert_eq!(date["dataCategory"], Value::Null, "{date}");
+    assert!(
+        date["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["isKey"] == false)
+    );
+
+    // Marked again over the loaded calendar: the example's bytes.
+    r.run("data.refresh", json!({"docId": doc, "tables": ["Date"]}))
+        .await;
+    let out = mark(json!("Date")).await.unwrap();
+    assert_eq!(
+        (&out["changed"], &out["validation"]["valid"]),
+        (&json!(true), &json!(true)),
+        "{out}"
+    );
+    r.run("doc.save", json!({"docId": doc})).await;
+    assert!(
+        files(dir.path()) == before,
+        "marking the table again saves the original project"
+    );
+}
+
 #[tokio::test]
 async fn created_and_deleted_hierarchies_save_and_reopen() {
     const DEF: &str = "AcmeOutfitters.SemanticModel/definition";

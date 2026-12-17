@@ -1,13 +1,16 @@
 //! Desktop's checks of column and relationship edits that need more than one
 //! object or the loaded data: a sort-by column with one value per value of
-//! the column it sorts, filter paths left unambiguous by a relationship, and
-//! unique keys on a relationship's one side.
+//! the column it sorts, filter paths left unambiguous by a relationship,
+//! unique keys on a relationship's one side, and the dates of a date table.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use pbi_engine::EncodedColumn;
+use pbi_engine::value::{MICROS_PER_DAY, civil_from_days};
 use pbi_model::names::{dax_column_ref, name_key};
 use pbi_model::{
-    Cardinality, ColumnRef, Command, CrossFilter, Document, Model, ObjectId, Relationship,
+    Cardinality, ColumnRef, Command, CrossFilter, DataType, Document, Model, ObjectId,
+    Relationship, TableKind,
 };
 
 use crate::error::SessionError;
@@ -54,6 +57,180 @@ pub struct DuplicateKeys {
     pub count: usize,
     /// The first repeated value, as text (`(blank)` for a blank).
     pub example: String,
+}
+
+/// Why a column cannot make its table a date table (Desktop's checks of
+/// "Mark as date table"). Dates are `yyyy-mm-dd` (with `HH:MM:SS` when a
+/// time of day matters).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DateTableIssue {
+    /// The table is a calculation group.
+    CalculationGroup,
+    /// The table's data is not in the model (DirectQuery, Direct Lake, a
+    /// remote model): its dates cannot be checked offline.
+    Remote,
+    /// The column is not a date or date/time column; its model data type
+    /// (or the type of its loaded values).
+    NotDate { data_type: String },
+    /// The table or column has no data loaded: refresh it first.
+    NotLoaded,
+    /// Rows with a blank date.
+    Blanks { count: u64 },
+    /// Rows repeating an earlier row's date, and the first repeated date.
+    Duplicates { count: u64, example: String },
+    /// Two dates with different times of day.
+    MixedTimes { first: String, other: String },
+    /// Days missing between the first and last date: the first missing day,
+    /// the date before it and how many days are missing in all.
+    Gap {
+        after: String,
+        missing: String,
+        missing_days: i64,
+    },
+}
+
+impl DateTableIssue {
+    /// A stable camelCase code (`blanks`, `duplicates`, `gap`, …).
+    pub fn code(&self) -> &'static str {
+        match self {
+            DateTableIssue::CalculationGroup => "calculationGroup",
+            DateTableIssue::Remote => "remoteTable",
+            DateTableIssue::NotDate { .. } => "notDate",
+            DateTableIssue::NotLoaded => "notLoaded",
+            DateTableIssue::Blanks { .. } => "blanks",
+            DateTableIssue::Duplicates { .. } => "duplicates",
+            DateTableIssue::MixedTimes { .. } => "mixedTimes",
+            DateTableIssue::Gap { .. } => "gap",
+        }
+    }
+
+    /// The message shown for `table[column]`.
+    pub fn message(&self, table: &str, column: &str) -> String {
+        let field = dax_column_ref(table, column);
+        let plural = |n: u64| if n == 1 { "" } else { "s" };
+        match self {
+            DateTableIssue::CalculationGroup => format!(
+                "'{table}' is a calculation group; a calculation group cannot be a date table"
+            ),
+            DateTableIssue::Remote => format!(
+                "'{table}' is not stored in the model (DirectQuery, Direct Lake or a remote model); its dates cannot be validated offline"
+            ),
+            DateTableIssue::NotDate { data_type } => format!(
+                "{field} is a {data_type} column; the column of a date table must be of type date or date/time"
+            ),
+            DateTableIssue::NotLoaded => {
+                format!("'{table}' has no data loaded; refresh it so its dates can be validated")
+            }
+            DateTableIssue::Blanks { count } => format!(
+                "{field} has {count} blank value{}; the dates of a date table cannot be blank",
+                plural(*count)
+            ),
+            DateTableIssue::Duplicates { count, example } => format!(
+                "{field} has duplicate values: {example} is on more than one row ({count} repeated row{} in all); a date table needs one row per date",
+                plural(*count)
+            ),
+            DateTableIssue::MixedTimes { first, other } => format!(
+                "{field} has different times of day ({first} and {other}); the dates of a date table must all have the same time"
+            ),
+            DateTableIssue::Gap {
+                after,
+                missing,
+                missing_days,
+            } => format!(
+                "{field} has gaps in dates: {missing} is missing (after {after}; {missing_days} missing day{} in all); a date table needs every day between its first and last date",
+                plural(u64::try_from(*missing_days).unwrap_or(u64::MAX))
+            ),
+        }
+    }
+}
+
+/// The result of [`Session::validate_date_table`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DateTableCheck {
+    /// Rows of the loaded table.
+    pub rows: usize,
+    /// The first and last date of the column (`yyyy-mm-dd`).
+    pub first: Option<String>,
+    pub last: Option<String>,
+    /// Why the column cannot mark its table as a date table, if it cannot.
+    pub issue: Option<DateTableIssue>,
+}
+
+impl DateTableCheck {
+    pub fn is_valid(&self) -> bool {
+        self.issue.is_none()
+    }
+}
+
+fn day_text(days: i64) -> String {
+    let (year, month, day) = civil_from_days(days);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// `yyyy-mm-dd`, with ` HH:MM:SS` when the time is not midnight (or `time`).
+fn date_text(micros: i64, time: bool) -> String {
+    let day = day_text(micros.div_euclid(MICROS_PER_DAY));
+    let secs = micros.rem_euclid(MICROS_PER_DAY) / 1_000_000;
+    if secs == 0 && !time {
+        return day;
+    }
+    format!(
+        "{day} {:02}:{:02}:{:02}",
+        secs / 3600,
+        secs / 60 % 60,
+        secs % 60
+    )
+}
+
+/// The data checks of [`Session::validate_date_table`] on a date column,
+/// given its distinct non-blank dates in ascending order.
+fn date_table_issue(encoded: &EncodedColumn, dates: &[i64]) -> Option<DateTableIssue> {
+    let counts = encoded.counts(None);
+    let blanks = encoded
+        .blank_id()
+        .and_then(|id| counts.get(id as usize).copied())
+        .unwrap_or(0);
+    if blanks > 0 {
+        return Some(DateTableIssue::Blanks { count: blanks });
+    }
+    let repeated: u64 = counts.iter().map(|n| n.saturating_sub(1)).sum();
+    if repeated > 0 {
+        let example = encoded
+            .ids()
+            .iter()
+            .find(|id| counts.get(**id as usize).is_some_and(|n| *n > 1))
+            .and_then(|id| encoded.value_of(*id));
+        let example = match example {
+            Some(pbi_engine::Value::DateTime(micros)) => date_text(*micros, false),
+            _ => String::new(),
+        };
+        return Some(DateTableIssue::Duplicates {
+            count: repeated,
+            example,
+        });
+    }
+    let time = |micros: i64| micros.rem_euclid(MICROS_PER_DAY);
+    if let Some(&first) = dates.first()
+        && let Some(&other) = dates.iter().find(|d| time(**d) != time(first))
+    {
+        return Some(DateTableIssue::MixedTimes {
+            first: date_text(first, true),
+            other: date_text(other, true),
+        });
+    }
+    let day = |micros: i64| micros.div_euclid(MICROS_PER_DAY);
+    let after = dates.windows(2).find_map(|pair| match pair {
+        [a, b] if day(*b).saturating_sub(day(*a)) > 1 => Some(day(*a)),
+        _ => None,
+    })?;
+    let (first, last) = (dates.first()?, dates.last()?);
+    let span = day(*last).saturating_sub(day(*first)).saturating_add(1);
+    let present = i64::try_from(dates.len()).unwrap_or(i64::MAX);
+    Some(DateTableIssue::Gap {
+        after: day_text(after),
+        missing: day_text(after.saturating_add(1)),
+        missing_days: span.saturating_sub(present),
+    })
 }
 
 const NO_ID: u32 = u32::MAX;
@@ -145,6 +322,75 @@ impl Session {
                 .filter(|v| !v.is_empty())
                 .unwrap_or_else(|| "(blank)".to_owned()),
         }))
+    }
+
+    /// Desktop's checks of "Mark as date table" for `table[column]`: a date
+    /// or date/time column of a table in the model (not a calculation group,
+    /// not DirectQuery or remote) whose loaded values are not blank, unique,
+    /// all at the same time of day, and contiguous (every day between the
+    /// first and the last). Reports the first failing check, in that order;
+    /// a table or column without loaded data is [`DateTableIssue::NotLoaded`].
+    ///
+    /// # Errors
+    /// The table or column is not in the model; an engine error encoding the
+    /// column.
+    pub fn validate_date_table(
+        &self,
+        table: &str,
+        column: &str,
+    ) -> Result<DateTableCheck, SessionError> {
+        let (snapshot, model) = self.base_snapshot_and_model();
+        let t = model
+            .table(table)
+            .ok_or_else(|| SessionError::UnknownTable(table.to_owned()))?;
+        let c = t
+            .column(column)
+            .ok_or_else(|| SessionError::UnknownColumn {
+                table: table.to_owned(),
+                column: column.to_owned(),
+            })?;
+        let mut check = DateTableCheck::default();
+        let issue = match t.kind() {
+            TableKind::CalculationGroup => Some(DateTableIssue::CalculationGroup),
+            TableKind::Remote => Some(DateTableIssue::Remote),
+            _ if c.data_type != DataType::DateTime => Some(DateTableIssue::NotDate {
+                data_type: c.data_type.as_str().to_owned(),
+            }),
+            _ => None,
+        };
+        if issue.is_some() {
+            check.issue = issue;
+            return Ok(check);
+        }
+        let data = snapshot
+            .table(&t.name)
+            .ok()
+            .filter(|d| d.is_loaded() && d.has_column(&c.name));
+        let Some(data) = data else {
+            check.issue = Some(DateTableIssue::NotLoaded);
+            return Ok(check);
+        };
+        let encoded = data.encoded(&c.name)?;
+        check.rows = encoded.len();
+        let mut dates = Vec::with_capacity(encoded.cardinality());
+        for value in encoded.values() {
+            match value {
+                pbi_engine::Value::DateTime(micros) => dates.push(*micros),
+                pbi_engine::Value::Blank => {}
+                other => {
+                    check.issue = Some(DateTableIssue::NotDate {
+                        data_type: other.value_type().name().to_ascii_lowercase(),
+                    });
+                    return Ok(check);
+                }
+            }
+        }
+        dates.sort_unstable();
+        let day = |micros: &i64| day_text(micros.div_euclid(MICROS_PER_DAY));
+        check.first = dates.first().map(day);
+        check.last = dates.last().map(day);
+        check.issue = date_table_issue(&encoded, &dates);
+        Ok(check)
     }
 
     /// Dry-runs a relationship edit (create, update, delete, or a group of

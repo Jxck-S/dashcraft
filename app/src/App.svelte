@@ -10,6 +10,7 @@
   import PropertiesPane, { type PropertyEdit } from './components/PropertiesPane.svelte'
   import RefreshPanel from './components/RefreshPanel.svelte'
   import RelationshipsDialog from './components/RelationshipsDialog.svelte'
+  import DateTableDialog from './components/DateTableDialog.svelte'
   import Toasts, { type Toast } from './components/Toasts.svelte'
   import ViewAsDialog from './components/ViewAsDialog.svelte'
   import DataPane, { fieldKey, type DataTarget } from './components/panes/DataPane.svelte'
@@ -60,7 +61,7 @@
   import * as modeling from './lib/modeling'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut, type RelationshipEditParam } from './lib/ops'
+  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type RelationshipEditParam } from './lib/ops'
   import { buildRibbon, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
@@ -157,6 +158,8 @@
   // Dialogs.
   let powerQuery = $state<{ initial: number | null } | null>(null)
   let relationshipsOpen = $state(false)
+  /** Mark as date table / Date table settings: the table's id. */
+  let dateTableId = $state<number | null>(null)
 
   // Editing: undo / redo and unsaved edits (`doc.history`), a save in progress, and a question
   // waiting for the user (save before closing, a file changed on disk, Save as).
@@ -422,6 +425,7 @@
           void moveMeasure(m, table).then((error) => {
             if (error) fail(error)
           }),
+        markDateTable: (t) => openDateTable(t),
       },
     }),
   )
@@ -599,6 +603,7 @@
     daxActive = 1
     powerQuery = null
     relationshipsOpen = false
+    dateTableId = null
     viewAsOpen = false
     explainTarget = null
     suggestOpen = false
@@ -911,6 +916,36 @@
   function moveMeasure(measure: MeasureDto, homeTable: string): Promise<string | null> {
     return applyEdits([{ type: 'moveMeasure', measureId: measure.id, homeTable }], `Change the home table of measure '${measure.name}'`)
   }
+
+  /** Mark as date table / Date table settings (Table tools → Calendars, the Data pane's table menu). */
+  function openDateTable(table: TableDto) {
+    const blocker = modeling.dateTableBlocker(table, canEdit)
+    if (blocker) {
+      status = { message: blocker, isError: true }
+      return
+    }
+    dateTableId = table.id
+  }
+
+  /** The dialog's check of a date column: `model.table.markAsDate` with `dryRun`. */
+  async function validateDateTable(tableId: number, dateColumn: string): Promise<DateTableValidationOut | string> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const result = await ops.modelTableMarkAsDate({ docId: doc.summary.docId, tableId, dateColumn, dryRun: true })
+    if (!result.ok) return result.error
+    return result.value.validation ?? 'The date column could not be validated.'
+  }
+
+  /** Marks (`dateColumn`) or unmarks (`null`) a date table as one undo step; resolves an error message, or `null`. */
+  async function applyDateTable(tableId: number, dateColumn: string | null, label: string): Promise<string | null> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const result = await ops.modelTableMarkAsDate({ docId: doc.summary.docId, tableId, dateColumn })
+    if (!result.ok) return result.error
+    if (!result.value.changed) return null
+    status = { message: label, isError: false }
+    await afterEdit()
+    return null
+  }
+
   async function reportEdited(opts?: { selectVisual?: string }) {
     await afterEdit()
     if (opts?.selectVisual) selectVisualByName(opts.selectVisual)
@@ -1602,6 +1637,7 @@
         ...properties(t.id),
         newMeasureItem(t),
         newColumnItem(t),
+        ...modeling.dateTableMenu(t, canEdit, openDateTable),
         { separator: true, label: '' },
         { label: 'Refresh data', icon: 'refresh', enabled: canRefresh && !refreshing && t.kind !== 'remote', onclick: () => void startRefresh([t.name]) },
         { label: 'Load CSV manually…', icon: 'csv', enabled: (s?.canLoadCsv ?? false) && backend.hasBackend && !refreshing, onclick: () => (csvTarget = { table: t.name, reason: reasonOf(t.name) }) },
@@ -2391,6 +2427,19 @@
 
   {#if viewAsOpen && doc && security}
     <ViewAsDialog roles={security.roles} current={security.viewAs} onclose={() => (viewAsOpen = false)} onapplied={viewAsApplied} />
+  {/if}
+
+  {#if dateTableId != null && doc}
+    {@const id = dateTableId}
+    {@const target = doc.tree.tables.find((t) => t.id === id)}
+    {#if target}
+      <DateTableDialog
+        table={target}
+        validate={(column) => validateDateTable(id, column)}
+        apply={(column, label) => applyDateTable(id, column, label)}
+        onclose={() => (dateTableId = null)}
+      />
+    {/if}
   {/if}
 
   {#if relationshipsOpen && doc}

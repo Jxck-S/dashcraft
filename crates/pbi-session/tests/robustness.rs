@@ -17,10 +17,10 @@ use arrow::datatypes::Int64Type;
 use chrono::TimeZone;
 use pbi_model::{DeleteColumn, DeleteTable, ObjectId, SetColumnProperties, SetMeasureExpression};
 use pbi_session::{
-    CancellationToken, ColumnFilterSpec, CsvExportOptions, CsvOptions, DerivedColumn, DerivedKind,
-    FilterSpec, FixedClock, ModelDocOptions, OFFLINE_HINT, PageRequest, RefreshEvent, RefreshKind,
-    RefreshOptions, RefreshSource, Session, SessionError, SessionOptions, TableStatus, Value,
-    is_derived, model_doc,
+    CancellationToken, ColumnFilterSpec, CsvExportOptions, CsvOptions, DateTableIssue,
+    DerivedColumn, DerivedKind, FilterSpec, FixedClock, ModelDocOptions, OFFLINE_HINT, PageRequest,
+    RefreshEvent, RefreshKind, RefreshOptions, RefreshSource, Session, SessionError,
+    SessionOptions, TableStatus, Value, is_derived, model_doc,
 };
 
 fn reference_root() -> PathBuf {
@@ -1525,4 +1525,114 @@ async fn model_culture_flows_through_session_measures_and_dax_queries() {
         .unwrap();
     assert_eq!(tables[0].rows()[0][0], Value::string("de-DE"));
     assert_eq!(tables[0].rows()[0][1], Value::string("1.234,5"));
+}
+
+/// Dates of a date table: every column but `Date` and `Noon` fails one of
+/// Desktop's checks.
+const DAYS: &str = r##"{
+  "name": "Days",
+  "columns": [
+    {"name": "Date", "dataType": "dateTime", "sourceColumn": "date"},
+    {"name": "Dup", "dataType": "dateTime", "sourceColumn": "dup"},
+    {"name": "Blank", "dataType": "dateTime", "sourceColumn": "blank"},
+    {"name": "Gap", "dataType": "dateTime", "sourceColumn": "gap"},
+    {"name": "Timed", "dataType": "dateTime", "sourceColumn": "timed"},
+    {"name": "Noon", "dataType": "dateTime", "sourceColumn": "noon"},
+    {"name": "Name", "dataType": "string", "sourceColumn": "name"}
+  ],
+  "partitions": [{"name": "Days", "mode": "import", "source": {"type": "m",
+    "expression": "#table(type table [date = date, dup = date, blank = date, gap = date, timed = datetime, noon = datetime, name = text], {{#date(2024, 1, 1), #date(2024, 1, 1), #date(2024, 1, 1), #date(2024, 1, 1), #datetime(2024, 1, 1, 0, 0, 0), #datetime(2024, 1, 1, 12, 0, 0), \"a\"}, {#date(2024, 1, 2), #date(2024, 1, 2), null, #date(2024, 1, 2), #datetime(2024, 1, 2, 0, 0, 0), #datetime(2024, 1, 2, 12, 0, 0), \"b\"}, {#date(2024, 1, 3), #date(2024, 1, 2), #date(2024, 1, 3), #date(2024, 1, 5), #datetime(2024, 1, 3, 6, 30, 0), #datetime(2024, 1, 3, 12, 0, 0), \"c\"}, {#date(2024, 1, 4), #date(2024, 1, 3), #date(2024, 1, 4), #date(2024, 1, 6), #datetime(2024, 1, 4, 0, 0, 0), #datetime(2024, 1, 4, 12, 0, 0), \"d\"}})"}}]
+}"##;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn date_table_checks_follow_desktop() {
+    let session = bim_session(&format!("[{DAYS}]"));
+    let issue = |s: &Session, column: &str| s.validate_date_table("Days", column).unwrap().issue;
+    assert_eq!(issue(&session, "Date"), Some(DateTableIssue::NotLoaded));
+    assert_eq!(
+        issue(&session, "Name"),
+        Some(DateTableIssue::NotDate {
+            data_type: "string".into()
+        })
+    );
+    assert!(matches!(
+        session.validate_date_table("Days", "Missing"),
+        Err(SessionError::UnknownColumn { .. })
+    ));
+    assert!(matches!(
+        session.validate_date_table("Nope", "Date"),
+        Err(SessionError::UnknownTable(_))
+    ));
+
+    session.refresh(RefreshOptions::all()).await.unwrap();
+    let check = session.validate_date_table("days", "date").unwrap();
+    assert!(check.is_valid(), "{check:?}");
+    assert_eq!(
+        (check.rows, check.first.as_deref(), check.last.as_deref()),
+        (4, Some("2024-01-01"), Some("2024-01-04"))
+    );
+    let noon = session.validate_date_table("Days", "Noon").unwrap();
+    assert!(noon.is_valid(), "one time of day for all dates: {noon:?}");
+    assert_eq!(noon.first.as_deref(), Some("2024-01-01"));
+
+    let dup = issue(&session, "Dup").unwrap();
+    assert_eq!(
+        dup,
+        DateTableIssue::Duplicates {
+            count: 1,
+            example: "2024-01-02".into()
+        }
+    );
+    assert_eq!(
+        dup.message("Days", "Dup"),
+        "Days[Dup] has duplicate values: 2024-01-02 is on more than one row (1 repeated row in all); a date table needs one row per date"
+    );
+    assert_eq!(dup.code(), "duplicates");
+    assert_eq!(
+        issue(&session, "Blank"),
+        Some(DateTableIssue::Blanks { count: 1 })
+    );
+    let gap = issue(&session, "Gap").unwrap();
+    assert_eq!(
+        gap,
+        DateTableIssue::Gap {
+            after: "2024-01-02".into(),
+            missing: "2024-01-03".into(),
+            missing_days: 2
+        }
+    );
+    assert!(
+        gap.message("Days", "Gap")
+            .contains("2024-01-03 is missing (after 2024-01-02; 2 missing days in all)"),
+        "{}",
+        gap.message("Days", "Gap")
+    );
+    assert_eq!(
+        issue(&session, "Timed"),
+        Some(DateTableIssue::MixedTimes {
+            first: "2024-01-01 00:00:00".into(),
+            other: "2024-01-03 06:30:00".into()
+        })
+    );
+}
+
+#[test]
+fn date_tables_must_be_imported_tables() {
+    let session = bim_session(
+        r#"[{"name": "Remote", "columns": [{"name": "Date", "dataType": "dateTime", "sourceColumn": "Date"}],
+  "partitions": [{"name": "Remote", "mode": "directQuery", "source": {"type": "m", "expression": "Sql.Database(\"s\", \"d\")"}}]},
+ {"name": "Group", "calculationGroup": {"calculationItems": [{"name": "Current", "expression": "SELECTEDMEASURE()"}]},
+  "columns": [{"name": "Name", "dataType": "string", "sourceColumn": "Name"}, {"name": "Day", "dataType": "dateTime", "sourceColumn": "Day"}],
+  "partitions": [{"name": "Group", "source": {"type": "calculationGroup"}}]}]"#,
+    );
+    let issue = |table: &str, column: &str| {
+        session
+            .validate_date_table(table, column)
+            .unwrap()
+            .issue
+            .unwrap()
+    };
+    assert_eq!(issue("Remote", "Date"), DateTableIssue::Remote);
+    assert_eq!(issue("Remote", "Date").code(), "remoteTable");
+    assert_eq!(issue("Group", "Day"), DateTableIssue::CalculationGroup);
 }

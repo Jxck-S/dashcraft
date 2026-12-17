@@ -1359,7 +1359,18 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   *Progress:* **New table** (Modeling and Table tools) opens the formula bar on `Table = `
   (`Table 2`, … when a table or query has the name) and creates the calculated table through
   `model.table.create` on Enter, one undo step, errors shown in the bar
-  (`scripts/app-checks/new-measure-table.mjs`). Open: Enter data, Mark as date table.
+  (`scripts/app-checks/new-measure-table.mjs`). **Mark as date table** is done:
+  `model.table.markAsDate` (one undo step, `dryRun` to validate only) writes `dataCategory: Time`
+  on the table and `isKey` on the date column, as Desktop does, moves the key when the date column
+  changes and clears both when unmarking; `Session::validate_date_table` runs Desktop's checks
+  over the loaded data (date or date/time column, no blanks, unique dates, no missing days, one
+  time of day) and refuses calculation groups and tables without loaded or offline data (refresh
+  first). Marking, unmarking, undo and redo recalculate the calculated columns and tables that use
+  the table (CALCULATE treats a date table's date filter differently). Table tools → Calendars →
+  Mark as date table (with Date table settings) and the Data pane's table menu open the dialog,
+  which validates the chosen column before OK (`scripts/app-checks/date-table.mjs`). Marking does
+  not touch auto date/time local tables (M10.9). Open: Enter data in the app, and editing an
+  Enter-data table again.
 - [ ] **M10.3 Columns.** New calculated column; properties: data type (data converted in the
   engine), format string with presets (currency, percent, thousands separator, decimals, date
   formats), data category (address, city, country, postal code, latitude, longitude, web URL,

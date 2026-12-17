@@ -5,7 +5,7 @@ use crate::props::Annotation;
 use crate::query::{Condition, FieldExpr};
 use crate::report::Position;
 use crate::semantic::{
-    Column, ColumnKind, ColumnRef, DataType, Measure, Relationship, SummarizeBy,
+    Column, ColumnKind, ColumnRef, DataType, Measure, Relationship, SummarizeBy, Table,
 };
 use crate::test_support::sample_document;
 
@@ -1918,6 +1918,168 @@ fn set_column_properties_checks_sort_by_and_key() {
     );
     assert!(message.contains("Stores[Store Name]"), "{message}");
     assert_eq!(doc, keyed);
+}
+
+/// [`sample_document`] with a `Calendar` table: two date columns and a
+/// text key column.
+fn calendar_document() -> Document {
+    let mut doc = sample_document();
+    let mut calendar = Table::new("Calendar");
+    let mut code = Column::data("Code", DataType::String);
+    code.is_key = true;
+    calendar.columns = vec![
+        Column::data("Date", DataType::DateTime),
+        Column::data("Order Day", DataType::DateTime),
+        code,
+    ];
+    doc.model.as_mut().unwrap().tables.push(calendar);
+    doc.assign_ids();
+    doc
+}
+
+#[test]
+fn mark_as_date_table_sets_the_category_and_moves_the_key() {
+    let mut doc = calendar_document();
+    let table = table_id(&doc, "Calendar");
+    let date = column_id(&doc, "Calendar", "Date");
+    let day = column_id(&doc, "Calendar", "Order Day");
+    let code = column_id(&doc, "Calendar", "Code");
+    let keys = |doc: &Document| -> Vec<bool> {
+        let t = doc.model.as_ref().unwrap().table("Calendar").unwrap();
+        t.columns.iter().map(|c| c.is_key).collect()
+    };
+    let mark = |column: Option<ObjectId>| MarkAsDateTable {
+        table,
+        date_column: column,
+    };
+    assert_eq!(mark(Some(date)).label(), "Mark as date table");
+    assert_eq!(mark(None).label(), "Unmark as date table");
+    assert_round_trip(&mut doc, mark(Some(date)), |doc, events| {
+        let t = doc.model.as_ref().unwrap().table("Calendar").unwrap();
+        assert_eq!(t.data_category.as_deref(), Some("Time"));
+        assert!(t.is_date_table());
+        assert_eq!(keys(doc), [true, false, false]);
+        assert_eq!(
+            events,
+            [
+                ChangeEvent::ObjectChanged { id: table },
+                ChangeEvent::ObjectChanged { id: date },
+                ChangeEvent::ObjectChanged { id: code },
+            ]
+        );
+    });
+
+    let mut history = History::new();
+    history.execute(&mut doc, mark(Some(date))).unwrap();
+    let marked = doc.clone();
+    assert!(
+        history
+            .execute(&mut doc, mark(Some(date)))
+            .unwrap()
+            .is_empty(),
+        "marking again with the same column changes nothing"
+    );
+    assert_eq!(doc, marked);
+    // Another date column: the key moves, the category stays.
+    let events = history.execute(&mut doc, mark(Some(day))).unwrap();
+    assert_eq!(keys(&doc), [false, true, false]);
+    assert_eq!(
+        events,
+        [
+            ChangeEvent::ObjectChanged { id: date },
+            ChangeEvent::ObjectChanged { id: day },
+        ]
+    );
+    let events = history.execute(&mut doc, mark(None)).unwrap();
+    let t = doc.model.as_ref().unwrap().table("Calendar").unwrap();
+    assert_eq!(t.data_category, None);
+    assert_eq!(keys(&doc), [false, false, false]);
+    assert_eq!(events.len(), 2, "{events:?}");
+    let unmarked = doc.clone();
+    assert!(history.execute(&mut doc, mark(None)).unwrap().is_empty());
+    assert_eq!(doc, unmarked);
+    for _ in 0..3 {
+        history.undo(&mut doc).unwrap();
+    }
+    assert!(history.undo(&mut doc).is_err());
+    assert_eq!(doc, calendar_document());
+}
+
+#[test]
+fn unmarking_keeps_other_keys_and_the_category_spelling() {
+    let mut doc = calendar_document();
+    let table = table_id(&doc, "Calendar");
+    let date = column_id(&doc, "Calendar", "Date");
+    let t = doc.model.as_mut().unwrap().table_mut("Calendar").unwrap();
+    t.data_category = Some("time".into());
+    let original = doc.clone();
+    // A marked table keeps its category's spelling when the column changes.
+    let applied = MarkAsDateTable {
+        table,
+        date_column: Some(date),
+    }
+    .apply(&mut doc)
+    .unwrap();
+    let t = doc.model.as_ref().unwrap().table("Calendar").unwrap();
+    assert_eq!(t.data_category.as_deref(), Some("time"));
+    applied.inverse.apply(&mut doc).unwrap();
+    assert_eq!(doc, original);
+    // The text key is not a date key: unmarking leaves it.
+    MarkAsDateTable {
+        table,
+        date_column: None,
+    }
+    .apply(&mut doc)
+    .unwrap();
+    let t = doc.model.as_ref().unwrap().table("Calendar").unwrap();
+    assert_eq!(t.data_category, None);
+    assert!(t.column("Code").unwrap().is_key);
+}
+
+#[test]
+fn mark_as_date_table_needs_a_date_column_of_the_table() {
+    let mut doc = calendar_document();
+    let table = table_id(&doc, "Calendar");
+    let code = column_id(&doc, "Calendar", "Code");
+    let other = column_id(&doc, "Stores", "Store ID");
+    let original = doc.clone();
+    let rejected = |doc: &mut Document, table: ObjectId, column: ObjectId| {
+        let err = MarkAsDateTable {
+            table,
+            date_column: Some(column),
+        }
+        .apply(doc)
+        .unwrap_err();
+        let CommandError::Rejected(message) = err else {
+            panic!("expected a rejection, got {err:?}");
+        };
+        message
+    };
+    let message = rejected(&mut doc, table, code);
+    assert!(
+        message.contains("Calendar[Code] is a string column"),
+        "{message}"
+    );
+    let message = rejected(&mut doc, table, other);
+    assert!(message.contains("one of its columns"), "{message}");
+    let measure = measure_id(&doc, "Stores", "Store Count");
+    let err = MarkAsDateTable {
+        table,
+        date_column: Some(measure),
+    }
+    .apply(&mut doc)
+    .unwrap_err();
+    assert!(matches!(err, CommandError::WrongKind { .. }), "{err:?}");
+    let t = doc.model.as_mut().unwrap().table_mut("Calendar").unwrap();
+    t.calculation_group = Some(Box::default());
+    let grouped = doc.clone();
+    let date = column_id(&doc, "Calendar", "Date");
+    let message = rejected(&mut doc, table, date);
+    assert!(message.contains("calculation group"), "{message}");
+    assert_eq!(doc, grouped);
+    let t = doc.model.as_mut().unwrap().table_mut("Calendar").unwrap();
+    t.calculation_group = None;
+    assert_eq!(doc, original);
 }
 
 #[test]
