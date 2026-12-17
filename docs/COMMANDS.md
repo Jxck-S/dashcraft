@@ -133,6 +133,9 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.enterData`](#modelenterdata) | Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. | M A |
 | [`model.enterData.update`](#modelenterdataupdate) | Replaces the columns and rows of a table created with Enter data as one undoable edit; kept columns keep their identity, lineage tags, measures and relationships, and the table is loaded again. | M A |
 | [`model.enterData.get`](#modelenterdataget) | Returns the columns, types and rows stored in the query of a table created with Enter data (to edit them again), or says that the table is not one. | A |
+| [`model.group.create`](#modelgroupcreate) | Adds a group column: named lists of values (with an optional Other group) or bins by size or count of a number or date column; one undoable edit. | M A |
+| [`model.group.update`](#modelgroupupdate) | Redefines a group or bin column (its groups, Other group, bin size or count) and optionally renames it, as one undoable edit. | M A |
+| [`model.group.get`](#modelgroupget) | Returns a group or bin column's definition, or a column's distinct values, range and suggested bin size for a new group. | A |
 | [`model.hierarchy.create`](#modelhierarchycreate) | Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. | M A |
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
 | [`model.hierarchy.update`](#modelhierarchyupdate) | Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. | M A |
@@ -957,6 +960,47 @@ Result:
 Examples:
 
 - Read a table: `{"docId":"d1","table":"Targets"}`
+
+### `model.group.get`
+
+**Read a group.** Returns a group or bin column's definition, or a column's distinct values, range and suggested bin size for a new group.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `columnId` (optional) | integer \| null | The column's id (instead of `table` and `column`). |
+| `table` (optional) | string \| null | The column's table. |
+| `column` (optional) | string \| null | A group column (to edit it) or the column to group. |
+| `limit` (optional) | integer \| null | The most distinct values to return (default and maximum 1000). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `columnId` | integer |  |
+| `table` | string |  |
+| `name` | string |  |
+| `isGroup` | boolean | Whether the column is a group or bin column (then `definition` is set and the values are its grouped column's). |
+| `definition`? | GroupDefinitionOut \| null |  |
+| `sourceColumn` | string | The column grouped: the group's grouped column, else the column. |
+| `sourceDataType` | string | The grouped column's type (`string`, `int64`, `double`, `decimal`, `dateTime`, `boolean`). |
+| `canBin` | boolean | Whether the grouped column can have bins (numbers and dates). |
+| `loaded` | boolean | Whether the column's data is loaded (`values`, `min`, `max` and the suggested bin size need it). |
+| `values` | any[] | The grouped column's distinct values, sorted (BLANK first, as `null`). |
+| `truncated` | boolean | Whether there are more distinct values than `values` holds. |
+| `min` | any |  |
+| `max` | any |  |
+| `suggestedBinSize`? | number \| null | The bin size (in `suggestedUnit`) that splits the values into about ten bins (bins only, with loaded data). |
+| `suggestedUnit`? | `"year"` \| `"month"` \| `"day"` \| `"hour"` \| `"minute"` \| `"second"` \| `"number"` \| null |  |
+
+Examples:
+
+- Read a group: `{"docId":"d1","table":"Products","column":"Category (groups)"}`
+- Values of a column to group: `{"docId":"d1","table":"Products","column":"Category"}`
 
 ### `model.dependencies`
 
@@ -4063,6 +4107,91 @@ Result:
 Examples:
 
 - Add a row: `{"docId":"d1","table":"Targets","columns":[{"name":"Region"},{"name":"Target","dataType":"wholeNumber"}],"rows":[["North","1200"],["South",null],["West","800"]]}`
+
+### `model.group.create`
+
+**New group.** Adds a group column: named lists of values (with an optional Other group) or bins by size or count of a number or date column; one undoable edit.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `columnId` (optional) | integer \| null | The grouped column's id (instead of `table` and `column`). |
+| `table` (optional) | string \| null | The grouped column's table. |
+| `column` (optional) | string \| null | The grouped column. |
+| `name` (optional) | string \| null | The group column's name (default `<column> (groups)` or `<column> (bins)`, numbered when taken). |
+| `groups` (optional) | GroupParam[] \| null | A list group: the groups of values, in order. |
+| `other` (optional) | string \| null | A list group: puts the values left out of `groups` in a group of this name (Desktop's "Include Other group"); without it they keep their own value. |
+| `binSize` (optional) | number \| null | Bins of this size (number and date columns), in `unit`. |
+| `binCount` (optional) | integer \| null | Bins by count: the size (and, for dates, the unit) that splits the column's loaded values into this many bins (with `binSize`: the size computed for this count). |
+| `unit` (optional) | `"year"` \| `"month"` \| `"day"` \| `"hour"` \| `"minute"` \| `"second"` \| `"number"` \| null | The unit of `binSize`: `number` for numeric columns (default); `year`, `month`, `day` (default), `hour`, `minute` or `second` for date columns. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The group column and what depends on it, recomputed over the loaded data (absent when none). |
+| `columnId` | integer |  |
+| `table` | string |  |
+| `name` | string |  |
+| `dataType` | string | `string` (list groups), `int64`, `double` or `dateTime` (bins). |
+| `expression` | string | The DAX expression of the group column. |
+| `definition` | GroupDefinitionOut | A group column's definition. |
+
+Examples:
+
+- Group categories: `{"docId":"d1","table":"Products","column":"Category","groups":[{"name":"Outdoor","values":["Camping","Hiking"]}],"other":"Other"}`
+- Price bins of 100: `{"docId":"d1","table":"Products","column":"List Price","binSize":100}`
+- Launch dates in 10 bins: `{"docId":"d1","table":"Products","column":"Launch Date","binCount":10}`
+
+### `model.group.update`
+
+**Edit groups.** Redefines a group or bin column (its groups, Other group, bin size or count) and optionally renames it, as one undoable edit.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `columnId` (optional) | integer \| null | The group column's id (instead of `table` and `column`). |
+| `table` (optional) | string \| null | The group column's table. |
+| `column` (optional) | string \| null | The group column. |
+| `name` (optional) | string \| null | A new name for the group column (DAX that refers to it is rewritten). |
+| `groups` (optional) | GroupParam[] \| null | New groups of a list group (replaces the definition, with `other`). |
+| `other` (optional) | string \| null | With `groups`: the name of the group of the other values (absent: they keep their own value). |
+| `binSize` (optional) | number \| null | A new bin size (replaces the definition, with `unit`). |
+| `binCount` (optional) | integer \| null | A new bin count (the size is computed from the loaded values). |
+| `unit` (optional) | `"year"` \| `"month"` \| `"day"` \| `"hour"` \| `"minute"` \| `"second"` \| `"number"` \| null | The unit of `binSize` (see `model.group.create`). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The group column and what depends on it, recomputed over the loaded data (absent when none). |
+| `columnId` | integer |  |
+| `table` | string |  |
+| `name` | string |  |
+| `dataType` | string | `string` (list groups), `int64`, `double` or `dateTime` (bins). |
+| `expression` | string | The DAX expression of the group column. |
+| `definition` | GroupDefinitionOut | A group column's definition. |
+
+Examples:
+
+- Change the bin size: `{"docId":"d1","table":"Products","column":"List Price (bins)","binSize":250}`
+- Rename a group column: `{"docId":"d1","table":"Products","column":"Category (groups)","name":"Category Group"}`
 
 ### `model.hierarchy.create`
 

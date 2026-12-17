@@ -14,8 +14,8 @@ use pbi_model::{
     Annotation, CalculationGroup, CalculationGroupExpression, CalculationItem, Cardinality, Column,
     ColumnKind, CrossFilter, Culture, Database, ExpressionKind, Hierarchy, Level, Measure, Model,
     NamedExpression, Partition, PartitionMode, PartitionSource, Perspective, PropValue,
-    PropertyBag, QueryGroup, RawObject, Relationship, Role, SecurityFilteringBehavior, Table,
-    TableKind, TablePermission,
+    PropertyBag, QueryGroup, RawObject, Relationship, Role, SecurityFilteringBehavior,
+    TMDL_EXTENDED_PROPERTY, TMSL_EXTENDED_PROPERTIES, Table, TableKind, TablePermission,
 };
 
 use crate::cst::{MAX_DEPTH, Node, TmdlFile, parse_file};
@@ -1239,9 +1239,24 @@ impl Out {
         if let Some(t) = explicit_type {
             self.raw_text(2, "type", t);
         }
-        let extra = tmdl_related_column_details(c);
-        self.extras_scalars(2, &extra, &[]);
-        self.extras_objects(2, &extra, &[]);
+        let extra = tmdl_extended_properties(tmdl_related_column_details(c));
+        // TOM writes `relatedColumnDetails` as a child block after a blank line.
+        let details: Vec<&str> = extra
+            .iter()
+            .filter(|(k, v)| {
+                k.eq_ignore_ascii_case("relatedColumnDetails")
+                    && matches!(v, PropValue::Object(o) if o.name.is_none())
+            })
+            .map(|(k, _)| k.as_str())
+            .collect();
+        self.extras_scalars(2, &extra, &details);
+        for key in &details {
+            if let Some(value) = extra.get(*key) {
+                self.blank();
+                self.prop(2, key, value, 0);
+            }
+        }
+        self.extras_objects(2, &extra, &details);
         self.annotations(2, &c.annotations);
     }
 
@@ -1432,8 +1447,48 @@ fn tmdl_related_column_details(c: &Column) -> Cow<'_, PropertyBag> {
     Cow::Owned(bag)
 }
 
-/// The definition object `key` of a bag, written after a blank line: an
-/// expression or an unnamed object.
+/// TOM JSON (TMSL) keeps JSON extended properties as
+/// `"extendedProperties": [{"type": "json", "name": …, "value": …}]`; TMDL
+/// writes one `extendedProperty Name = <compact json>` per property. Left as
+/// it was unless every entry is a named JSON property.
+fn tmdl_extended_properties(extra: Cow<'_, PropertyBag>) -> Cow<'_, PropertyBag> {
+    if extra.contains_key(TMDL_EXTENDED_PROPERTY) {
+        return extra;
+    }
+    let converted: Option<Vec<PropValue>> = match extra.get(TMSL_EXTENDED_PROPERTIES) {
+        Some(PropValue::Json(serde_json::Value::Array(items))) if !items.is_empty() => items
+            .iter()
+            .map(|item| {
+                if item.get("type").and_then(serde_json::Value::as_str) != Some("json") {
+                    return None;
+                }
+                let name = item.get("name")?.as_str()?;
+                let value = serde_json::to_string(item.get("value")?).ok()?;
+                Some(PropValue::Object(Box::new(RawObject {
+                    name: Some(name.to_owned()),
+                    expression: Some(value),
+                    ..RawObject::default()
+                })))
+            })
+            .collect(),
+        _ => return extra,
+    };
+    let Some(mut items) = converted else {
+        return extra;
+    };
+    let value = if items.len() == 1 {
+        items.remove(0)
+    } else {
+        PropValue::List(items)
+    };
+    let mut bag = extra.into_owned();
+    if let Some((index, _, _)) = bag.shift_remove_full(TMSL_EXTENDED_PROPERTIES) {
+        bag.shift_insert(index, TMDL_EXTENDED_PROPERTY.to_owned(), value);
+    }
+    Cow::Owned(bag)
+}
+
+/// The definition object `key` of a bag, written after a blank line: an/// expression or an unnamed object.
 fn definition<'a>(bag: &'a PropertyBag, key: &str) -> Option<&'a PropValue> {
     bag.get(key).filter(|v| match v {
         PropValue::Expression(_) => true,

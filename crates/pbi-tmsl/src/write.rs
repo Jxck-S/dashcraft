@@ -6,8 +6,8 @@ use pbi_model::{
     Annotation, CalculationGroup, CalculationGroupExpression, CalculationItem, Cardinality, Column,
     ColumnKind, CrossFilter, Culture, DataType, ExpressionKind, Hierarchy, Level, Measure, Model,
     NamedExpression, Partition, PartitionMode, PartitionSource, Perspective, PropValue,
-    PropertyBag, QueryGroup, Relationship, Role, SecurityFilteringBehavior, SummarizeBy, Table,
-    TablePermission,
+    PropertyBag, QueryGroup, Relationship, Role, SecurityFilteringBehavior, SummarizeBy,
+    TMDL_EXTENDED_PROPERTY, TMSL_EXTENDED_PROPERTIES, Table, TablePermission,
 };
 use serde_json::Value;
 
@@ -166,7 +166,7 @@ fn write_selection_expression(e: &CalculationGroupExpression, style: KeyOrder) -
 }
 
 fn write_column(c: &Column, style: KeyOrder) -> Value {
-    let extra = tom_related_column_details(c);
+    let extra = tom_extended_properties(tom_related_column_details(c));
     let mut w = ObjWriter::new(&extra);
     let column_type = match c.kind {
         ColumnKind::Data { .. } => ColumnType::Data,
@@ -249,8 +249,47 @@ fn tom_related_column_details(c: &Column) -> Cow<'_, PropertyBag> {
     Cow::Owned(bag)
 }
 
-/// A measure's dynamic format string read from TMDL (or set in code) is an
-/// expression in `extra`; TOM JSON wraps it as `{"expression": …}`. JSON
+/// TMDL keeps a JSON extended property as `extendedProperty Name = <json>`
+/// (one raw object each); TOM JSON writes them as
+/// `"extendedProperties": [{"type": "json", "name": …, "value": …}]`. Left as
+/// it was unless every entry is a plain named object holding valid JSON.
+fn tom_extended_properties(extra: Cow<'_, PropertyBag>) -> Cow<'_, PropertyBag> {
+    if extra.contains_key(TMSL_EXTENDED_PROPERTIES) {
+        return extra;
+    }
+    let converted: Option<Vec<Value>> = match extra.get(TMDL_EXTENDED_PROPERTY) {
+        None => return extra,
+        Some(value) => {
+            let items: &[PropValue] = match value {
+                PropValue::List(items) => items,
+                single => std::slice::from_ref(single),
+            };
+            items
+                .iter()
+                .map(|item| match item {
+                    PropValue::Object(o) if o.description.is_none() && o.properties.is_empty() => {
+                        let name = o.name.as_deref()?;
+                        let value: Value = serde_json::from_str(o.expression.as_deref()?).ok()?;
+                        Some(serde_json::json!({ "type": "json", "name": name, "value": value }))
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+    };
+    let Some(items) = converted else {
+        return extra;
+    };
+    let mut bag = extra.into_owned();
+    bag.shift_remove(TMDL_EXTENDED_PROPERTY);
+    bag.insert(
+        TMSL_EXTENDED_PROPERTIES.to_owned(),
+        PropValue::Json(Value::Array(items)),
+    );
+    Cow::Owned(bag)
+}
+
+/// A measure's dynamic format string read from TMDL (or set in code) is an/// expression in `extra`; TOM JSON wraps it as `{"expression": …}`. JSON
 /// read from TMSL is written as it was.
 fn tom_format_string_definition(extra: &PropertyBag) -> Cow<'_, PropertyBag> {
     let text = match extra.get("formatStringDefinition") {

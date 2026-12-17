@@ -146,6 +146,151 @@ impl Annotation {
     }
 }
 
+/// Bag key of TMDL extended properties (`extendedProperty Name = <json>`,
+/// one [`RawObject`] each, a [`PropValue::List`] when repeated).
+pub const TMDL_EXTENDED_PROPERTY: &str = "extendedProperty";
+/// Bag key of TMSL extended properties
+/// (`"extendedProperties": [{"type": "json", "name": …, "value": …}]`).
+pub const TMSL_EXTENDED_PROPERTIES: &str = "extendedProperties";
+
+/// Value of the JSON extended property `name` (case-insensitive), read from
+/// the TMDL or the TMSL shape. `None` if absent or not valid JSON.
+pub fn json_extended_property(bag: &PropertyBag, name: &str) -> Option<serde_json::Value> {
+    for (key, value) in bag {
+        if key == TMDL_EXTENDED_PROPERTY {
+            let items: &[PropValue] = match value {
+                PropValue::List(items) => items,
+                single => std::slice::from_ref(single),
+            };
+            for item in items {
+                if let PropValue::Object(o) = item
+                    && o.name.as_deref().is_some_and(|n| names_eq(n, name))
+                {
+                    return o
+                        .expression
+                        .as_deref()
+                        .and_then(|e| serde_json::from_str(e).ok());
+                }
+            }
+        } else if key == TMSL_EXTENDED_PROPERTIES
+            && let PropValue::Json(serde_json::Value::Array(items)) = value
+        {
+            for item in items {
+                let is_match = item
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|n| names_eq(n, name));
+                if is_match {
+                    let value = item.get("value")?;
+                    // A string-typed property holding JSON text.
+                    return match value {
+                        serde_json::Value::String(s)
+                            if item.get("type").and_then(serde_json::Value::as_str)
+                                != Some("json") =>
+                        {
+                            serde_json::from_str(s).ok()
+                        }
+                        v => Some(v.clone()),
+                    };
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Sets (`Some`) or removes (`None`) the JSON extended property `name`. An
+/// existing entry is edited in place, in whichever shape it has; a new one
+/// is added in the TMSL shape when the bag already uses it, else in the
+/// TMDL shape (compact JSON).
+pub fn set_json_extended_property(
+    bag: &mut PropertyBag,
+    name: &str,
+    value: Option<serde_json::Value>,
+) {
+    let text = value
+        .as_ref()
+        .map(|v| serde_json::to_string(v).unwrap_or_default());
+    if let Some(PropValue::Json(serde_json::Value::Array(items))) =
+        bag.get_mut(TMSL_EXTENDED_PROPERTIES)
+    {
+        let pos = items.iter().position(|item| {
+            item.get("name")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|n| names_eq(n, name))
+        });
+        match (pos, value) {
+            (Some(i), Some(v)) => {
+                if let Some(serde_json::Value::Object(map)) = items.get_mut(i) {
+                    map.insert("type".into(), "json".into());
+                    map.insert("value".into(), v);
+                }
+            }
+            (Some(i), None) => {
+                items.remove(i);
+                if items.is_empty() {
+                    bag.shift_remove(TMSL_EXTENDED_PROPERTIES);
+                }
+            }
+            (None, Some(v)) => items.push(serde_json::json!({
+                "type": "json",
+                "name": name,
+                "value": v,
+            })),
+            (None, None) => {}
+        }
+        return;
+    }
+    let mut items = match bag.shift_remove_full(TMDL_EXTENDED_PROPERTY) {
+        Some((index, _, PropValue::List(items))) => Some((index, items)),
+        Some((index, _, single)) => Some((index, vec![single])),
+        None => None,
+    };
+    let pos = items.as_ref().and_then(|(_, items)| {
+        items.iter().position(|item| {
+            matches!(item, PropValue::Object(o) if o.name.as_deref().is_some_and(|n| names_eq(n, name)))
+        })
+    });
+    match (pos, text) {
+        (Some(i), Some(text)) => {
+            if let Some((_, items)) = items.as_mut()
+                && let Some(PropValue::Object(o)) = items.get_mut(i)
+            {
+                o.expression = Some(text);
+            }
+        }
+        (Some(i), None) => {
+            if let Some((_, items)) = items.as_mut() {
+                items.remove(i);
+            }
+        }
+        (None, Some(text)) => {
+            let object = PropValue::Object(Box::new(RawObject {
+                name: Some(name.to_owned()),
+                expression: Some(text),
+                ..RawObject::default()
+            }));
+            match items.as_mut() {
+                Some((_, items)) => items.push(object),
+                None => items = Some((bag.len(), vec![object])),
+            }
+        }
+        (None, None) => {}
+    }
+    if let Some((index, mut items)) = items {
+        let value = match items.len() {
+            0 => return,
+            1 => items.remove(0),
+            _ => PropValue::List(items),
+        };
+        bag.shift_insert(
+            index.min(bag.len()),
+            TMDL_EXTENDED_PROPERTY.to_owned(),
+            value,
+        );
+    }
+}
+
 /// Looks up an annotation by name (case-insensitive).
 pub fn find_annotation<'a>(annotations: &'a [Annotation], name: &str) -> Option<&'a str> {
     annotations
@@ -229,6 +374,73 @@ mod tests {
         let anns = vec![Annotation::new("PBI_ResultType", "Table")];
         assert_eq!(find_annotation(&anns, "pbi_resulttype"), Some("Table"));
         assert_eq!(find_annotation(&anns, "missing"), None);
+    }
+
+    #[test]
+    fn json_extended_properties_in_tmdl_shape() {
+        let mut bag = PropertyBag::new();
+        bag.insert("relatedColumnDetails".into(), true.into());
+        let meta = serde_json::json!({"version": 0, "groupedColumns": []});
+        set_json_extended_property(&mut bag, "GroupingMetadata", Some(meta.clone()));
+        let Some(PropValue::Object(o)) = bag.get(TMDL_EXTENDED_PROPERTY) else {
+            panic!("expected a TMDL object: {bag:?}");
+        };
+        assert_eq!(o.name.as_deref(), Some("GroupingMetadata"));
+        assert_eq!(
+            o.expression.as_deref(),
+            Some(r#"{"version":0,"groupedColumns":[]}"#)
+        );
+        assert_eq!(json_extended_property(&bag, "groupingmetadata"), Some(meta));
+
+        let other = serde_json::json!([1]);
+        set_json_extended_property(&mut bag, "Other", Some(other.clone()));
+        assert!(
+            matches!(bag.get(TMDL_EXTENDED_PROPERTY), Some(PropValue::List(l)) if l.len() == 2)
+        );
+        set_json_extended_property(&mut bag, "GroupingMetadata", None);
+        assert_eq!(json_extended_property(&bag, "GroupingMetadata"), None);
+        assert_eq!(json_extended_property(&bag, "Other"), Some(other));
+        assert!(matches!(
+            bag.get(TMDL_EXTENDED_PROPERTY),
+            Some(PropValue::Object(_))
+        ));
+        // The key keeps its place in the bag.
+        assert_eq!(
+            bag.get_index(1).map(|(k, _)| k.as_str()),
+            Some(TMDL_EXTENDED_PROPERTY)
+        );
+        set_json_extended_property(&mut bag, "Other", None);
+        assert!(!bag.contains_key(TMDL_EXTENDED_PROPERTY));
+    }
+
+    #[test]
+    fn json_extended_properties_in_tmsl_shape() {
+        let mut bag = PropertyBag::new();
+        bag.insert(
+            TMSL_EXTENDED_PROPERTIES.into(),
+            serde_json::json!([{"type": "json", "name": "GroupingMetadata", "value": {"version": 0}}])
+                .into(),
+        );
+        assert_eq!(
+            json_extended_property(&bag, "GroupingMetadata"),
+            Some(serde_json::json!({"version": 0}))
+        );
+        set_json_extended_property(
+            &mut bag,
+            "GroupingMetadata",
+            Some(serde_json::json!({"version": 1})),
+        );
+        set_json_extended_property(&mut bag, "Extra", Some(serde_json::json!(true)));
+        assert_eq!(
+            bag.get(TMSL_EXTENDED_PROPERTIES).map(PropValue::to_json),
+            Some(serde_json::json!([
+                {"type": "json", "name": "GroupingMetadata", "value": {"version": 1}},
+                {"type": "json", "name": "Extra", "value": true}
+            ]))
+        );
+        set_json_extended_property(&mut bag, "GroupingMetadata", None);
+        set_json_extended_property(&mut bag, "Extra", None);
+        assert!(bag.is_empty());
     }
 
     #[test]

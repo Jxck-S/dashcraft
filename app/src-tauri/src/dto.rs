@@ -228,6 +228,8 @@ pub struct ColumnDto {
     pub sort_by_column: Option<String>,
     pub summarize_by: Option<String>,
     pub data_category: Option<String>,
+    /// A group or bin column (Edit groups instead of New group).
+    pub is_group: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
