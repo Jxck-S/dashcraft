@@ -7,9 +7,11 @@
 //!   kept, as when a delete is undone) or whose expression or data type it
 //!   changes (*direct*);
 //! - those that use a measure whose expression changed, those that use
-//!   another table when the relationships changed, and those whose
-//!   references resolve to other objects after tables, columns or measures
-//!   were created or deleted (*indirect*);
+//!   another table when the relationships changed, those that use a table
+//!   marked or unmarked as a date table (filters on its date columns then
+//!   remove, or no longer remove, the table's other filters), and those
+//!   whose references resolve to other objects after tables, columns or
+//!   measures were created or deleted (*indirect*);
 //! - everything downstream of them.
 //!
 //! Renames alone invalidate nothing (expressions are compared after the
@@ -47,6 +49,8 @@ pub(crate) struct Changes {
     /// Measures (name keys, new spelling) whose expression changed.
     measures: HashSet<String>,
     relationships: bool,
+    /// Tables (name keys, new spelling) marked or unmarked as a date table.
+    date_tables: HashSet<String>,
     /// Tables, columns or measures were created or deleted.
     objects: bool,
 }
@@ -69,6 +73,9 @@ impl Changes {
         };
         for table in new.tables.iter().filter(|t| t.id.is_assigned()) {
             let before = old_tables.get(&table.id).copied();
+            if before.is_some_and(|b| b.is_date_table() != table.is_date_table()) {
+                out.date_tables.insert(name_key(&table.name));
+            }
             if table.kind() == TableKind::CalculatedTable {
                 match before {
                     None => {
@@ -125,6 +132,7 @@ impl Changes {
             && self.created.is_empty()
             && self.measures.is_empty()
             && !self.relationships
+            && self.date_tables.is_empty()
             && !self.objects
     }
 }
@@ -444,19 +452,28 @@ pub(crate) fn recalculate(
                 None => false,
             })
         });
-        let uses_changed_measure = !changes.measures.is_empty()
-            && pbi_dax::transitive_dependencies(new, Some(&home.name), expr).is_ok_and(|deps| {
-                deps.iter().any(
-                    |d| matches!(d, Dependency::Measure(m) if changes.measures.contains(&name_key(m))),
-                )
-            });
+        let deps = (!changes.measures.is_empty() || !changes.date_tables.is_empty())
+            .then(|| pbi_dax::transitive_dependencies(new, Some(&home.name), expr).ok())
+            .flatten()
+            .unwrap_or_default();
+        let uses_changed_measure = deps.iter().any(
+            |d| matches!(d, Dependency::Measure(m) if changes.measures.contains(&name_key(m))),
+        );
+        let uses_date_table = deps.iter().any(|d| {
+            d.table()
+                .is_some_and(|t| changes.date_tables.contains(&name_key(t)))
+        });
         let resolves_elsewhere = changes.objects
             && old_definition(old, id).is_some_and(|(old_home, old_expr)| {
                 old_expr.is_some_and(|old_expr| {
                     resolved(old, &old_home.name, old_expr) != resolved(new, &home.name, expr)
                 })
             });
-        if (changes.relationships && across_tables) || uses_changed_measure || resolves_elsewhere {
+        if (changes.relationships && across_tables)
+            || uses_changed_measure
+            || uses_date_table
+            || resolves_elsewhere
+        {
             seeds.push(n);
         }
     }
@@ -558,10 +575,10 @@ pub(crate) fn recalculate(
 
 /// Recomputes the active derived columns a recalculation reached: those of
 /// a recalculated table, and DAX ones that use a recalculated table or
-/// column or a changed measure. One that fails is taken out of the data
-/// and the model, like at a refresh ([`crate::derived`]). `model` is the
-/// session model (`base` plus the active derived columns). Returns whether
-/// any was recomputed.
+/// column, a changed measure or a table marked or unmarked as a date table.
+/// One that fails is taken out of the data and the model, like at a refresh
+/// ([`crate::derived`]). `model` is the session model (`base` plus the
+/// active derived columns). Returns whether any was recomputed.
 pub(crate) fn recompute_derived(
     engine: &mut Engine,
     base: &Model,
@@ -570,7 +587,7 @@ pub(crate) fn recompute_derived(
     recalculated: &[Recalculated],
     changes: &Changes,
 ) -> bool {
-    if recalculated.is_empty() && changes.measures.is_empty() {
+    if recalculated.is_empty() && changes.measures.is_empty() && changes.date_tables.is_empty() {
         return false;
     }
     let mut any = false;
@@ -596,8 +613,13 @@ pub(crate) fn recompute_derived(
                 pbi_dax::transitive_dependencies(model, Some(&table), dax).is_ok_and(|deps| {
                     deps.iter().any(|d| match d {
                         Dependency::Measure(m) => changes.measures.contains(&name_key(m)),
-                        Dependency::Table(t) => recomputed(t, None),
-                        Dependency::Column { table, column } => recomputed(table, Some(column)),
+                        Dependency::Table(t) => {
+                            recomputed(t, None) || changes.date_tables.contains(&name_key(t))
+                        }
+                        Dependency::Column { table, column } => {
+                            recomputed(table, Some(column))
+                                || changes.date_tables.contains(&name_key(table))
+                        }
                     })
                 })
             }

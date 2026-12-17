@@ -5449,3 +5449,83 @@ async fn mark_as_date_table_through_the_registry() {
         "{history}"
     );
 }
+
+/// Marking a table as a date table changes what a filter on its date column
+/// removes (the whole table's filters), so mark, unmark, undo and redo
+/// recompute the calculated columns that use the table (here a calendar
+/// joined on an integer key, so its date column is not a relationship key).
+#[tokio::test(flavor = "multi_thread")]
+async fn marking_a_date_table_recalculates_its_users() {
+    let days = r#"#table({"Date", "DateKey"}, {{#date(2024, 1, 1), 20240101}, {#date(2024, 1, 2), 20240102}, {#date(2024, 1, 3), 20240103}, {#date(2024, 1, 4), 20240104}})"#;
+    let sales = r#"#table({"DateKey", "Amount"}, {{20240101, 1}, {20240103, 2}})"#;
+    let partition = |name: &str, m: &str| json!([{"name": name, "mode": "import", "source": {"type": "m", "expression": m}}]);
+    let bim = json!({
+        "compatibilityLevel": 1567,
+        "model": {
+            "culture": "en-US",
+            "tables": [
+                {
+                    "name": "Date",
+                    "columns": [
+                        {"name": "Date", "dataType": "dateTime", "sourceColumn": "Date"},
+                        {"name": "DateKey", "dataType": "int64", "sourceColumn": "DateKey"},
+                        {"type": "calculated", "name": "N", "dataType": "int64",
+                         "expression": "CALCULATE(COUNTROWS('Date'), 'Date'[Date] <= DATE(2024, 1, 2))"}
+                    ],
+                    "partitions": partition("Date", days)
+                },
+                {
+                    "name": "Sales",
+                    "columns": [
+                        {"name": "DateKey", "dataType": "int64", "sourceColumn": "DateKey"},
+                        {"name": "Amount", "dataType": "int64", "sourceColumn": "Amount"}
+                    ],
+                    "partitions": partition("Sales", sales)
+                }
+            ],
+            "relationships": [{"name": "Sales-Date", "fromTable": "Sales", "fromColumn": "DateKey",
+                               "toTable": "Date", "toColumn": "DateKey"}]
+        }
+    });
+    let dir = tmp_dir("pbi-ops-date-table-");
+    let path = dir.path().join("calendar.bim");
+    std::fs::write(&path, bim.to_string()).unwrap();
+    let r = Runner::new();
+    let doc = r.open(json!({"path": path, "autoRefresh": false})).await;
+    let report = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(report["ok"], true, "{report}");
+    let total = || scalar(&r, &doc, "SUM('Date'[N])");
+    let mark = |column: Value| {
+        r.run(
+            "model.table.markAsDate",
+            json!({"docId": doc, "table": "Date", "dateColumn": column}),
+        )
+    };
+    // Unmarked, the filter replaces only the context's Date[Date] filter:
+    // the row's DateKey filter stays, so N is 1 on the first two days.
+    assert_eq!(total().await, json!(2));
+
+    // Marked, it removes every filter on Date: N counts both days on every row.
+    let marked = mark(json!("Date")).await;
+    assert_eq!(recalculated(&marked), ["Date[N] ok"], "{marked}");
+    assert_eq!(total().await, json!(8));
+
+    let unmarked = mark(Value::Null).await;
+    assert_eq!(recalculated(&unmarked), ["Date[N] ok"], "{unmarked}");
+    assert_eq!(total().await, json!(2));
+
+    let undone = r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(recalculated(&undone), ["Date[N] ok"], "{undone}");
+    assert_eq!(total().await, json!(8));
+    let undone = r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(recalculated(&undone), ["Date[N] ok"], "{undone}");
+    assert_eq!(total().await, json!(2));
+    let redone = r.run("doc.redo", json!({"docId": doc})).await;
+    assert_eq!(recalculated(&redone), ["Date[N] ok"], "{redone}");
+    assert_eq!(total().await, json!(8));
+
+    // The values match a refresh under the marking.
+    let report = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(report["ok"], true, "{report}");
+    assert_eq!(total().await, json!(8));
+}

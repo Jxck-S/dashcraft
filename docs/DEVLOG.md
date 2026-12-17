@@ -25,21 +25,26 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   `DateTableDialog.svelte` (toggle, date column, inline validation over `dryRun` before OK, one
   undo step); `lib/modeling.ts` gains the date-table helpers (`dateTableBlocker`,
   `dateTableDraft`, `dateTableChange`, `dateTableSummary`, `dateTableMenu`); new WebView2 check
-  `scripts/app-checks/date-table.mjs`. DAX time intelligence already keys on a `Time` table
-  (`pbi-dax` `is_date_key`), so no new semantics and no ground-truth cases; auto date/time
-  local tables are left to M10.9.
+  `scripts/app-checks/date-table.mjs`. CALCULATE already treats a filter on a `Time` table's
+  date column as a filter on the whole table (`pbi-dax` `is_date_key`), so marking changes
+  values: `pbi-session`'s `Changes` now records the tables whose date-table status changed
+  (`date_tables`), and marking, unmarking, undo and redo recalculate the calculated columns,
+  calculated tables and derived columns that use them (listed in `recalculated`). No new DAX
+  semantics and no ground-truth cases; auto date/time local tables are left to M10.9.
 - **Why**: DESKTOP-PLAN M10.2 open item "Mark as date table with Desktop's validation"; GAPS §9
   editing and §10 modeling rows. Marking without loaded data is refused ("refresh it so its
   dates can be validated") because the checks need the rows, as in Desktop; unmarking works
   without data.
 - **Numbers**: new tests `mark_as_date_table_sets_the_category_and_moves_the_key`,
   `unmarking_keeps_other_keys_and_the_category_spelling`,
-  `mark_as_date_table_needs_a_date_column_of_the_table` (pbi-model 94),
+  `mark_as_date_table_needs_a_date_column_of_the_table` (pbi-model 97),
   `date_table_checks_follow_desktop`, `date_tables_must_be_imported_tables` (pbi-session
-  robustness 18), `mark_as_date_table_through_the_registry` (pbi-ops e2e 32),
+  robustness 18), `mark_as_date_table_through_the_registry`,
+  `marking_a_date_table_recalculates_its_users` (a calculated column over a calendar joined on its
+  key changes value on mark, unmark, undo and redo; fails without the fix; pbi-ops e2e 36),
   `date_table_marking_saves_and_reopens` (pbi-ops save 25; unmark and mark again saves Acme's
   `Date.tmdl` byte-identical), `date_table_marking_writes_the_desktop_shape` (pbi-tmsl 23); app
-  unit tests 94 → 99; `date-table.mjs` 40 of 40 checks (refresh, validate, unmark, mark again,
+  unit tests 99 → 104; `date-table.mjs` 40 of 40 checks (refresh, validate, unmark, mark again,
   blanks and duplicates refused, calculation group disabled, undo and redo, saved TMDL).
 
 ### M10.4 fix: a moved measure keeps its value
