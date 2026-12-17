@@ -17,7 +17,8 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   built from columns, types and text cells (`EnterData::to_m`) and parsed back (`parse`; any other
   shape, such as later merge steps, is not Enter data), type inference and value checks.
   `pbi-model`'s `CreateTable`/`SetTableDefinition` carry M import partitions (one undo step with
-  their columns); `pbi-session` loads such a table right after the edit. `pbi-ops` gains
+  their columns; a new M table's name must not be a shared expression's, as queries share one
+  namespace); `pbi-session` loads such a table right after the edit. `pbi-ops` gains
   `model.enterData`, `model.enterData.update` (kept columns keep identity and lineage tags;
   dropping a column used by relationships, hierarchies or sort-by is refused with the
   dependents) and `model.enterData.get` (since 0.6.0); TMDL and `model.bim` save the table in

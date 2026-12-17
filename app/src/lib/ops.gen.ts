@@ -2834,7 +2834,10 @@ export interface EnterDataOut {
 export interface EnterDataParams {
   /** The document id from `doc.open` (`d1`, …). */
   docId: string
-  /** The table name: not used by another table. */
+  /**
+   * The table name: not used by another table or M query (shared
+   * expressions and query tables share one namespace).
+   */
   name: string
   /** The columns, in order (at least one). */
   columns: EnterDataColumnParam[]

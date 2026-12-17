@@ -3940,7 +3940,7 @@ Parameters:
 | Field | Type | Description |
 |---|---|---|
 | `docId` | string | The document id from `doc.open` (`d1`, …). |
-| `name` | string | The table name: not used by another table. |
+| `name` | string | The table name: not used by another table or M query (shared expressions and query tables share one namespace). |
 | `columns` | EnterDataColumnParam[] | The columns, in order (at least one). |
 | `rows` (optional) | string \| null[][] | The rows: one value per column, as text (`null`: blank). |
 | `description` (optional) | string \| null |  |

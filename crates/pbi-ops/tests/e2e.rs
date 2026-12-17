@@ -4678,6 +4678,15 @@ async fn enter_data_tables_through_the_registry() {
             "{bad}"
         );
     }
+    // Queries share one namespace in M: a shared expression's name (a
+    // parameter, a function) is taken too.
+    for taken in ["StorageContainerUrl", "fncleankey"] {
+        let refused = create(json!({"name": taken, "columns": [{"name": "A"}]}))
+            .await
+            .expect_err(taken);
+        assert_eq!(refused.code, OpErrorCode::InvalidParams, "{taken}");
+        assert!(refused.message.contains("query"), "{}", refused.message);
+    }
     let not_enter_data = r
         .try_run(
             "model.enterData.update",

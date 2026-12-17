@@ -7,7 +7,9 @@
 //! command is built (ADR-0014), so undo and redo keep them.
 
 use super::edit::{changed, swap};
-use super::rename::{check_measure_name, check_report_measures, report_snapshots, validate_name};
+use super::rename::{
+    check_measure_name, check_report_measures, query_name_conflict, report_snapshots, validate_name,
+};
 use super::snapshot::{ReplaceObjects, Snapshot};
 use super::{Applied, ChangeEvent, Command, CommandError, expect_kind, model, model_mut};
 use crate::document::{Document, ObjectKind, ObjectPath};
@@ -861,9 +863,10 @@ impl Command for RestoreTable {
 /// come from the expression or are calculated; an M table one import
 /// partition with an M source and data columns. Neither has measures or
 /// hierarchies (add them with their own commands). The name must be valid
-/// and not used by another table; the column names valid and unique. The
-/// caller computes the columns and their data types from the expression
-/// (the session does).
+/// and not used by another table nor, for an M table, by a shared M
+/// expression (queries share one namespace); the column names valid and
+/// unique. The caller computes the columns and their data types from the
+/// expression (the session does).
 #[derive(Debug, Clone, PartialEq)]
 pub struct CreateTable {
     pub table: Table,
@@ -912,6 +915,11 @@ impl Command for CreateTable {
                 name: new.name.clone(),
                 existing: format!("table '{}'", other.name),
             });
+        }
+        if query
+            && let Some(err) = query_name_conflict(model(doc)?, ObjectId::UNASSIGNED, &new.name)
+        {
+            return Err(err);
         }
         if new.columns.is_empty() {
             return Err(CommandError::Rejected(format!(
