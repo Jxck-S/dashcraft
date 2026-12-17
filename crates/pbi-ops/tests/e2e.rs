@@ -1838,17 +1838,22 @@ async fn relationship_create_and_delete_through_the_registry() {
         4
     );
 
-    // Several stores share a state: the engine reports duplicate keys on
-    // the one side as a warning, and the relationship is still created.
-    let states = r
-        .run(
-            "model.relationship.create",
-            json!({"docId": doc, "from": end("Customers", "State"), "to": end("Stores", "State"), "isActive": false}),
-        )
-        .await;
-    assert_eq!(states["changed"], true);
-    let warnings = states["warnings"].to_string();
-    assert!(warnings.contains("ENG002"), "{states}");
+    // Two online stores have no state: Desktop refuses blanks on the one
+    // side (the value named); many-to-many is created.
+    let states = json!({"docId": doc, "from": end("Customers", "State"), "to": end("Stores", "State"), "isActive": false});
+    let err = create(states.clone()).await.unwrap_err();
+    assert_eq!(err.code, OpErrorCode::InvalidParams);
+    assert!(
+        err.message
+            .contains("Stores[State] has 2 blank value(s), and the one side of Customers[State] → Stores[State] cannot have blanks"),
+        "{}",
+        err.message
+    );
+    let mut many = states;
+    many["toCardinality"] = json!("many");
+    let states = r.run("model.relationship.create", many).await;
+    assert_eq!(states["changed"], true, "{states}");
+    assert_eq!(states["toCardinality"], "many");
 
     // In a group: one undo step; a failing edit applies nothing.
     let failing = json!({"docId": doc, "edits": [
@@ -5608,7 +5613,8 @@ async fn column_properties_through_the_registry() {
 /// without applying it, and the edits refuse what it refuses (issue #115,
 /// criteria 3 and 5): a second active relationship between two tables names
 /// both; a second active filter path names both paths; duplicate one-side
-/// keys only warn, and the edit still applies.
+/// keys in the loaded data are refused like Desktop's "The cardinality you
+/// selected isn't valid", with the cardinality the data suggests.
 #[tokio::test(flavor = "multi_thread")]
 async fn relationship_validation_through_the_registry() {
     let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
@@ -5729,34 +5735,92 @@ async fn relationship_validation_through_the_registry() {
     }
 
     // Many-to-one on Stores[Region], which repeats (four stores in the
-    // West, ...): a warning; the edit still applies.
+    // West, ...): Desktop's "The cardinality you selected isn't valid";
+    // validate, update and doc.applyEdits refuse it, the value named, and
+    // suggest many-to-many from the data.
     let before = revision().await;
     let one = json!({"type": "update", "relationshipId": targets, "toCardinality": "one"});
-    let warned = validate(one).await;
+    let refused = validate(one).await;
     assert_eq!(
         (
-            &warned["valid"],
-            &warned["errors"],
-            &warned["warnings"][0]["code"]
+            &refused["valid"],
+            &refused["errors"][0]["code"],
+            &refused["warnings"]
         ),
-        (&json!(true), &json!([]), &json!("REL003")),
-        "{warned}"
+        (&json!(false), &json!("REL003"), &json!([])),
+        "{refused}"
     );
-    assert_eq!(warned["warnings"][0]["relationshipId"], targets);
-    let warning = warned["warnings"][0]["message"].as_str().unwrap();
+    assert_eq!(refused["errors"][0]["relationshipId"], targets);
+    let error = refused["errors"][0]["message"].as_str().unwrap();
     assert!(
-        warning.starts_with("Stores[Region] has 10 duplicate value(s) (for example 'West') on the one side of Targets[Region] → Stores[Region]"),
-        "{warning}"
+        error.starts_with("The cardinality you selected isn't valid for this relationship: Stores[Region] has 10 duplicate value(s) (for example 'West'), and the one side of Targets[Region] → Stores[Region] needs unique values"),
+        "{error}"
+    );
+    assert_eq!(
+        refused["suggested"],
+        json!({"fromCardinality": "many", "toCardinality": "many", "crossFilteringBehavior": "oneDirection"})
     );
     assert_eq!(revision().await, before, "validate changes nothing");
-    let updated = r
-        .run(
+    let err = r
+        .try_run(
             "model.relationship.update",
             json!({"docId": doc, "relationshipId": targets, "toCardinality": "one"}),
         )
-        .await;
-    assert_eq!(updated["changed"], true, "{updated}");
-    r.run("doc.undo", json!({"docId": doc})).await;
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (err.code, err.message.as_str()),
+        (OpErrorCode::InvalidParams, error)
+    );
+    let err = r
+        .try_run(
+            "doc.applyEdits",
+            json!({"docId": doc, "edits": [{"type": "updateRelationship", "relationshipId": targets, "toCardinality": "one"}]}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.message, error);
+    assert_eq!(revision().await, before);
+    // One-to-one needs unique, non-blank values on both sides: Customers[City]
+    // repeats and Stores[City] has blanks, both named, and the data suggests
+    // many-to-many. Returns[Order ID] and Orders[Order ID] are unique: the
+    // data suggests one-to-one, both ways, as the example has it.
+    let cities = validate(json!({"type": "create", "from": {"table": "Customers", "column": "City"}, "to": {"table": "Stores", "column": "City"}, "fromCardinality": "one", "isActive": false})).await;
+    let errors = cities["errors"].as_array().unwrap();
+    assert_eq!(
+        (
+            &cities["valid"],
+            errors.len(),
+            &errors[0]["code"],
+            &errors[1]["code"]
+        ),
+        (&json!(false), 2, &json!("REL003"), &json!("REL004")),
+        "{cities}"
+    );
+    assert!(
+        errors[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Customers[City] has 380 duplicate value(s)")
+    );
+    assert!(
+        errors[1]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Stores[City] has 2 blank value(s)")
+    );
+    assert_eq!(cities["suggested"]["toCardinality"], "many");
+    let returns = id(("Returns", "Order ID"), ("Orders", "Order ID"));
+    let one_to_one =
+        validate(json!({"type": "update", "relationshipId": returns, "isActive": true})).await;
+    assert_eq!(
+        (&one_to_one["valid"], &one_to_one["suggested"]),
+        (
+            &json!(true),
+            &json!({"fromCardinality": "one", "toCardinality": "one", "crossFilteringBehavior": "bothDirections"})
+        ),
+        "{one_to_one}"
+    );
     // Deleting is valid; an unknown relationship is not found.
     let delete = validate(json!({"type": "delete", "relationshipId": targets})).await;
     assert_eq!(
@@ -6024,4 +6088,194 @@ async fn marking_a_date_table_recalculates_its_users() {
     let report = r.run("data.refresh", json!({"docId": doc})).await;
     assert_eq!(report["ok"], true, "{report}");
     assert_eq!(total().await, json!(8));
+}
+
+/// M10.6: `model.relationship.detect` finds the example's key relationships
+/// again after they are deleted, as Desktop's Autodetect does: listed, then
+/// created as one undo step and saved as TMDL. "Apply security filter in
+/// both directions" needs filters both ways.
+#[tokio::test(flavor = "multi_thread")]
+async fn relationship_autodetect_through_the_registry() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query"}))
+        .await;
+    let detect = |apply: bool| {
+        r.run(
+            "model.relationship.detect",
+            json!({"docId": doc, "apply": apply}),
+        )
+    };
+    let all = r.run("model.relationships", json!({"docId": doc})).await;
+    let count = |v: &Value| v["relationships"].as_array().unwrap().len();
+    let none = detect(true).await;
+    assert_eq!(
+        (
+            &none["relationships"],
+            &none["applied"],
+            &none["unloaded"],
+            none.get("edit")
+        ),
+        (&json!([]), &json!(false), &json!([]), None),
+        "nothing new in the example as committed: {none}"
+    );
+    let skipped = none["skipped"].as_array().unwrap();
+    assert!(
+        skipped.iter().any(|s| s["from"]["column"] == "City"
+            && s["reason"].as_str().unwrap().contains("many-to-many")),
+        "{none}"
+    );
+
+    // Delete the key relationships (one undo step), then find them again.
+    let keys = [
+        (("Orders", "Customer ID"), ("Customers", "Customer ID")),
+        (("Orders", "Product ID"), ("Products", "Product ID")),
+        (("Orders", "Store ID"), ("Stores", "Store ID")),
+        (("Returns", "Order ID"), ("Orders", "Order ID")),
+    ];
+    let deletes: Vec<Value> = keys
+        .iter()
+        .map(|(from, to)| {
+            json!({"type": "deleteRelationship", "relationshipId": relationship(&all, *from, *to)["relationshipId"]})
+        })
+        .collect();
+    r.run("doc.applyEdits", json!({"docId": doc, "edits": deletes}))
+        .await;
+    let before = r.run("doc.history", json!({"docId": doc})).await["revision"].clone();
+    let found = detect(false).await;
+    let describe = |d: &Value| {
+        format!(
+            "{}[{}] {}:{} {}[{}] {}",
+            d["from"]["table"].as_str().unwrap(),
+            d["from"]["column"].as_str().unwrap(),
+            d["fromCardinality"].as_str().unwrap(),
+            d["toCardinality"].as_str().unwrap(),
+            d["to"]["table"].as_str().unwrap(),
+            d["to"]["column"].as_str().unwrap(),
+            d["crossFilteringBehavior"].as_str().unwrap()
+        )
+    };
+    let mut proposed: Vec<String> = found["relationships"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(describe)
+        .collect();
+    proposed.sort();
+    assert_eq!(
+        proposed,
+        [
+            "Orders[Customer ID] many:one Customers[Customer ID] oneDirection",
+            "Orders[Product ID] many:one Products[Product ID] oneDirection",
+            "Orders[Store ID] many:one Stores[Store ID] oneDirection",
+            "Returns[Order ID] one:one Orders[Order ID] bothDirections",
+        ],
+        "{found}"
+    );
+    assert_eq!(found["applied"], false);
+    assert_eq!(
+        r.run("doc.history", json!({"docId": doc})).await["revision"],
+        before,
+        "listing changes nothing"
+    );
+
+    // Applied: one undo step, the ids and names returned.
+    let applied = detect(true).await;
+    assert_eq!(
+        (&applied["applied"], &applied["edit"]["changed"]),
+        (&json!(true), &json!(true)),
+        "{applied}"
+    );
+    let listed = r.run("model.relationships", json!({"docId": doc})).await;
+    assert_eq!(count(&listed), count(&all));
+    for d in applied["relationships"].as_array().unwrap() {
+        let from = (
+            d["from"]["table"].as_str().unwrap(),
+            d["from"]["column"].as_str().unwrap(),
+        );
+        let to = (
+            d["to"]["table"].as_str().unwrap(),
+            d["to"]["column"].as_str().unwrap(),
+        );
+        let created = relationship(&listed, from, to);
+        assert_eq!(
+            (&created["relationshipId"], &created["name"]),
+            (&d["relationshipId"], &d["name"])
+        );
+    }
+    r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(
+        count(&r.run("model.relationships", json!({"docId": doc})).await),
+        count(&all) - keys.len()
+    );
+    r.run("doc.redo", json!({"docId": doc})).await;
+    assert_eq!(
+        r.run("model.relationships", json!({"docId": doc})).await,
+        listed
+    );
+
+    // Saved: the detected relationships are in relationships.tmdl, the
+    // one-to-one with filters both ways.
+    let dir = tmp_dir("pbi-ops-autodetect-");
+    let saved = r
+        .run(
+            "doc.saveAs",
+            json!({"docId": doc, "outDir": dir.path().join("detected")}),
+        )
+        .await;
+    assert_eq!(saved["warnings"], json!([]), "{saved}");
+    let tmdl = saved_relationships(&dir.path().join("detected"));
+    for ((from_table, from), (to_table, to)) in keys {
+        let quote = |c: &str| {
+            if c.contains(' ') {
+                format!("'{c}'")
+            } else {
+                c.to_owned()
+            }
+        };
+        let columns = format!(
+            "\tfromColumn: {from_table}.{}\n\ttoColumn: {to_table}.{}\n",
+            quote(from),
+            quote(to)
+        );
+        assert!(tmdl.contains(&columns), "{columns} in {tmdl}");
+    }
+    assert!(
+        tmdl.contains("\tcrossFilteringBehavior: bothDirections\n\tfromCardinality: one\n\tfromColumn: Returns.'Order ID'\n"),
+        "{tmdl}"
+    );
+
+    // The security filter goes both ways only when filters do.
+    r.run("doc.undo", json!({"docId": doc})).await;
+    let returns = |cross: &str| json!({"docId": doc, "from": {"table": "Returns", "column": "Order ID"}, "to": {"table": "Orders", "column": "Order ID"}, "fromCardinality": "one", "crossFilteringBehavior": cross, "securityFilteringBehavior": "bothDirections"});
+    let err = r
+        .try_run("model.relationship.create", returns("oneDirection"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, OpErrorCode::InvalidParams, "{}", err.message);
+    assert!(err.message.contains("security"), "{}", err.message);
+    let secure = r
+        .run("model.relationship.create", returns("bothDirections"))
+        .await;
+    assert_eq!(
+        (
+            &secure["crossFilteringBehavior"],
+            &secure["securityFilteringBehavior"]
+        ),
+        (&json!("bothDirections"), &json!("bothDirections"))
+    );
+}
+
+/// The `relationships.tmdl` of the project saved in `dir`.
+fn saved_relationships(dir: &Path) -> String {
+    let model = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|e| e == "SemanticModel"))
+        .unwrap();
+    std::fs::read_to_string(model.join("definition/relationships.tmdl")).unwrap()
 }

@@ -2,7 +2,7 @@
 //! a progress sink, a document-change sink and who is calling.
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -112,6 +112,9 @@ pub struct Ctx {
     caller: CallerKind,
     command: Option<&'static str>,
     registry: Option<Registry>,
+    /// What the recovery journal records for this run instead of the
+    /// command and its parameters (see [`Ctx::journal_as`]).
+    journal: Arc<Mutex<Option<(&'static str, serde_json::Value)>>>,
 }
 
 impl fmt::Debug for Ctx {
@@ -182,8 +185,25 @@ impl Ctx {
         Self {
             command: Some(id),
             registry: Some(registry.clone()),
+            journal: Arc::default(),
             ..self.clone()
         }
+    }
+
+    /// Journals this run for recovery as `command` with `params` (a
+    /// deterministic replay of what it did) instead of its own command and
+    /// parameters: for commands whose edit depends on more than the
+    /// document, such as the loaded data.
+    pub(crate) fn journal_as(&self, command: &'static str, params: serde_json::Value) {
+        *self.journal.lock().unwrap_or_else(PoisonError::into_inner) = Some((command, params));
+    }
+
+    /// The replacement [`journal_as`](Self::journal_as) set, if any.
+    pub(crate) fn take_journal(&self) -> Option<(&'static str, serde_json::Value)> {
+        self.journal
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     /// The cancellation token of this run.

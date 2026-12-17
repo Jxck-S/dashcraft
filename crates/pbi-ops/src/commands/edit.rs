@@ -18,7 +18,8 @@ use pbi_model::{
 };
 use pbi_session::{
     DateTableCheck, EditIssue, InferredColumn, MoveMeasureObject, RelationshipCheck, RenameKind,
-    RenameObject, RenamePreview, Session, dax_syntax_error, preview_move_measure, preview_rename,
+    RenameObject, RenamePreview, Session, SuggestedRelationship, dax_syntax_error,
+    preview_move_measure, preview_rename,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -4093,6 +4094,7 @@ struct NewRelationship {
     from_cardinality: Option<CardinalityParam>,
     to_cardinality: Option<CardinalityParam>,
     cross_filtering_behavior: Option<CrossFilterParam>,
+    security_filtering_behavior: Option<SecurityFilterParam>,
     is_active: Option<bool>,
     name: Option<String>,
 }
@@ -4129,6 +4131,10 @@ fn create_relationship(session: &Session, new: NewRelationship) -> CreateRelatio
     relationship.cross_filtering_behavior = new
         .cross_filtering_behavior
         .unwrap_or(CrossFilterParam::OneDirection)
+        .into();
+    relationship.security_filtering_behavior = new
+        .security_filtering_behavior
+        .unwrap_or(SecurityFilterParam::OneDirection)
         .into();
     relationship.is_active = new.is_active.unwrap_or(true);
     CreateRelationship {
@@ -4279,6 +4285,10 @@ pub struct CreateRelationshipParams {
     /// Default `oneDirection`.
     #[serde(default)]
     pub cross_filtering_behavior: Option<CrossFilterParam>,
+    /// Default `oneDirection`; `bothDirections` ("Apply security filter in
+    /// both directions") needs `crossFilteringBehavior: bothDirections`.
+    #[serde(default)]
+    pub security_filtering_behavior: Option<SecurityFilterParam>,
     /// Default `true`. Two tables have at most one active relationship.
     #[serde(default)]
     pub is_active: Option<bool>,
@@ -4296,6 +4306,7 @@ impl CreateRelationshipParams {
             from_cardinality: self.from_cardinality,
             to_cardinality: self.to_cardinality,
             cross_filtering_behavior: self.cross_filtering_behavior,
+            security_filtering_behavior: self.security_filtering_behavior,
             is_active: self.is_active,
             name: self.name,
         }
@@ -4310,7 +4321,7 @@ impl Command for ModelRelationshipCreate {
         CommandMeta {
             id: "model.relationship.create",
             title: "Create a relationship",
-            summary: "Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data.",
+            summary: "Adds a relationship as one undoable edit; refuses a second active filter path and one-side keys with duplicates or blanks in the loaded data. Filters follow it at once.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[
@@ -4332,7 +4343,7 @@ impl Command for ModelRelationshipCreate {
         resolve::require_model(&entry)?;
         let session = entry.session();
         let command = create_relationship(session, params.new_relationship());
-        refuse_ambiguous(&session.validate_relationship_edit(&command))?;
+        refuse_invalid(&session.validate_relationship_edit(&command))?;
         let result = session.execute_document_command(command).await?;
         let id = result
             .events
@@ -4557,7 +4568,7 @@ impl Command for ModelRelationshipUpdate {
         let session = entry.session();
         let id = relationship_target(session, params.relationship_id, params.name.as_deref())?;
         let command = update_relationship(id, params.changes())?;
-        refuse_ambiguous(&session.validate_relationship_edit(&command))?;
+        refuse_invalid(&session.validate_relationship_edit(&command))?;
         let result = session.execute_document_command(command).await?;
         let relationship = find_relationship(session, id)
             .ok_or_else(|| OpError::internal("the relationship is missing"))?;
@@ -4680,6 +4691,8 @@ pub enum EditOperation {
         to_cardinality: Option<CardinalityParam>,
         #[serde(default)]
         cross_filtering_behavior: Option<CrossFilterParam>,
+        #[serde(default)]
+        security_filtering_behavior: Option<SecurityFilterParam>,
         #[serde(default)]
         is_active: Option<bool>,
         #[serde(default)]
@@ -5075,6 +5088,7 @@ impl Command for DocumentApplyEdits {
                     from_cardinality,
                     to_cardinality,
                     cross_filtering_behavior,
+                    security_filtering_behavior,
                     is_active,
                     name,
                 } => group.with(create_relationship(
@@ -5085,6 +5099,7 @@ impl Command for DocumentApplyEdits {
                         from_cardinality,
                         to_cardinality,
                         cross_filtering_behavior,
+                        security_filtering_behavior,
                         is_active,
                         name,
                     },
@@ -5264,7 +5279,7 @@ impl Command for DocumentApplyEdits {
             };
         }
         if relationships {
-            refuse_ambiguous(&session.validate_relationship_edit(&group))?;
+            refuse_invalid(&session.validate_relationship_edit(&group))?;
         }
         let result = session.execute_document_command(group).await?;
         let mut out = DocumentEditOut::committed(ctx, &entry, &result);
@@ -5281,7 +5296,9 @@ pub struct RelationshipIssueOut {
     /// table, two joining the same columns, two active ones between two
     /// tables, a missing column, …); `REL002`: an active relationship that
     /// adds a second active filter path between two tables; `REL003`:
-    /// duplicate values in the loaded data on a one side.
+    /// duplicate values in the loaded data on a one side (an error), or a
+    /// one side whose data is not loaded (a warning); `REL004`: blank values
+    /// in the loaded data on a one side.
     pub code: String,
     pub message: String,
     /// The relationship it is about (absent for one not created yet).
@@ -5301,22 +5318,23 @@ fn issues(list: &[EditIssue], created: bool) -> Vec<RelationshipIssueOut> {
         .collect()
 }
 
-/// Refuses an edit that adds an ambiguous active filter path (`REL002`);
-/// what the model itself refuses (`REL001`) fails when it runs, with its
-/// own error code.
-fn refuse_ambiguous(check: &RelationshipCheck) -> Result<(), OpError> {
-    let ambiguous: Vec<&EditIssue> = check.errors.iter().filter(|e| e.code != "REL001").collect();
-    if ambiguous.is_empty() {
+/// Refuses an edit that adds an ambiguous active filter path (`REL002`) or
+/// whose one side has duplicate (`REL003`) or blank (`REL004`) values in
+/// the loaded data; what the model itself refuses (`REL001`) fails when it
+/// runs, with its own error code.
+fn refuse_invalid(check: &RelationshipCheck) -> Result<(), OpError> {
+    let invalid: Vec<&EditIssue> = check.errors.iter().filter(|e| e.code != "REL001").collect();
+    if invalid.is_empty() {
         return Ok(());
     }
     Err(OpError::invalid_params(
-        ambiguous
+        invalid
             .iter()
             .map(|e| e.message.as_str())
             .collect::<Vec<_>>()
             .join("; "),
     )
-    .with_data(json!({"errors": ambiguous.iter().map(|e| json!({"code": e.code, "message": e.message})).collect::<Vec<_>>()})))
+    .with_data(json!({"errors": invalid.iter().map(|e| json!({"code": e.code, "message": e.message})).collect::<Vec<_>>()})))
 }
 
 /// The relationship edit `model.relationship.validate` checks.
@@ -5338,6 +5356,8 @@ pub enum RelationshipEditParam {
         to_cardinality: Option<CardinalityParam>,
         #[serde(default)]
         cross_filtering_behavior: Option<CrossFilterParam>,
+        #[serde(default)]
+        security_filtering_behavior: Option<SecurityFilterParam>,
         #[serde(default)]
         is_active: Option<bool>,
         #[serde(default)]
@@ -5383,6 +5403,31 @@ pub struct ValidateRelationshipParams {
     pub edit: RelationshipEditParam,
 }
 
+/// The cardinality and cross-filter direction Desktop picks from the loaded
+/// data for two columns: one-to-one with `bothDirections` when both have
+/// unique, non-blank values, many-to-one (or one-to-many) towards the one
+/// that has, else many-to-many; `oneDirection` but for one-to-one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SuggestedRelationshipOut {
+    /// `many` or `one`.
+    pub from_cardinality: String,
+    /// `many` or `one`.
+    pub to_cardinality: String,
+    /// `oneDirection` or `bothDirections`.
+    pub cross_filtering_behavior: String,
+}
+
+impl From<SuggestedRelationship> for SuggestedRelationshipOut {
+    fn from(s: SuggestedRelationship) -> Self {
+        Self {
+            from_cardinality: s.from_cardinality.as_str().to_owned(),
+            to_cardinality: s.to_cardinality.as_str().to_owned(),
+            cross_filtering_behavior: s.cross_filtering_behavior.as_str().to_owned(),
+        }
+    }
+}
+
 /// Result of `model.relationship.validate`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -5393,6 +5438,25 @@ pub struct RelationshipValidateOut {
     pub errors: Vec<RelationshipIssueOut>,
     /// What the edit would leave to look at.
     pub warnings: Vec<RelationshipIssueOut>,
+    /// Create and update: the cardinality and cross-filter direction the
+    /// loaded data suggests for the relationship's two columns, as Desktop
+    /// preselects them (absent when either column has no data loaded).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested: Option<SuggestedRelationshipOut>,
+}
+
+/// What the loaded data suggests for a relationship from `from` to `to`;
+/// `None` when either column has no data loaded.
+fn suggestion(
+    session: &Session,
+    from: &ColumnRef,
+    to: &ColumnRef,
+) -> Option<SuggestedRelationshipOut> {
+    session
+        .suggest_relationship(from, to)
+        .ok()
+        .flatten()
+        .map(Into::into)
 }
 
 impl Command for ModelRelationshipValidate {
@@ -5403,7 +5467,7 @@ impl Command for ModelRelationshipValidate {
         CommandMeta {
             id: "model.relationship.validate",
             title: "Validate a relationship edit",
-            summary: "Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys.",
+            summary: "Checks a relationship create, update or delete without applying it (model rules, ambiguous paths, duplicate or blank one-side keys); suggests a cardinality from the data.",
             category: Category::Edit,
             examples: &[
                 (
@@ -5425,13 +5489,14 @@ impl Command for ModelRelationshipValidate {
         let entry = loaded_doc(ws, &params.doc_id, ctx).await?;
         resolve::require_model(&entry)?;
         let session = entry.session();
-        let (check, created) = match params.edit {
+        let (check, created, suggested) = match params.edit {
             RelationshipEditParam::Create {
                 from,
                 to,
                 from_cardinality,
                 to_cardinality,
                 cross_filtering_behavior,
+                security_filtering_behavior,
                 is_active,
                 name,
             } => {
@@ -5443,11 +5508,18 @@ impl Command for ModelRelationshipValidate {
                         from_cardinality,
                         to_cardinality,
                         cross_filtering_behavior,
+                        security_filtering_behavior,
                         is_active,
                         name,
                     },
                 );
-                (session.validate_relationship_edit(&command), true)
+                let r = &command.relationship;
+                let suggested = suggestion(session, &r.from, &r.to);
+                (
+                    session.validate_relationship_edit(&command),
+                    true,
+                    suggested,
+                )
             }
             RelationshipEditParam::Update {
                 relationship_id,
@@ -5469,7 +5541,13 @@ impl Command for ModelRelationshipValidate {
                         is_active,
                     },
                 )?;
-                (session.validate_relationship_edit(&command), false)
+                let suggested = find_relationship(session, id)
+                    .and_then(|r| suggestion(session, &r.from, &r.to));
+                (
+                    session.validate_relationship_edit(&command),
+                    false,
+                    suggested,
+                )
             }
             RelationshipEditParam::Delete {
                 relationship_id,
@@ -5479,6 +5557,7 @@ impl Command for ModelRelationshipValidate {
                 (
                     session.validate_relationship_edit(&DeleteRelationship { relationship: id }),
                     false,
+                    None,
                 )
             }
         };
@@ -5486,7 +5565,228 @@ impl Command for ModelRelationshipValidate {
             valid: check.is_valid(),
             errors: issues(&check.errors, created),
             warnings: issues(&check.warnings, created),
+            suggested,
         })
+    }
+}
+
+/// `model.relationship.detect`.
+#[derive(Debug)]
+pub struct ModelRelationshipDetect;
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DetectRelationshipsParams {
+    /// The document id from `doc.open` (`d1`, …).
+    pub doc_id: String,
+    /// Create the relationships found, as one undoable edit. Default
+    /// `false`: only list them.
+    #[serde(default)]
+    pub apply: bool,
+    /// Only pairs with at least one of these tables (the tables a refresh
+    /// just loaded); default all tables.
+    #[serde(default)]
+    pub tables: Option<Vec<String>>,
+}
+
+/// A relationship `model.relationship.detect` finds.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedRelationshipOut {
+    /// The many side (of a one-to-one, the smaller table).
+    pub from: ColumnParam,
+    /// The one side.
+    pub to: ColumnParam,
+    /// `many` or `one`.
+    pub from_cardinality: String,
+    /// `one`.
+    pub to_cardinality: String,
+    /// `oneDirection`, or `bothDirections` for one-to-one.
+    pub cross_filtering_behavior: String,
+    /// Always `true`: ambiguous ones are skipped.
+    pub is_active: bool,
+    /// Distinct non-blank values of `from` also in `to`.
+    pub matched_values: usize,
+    /// Distinct non-blank values of `from`.
+    pub from_values: usize,
+    /// With `apply`: the created relationship's id and name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relationship_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Two columns with the same name `model.relationship.detect` leaves alone.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedPairOut {
+    pub from: ColumnParam,
+    pub to: ColumnParam,
+    /// Why: data types that differ, no unique side (many-to-many is never
+    /// detected), too few matching values, tables already related, or a
+    /// second active filter path between two tables.
+    pub reason: String,
+}
+
+/// Result of `model.relationship.detect`.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RelationshipDetectOut {
+    /// The new relationships, in the order they are created.
+    pub relationships: Vec<DetectedRelationshipOut>,
+    /// Same-named column pairs left alone, with the reason.
+    pub skipped: Vec<SkippedPairOut>,
+    /// Tables that were not looked at because their data is not loaded:
+    /// refresh them first.
+    pub unloaded: Vec<String>,
+    /// Whether the relationships were created (`apply` and at least one).
+    pub applied: bool,
+    /// After `apply`: the document's state as for any edit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit: Option<DocumentEditOut>,
+}
+
+impl Command for ModelRelationshipDetect {
+    type Params = DetectRelationshipsParams;
+    type Output = RelationshipDetectOut;
+
+    fn meta() -> CommandMeta {
+        CommandMeta {
+            id: "model.relationship.detect",
+            title: "Autodetect relationships",
+            summary: "Finds relationships as Desktop's Autodetect: same-named columns, one side unique and non-blank in the loaded data, no ambiguous path; apply creates them as one undo step.",
+            category: Category::Edit,
+            mutates_document: true,
+            examples: &[
+                (
+                    "List the relationships autodetect would add",
+                    r#"{"docId": "d1"}"#,
+                ),
+                ("Create them", r#"{"docId": "d1", "apply": true}"#),
+                (
+                    "After loading new tables",
+                    r#"{"docId": "d1", "apply": true, "tables": ["Returns"]}"#,
+                ),
+            ],
+            since: SINCE_0_6_0,
+            ..BASE
+        }
+    }
+
+    async fn run(ws: &Workspace, params: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
+        let entry = loaded_doc(ws, &params.doc_id, ctx).await?;
+        resolve::require_model(&entry)?;
+        let session = entry.session();
+        let detection = session.detect_relationships(params.tables.as_deref())?;
+        let end = |c: &ColumnRef| ColumnParam {
+            table: c.table.clone(),
+            column: c.column.clone(),
+        };
+        let mut relationships: Vec<DetectedRelationshipOut> = detection
+            .relationships
+            .iter()
+            .map(|d| {
+                let r = &d.relationship;
+                DetectedRelationshipOut {
+                    from: end(&r.from),
+                    to: end(&r.to),
+                    from_cardinality: r.from_cardinality.as_str().to_owned(),
+                    to_cardinality: r.to_cardinality.as_str().to_owned(),
+                    cross_filtering_behavior: r.cross_filtering_behavior.as_str().to_owned(),
+                    is_active: r.is_active,
+                    matched_values: d.matched_values,
+                    from_values: d.from_values,
+                    relationship_id: None,
+                    name: None,
+                }
+            })
+            .collect();
+        let mut out = RelationshipDetectOut {
+            relationships: Vec::new(),
+            skipped: detection
+                .skipped
+                .iter()
+                .map(|s| SkippedPairOut {
+                    from: end(&s.from),
+                    to: end(&s.to),
+                    reason: s.reason.clone(),
+                })
+                .collect(),
+            unloaded: detection.unloaded.clone(),
+            applied: false,
+            edit: None,
+        };
+        if params.apply && !detection.relationships.is_empty() {
+            let mut names: Vec<String> = Vec::new();
+            let mut edits: Vec<EditOperation> = Vec::new();
+            for d in &detection.relationships {
+                let r = &d.relationship;
+                let mut name = session.new_relationship_name();
+                // The session checks the document only, not the names given
+                // to these edits.
+                for _ in 0..8 {
+                    if !names.iter().any(|n| names_eq(n, &name)) {
+                        break;
+                    }
+                    name = session.new_relationship_name();
+                }
+                names.push(name.clone());
+                edits.push(EditOperation::CreateRelationship {
+                    from: end(&r.from),
+                    to: end(&r.to),
+                    from_cardinality: Some(cardinality_param(&r.from_cardinality)),
+                    to_cardinality: Some(cardinality_param(&r.to_cardinality)),
+                    cross_filtering_behavior: Some(match r.cross_filtering_behavior {
+                        CrossFilter::BothDirections => CrossFilterParam::BothDirections,
+                        _ => CrossFilterParam::OneDirection,
+                    }),
+                    security_filtering_behavior: Some(match r.security_filtering_behavior {
+                        SecurityFilteringBehavior::BothDirections => {
+                            SecurityFilterParam::BothDirections
+                        }
+                        SecurityFilteringBehavior::None => SecurityFilterParam::None,
+                        _ => SecurityFilterParam::OneDirection,
+                    }),
+                    is_active: Some(r.is_active),
+                    name: Some(name),
+                });
+            }
+            let count = edits.len();
+            // Created through doc.applyEdits, and journaled as it: a recovery
+            // replay creates these relationships, whatever data is loaded then.
+            let apply = ApplyEditsParams {
+                doc_id: params.doc_id.clone(),
+                edits,
+                label: Some(format!(
+                    "Autodetect {count} relationship{}",
+                    if count == 1 { "" } else { "s" }
+                )),
+            };
+            let journal = serde_json::to_value(&apply)
+                .map_err(|e| OpError::internal(format!("journal: {e}")))?;
+            let edit = DocumentApplyEdits::run(ws, apply, ctx).await?;
+            ctx.journal_as(DocumentApplyEdits::meta().id, journal);
+            let document = session.document();
+            if let Some(model) = document.model.as_ref() {
+                for (detected, name) in relationships.iter_mut().zip(&names) {
+                    if let Some(r) = model.relationships.iter().find(|r| names_eq(&r.name, name)) {
+                        detected.relationship_id = Some(r.id.get());
+                        detected.name = Some(r.name.clone());
+                    }
+                }
+            }
+            out.applied = true;
+            out.edit = Some(edit);
+        }
+        out.relationships = relationships;
+        Ok(out)
+    }
+}
+
+fn cardinality_param(c: &Cardinality) -> CardinalityParam {
+    match c {
+        Cardinality::One => CardinalityParam::One,
+        _ => CardinalityParam::Many,
     }
 }
 

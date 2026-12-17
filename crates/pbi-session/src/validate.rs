@@ -1,7 +1,8 @@
 //! Desktop's checks of column and relationship edits that need more than one
 //! object or the loaded data: a sort-by column with one value per value of
 //! the column it sorts, filter paths left unambiguous by a relationship,
-//! unique keys on a relationship's one side, and the dates of a date table.
+//! unique, non-blank keys on a relationship's one side, and the dates of a
+//! date table.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -20,7 +21,8 @@ use crate::session::Session;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditIssue {
     /// `REL001` (the model refuses the edit), `REL002` (ambiguous filter
-    /// paths), `REL003` (duplicate keys on a one side).
+    /// paths), `REL003` (duplicate keys on a one side, or keys that could not
+    /// be checked), `REL004` (blank keys on a one side).
     pub code: &'static str,
     pub message: String,
     /// The relationship it is about, when it exists.
@@ -50,12 +52,12 @@ pub struct SortByConflict {
     pub sort_values: [String; 2],
 }
 
-/// The duplicate keys of a column (values on more than one row).
+/// The duplicate keys of a column (non-blank values on more than one row).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DuplicateKeys {
     /// Rows whose value repeats an earlier row's.
     pub count: usize,
-    /// The first repeated value, as text (`(blank)` for a blank).
+    /// The first repeated value, as text.
     pub example: String,
 }
 
@@ -233,6 +235,59 @@ fn date_table_issue(encoded: &EncodedColumn, dates: &[i64]) -> Option<DateTableI
     })
 }
 
+/// What the loaded data says about a column as a relationship key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyProfile {
+    pub rows: usize,
+    /// Distinct non-blank values.
+    pub distinct: usize,
+    /// Rows with a blank value.
+    pub blanks: usize,
+    /// Non-blank values on more than one row.
+    pub duplicates: Option<DuplicateKeys>,
+}
+
+impl KeyProfile {
+    /// Desktop's rule for the one side of a relationship: every value is
+    /// unique and none is blank.
+    pub fn can_be_one_side(&self) -> bool {
+        self.duplicates.is_none() && self.blanks == 0
+    }
+}
+
+/// The cardinality and cross-filter direction Desktop picks from the data
+/// for a new relationship between two columns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SuggestedRelationship {
+    pub from_cardinality: Cardinality,
+    pub to_cardinality: Cardinality,
+    pub cross_filtering_behavior: CrossFilter,
+}
+
+impl SuggestedRelationship {
+    /// From whether each column can be a one side: one-to-one with filters
+    /// both ways when both can, many-to-one or one-to-many towards the one
+    /// that can, else many-to-many; single direction but for one-to-one.
+    pub fn from_keys(from_unique: bool, to_unique: bool) -> Self {
+        let cardinality = |unique: bool| {
+            if unique {
+                Cardinality::One
+            } else {
+                Cardinality::Many
+            }
+        };
+        SuggestedRelationship {
+            from_cardinality: cardinality(from_unique),
+            to_cardinality: cardinality(to_unique),
+            cross_filtering_behavior: if from_unique && to_unique {
+                CrossFilter::BothDirections
+            } else {
+                CrossFilter::OneDirection
+            },
+        }
+    }
+}
+
 const NO_ID: u32 = u32::MAX;
 
 impl Session {
@@ -281,17 +336,17 @@ impl Session {
         Ok(None)
     }
 
-    /// The duplicate values of `table[column]` in the loaded data (a blank
-    /// twice counts, as in the engine's relationship index), or `None` (also
-    /// when the table has no data loaded).
+    /// The loaded data of `table[column]` as a relationship key: duplicate
+    /// non-blank values and blanks, or `None` when the table or column has
+    /// no data loaded.
     ///
     /// # Errors
     /// An engine error encoding the column.
-    pub fn duplicate_keys(
+    pub fn key_profile(
         &self,
         table: &str,
         column: &str,
-    ) -> Result<Option<DuplicateKeys>, SessionError> {
+    ) -> Result<Option<KeyProfile>, SessionError> {
         let (snapshot, _) = self.base_snapshot_and_model();
         let Ok(data) = snapshot.table(table) else {
             return Ok(None);
@@ -300,28 +355,31 @@ impl Session {
             return Ok(None);
         }
         let encoded = data.encoded(column)?;
-        let mut seen = vec![false; encoded.cardinality()];
-        let mut count = 0usize;
-        let mut example = None;
-        for &id in encoded.ids() {
-            let Some(slot) = seen.get_mut(id as usize) else {
-                continue;
-            };
-            if *slot {
-                count += 1;
-                example.get_or_insert(id);
-            } else {
-                *slot = true;
-            }
-        }
-        Ok(example.map(|id| DuplicateKeys {
-            count,
-            example: encoded
-                .value_of(id)
-                .map(ToString::to_string)
-                .filter(|v| !v.is_empty())
-                .unwrap_or_else(|| "(blank)".to_owned()),
-        }))
+        Ok(Some(profile(&encoded)))
+    }
+
+    /// The cardinality and cross-filter direction Desktop preselects for a
+    /// new relationship `from → to` from the loaded data (see
+    /// [`SuggestedRelationship::from_keys`]), or `None` when either column
+    /// has no data loaded.
+    ///
+    /// # Errors
+    /// An engine error encoding a column.
+    pub fn suggest_relationship(
+        &self,
+        from: &ColumnRef,
+        to: &ColumnRef,
+    ) -> Result<Option<SuggestedRelationship>, SessionError> {
+        let (Some(f), Some(t)) = (
+            self.key_profile(&from.table, &from.column)?,
+            self.key_profile(&to.table, &to.column)?,
+        ) else {
+            return Ok(None);
+        };
+        Ok(Some(SuggestedRelationship::from_keys(
+            f.can_be_one_side(),
+            t.can_be_one_side(),
+        )))
     }
 
     /// Desktop's checks of "Mark as date table" for `table[column]`: a date
@@ -399,10 +457,14 @@ impl Session {
     ///
     /// - errors: what the model refuses (a relationship within one table,
     ///   two relationships joining the same columns, two active ones between
-    ///   two tables, …; `REL001`) and an active relationship that adds a
-    ///   second active filter path between two tables (`REL002`);
-    /// - warnings: duplicate values in the loaded data on the one side of an
-    ///   added or changed relationship (`REL003`).
+    ///   two tables, …; `REL001`), an active relationship that adds a second
+    ///   active filter path between two tables (`REL002`), and, for a
+    ///   relationship added or whose cardinality changed, a one side whose
+    ///   loaded data has duplicate values (`REL003`) or blanks (`REL004`):
+    ///   Desktop's "The cardinality you selected isn't valid for this
+    ///   relationship";
+    /// - warnings: a one side whose table has no data loaded, so its keys
+    ///   could not be checked (`REL003`).
     pub fn validate_relationship_edit(&self, command: &dyn Command) -> RelationshipCheck {
         let mut check = RelationshipCheck::default();
         let before = self.document();
@@ -428,37 +490,108 @@ impl Session {
             if let Some(issue) = ambiguity(new, r, previous) {
                 check.errors.push(issue);
             }
-            for end in one_sides(r) {
-                match self.duplicate_keys(&end.table, &end.column) {
-                    Ok(Some(dup)) => check.warnings.push(EditIssue {
-                        code: "REL003",
-                        message: format!(
-                            "{} has {} duplicate value(s) (for example '{}') on the one side of {}; the first row with each key is used, or use a many-to-many cardinality",
-                            dax_column_ref(&end.table, &end.column),
-                            dup.count,
-                            dup.example,
-                            label(r)
-                        ),
-                        object: Some(r.id),
-                    }),
-                    Ok(None) => {}
-                    Err(e) => check.warnings.push(EditIssue {
-                        code: "REL003",
-                        message: format!(
-                            "the keys of {} could not be checked: {e}",
-                            dax_column_ref(&end.table, &end.column)
-                        ),
-                        object: Some(r.id),
-                    }),
-                }
+            let keys_changed = previous.is_none_or(|p| {
+                p.from != r.from
+                    || p.to != r.to
+                    || p.from_cardinality != r.from_cardinality
+                    || p.to_cardinality != r.to_cardinality
+            });
+            if keys_changed {
+                self.check_keys(r, &mut check);
             }
         }
         check
     }
+
+    /// `REL003`/`REL004` for the one side(s) of `r`.
+    fn check_keys(&self, r: &Relationship, check: &mut RelationshipCheck) {
+        const INVALID: &str = "The cardinality you selected isn't valid for this relationship";
+        for end in one_sides(r) {
+            let column = dax_column_ref(&end.table, &end.column);
+            let issue = |code, message| EditIssue {
+                code,
+                message,
+                object: Some(r.id),
+            };
+            match self.key_profile(&end.table, &end.column) {
+                Ok(Some(p)) => {
+                    if let Some(dup) = &p.duplicates {
+                        check.errors.push(issue(
+                            "REL003",
+                            format!(
+                                "{INVALID}: {column} has {} duplicate value(s) (for example '{}'), and the one side of {} needs unique values; use a many-to-many cardinality instead",
+                                dup.count,
+                                dup.example,
+                                label(r)
+                            ),
+                        ));
+                    } else if p.blanks > 0 {
+                        check.errors.push(issue(
+                            "REL004",
+                            format!(
+                                "{INVALID}: {column} has {} blank value(s), and the one side of {} cannot have blanks; use a many-to-many cardinality instead",
+                                p.blanks,
+                                label(r)
+                            ),
+                        ));
+                    }
+                }
+                Ok(None) => check.warnings.push(issue(
+                    "REL003",
+                    format!(
+                        "{column} has no data loaded, so the one side of {} was not checked for duplicate or blank values; refresh to check it",
+                        label(r)
+                    ),
+                )),
+                Err(e) => check.warnings.push(issue(
+                    "REL003",
+                    format!("the keys of {column} could not be checked: {e}"),
+                )),
+            }
+        }
+    }
+}
+
+/// The key profile of an encoded column.
+pub(crate) fn profile(encoded: &pbi_engine::EncodedColumn) -> KeyProfile {
+    let blank = encoded.blank_id();
+    let mut seen = vec![false; encoded.cardinality()];
+    let mut blanks = 0usize;
+    let mut count = 0usize;
+    let mut example = None;
+    for &id in encoded.ids() {
+        if Some(id) == blank {
+            blanks += 1;
+            continue;
+        }
+        let Some(slot) = seen.get_mut(id as usize) else {
+            continue;
+        };
+        if *slot {
+            count += 1;
+            example.get_or_insert(id);
+        } else {
+            *slot = true;
+        }
+    }
+    KeyProfile {
+        rows: encoded.len(),
+        distinct: encoded
+            .cardinality()
+            .saturating_sub(usize::from(blank.is_some())),
+        blanks,
+        duplicates: example.map(|id| DuplicateKeys {
+            count,
+            example: encoded
+                .value_of(id)
+                .map(ToString::to_string)
+                .unwrap_or_default(),
+        }),
+    }
 }
 
 /// `'Orders'[Ship Date] → 'Date'[Date]`.
-fn label(r: &Relationship) -> String {
+pub(crate) fn label(r: &Relationship) -> String {
     format!(
         "{} → {}",
         dax_column_ref(&r.from.table, &r.from.column),
@@ -467,7 +600,7 @@ fn label(r: &Relationship) -> String {
 }
 
 /// The one side(s) of a relationship: none for many-to-many.
-fn one_sides(r: &Relationship) -> Vec<&ColumnRef> {
+pub(crate) fn one_sides(r: &Relationship) -> Vec<&ColumnRef> {
     match (&r.from_cardinality, &r.to_cardinality) {
         (Cardinality::Many, Cardinality::One) => vec![&r.to],
         (Cardinality::One, Cardinality::Many) => vec![&r.from],
@@ -569,7 +702,7 @@ fn reached<'a>(graph: &'a [Edge], from: &'a str) -> Vec<&'a str> {
 /// active path: a direction it adds (compared to `previous`, its state
 /// before the edit) lets some table filter a table it already filters
 /// through other active relationships.
-fn ambiguity(
+pub(crate) fn ambiguity(
     model: &Model,
     r: &Relationship,
     previous: Option<&Relationship>,

@@ -1535,6 +1535,13 @@ fn invalid_relationships_fail_without_changing_the_document() {
         ),
         "already have an active relationship",
     );
+    let mut security_only = create("r", ("Orders", "Order ID"), ("Stores", "Store Name"), false);
+    security_only.relationship.security_filtering_behavior =
+        crate::semantic::SecurityFilteringBehavior::BothDirections;
+    rejected(
+        history.execute(&mut doc, security_only),
+        "set crossFilteringBehavior to bothDirections too",
+    );
     assert_eq!(doc, original);
     assert_eq!(history.revision(), 0);
 

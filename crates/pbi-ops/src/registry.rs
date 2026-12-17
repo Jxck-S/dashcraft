@@ -284,7 +284,8 @@ impl Registry {
             match meta.id {
                 "doc.save" | "doc.saveAs" | "doc.reload" | "doc.close" => entry.end_journal(&store),
                 _ if entry.session().document_history().revision != before.revision => {
-                    entry.journal_edit(&store, meta.id, params, before.dirty);
+                    let (command, params) = ctx.take_journal().unwrap_or((meta.id, params));
+                    entry.journal_edit(&store, command, params, before.dirty);
                 }
                 _ => {}
             }

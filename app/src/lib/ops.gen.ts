@@ -1264,6 +1264,11 @@ export interface CreateRelationshipParams {
   toCardinality?: CardinalityParam | null
   /** Default `oneDirection`. */
   crossFilteringBehavior?: CrossFilterParam | null
+  /**
+   * Default `oneDirection`; `bothDirections` ("Apply security filter in
+   * both directions") needs `crossFilteringBehavior: bothDirections`.
+   */
+  securityFilteringBehavior?: SecurityFilterParam | null
   /** Default `true`. Two tables have at most one active relationship. */
   isActive?: boolean | null
   /**
@@ -2138,6 +2143,44 @@ export interface DetectOut {
   items: ItemsOut
 }
 
+export interface DetectRelationshipsParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * Create the relationships found, as one undoable edit. Default
+   * `false`: only list them.
+   */
+  apply?: boolean
+  /**
+   * Only pairs with at least one of these tables (the tables a refresh
+   * just loaded); default all tables.
+   */
+  tables?: string[] | null
+}
+
+/** A relationship `model.relationship.detect` finds. */
+export interface DetectedRelationshipOut {
+  /** The many side (of a one-to-one, the smaller table). */
+  from: ColumnParam
+  /** The one side. */
+  to: ColumnParam
+  /** `many` or `one`. */
+  fromCardinality: string
+  /** `one`. */
+  toCardinality: string
+  /** `oneDirection`, or `bothDirections` for one-to-one. */
+  crossFilteringBehavior: string
+  /** Always `true`: ambiguous ones are skipped. */
+  isActive: boolean
+  /** Distinct non-blank values of `from` also in `to`. */
+  matchedValues: number
+  /** Distinct non-blank values of `from`. */
+  fromValues: number
+  /** With `apply`: the created relationship's id and name. */
+  relationshipId?: number | null
+  name?: string | null
+}
+
 export interface DetectionOut {
   /**
    * Detected format kind: `pbip`, `pbipSemanticModelFolder`,
@@ -2621,6 +2664,7 @@ export type EditOperation = {
   fromCardinality?: CardinalityParam | null
   toCardinality?: CardinalityParam | null
   crossFilteringBehavior?: CrossFilterParam | null
+  securityFilteringBehavior?: SecurityFilterParam | null
   isActive?: boolean | null
   name?: string | null
 } | {
@@ -4635,6 +4679,23 @@ export interface RefreshOut {
   generation: number
 }
 
+/** Result of `model.relationship.detect`. */
+export interface RelationshipDetectOut {
+  /** The new relationships, in the order they are created. */
+  relationships: DetectedRelationshipOut[]
+  /** Same-named column pairs left alone, with the reason. */
+  skipped: SkippedPairOut[]
+  /**
+   * Tables that were not looked at because their data is not loaded:
+   * refresh them first.
+   */
+  unloaded: string[]
+  /** Whether the relationships were created (`apply` and at least one). */
+  applied: boolean
+  /** After `apply`: the document's state as for any edit. */
+  edit?: DocumentEditOut | null
+}
+
 /**
  * Result of `model.relationship.create`, `model.relationship.update` and
  * `model.relationship.delete`.
@@ -4689,6 +4750,7 @@ export type RelationshipEditParam = {
   fromCardinality?: CardinalityParam | null
   toCardinality?: CardinalityParam | null
   crossFilteringBehavior?: CrossFilterParam | null
+  securityFilteringBehavior?: SecurityFilterParam | null
   isActive?: boolean | null
   name?: string | null
 } | {
@@ -4713,7 +4775,9 @@ export interface RelationshipIssueOut {
    * table, two joining the same columns, two active ones between two
    * tables, a missing column, …); `REL002`: an active relationship that
    * adds a second active filter path between two tables; `REL003`:
-   * duplicate values in the loaded data on a one side.
+   * duplicate values in the loaded data on a one side (an error), or a
+   * one side whose data is not loaded (a warning); `REL004`: blank values
+   * in the loaded data on a one side.
    */
   code: string
   message: string
@@ -4746,6 +4810,12 @@ export interface RelationshipValidateOut {
   errors: RelationshipIssueOut[]
   /** What the edit would leave to look at. */
   warnings: RelationshipIssueOut[]
+  /**
+   * Create and update: the cardinality and cross-filter direction the
+   * loaded data suggests for the relationship's two columns, as Desktop
+   * preselects them (absent when either column has no data loaded).
+   */
+  suggested?: SuggestedRelationshipOut | null
 }
 
 /** Last, next or this period of a relative date slicer. */
@@ -5271,6 +5341,18 @@ export interface SettingsSetParams {
 /** A diagnostic severity. */
 export type SeverityParam = 'error' | 'warning' | 'info'
 
+/** Two columns with the same name `model.relationship.detect` leaves alone. */
+export interface SkippedPairOut {
+  from: ColumnParam
+  to: ColumnParam
+  /**
+   * Why: data types that differ, no unique side (many-to-many is never
+   * detected), too few matching values, tables already related, or a
+   * second active filter path between two tables.
+   */
+  reason: string
+}
+
 /** A slicer selection applied to the render. */
 export interface SlicerOut {
   visual: string
@@ -5385,6 +5467,21 @@ export interface StatusOut {
 
 /** How the provider is asked for JSON. */
 export type StructuredOutput = 'jsonSchema' | 'jsonObject' | 'none'
+
+/**
+ * The cardinality and cross-filter direction Desktop picks from the loaded
+ * data for two columns: one-to-one with `bothDirections` when both have
+ * unique, non-blank values, many-to-one (or one-to-many) towards the one
+ * that has, else many-to-many; `oneDirection` but for one-to-one.
+ */
+export interface SuggestedRelationshipOut {
+  /** `many` or `one`. */
+  fromCardinality: string
+  /** `many` or `one`. */
+  toCardinality: string
+  /** `oneDirection` or `bothDirections`. */
+  crossFilteringBehavior: string
+}
 
 /** A problem found locally in the suggestion. */
 export interface SuggestionDiagnostic {
@@ -6228,14 +6325,16 @@ export interface OpsCommands {
   'model.measure.delete': { params: DeleteMeasureParams; output: MeasureEditOut }
   /** Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it. */
   'model.measure.move': { params: MoveMeasureParams; output: MoveMeasureOut }
-  /** Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data. */
+  /** Adds a relationship as one undoable edit; refuses a second active filter path and one-side keys with duplicates or blanks in the loaded data. Filters follow it at once. */
   'model.relationship.create': { params: CreateRelationshipParams; output: RelationshipEditOut }
   /** Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. */
   'model.relationship.update': { params: UpdateRelationshipParams; output: RelationshipEditOut }
   /** Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it. */
   'model.relationship.delete': { params: DeleteRelationshipParams; output: RelationshipEditOut }
-  /** Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys. */
+  /** Checks a relationship create, update or delete without applying it (model rules, ambiguous paths, duplicate or blank one-side keys); suggests a cardinality from the data. */
   'model.relationship.validate': { params: ValidateRelationshipParams; output: RelationshipValidateOut }
+  /** Finds relationships as Desktop's Autodetect: same-named columns, one side unique and non-blank in the loaded data, no ambiguous path; apply creates them as one undo step. */
+  'model.relationship.detect': { params: DetectRelationshipsParams; output: RelationshipDetectOut }
   /** Adds a DAX calculated column to a table as one undoable edit, computes it over the loaded data and infers its data type unless dataType is given. */
   'model.column.create': { params: CreateColumnParams; output: ColumnCreateOut }
   /** Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed. */
@@ -6493,6 +6592,7 @@ export const OPS_META = {
   'model.relationship.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.relationship.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.relationship.validate': { category: 'edit', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.relationship.detect': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.column.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.column.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.column.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -6673,14 +6773,16 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelMeasureDelete: (params: DeleteMeasureParams, options?: O) => run('model.measure.delete', params, options),
     /** Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it. */
     modelMeasureMove: (params: MoveMeasureParams, options?: O) => run('model.measure.move', params, options),
-    /** Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data. */
+    /** Adds a relationship as one undoable edit; refuses a second active filter path and one-side keys with duplicates or blanks in the loaded data. Filters follow it at once. */
     modelRelationshipCreate: (params: CreateRelationshipParams, options?: O) => run('model.relationship.create', params, options),
     /** Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. */
     modelRelationshipUpdate: (params: UpdateRelationshipParams, options?: O) => run('model.relationship.update', params, options),
     /** Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it. */
     modelRelationshipDelete: (params: DeleteRelationshipParams, options?: O) => run('model.relationship.delete', params, options),
-    /** Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys. */
+    /** Checks a relationship create, update or delete without applying it (model rules, ambiguous paths, duplicate or blank one-side keys); suggests a cardinality from the data. */
     modelRelationshipValidate: (params: ValidateRelationshipParams, options?: O) => run('model.relationship.validate', params, options),
+    /** Finds relationships as Desktop's Autodetect: same-named columns, one side unique and non-blank in the loaded data, no ambiguous path; apply creates them as one undo step. */
+    modelRelationshipDetect: (params: DetectRelationshipsParams, options?: O) => run('model.relationship.detect', params, options),
     /** Adds a DAX calculated column to a table as one undoable edit, computes it over the loaded data and infers its data type unless dataType is given. */
     modelColumnCreate: (params: CreateColumnParams, options?: O) => run('model.column.create', params, options),
     /** Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed. */
