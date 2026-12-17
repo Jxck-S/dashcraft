@@ -62,6 +62,7 @@
   import * as editing from './lib/editing'
   import * as modeling from './lib/modeling'
   import * as enterData from './lib/enterData'
+  import * as tableview from './lib/tableview'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
   import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type RelationshipEditParam } from './lib/ops'
@@ -328,7 +329,7 @@
       const column = {
         values,
         dataTypeOptions: modeling.withCurrent(modeling.DATA_TYPES, values.dataType),
-        dataTypeDisabledReason: c.kind === 'calculated' ? null : 'Data type comes from the source query; only calculated columns can be changed here.',
+        dataTypeDisabledReason: modeling.dataTypeBlocker(c),
         formatPresetOptions: modeling.formatPresetOptions(c.formatString),
         sortByOptions: modeling.withCurrent(modeling.sortByOptions(s.table, c), values.sortByColumn),
         summarizeByOptions: modeling.withCurrent(modeling.SUMMARIZE_BY, values.summarizeBy),
@@ -433,6 +434,7 @@
       hasDoc: doc !== null,
       hasBackend: backend.hasBackend,
       localModel,
+      canEdit,
       canRefresh,
       refreshing,
       blobMap,
@@ -491,6 +493,16 @@
             if (error) fail(error)
           }),
         markDateTable: (t) => openDateTable(t),
+        editColumn: (c, field, value) => {
+          const { edit, label } = tableview.columnToolsEdit(c, field, value)
+          void applyEdits([edit], label).then((error) => {
+            if (error) fail(error)
+          })
+        },
+        rename: (id, name, newName) =>
+          void renameObject(id, name, newName).then((error) => {
+            if (error) fail(error)
+          }),
       },
     }),
   )
@@ -560,9 +572,15 @@
         return report && page ? `Page ${pageIndex + 1} of ${report.pages.length}` : ''
       case 'table': {
         if (!dataTable) return ''
-        const rows = tableInfo ? `${tableInfo.totalRows.toLocaleString()} ${tableInfo.filtered ? 'matching rows' : 'rows'}` : ''
-        const col = tableInfo?.column ? `   Column: ${tableInfo.column.name}${tableInfo.distinct != null ? ` (${tableInfo.distinct.toLocaleString()} distinct values)` : ''}` : ''
-        return `Table: ${dataTable.name}${rows ? ` (${rows})` : ''}${col}`
+        if (!tableInfo) return `Table: ${dataTable.name}`
+        return tableview.tableStatusText({
+          table: dataTable.name,
+          rows: tableInfo.totalRows,
+          tableRows: tableStatus?.loaded ? tableStatus.rows : null,
+          filtered: tableInfo.filtered,
+          column: tableInfo.column?.name ?? null,
+          distinct: tableInfo.distinct,
+        })
       }
       case 'model':
         return `${plural(doc.summary.counts.tables, 'table')}, ${plural(doc.summary.counts.relationships, 'relationship')}`
@@ -868,6 +886,53 @@
     if (warnings.length > 0) toast('warning', `${label}.${warnings.map((w) => ` Note: ${w}.`).join('')}`)
     await afterEdit()
     return null
+  }
+
+  /**
+   * Rename (Table view column menu, Column tools and Table tools → Name): `model.object.rename`,
+   * one undo step; DAX, M and report fields that use the object follow. Resolves an error or `null`.
+   */
+  async function renameObject(objectId: number, name: string, newName: string): Promise<string | null> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const result = await ops.modelObjectRename({ docId: doc.summary.docId, objectId, newName })
+    if (!result.ok) return result.error
+    const out = result.value
+    const rewritten = out.rewrites.length + (out.mRewrites?.length ?? 0)
+    status = { message: `Renamed '${name}' to '${out.newName}'${rewritten > 0 ? ` (${plural(rewritten, 'expression')} updated)` : ''}`, isError: false }
+    if (out.warnings.length > 0) toast('warning', `Renamed '${name}'.${out.warnings.map((w) => ` Note: ${w}.`).join('')}`)
+    await afterEdit()
+    return null
+  }
+
+  /**
+   * Delete column (Table view column menu): `model.column.delete` checks first (dry run) and the
+   * question lists what refers to the column; Delete applies it as one undo step. The backend's
+   * refusal (a column the model cannot lose) shows in the status bar.
+   */
+  async function deleteColumn(columnId: number, name: string) {
+    if (!canEdit || !doc) {
+      fail('This document cannot be edited: it has no local model.')
+      return
+    }
+    const docId = doc.summary.docId
+    const check = await ops.modelColumnDelete({ docId, columnId, dryRun: true })
+    if (!check.ok) {
+      fail(check.error)
+      return
+    }
+    const c = check.value
+    const choice = await ask('Delete column', tableview.deleteColumnText(c.table, c.name, c.dependents, c.warnings), [
+      { id: 'delete', label: 'Delete', primary: true },
+      { id: 'cancel', label: 'Cancel' },
+    ])
+    if (choice !== 'delete' || docId !== doc?.summary.docId) return
+    const result = await ops.modelColumnDelete({ docId, columnId })
+    if (!result.ok) {
+      fail(result.error)
+      return
+    }
+    status = { message: `Deleted column '${name}'`, isError: false }
+    await afterEdit()
   }
 
   /** Manage relationships: `model.relationship.validate` of a change before it is applied. */
@@ -2555,11 +2620,20 @@
               {refreshing}
               {selected}
               mode={tableMode}
+              {canEdit}
+              {canRefresh}
               onselect={(id) => void select(id)}
               onloadcsv={(table, reason) => (csvTarget = { table, reason })}
               ondatachanged={dataChanged}
               onerror={fail}
               oninfo={(i) => (tableInfo = i)}
+              onmessage={(message) => (status = { message, isError: false })}
+              onedit={applyEdits}
+              onrename={renameObject}
+              ondelete={(id, name) => void deleteColumn(id, name)}
+              onnewcolumn={startNewColumn}
+              onnewmeasure={startNewMeasure}
+              onrefresh={(name) => void startRefresh([name])}
               bind:parsePeople={parsePeopleRequest}
             />
           {:else if activeView === 'model'}

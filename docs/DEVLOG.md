@@ -7,6 +7,37 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-17
 
+### M10.10, M10.3: Table view editing, source-column type conversion
+
+- **What**: `model.column.update` with `dataType` on a data column of an import table now
+  converts its loaded values (`pbi-session` `convert.rs`: Desktop-like rules, → whole number
+  rounds half away from zero, text parses with the model culture, → text formats like DAX). A
+  value that does not convert refuses the edit with Desktop's "Cannot convert value 'x' of type
+  Text to type Number." (error data names the table, column, row and value) and nothing changes;
+  dependants recalculate, and undo / redo restore the exact arrays (a bounded per-session cache).
+  Calculated-table columns stay refused. `data.columnStats` gains an optional `filter` (the
+  grid's SQL filter; `pbi-session` `column_stats_filtered`, `pbi-engine` `filtered_rows`). App:
+  the Table view column header menu (sort ascending / descending, Clear sort, Clear filter,
+  Copy, Copy table, New measure, New column, Refresh data, Rename in place through
+  `model.object.rename`, Delete through `model.column.delete` with the dependants listed and a
+  confirmation, Hide in report view / Unhide, Unhide all, Sort by column); Column tools edits
+  Name, Data type (data columns too), Format, Summarization, Data category and Sort by column,
+  Table tools edits Name; the status bar counts the filtered rows ("Table: Stores (4 of 15
+  rows)") and the selected column's distinct values among them (`lib/tableview.ts`). The grid
+  now picks up hidden and type changes of its columns. New WebView2 check
+  `scripts/app-checks/table-view-edit.mjs`.
+- **Why**: DESKTOP-PLAN M10.10 (Table view editing) and the M10.3 open item (source-column
+  conversion); the GAPS §10 Table view and modeling rows.
+- **Numbers**: app unit tests 104 → 116; `table-view-edit.mjs` 44 of 44 checks pass;
+  `editing-smoke.mjs` 23 of 23, `new-column.mjs` 24 of 24, `new-measure-table.mjs` 37 of 37 and
+  `date-table.mjs` 40 of 40 still pass; 8 new Rust tests (`pbi-model` 1, `pbi-session` 6,
+  `pbi-ops` e2e 1, plus filtered statistics in `expected_values_through_the_registry`);
+  `pbi-model` 103, `pbi-engine` 64, `pbi-session` 124 and `pbi-ops` 191 tests pass,
+  `dashcraft-app` 33, `pbi-ai` registry 18.
+  Open: the conversion cache is not counted by undo memory eviction; Data groups; Clear filter
+  clears the grid's single SQL filter when it names the column; Copy table is capped at 100,000
+  rows.
+
 ### M10.2: Enter data
 
 - **What**: `pbi-m` gains `Binary.Decompress` (raw Deflate as .NET writes it, and GZip; output

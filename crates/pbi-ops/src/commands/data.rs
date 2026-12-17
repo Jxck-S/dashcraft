@@ -443,6 +443,10 @@ pub struct ColumnParams {
     pub table: String,
     /// Column name (case-insensitive).
     pub column: String,
+    /// SQL boolean expression over the table's columns, as `data.page`
+    /// takes it: the statistics of the rows passing it (a filtered grid).
+    #[serde(default)]
+    pub filter: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -454,6 +458,7 @@ pub struct ColumnStatsOut {
     pub column: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_type: Option<String>,
+    /// Rows (passing the filter, if any).
     pub rows: usize,
     /// Non-blank values.
     pub count: usize,
@@ -475,12 +480,18 @@ impl Command for DataColumnStats {
         CommandMeta {
             id: "data.columnStats",
             title: "Column statistics",
-            summary: "Rows, blanks, distinct count, min and max of one column; loads the data on first use.",
+            summary: "Rows, blanks, distinct count, min and max of one column, optionally of the rows passing a SQL filter; loads the data on first use.",
             category: Category::Data,
-            examples: &[(
-                "Order status",
-                r#"{"docId": "d1", "table": "Orders", "column": "Status"}"#,
-            )],
+            examples: &[
+                (
+                    "Order status",
+                    r#"{"docId": "d1", "table": "Orders", "column": "Status"}"#,
+                ),
+                (
+                    "Stores of one region",
+                    r#"{"docId": "d1", "table": "Stores", "column": "City", "filter": "\"Region\" = 'West'"}"#,
+                ),
+            ],
             ..BASE
         }
     }
@@ -493,7 +504,10 @@ impl Command for DataColumnStats {
         let column = model.column(&table, &p.column);
         let column_name = column.map_or_else(|| p.column.clone(), |c| c.name.clone());
         let format = column.and_then(|c| c.format_string.clone());
-        let stats = session.column_stats(&table, &column_name).await?;
+        let cancel = ctx.cancel_token().child_token();
+        let stats = session
+            .column_stats_filtered(&table, &column_name, p.filter.as_deref(), cancel)
+            .await?;
         Ok(ColumnStatsOut {
             data_type: column.map(|c| c.data_type.as_str().to_owned()),
             rows: stats.rows,

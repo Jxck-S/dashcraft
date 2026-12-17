@@ -78,6 +78,7 @@ graph TD
   session --> dax
   session --> engine
   session --> vertipaq[pbi-vertipaq]
+  session --> locale
   core --> tmdl
   core --> tmsl[pbi-tmsl]
   core --> pbir

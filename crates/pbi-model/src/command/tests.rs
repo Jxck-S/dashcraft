@@ -1756,7 +1756,7 @@ fn set_measure_properties_patches_only_given_fields() {
 }
 
 #[test]
-fn set_column_properties_patches_calculated_columns_only() {
+fn set_column_properties_patches_expressions_of_calculated_columns_only() {
     let mut doc = sample_document();
     let status = column_id(&doc, "Stores", "Sales Status");
     assert_round_trip(
@@ -1812,22 +1812,56 @@ fn set_column_properties_patches_calculated_columns_only() {
         },
     );
     let original = doc.clone();
-    for command in [
-        SetColumnProperties {
-            column: name,
-            expression: Some("1".into()),
-            ..SetColumnProperties::default()
-        },
+    let err = SetColumnProperties {
+        column: name,
+        expression: Some("1".into()),
+        ..SetColumnProperties::default()
+    }
+    .apply(&mut doc)
+    .unwrap_err();
+    assert!(matches!(err, CommandError::Rejected(m) if m.contains("not a calculated column")));
+    assert_eq!(doc, original);
+    // A data column's type changes (the session converts its loaded values).
+    assert_round_trip(
+        &mut doc,
         SetColumnProperties {
             column: name,
             data_type: Some(DataType::Int64),
             ..SetColumnProperties::default()
         },
-    ] {
-        let err = command.apply(&mut doc).unwrap_err();
-        assert!(matches!(err, CommandError::Rejected(m) if m.contains("not a calculated column")));
-        assert_eq!(doc, original);
+        |doc, events| {
+            let c = doc.model.as_ref().unwrap().column("Stores", "Store Name");
+            assert_eq!(c.unwrap().data_type, DataType::Int64);
+            assert_eq!(events, [ChangeEvent::ObjectChanged { id: name }]);
+        },
+    );
+    // A calculated table's column gets its type from the table's expression.
+    let mut calculated = doc.clone();
+    let slot = calculated
+        .model
+        .as_mut()
+        .unwrap()
+        .tables
+        .iter_mut()
+        .flat_map(|t| t.columns.iter_mut())
+        .find(|c| c.id == name)
+        .unwrap();
+    slot.kind = ColumnKind::CalculatedTableColumn {
+        source_column: "[Store Name]".into(),
+    };
+    let before = calculated.clone();
+    let err = SetColumnProperties {
+        column: name,
+        data_type: Some(DataType::Int64),
+        ..SetColumnProperties::default()
     }
+    .apply(&mut calculated)
+    .unwrap_err();
+    assert!(
+        matches!(&err, CommandError::Rejected(m) if m.contains("follows the table's expression")),
+        "{err:?}"
+    );
+    assert_eq!(calculated, before);
     let measure = measure_id(&doc, "Stores", "Store Count");
     let err = SetColumnProperties {
         column: measure,

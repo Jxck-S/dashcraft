@@ -2421,6 +2421,17 @@ async fn expected_values_through_the_registry() {
         )
         .await;
     assert_eq!(stats["rows"], exp.rows("Orders"));
+    // The statistics of a filtered grid: the West stores' regions.
+    let filtered = r
+        .run(
+            "data.columnStats",
+            json!({"docId": doc, "table": "Stores", "column": "Region", "filter": "\"Region\" = 'West'"}),
+        )
+        .await;
+    assert_eq!(
+        (&filtered["rows"], &filtered["distinct"], &filtered["min"]),
+        (&west, &json!(1), &json!("West"))
+    );
 
     let render = r
         .run("render.page", json!({"docId": doc, "report": "Stores"}))
@@ -3704,8 +3715,8 @@ async fn edits_recalculate_dependants_without_a_refresh() {
     assert_eq!(scalar(&r, &doc, high).await, high_before);
 
     // Refused: a circular dependency (also on itself), DAX that fails, an
-    // expression or type on a data column, nothing to change. Nothing is
-    // committed.
+    // expression on a data column, a type on a calculated table's column,
+    // nothing to change. Nothing is committed.
     let revision = r.run("doc.history", json!({"docId": doc})).await["revision"].clone();
     for params in [
         json!({"table": "Customers", "column": "Lifetime Sales", "expression": "LEN(Customers[Value Tier])"}),
@@ -3714,7 +3725,7 @@ async fn edits_recalculate_dependants_without_a_refresh() {
         json!({"table": "Customers", "column": "Lifetime Sales", "expression": "1 +"}),
         json!({"table": "Customers", "column": "Lifetime Sales", "expression": " "}),
         json!({"table": "Customers", "column": "Customer ID", "expression": "1"}),
-        json!({"table": "Customers", "column": "Customer ID", "dataType": "string"}),
+        json!({"table": "Products Never Sold", "column": "Product ID", "dataType": "int64"}),
         json!({"table": "Customers", "column": "Lifetime Sales"}),
     ] {
         let mut params = params;
@@ -5802,6 +5813,218 @@ async fn column_properties_through_the_registry() {
             "{name} is byte-identical after undo"
         );
     }
+}
+
+/// M10.3: a data column's new data type converts its loaded values, as
+/// Power BI Desktop's Table view does: dependants are recomputed, undo and
+/// redo restore the exact values and type, the first value that does not
+/// convert refuses the change with Desktop's message, and the saved TMDL has
+/// the new type (byte-identical again after undo). Without loaded data only
+/// the type changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn data_column_type_changes_convert_the_loaded_values() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query", "autoRefresh": false}))
+        .await;
+    let update = |table: &str, column: &str, data_type: &str| {
+        r.try_run(
+            "model.column.update",
+            json!({"docId": doc, "table": table, "column": column, "dataType": data_type}),
+        )
+    };
+    let undo = || r.run("doc.undo", json!({"docId": doc}));
+    let redo = || r.run("doc.redo", json!({"docId": doc}));
+    let (runner, id) = (&r, doc.as_str());
+    let revision = move || async move {
+        runner.run("doc.history", json!({"docId": id})).await["revision"].clone()
+    };
+    // The raw values of a column, sorted by `key`.
+    let values = move |table: &'static str, key: &'static str, column: &'static str| async move {
+        let page = runner
+            .run(
+                "data.page",
+                json!({"docId": id, "table": table, "limit": 5000, "sort": {"column": key}}),
+            )
+            .await;
+        let at = page["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|c| c["name"] == column)
+            .unwrap();
+        page["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row[at].clone())
+            .collect::<Vec<_>>()
+    };
+
+    // Nothing loaded: the type alone changes.
+    let unloaded = update("Orders", "Quantity", "double").await.unwrap();
+    assert_eq!(
+        (&unloaded["changed"], &unloaded["dataType"]),
+        (&json!(true), &json!("double"))
+    );
+    assert_eq!(recalculated(&unloaded), Vec::<String>::new());
+    undo().await;
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+
+    // Whole number to decimal: the values and Line Cost (which uses them)
+    // are recomputed; the sums are unchanged. Undo restores the whole
+    // numbers.
+    let quantities = values("Orders", "Order ID", "Quantity").await;
+    assert!(quantities.iter().all(Value::is_i64), "{quantities:?}");
+    let units = scalar(&r, &doc, "SUM(Orders[Quantity])").await;
+    let cost = scalar(&r, &doc, "[Total Cost]").await;
+    let double = update("Orders", "Quantity", "double").await.unwrap();
+    assert_eq!(double["dataType"], "double");
+    let recalc = recalculated(&double);
+    assert_eq!(
+        recalc.first().map(String::as_str),
+        Some("Orders[Quantity] ok")
+    );
+    assert!(
+        recalc.contains(&"Orders[Line Cost] ok".to_owned()),
+        "{recalc:?}"
+    );
+    let doubles = values("Orders", "Order ID", "Quantity").await;
+    assert!(doubles.iter().all(Value::is_f64), "{doubles:?}");
+    assert_eq!(
+        doubles.iter().map(Value::as_f64).collect::<Vec<_>>(),
+        quantities.iter().map(Value::as_f64).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        scalar(&r, &doc, "SUM(Orders[Quantity])").await.as_f64(),
+        units.as_f64()
+    );
+    assert_eq!(scalar(&r, &doc, "[Total Cost]").await, cost);
+    let dir = tmp_dir("pbi-ops-column-type-");
+    r.run(
+        "doc.saveAs",
+        json!({"docId": doc, "outDir": dir.path().join("double")}),
+    )
+    .await;
+    let orders = saved_table(&dir.path().join("double"), "Orders");
+    assert!(
+        orders.contains("\tcolumn Quantity\n\t\tdataType: double\n"),
+        "{orders}"
+    );
+    let undone = undo().await;
+    assert_eq!(
+        recalculated(&undone).first().map(String::as_str),
+        Some("Orders[Quantity] ok")
+    );
+    assert_eq!(values("Orders", "Order ID", "Quantity").await, quantities);
+    r.run(
+        "doc.saveAs",
+        json!({"docId": doc, "outDir": dir.path().join("undone")}),
+    )
+    .await;
+    let source = reference_root()
+        .join(ACME)
+        .join("AcmeOutfitters.SemanticModel/definition/tables/Orders.tmdl");
+    assert_eq!(
+        saved_table(&dir.path().join("undone"), "Orders"),
+        std::fs::read_to_string(source).unwrap(),
+        "byte-identical after undo"
+    );
+
+    // Decimal to whole number rounds; undo and redo restore the exact
+    // values of each side.
+    let discounts = values("Orders", "Order ID", "Discount").await;
+    update("Orders", "Discount", "int64").await.unwrap();
+    let rounded = values("Orders", "Order ID", "Discount").await;
+    assert!(rounded.iter().all(Value::is_i64), "{rounded:?}");
+    let round = |v: &Value| v.as_f64().map(|n| n.round() as i64);
+    assert_eq!(
+        rounded.iter().map(Value::as_i64).collect::<Vec<_>>(),
+        discounts.iter().map(round).collect::<Vec<_>>()
+    );
+    undo().await;
+    assert_eq!(values("Orders", "Order ID", "Discount").await, discounts);
+    redo().await;
+    assert_eq!(values("Orders", "Order ID", "Discount").await, rounded);
+    undo().await;
+
+    // Decimal to text, shown as FORMAT shows it.
+    let prices = values("Orders", "Order ID", "Unit Price").await;
+    update("Orders", "Unit Price", "string").await.unwrap();
+    let texts = values("Orders", "Order ID", "Unit Price").await;
+    assert_eq!(
+        texts
+            .iter()
+            .map(|v| v.as_str().and_then(|t| t.parse::<f64>().ok()))
+            .collect::<Vec<_>>(),
+        prices.iter().map(Value::as_f64).collect::<Vec<_>>()
+    );
+    undo().await;
+
+    // Whole number to text and back by a new edit: the text parses.
+    let managers = values("Customers", "Customer ID", "Account Manager Count").await;
+    update("Customers", "Account Manager Count", "string")
+        .await
+        .unwrap();
+    assert!(
+        values("Customers", "Customer ID", "Account Manager Count")
+            .await
+            .iter()
+            .all(|v| v.is_string() || v.is_null())
+    );
+    update("Customers", "Account Manager Count", "int64")
+        .await
+        .unwrap();
+    assert_eq!(
+        values("Customers", "Customer ID", "Account Manager Count").await,
+        managers
+    );
+    undo().await;
+    undo().await;
+
+    // Date to text and back.
+    let joined = values("Customers", "Customer ID", "Join Date").await;
+    update("Customers", "Join Date", "string").await.unwrap();
+    let joined_text = values("Customers", "Customer ID", "Join Date").await;
+    assert_ne!(joined_text, joined);
+    assert!(joined_text.iter().all(|v| v.is_string() || v.is_null()));
+    update("Customers", "Join Date", "dateTime").await.unwrap();
+    assert_eq!(
+        values("Customers", "Customer ID", "Join Date").await,
+        joined
+    );
+    undo().await;
+    undo().await;
+
+    // Text that is not a number refuses the change with Desktop's message
+    // and the value named; nothing is committed.
+    let before = revision().await;
+    let err = update("Orders", "Status", "int64").await.unwrap_err();
+    assert_eq!(err.code, OpErrorCode::InvalidParams);
+    let data = err.data.clone().unwrap_or_default();
+    assert_eq!(
+        err.message,
+        format!(
+            "Cannot convert value '{}' of type Text to type Number.",
+            data["value"].as_str().unwrap_or_default()
+        )
+    );
+    assert_eq!(
+        (&data["table"], &data["column"], &data["from"], &data["to"]),
+        (
+            &json!("Orders"),
+            &json!("Status"),
+            &json!("Text"),
+            &json!("Number")
+        )
+    );
+    assert_eq!(revision().await, before);
+    assert_eq!(scalar(&r, &doc, "[Total Cost]").await, cost);
 }
 
 /// M10.6: `model.relationship.validate` checks a create, update or delete

@@ -12,10 +12,12 @@ use pbi_engine::{Engine, EngineSnapshot};
 use pbi_m::{BlobResolver, Clock, MapBlobResolver, NoBlobResolver, SystemClock};
 use pbi_model::names::name_key;
 use pbi_model::{
-    Command, CommandError, Diagnostic, Document, History, HistoryResult, Model, ObjectId, TableKind,
+    ColumnKind, Command, CommandError, DataType, Diagnostic, Document, History, HistoryResult,
+    Model, ObjectId, TableKind,
 };
 use serde::{Deserialize, Serialize};
 
+use crate::convert::{ConversionError, Conversions, Step, convert_array, convert_columns};
 use crate::derived::{Applied, DerivedEntry, synthetic_column};
 use crate::edit::{
     MeasureMovePreview, ModelRenames, MoveMeasureObject, RenameObject, RenamePreview,
@@ -54,6 +56,9 @@ struct ModelEdit {
     /// published with them so no query reads the new model over the
     /// previous restricted engine.
     view: Option<ActiveView>,
+    /// The conversions kept for undo and redo, if the edit converted data
+    /// columns.
+    conversions: Option<Conversions>,
 }
 
 /// Mutable state: the published engine, the session model, the derived
@@ -75,6 +80,8 @@ struct State {
     view: Option<ActiveView>,
     /// What the last published edit recalculated, with its revision.
     recalculated: (u64, Vec<Recalculated>),
+    /// Converted data columns, to undo and redo their conversions exactly.
+    conversions: Conversions,
 }
 
 impl State {
@@ -89,6 +96,7 @@ impl State {
             removed: RemovedData::default(),
             view: None,
             recalculated: (revision, Vec::new()),
+            conversions: Conversions::default(),
         }
     }
 
@@ -604,7 +612,7 @@ impl Session {
         command: impl Command + 'static,
     ) -> Result<HistoryResult, CommandError> {
         let _refresh = self.inner.refresh_lock.lock().await;
-        self.edit_locked(true, |history, document, check| {
+        self.edit_locked(Step::Do, |history, document, check| {
             history.execute_boxed_checked(document, Box::new(command), check)
         })
     }
@@ -626,7 +634,7 @@ impl Session {
             object,
             new_name: new_name.to_owned(),
         };
-        let result = self.edit_locked(true, |history, document, check| {
+        let result = self.edit_locked(Step::Do, |history, document, check| {
             history.execute_boxed_checked(document, Box::new(command), check)
         })?;
         Ok((result, preview))
@@ -648,7 +656,7 @@ impl Session {
         let _refresh = self.inner.refresh_lock.lock().await;
         let preview = preview_move_measure(&self.document(), measure, table)?;
         let command = MoveMeasureObject { measure, table };
-        let result = self.edit_locked(true, |history, document, check| {
+        let result = self.edit_locked(Step::Do, |history, document, check| {
             history.execute_boxed_checked(document, Box::new(command), check)
         })?;
         Ok((result, preview))
@@ -661,7 +669,7 @@ impl Session {
     /// or see [`execute_document_command`](Self::execute_document_command).
     pub async fn undo_document_command(&self) -> Result<HistoryResult, CommandError> {
         let _refresh = self.inner.refresh_lock.lock().await;
-        self.edit_locked(false, |history, document, check| {
+        self.edit_locked(Step::Undo, |history, document, check| {
             history.undo_checked(document, check)
         })
     }
@@ -673,19 +681,22 @@ impl Session {
     /// or see [`execute_document_command`](Self::execute_document_command).
     pub async fn redo_document_command(&self) -> Result<HistoryResult, CommandError> {
         let _refresh = self.inner.refresh_lock.lock().await;
-        self.edit_locked(false, |history, document, check| {
+        self.edit_locked(Step::Redo, |history, document, check| {
             history.redo_checked(document, check)
         })
     }
 
     /// Runs one history step (with the refresh lock held) and publishes its
-    /// result: `step` gets the history, a copy of the current document and
-    /// the check that prepares the publication. With `strict`, a calculated
-    /// table or column the step defines that cannot be calculated refuses
-    /// it (undo and redo are lenient: see [`crate::recalc`]).
+    /// result: `step` (a new edit, an undo or a redo: `kind`) gets the
+    /// history, a copy of the current document and the check that prepares
+    /// the publication. On a new edit, a calculated
+    /// table or column the step defines that cannot be calculated, or a
+    /// value of a data column that does not convert to its new type,
+    /// refuses it (undo and redo are lenient: see [`crate::recalc`] and
+    /// [`crate::convert`]).
     fn edit_locked(
         &self,
-        strict: bool,
+        kind: Step,
         step: impl FnOnce(
             &mut History,
             &mut Document,
@@ -701,7 +712,7 @@ impl Session {
                 .history
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            let check = |next: &Document| self.prepare_edit(&current, next, strict);
+            let check = |next: &Document| self.prepare_edit(&current, next, kind);
             let (result, prepared) = step(&mut history, &mut document, &check)?;
             let rebuild_view =
                 prepared.map(|p| self.publish_edit(&mut opened, document, result.revision, p));
@@ -719,7 +730,7 @@ impl Session {
         &self,
         current: &Document,
         next: &Document,
-        strict: bool,
+        step: Step,
     ) -> Result<PreparedEdit, CommandError> {
         let empty = Model::default();
         let old = current.model.as_ref().unwrap_or(&empty);
@@ -749,6 +760,7 @@ impl Session {
             (!changes.is_empty()).then(|| state.engine.clone())
         };
         let mut derived = state.derived.clone();
+        let mut conversions = (!changes.converted.is_empty()).then(|| state.conversions.clone());
         let view = state.view.as_ref().map(|v| v.view.clone());
         let base = state.engine.clone();
         drop(state);
@@ -761,7 +773,16 @@ impl Session {
         }
         let mut recalculated = Vec::new();
         if let Some(data) = engine.as_mut() {
-            recalculated = recalculate(
+            if let Some(cache) = conversions.as_mut() {
+                let culture = new
+                    .culture
+                    .as_deref()
+                    .filter(|c| !c.trim().is_empty())
+                    .unwrap_or("en-US");
+                recalculated = convert_columns(data, &changes.converted, cache, culture, step)
+                    .map_err(|e| CommandError::Rejected(e.to_string()))?;
+            }
+            recalculated.extend(recalculate(
                 data,
                 self.limits().m,
                 old,
@@ -769,11 +790,11 @@ impl Session {
                 &model,
                 &changes,
                 &mut tables,
-                strict,
-            )?;
+                step.strict(),
+            )?);
             let rederived =
                 recompute_derived(data, new, &mut model, &mut derived, &recalculated, &changes);
-            if !synced && recalculated.is_empty() && !rederived {
+            if !synced && conversions.is_none() && recalculated.is_empty() && !rederived {
                 engine = None;
             }
         }
@@ -788,6 +809,7 @@ impl Session {
                 removed,
                 recalculated,
                 view,
+                conversions,
             }),
         })
     }
@@ -819,6 +841,9 @@ impl Session {
             state.derived = edit.derived;
             state.tables = edit.tables;
             state.removed = edit.removed;
+            if let Some(conversions) = edit.conversions {
+                state.conversions = conversions;
+            }
             match edit.view {
                 Some(view)
                     if view.base_generation == state.engine.generation()
@@ -850,6 +875,56 @@ impl Session {
         } else {
             Vec::new()
         }
+    }
+
+    /// Checks that the loaded values of the data column `column` convert to
+    /// `to` (see [`crate::convert`]) before an edit changes its data type,
+    /// and keeps the converted values for that edit. `Ok` when nothing needs
+    /// converting (not a data column, the same type, or no data loaded).
+    ///
+    /// # Errors
+    /// [`ConversionError::Value`] naming the first value that does not
+    /// convert, or [`ConversionError::Data`].
+    pub fn check_column_conversion(
+        &self,
+        column: ObjectId,
+        to: &DataType,
+    ) -> Result<(), Box<ConversionError>> {
+        let document = self.document();
+        let Some((table, col)) = document.model.as_ref().and_then(|m| {
+            m.tables.iter().find_map(|t| {
+                t.columns
+                    .iter()
+                    .find(|c| c.id == column)
+                    .map(|c| (t.name.clone(), c))
+            })
+        }) else {
+            return Ok(());
+        };
+        if !matches!(col.kind, ColumnKind::Data { .. }) || &col.data_type == to {
+            return Ok(());
+        }
+        let current = self
+            .read()
+            .engine
+            .table(&table)
+            .ok()
+            .and_then(|data| data.column(&col.name).ok().cloned());
+        let Some(current) = current else {
+            return Ok(());
+        };
+        let (converted, _) = convert_array(
+            &current,
+            (&table, &col.name),
+            &col.data_type,
+            to,
+            &self.culture(),
+            false,
+        )?;
+        self.write()
+            .conversions
+            .set_pending(column, current, to.clone(), converted);
+        Ok(())
     }
 
     /// Current semantic revision.
@@ -1362,6 +1437,7 @@ impl Session {
         state.engine = engine;
         state.model = derived.model;
         state.derived = derived.entries;
+        state.conversions = Conversions::default();
         for r in results {
             state.tables.insert(name_key(&r.name), r.clone());
         }

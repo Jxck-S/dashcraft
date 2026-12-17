@@ -17,14 +17,18 @@
   import DataGrid, { type GridInfo } from './DataGrid.svelte'
   import PeopleDialog from './PeopleDialog.svelte'
   import * as backend from '../../lib/backend'
-  import type { Sort, TableDto, TableStatus } from '../../lib/backend'
+  import type { Cell, Sort, TableDto, TableStatus } from '../../lib/backend'
   import { csvFallback, quoteIdent, statusHint, statusMessage } from '../../lib/data'
   import { nameTooltip, type SelectedId } from '../../lib/model'
+  import * as modeling from '../../lib/modeling'
+  import type { EditOperation } from '../../lib/ops'
+  import { headerMenu, sortByChoices, toTsv, unhideAllEdits, type HeaderAction, type HeaderMenuContext, type MenuColumn } from '../../lib/tableview'
 
   // Table view: the selected table's rows in a virtualized grid (paged, sorted and filtered by
-  // the backend), column statistics, the "Parse people field" transform (column menu), and the
-  // schema. The table is chosen in the Data pane; Refresh table, Load CSV and Rows / Schema are
-  // on the Table tools ribbon tab.
+  // the backend), column statistics, the column header menu (Desktop's commands: sort, filters,
+  // copy, new measure / column, refresh, rename, delete, hide, sort by column; plus the "Parse
+  // people field" transform), and the schema. The table is chosen in the Data pane; Refresh
+  // table, Load CSV and Rows / Schema are on the Table tools ribbon tab.
   let {
     tables,
     table,
@@ -33,11 +37,20 @@
     refreshing,
     selected,
     mode,
+    canEdit,
+    canRefresh,
     onselect,
     onloadcsv,
     ondatachanged,
     onerror,
     oninfo,
+    onmessage,
+    onedit,
+    onrename,
+    ondelete,
+    onnewcolumn,
+    onnewmeasure,
+    onrefresh,
     parsePeople = $bindable(null),
   }: {
     tables: TableDto[]
@@ -48,12 +61,26 @@
     refreshing: boolean
     selected: SelectedId
     mode: 'grid' | 'schema'
+    /** The document has a local model that can be edited. */
+    canEdit: boolean
+    canRefresh: boolean
     onselect: (id: number) => void
     onloadcsv: (table: string, reason: string | null) => void
     /** A derived column was added or removed (statuses and grid need reloading). */
     ondatachanged: () => void
     onerror: (message: string) => void
     oninfo: (info: TableInfo) => void
+    /** A status bar message (Copy). */
+    onmessage: (message: string) => void
+    /** Applies `edits` as one undo step; resolves an error message or `null`. */
+    onedit: (edits: EditOperation[], label: string) => Promise<string | null>
+    /** Renames a column (`model.object.rename`); resolves an error message or `null`. */
+    onrename: (columnId: number, name: string, newName: string) => Promise<string | null>
+    /** Delete: asks first, listing what refers to the column. */
+    ondelete: (columnId: number, name: string) => void
+    onnewcolumn: (table: TableDto) => void
+    onnewmeasure: (table: TableDto) => void
+    onrefresh: (table: string) => void
     /** Set by the parent (Column tools → Parse people field…) to open the dialog. */
     parsePeople?: string | null
   } = $props()
@@ -62,10 +89,13 @@
   let filterInput = $state('')
   let appliedFilter = $state('')
   let helpOpen = $state(false)
-  let info = $state.raw<GridInfo>({ columns: [], totalRows: 0, loading: false, error: null })
+  let info = $state.raw<GridInfo>({ columns: [], totalRows: 0, filter: '', loading: false, error: null })
   let selectedColumn = $state<string | null>(null)
   let distinct = $state<number | null>(null)
   let menu = $state<{ column: GridColumn; x: number; y: number } | null>(null)
+  let menuHeight = $state(0)
+  let sortByOpen = $state(false)
+  let renaming = $state<{ id: number; name: string; value: string; x: number; y: number; width: number; error: string | null; busy: boolean } | null>(null)
   let peopleColumn = $state<string | null>(null)
 
   $effect(() => {
@@ -80,7 +110,7 @@
 
   $effect(() => {
     const column = info.columns.find((c) => c.name === selectedColumn) ?? null
-    const next: TableInfo = { totalRows: info.totalRows, filtered: appliedFilter !== '', column, distinct: column ? distinct : null }
+    const next: TableInfo = { totalRows: info.totalRows, filtered: info.filter !== '', column, distinct: column ? distinct : null }
     untrack(() => oninfo(next))
   })
 
@@ -100,6 +130,7 @@
       selectedColumn = null
       distinct = null
       menu = null
+      renaming = null
     })
   })
 
@@ -142,10 +173,197 @@
     filterInput = filterInput.trim() ? `${filterInput.trimEnd()} AND ${ident} ` : `${ident} `
   }
 
-  function menuAction(action: () => void) {
-    // The action may read the menu's column, so it runs before the menu closes.
-    action()
+  /** The menu's column with the model's visibility (the grid's columns lag an edit until they reload). */
+  function menuColumn(c: GridColumn): MenuColumn {
+    const model = c.id != null ? table?.columns.find((x) => x.id === c.id) : undefined
+    return { name: c.name, id: c.id, kind: c.kind, dataType: c.dataType, hidden: model?.hidden ?? c.hidden }
+  }
+
+  const menuContext = $derived.by((): HeaderMenuContext | null => {
+    if (!table) return null
+    return {
+      table,
+      sort,
+      filter: appliedFilter,
+      loaded: status?.loaded ?? info.totalRows > 0,
+      canEdit,
+      canRefresh,
+      refreshing,
+      newColumnBlocker: modeling.newColumnBlocker(table, canEdit),
+      newMeasureBlocker: modeling.newMeasureBlocker(modeling.newMeasureTable(tables, table), canEdit),
+    }
+  })
+
+  function openMenu(column: GridColumn, x: number, y: number) {
+    sortByOpen = false
+    menu = { column, x, y }
+  }
+
+  async function edit(edits: EditOperation[], label: string) {
+    if (edits.length === 0) return
+    const error = await onedit(edits, label)
+    if (error) onerror(error)
+  }
+
+  function runMenu(action: HeaderAction, c: GridColumn) {
+    const t = table
+    if (!t) return
+    switch (action) {
+      case 'sortAsc':
+        sort = { column: c.name, ascending: true }
+        break
+      case 'sortDesc':
+        sort = { column: c.name, ascending: false }
+        break
+      case 'clearSort':
+        sort = null
+        break
+      case 'clearFilter':
+      case 'clearAllFilters':
+        clearFilter()
+        break
+      case 'copy':
+        void copyRows(c)
+        break
+      case 'copyTable':
+        void copyRows(null)
+        break
+      case 'newMeasure':
+        onnewmeasure(t)
+        break
+      case 'newColumn':
+        onnewcolumn(t)
+        break
+      case 'refresh':
+        onrefresh(t.name)
+        break
+      case 'rename':
+        startRename(c)
+        break
+      case 'delete':
+        if (c.id != null) ondelete(c.id, c.name)
+        break
+      case 'hide': {
+        const hidden = menuColumn(c).hidden
+        if (c.id != null) void edit([modeling.columnPatch(c.id, 'isHidden', String(!hidden))], hidden ? `Unhide column '${c.name}'` : `Hide column '${c.name}' in report view`)
+        break
+      }
+      case 'unhideAll':
+        void edit(unhideAllEdits(t), `Unhide all columns of '${t.name}'`)
+        break
+      case 'sortBy':
+        // A submenu: the menu stays open.
+        sortByOpen = !sortByOpen
+        return
+      case 'stats':
+        selectColumn(c)
+        break
+      case 'filterOn':
+        insertColumn(c.name)
+        break
+      case 'parsePeople':
+        peopleColumn = c.name
+        break
+      case 'removeDerived':
+        void removeDerived(c.name)
+        break
+    }
     menu = null
+  }
+
+  function setSortBy(c: GridColumn, value: string) {
+    menu = null
+    if (c.id != null) void edit([modeling.columnPatch(c.id, 'sortByColumn', value)], `Change the sort by column of column '${c.name}'`)
+  }
+
+  // Copy / Copy table: the rows shown (sorted and filtered), at most COPY_LIMIT of them.
+  const COPY_LIMIT = 100_000
+  const COPY_PAGE = 5_000
+  const cellText = (cell: Cell | undefined) => (!cell || cell.isBlank ? '' : cell.text)
+
+  async function copyRows(only: GridColumn | null) {
+    if (!table) return
+    const name = table.name
+    const [order, where] = [sort, appliedFilter || null]
+    const rows: string[][] = []
+    let headers: string[] = []
+    let index = -1
+    let total = 0
+    for (let offset = 0; offset < COPY_LIMIT; offset += COPY_PAGE) {
+      const page = await backend.tablePage(name, offset, Math.min(COPY_PAGE, COPY_LIMIT - offset), order, where)
+      if (!page.ok) {
+        onerror(page.error)
+        return
+      }
+      const p = page.value
+      total = p.totalRows
+      if (offset === 0) {
+        headers = only ? [only.name] : p.columns.map((x) => x.name)
+        index = only ? p.columns.findIndex((x) => x.name === only.name) : -1
+        if (only && index < 0) {
+          onerror(`Column '${only.name}' is not in the table any more`)
+          return
+        }
+      }
+      for (const r of p.rows) rows.push(only ? [cellText(r[index])] : r.map(cellText))
+      if (p.rows.length === 0 || offset + p.rows.length >= total) break
+    }
+    try {
+      await navigator.clipboard.writeText(toTsv(headers, rows))
+    } catch (e) {
+      onerror(`Could not copy to the clipboard: ${e instanceof Error ? e.message : String(e)}`)
+      return
+    }
+    const what = only ? `'${only.name}'` : `'${name}'`
+    const n = (x: number) => x.toLocaleString('en-US')
+    onmessage(rows.length < total ? `Copied ${what}: the first ${n(rows.length)} of ${n(total)} rows` : `Copied ${what}: ${n(rows.length)} ${rows.length === 1 ? 'row' : 'rows'}`)
+  }
+
+  // Rename: an input over the column header (Enter or leaving it commits, Esc cancels).
+  function startRename(c: GridColumn) {
+    const blocker = menuContext ? headerMenu(menuColumn(c), menuContext).find((e) => !e.separator && e.action === 'rename') : undefined
+    if (c.id == null || !blocker || blocker.separator || !blocker.enabled) {
+      if (blocker && !blocker.separator && blocker.title) onerror(blocker.title)
+      return
+    }
+    const header = document.querySelector(`.table-view .th[data-column="${CSS.escape(c.name)}"]`)
+    const r = header?.getBoundingClientRect()
+    renaming = { id: c.id, name: c.name, value: c.name, x: r?.left ?? 40, y: r?.top ?? 80, width: Math.max(160, r?.width ?? 0), error: null, busy: false }
+  }
+
+  async function commitRename() {
+    const r = renaming
+    if (!r || r.busy) return
+    const next = r.value.trim()
+    if (next === '' || next === r.name) {
+      renaming = null
+      return
+    }
+    renaming = { ...r, busy: true }
+    const error = await onrename(r.id, r.name, next)
+    if (renaming?.id !== r.id) return
+    if (error) renaming = { ...r, value: next, error, busy: false }
+    else {
+      if (selectedColumn === r.name) selectedColumn = next
+      if (sort?.column === r.name) sort = { ...sort, column: next }
+      renaming = null
+    }
+  }
+
+  function renameKey(event: KeyboardEvent) {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      void commitRename()
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      renaming = null
+    }
+  }
+
+  function focusSelect(node: HTMLInputElement) {
+    node.focus()
+    node.select()
   }
 
   async function removeDerived(column: string) {
@@ -253,7 +471,8 @@
             {selectedColumn}
             onsort={cycleSort}
             onselectcolumn={selectColumn}
-            oncolumnmenu={(column, x, y) => (menu = { column, x, y })}
+            oncolumnmenu={openMenu}
+            onrenamecolumn={startRename}
             oninfo={(i) => (info = i)}
           />
         </div>
@@ -261,6 +480,7 @@
           <ColumnStatsPanel
             table={table.name}
             column={statsColumn}
+            filter={appliedFilter}
             {version}
             onclose={() => (selectedColumn = null)}
             onparsepeople={(c) => (peopleColumn = c)}
@@ -313,22 +533,69 @@
   {/if}
 </div>
 
-{#if menu && table}
+{#if menu && table && menuContext}
   {@const c = menu.column}
-  <div class="column-menu" role="menu" style:left={`${Math.min(menu.x, window.innerWidth - 230)}px`} style:top={`${Math.min(menu.y, window.innerHeight - 260)}px`}>
+  {@const entries = headerMenu(menuColumn(c), menuContext)}
+  <div
+    class="column-menu"
+    role="menu"
+    aria-label={`Column ${c.name}`}
+    bind:offsetHeight={menuHeight}
+    style:left={`${Math.max(4, Math.min(menu.x, window.innerWidth - 250))}px`}
+    style:top={`${Math.max(4, Math.min(menu.y, window.innerHeight - menuHeight - 4))}px`}
+  >
     <div class="menu-title" title={c.name}>{c.name}</div>
-    <button role="menuitem" onclick={() => menuAction(() => (sort = { column: c.name, ascending: true }))}><Icon name="sortAsc" size={14} /> Sort ascending</button>
-    <button role="menuitem" onclick={() => menuAction(() => (sort = { column: c.name, ascending: false }))}><Icon name="sortDesc" size={14} /> Sort descending</button>
-    <button role="menuitem" disabled={sort?.column !== c.name} onclick={() => menuAction(() => (sort = null))}><Icon name="close" size={14} /> Clear sort</button>
-    <hr />
-    <button role="menuitem" onclick={() => menuAction(() => selectColumn(c))}><Icon name="stats" size={14} /> Column statistics</button>
-    <button role="menuitem" onclick={() => menuAction(() => insertColumn(c.name))}><Icon name="filter" size={14} /> Filter on this column…</button>
-    {#if c.dataType === 'string' && c.kind !== 'derived'}
-      <button role="menuitem" onclick={() => menuAction(() => (peopleColumn = c.name))}><Icon name="people" size={14} /> Parse people field…</button>
-    {/if}
-    {#if c.kind === 'derived'}
-      <button role="menuitem" onclick={() => menuAction(() => void removeDerived(c.name))}><Icon name="close" size={14} /> Remove derived column</button>
-    {/if}
+    {#each entries as e, i (i)}
+      {#if e.separator}
+        <hr />
+      {:else}
+        <button
+          role="menuitem"
+          data-action={e.action}
+          disabled={!e.enabled}
+          title={e.title}
+          aria-haspopup={e.submenu ? 'menu' : undefined}
+          aria-expanded={e.submenu ? sortByOpen : undefined}
+          onclick={() => runMenu(e.action, c)}
+        >
+          <Icon name={e.icon} size={14} />
+          <span class="item-label">{e.label}</span>
+          {#if e.checked}<Icon name="check" size={12} />{/if}
+          {#if e.submenu}<Icon name={sortByOpen ? 'chevronUp' : 'chevronDown'} size={10} />{/if}
+        </button>
+        {#if e.action === 'sortBy' && sortByOpen && c.id != null}
+          <div class="submenu" role="menu" aria-label="Sort by column">
+            {#each sortByChoices(table, { id: c.id }) as o (o.value)}
+              <button role="menuitemradio" aria-checked={o.checked} data-sort-by={o.value} onclick={() => setSortBy(c, o.value)}>
+                <span class="check">{#if o.checked}<Icon name="check" size={12} />{/if}</span>
+                <span class="item-label">{o.label}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      {/if}
+    {/each}
+  </div>
+{/if}
+
+{#if renaming}
+  {@const r = renaming}
+  <div class="rename-box" style:left={`${r.x}px`} style:top={`${r.y}px`} style:width={`${r.width}px`}>
+    <input
+      class="rename-input"
+      type="text"
+      spellcheck="false"
+      autocomplete="off"
+      aria-label={`Rename column ${r.name}`}
+      aria-invalid={r.error != null}
+      readonly={r.busy}
+      value={r.value}
+      oninput={(e) => renaming && (renaming = { ...renaming, value: e.currentTarget.value, error: null })}
+      onkeydown={renameKey}
+      onblur={() => void commitRename()}
+      use:focusSelect
+    />
+    {#if r.error}<p class="rename-error" role="alert">{r.error}</p>{/if}
   </div>
 {/if}
 
@@ -597,7 +864,9 @@
     z-index: 170;
     display: flex;
     flex-direction: column;
-    min-width: 210px;
+    min-width: 230px;
+    max-height: calc(100vh - 8px);
+    overflow-y: auto;
     padding: 4px 0;
     border: 1px solid var(--color-border-strong);
     border-radius: 3px;
@@ -633,6 +902,53 @@
   .column-menu button:disabled {
     color: var(--color-text-subtle);
     cursor: default;
+  }
+
+  .column-menu .item-label {
+    flex: 1;
+  }
+
+  .submenu {
+    display: flex;
+    flex-direction: column;
+    max-height: 220px;
+    margin: 0 0 2px 22px;
+    overflow-y: auto;
+    border-left: 1px solid var(--color-border);
+  }
+
+  .submenu .check {
+    display: inline-grid;
+    width: 12px;
+    place-items: center;
+  }
+
+  .rename-box {
+    position: fixed;
+    z-index: 170;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .rename-input {
+    height: 28px;
+    padding: 0 6px;
+    border: 1px solid var(--color-brand);
+    border-radius: 2px;
+    background: var(--color-pane);
+    color: var(--color-text);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .rename-error {
+    margin: 2px 0 0;
+    padding: 4px 6px;
+    border: 1px solid var(--color-danger);
+    border-radius: 2px;
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+    font-size: 12px;
   }
 
   .column-menu hr {

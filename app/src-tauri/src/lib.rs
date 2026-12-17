@@ -1181,7 +1181,8 @@ mod tests {
             (&email["hidden"], &email["formatString"])
         );
 
-        // A calculated column accepts a type edit; a source column refuses it.
+        // A calculated column accepts a type edit; so does a data column (with no data loaded,
+        // only its type changes; loaded values are converted, see pbi-ops e2e).
         let calculated = column_of(&views, "Customers", "Lifetime Sales");
         run(
             &webview,
@@ -1199,15 +1200,22 @@ mod tests {
             column_of(&views_of(&doc), "Customers", "Lifetime Sales")["dataType"],
             calculated["dataType"]
         );
-        let refused = ops(
+        run(
             &webview,
             "doc.applyEdits",
             json!({ "docId": doc, "edits": [
                 { "type": "updateColumn", "columnId": email["id"], "dataType": "int64" }
             ]}),
-        )
-        .unwrap_err();
-        assert_eq!(refused["code"], "invalidParams", "{refused}");
+        );
+        assert_eq!(
+            column_of(&views_of(&doc), "Customers", "Email")["dataType"],
+            "int64"
+        );
+        run(&webview, "doc.undo", json!({ "docId": doc }));
+        assert_eq!(
+            column_of(&views_of(&doc), "Customers", "Email")["dataType"],
+            email["dataType"]
+        );
 
         // Sort by column: Month sorts by Month Number, so the reverse is a cycle and refused.
         let month_number = column_of(&views, "Date", "Month Number");
