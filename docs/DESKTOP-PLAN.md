@@ -1449,6 +1449,14 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   layout tabs (create, rename, delete, add related tables), `diagramLayout.json` written; the
   Model explorer tree (tables, relationships, roles, cultures, perspectives, calculation groups,
   functions, expressions); a `model.diagram` command replaces the app-only diagram view.
+  *Progress (M10.7):* typed lossless `diagramLayout.json` (`pbi_model::DiagramLayout`, unknown keys
+  and number spellings kept; written in Desktop's shape, an unchanged file byte-identical; PBIX/PBIT
+  `DiagramLayout` UTF-16LE) edited through the undoable `SetDiagramLayout` command; `model.diagram`,
+  `model.diagram.update` (place, remove tables, create, rename, delete layouts, add related tables)
+  and `model.explorer`; the Model view drags cards, edits layout tabs, adds and removes tables, and a
+  column dropped on a column opens Create relationship prefilled; the Data pane's Model tab is the
+  explorer tree (`scripts/app-checks/model-view.mjs`). Open: table colours, pin key fields, the
+  explorer's context-menu actions (new role, new perspective), drag from the Data pane onto a layout.
 - [ ] **M10.8 Groups and bins.** The New group dialog: list groups with an "Other" group, bins by
   size or count for numbers and dates, written as Desktop writes them (GT-4).
 - [ ] **M10.9 Auto date/time.** Read and use the hidden local date tables Desktop creates; the

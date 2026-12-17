@@ -744,44 +744,6 @@ pub struct TmdlViewDto {
     pub files: Vec<TmdlFileDto>,
 }
 
-/// A table card position in a Model view layout (`diagramLayout.json` units = pixels at 100%).
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct DiagramNodeDto {
-    /// Table name (`nodeIndex`).
-    pub table: String,
-    #[specta(type = i32)]
-    pub x: f64,
-    #[specta(type = i32)]
-    pub y: f64,
-    #[specta(type = i32)]
-    pub width: f64,
-    #[specta(type = i32)]
-    pub height: f64,
-    /// The card is collapsed to its header.
-    pub collapsed: bool,
-}
-
-/// One Model view layout tab (`All tables`, custom layouts).
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct DiagramDto {
-    pub name: String,
-    pub nodes: Vec<DiagramNodeDto>,
-    /// Zoom in percent (100 = 100%).
-    #[specta(type = i32)]
-    pub zoom: f64,
-}
-
-/// `diagramLayout.json` of the semantic model, if the document has one.
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ModelDiagramDto {
-    pub diagrams: Vec<DiagramDto>,
-    /// Name of the layout shown first.
-    pub default_diagram: Option<String>,
-}
-
 /// One instance of a formatting object (`objects.title[0]`), with its selector.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]

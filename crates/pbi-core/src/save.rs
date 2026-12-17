@@ -18,18 +18,22 @@
 //!   byte-identical). Legacy layouts (PBIX `Report/Layout`, PBIR-Legacy) are
 //!   written as a PBIR-Legacy `report.json`; conversion to PBIR is not
 //!   implemented.
-//! - Folder names, `.pbip`, `.platform`, `definition.pbism` and
-//!   `diagramLayout.json` are kept from a PBIP source; otherwise they are
-//!   generated (`definition.pbir` binds reports to the model `byPath`, or
-//!   `byConnection` from the PBIX `Connections` of a live report).
+//! - Folder names, `.pbip`, `.platform` and `definition.pbism` are kept
+//!   from a PBIP source; otherwise they are generated (`definition.pbir`
+//!   binds reports to the model `byPath`, or `byConnection` from the PBIX
+//!   `Connections` of a live report). `diagramLayout.json` (the Model view
+//!   layouts, `Document::diagram_layout`) is kept byte-identical while
+//!   unchanged, rewritten in the original's JSON style when edited, and
+//!   written in Power BI Desktop's style when new (e.g. from a PBIX).
 //! - Data caches (`.pbi/cache.abf`) and local settings are not written.
 //!
 //! # PBIT
 //!
 //! A ZIP with `Version`, `[Content_Types].xml`, `DataModelSchema` (TMSL,
 //! UTF-16LE), the first report (`Report/definition/**` + `StaticResources`
-//! for PBIR, `Report/Layout` for legacy layouts), `DiagramLayout` (when the
-//! source had one), `Settings` and `Metadata`.
+//! for PBIR, `Report/Layout` for legacy layouts), `DiagramLayout` (the
+//! source's, or the edited layouts as compact UTF-16LE JSON), `Settings`
+//! and `Metadata`.
 
 use std::collections::HashSet;
 use std::fs;
@@ -37,7 +41,7 @@ use std::io::{Cursor, Write};
 use std::path::{Component, Path};
 use std::sync::Arc;
 
-use pbi_model::{DatasetReference, Model, SourceFormat};
+use pbi_model::{DatasetReference, DiagramLayout, Model, SourceFormat};
 use serde_json::{Value, json};
 use zip::write::SimpleFileOptions;
 
@@ -131,7 +135,13 @@ pub(crate) fn pbip_output(doc: &OpenedDocument) -> Result<PbipOutput, CoreError>
     let mut model_folder = None;
     if let (Some(model), Some(source)) = (&doc.document.model, &doc.model_source) {
         let folder = out.unique(model_folder_name(source, &project));
-        write_model_folder(&mut out, &folder, model, source)?;
+        write_model_folder(
+            &mut out,
+            &folder,
+            model,
+            source,
+            doc.document.diagram_layout.as_ref(),
+        )?;
         folders.push((source.folder().to_owned(), folder.clone()));
         model_folder = Some(folder);
     } else if let Some(model) = &doc.document.model {
@@ -145,12 +155,18 @@ pub(crate) fn pbip_output(doc: &OpenedDocument) -> Result<PbipOutput, CoreError>
             join(&folder, ".platform"),
             platform("SemanticModel", &project),
         );
+        if let Some(layout) = &doc.document.diagram_layout {
+            out.put(
+                join(&folder, "diagramLayout.json"),
+                layout_bytes(layout, None)?,
+            );
+        }
         model_folder = Some(folder);
     }
     let mut model_folders: Vec<String> = model_folder.iter().cloned().collect();
     for extra in &doc.extra_models {
         let folder = out.unique(model_folder_name(&extra.source, &project));
-        write_model_folder(&mut out, &folder, &extra.model, &extra.source)?;
+        write_model_folder(&mut out, &folder, &extra.model, &extra.source, None)?;
         folders.push((extra.source.folder().to_owned(), folder.clone()));
         model_folders.push(folder);
     }
@@ -316,8 +332,23 @@ pub fn pbit_bytes(doc: &OpenedDocument) -> Result<Vec<u8>, CoreError> {
         },
     );
     parts.push(("DataModelSchema".into(), schema));
-    if let Some(diagram) = original("DiagramLayout") {
-        parts.push(("DiagramLayout".into(), diagram));
+    let diagram = original("DiagramLayout");
+    match &doc.document.diagram_layout {
+        Some(layout)
+            if !diagram.as_ref().is_some_and(|bytes| {
+                DiagramLayout::parse(&crate::container::decode_text(bytes).text)
+                    .is_ok_and(|o| o == *layout)
+            }) =>
+        {
+            let json = serde_json::to_string(layout)
+                .map_err(|e| CoreError::Save(format!("diagram layout: {e}")))?;
+            parts.push(("DiagramLayout".into(), utf16le(&json)));
+        }
+        _ => {
+            if let Some(diagram) = diagram {
+                parts.push(("DiagramLayout".into(), diagram));
+            }
+        }
     }
 
     match source {
@@ -613,6 +644,7 @@ fn write_model_folder(
     folder: &str,
     model: &Model,
     source: &ModelSource,
+    layout: Option<&DiagramLayout>,
 ) -> Result<(), CoreError> {
     let src: &Arc<dyn Container> = source.container();
     let src_folder = source.folder();
@@ -640,9 +672,40 @@ fn write_model_folder(
         .unwrap_or_else(|| platform("SemanticModel", &item_name(folder)));
     out.put(join(folder, ".platform"), platform_bytes);
     if from_folder && let Some(diagram) = original("diagramLayout.json") {
-        out.put(join(folder, "diagramLayout.json"), diagram);
+        let bytes = match layout {
+            Some(layout) => layout_bytes(layout, Some(&diagram))?,
+            None => diagram,
+        };
+        out.put(join(folder, "diagramLayout.json"), bytes);
+    } else if let Some(layout) = layout {
+        out.put(
+            join(folder, "diagramLayout.json"),
+            layout_bytes(layout, None)?,
+        );
     }
     Ok(())
+}
+
+/// The bytes of a `diagramLayout.json`: `original` when it holds the same
+/// layout, else the layout in the original's JSON style, else (a new file)
+/// in Power BI Desktop's (2-space indent, CRLF, no final line break).
+fn layout_bytes(layout: &DiagramLayout, original: Option<&[u8]>) -> Result<Vec<u8>, CoreError> {
+    let style = match original {
+        Some(bytes) => {
+            let text = crate::container::decode_text(bytes).text;
+            if DiagramLayout::parse(&text).is_ok_and(|o| o == *layout) {
+                return Ok(bytes.to_vec());
+            }
+            pbi_pbir::JsonStyle::detect(bytes)
+        }
+        None => pbi_pbir::JsonStyle {
+            crlf: true,
+            ..pbi_pbir::JsonStyle::default()
+        },
+    };
+    style
+        .to_vec(layout)
+        .map_err(|e| CoreError::Save(format!("diagram layout: {e}")))
 }
 
 fn write_model_tmdl(

@@ -21,8 +21,8 @@ use tauri::State;
 use crate::blob::BlobMapSetting;
 use crate::dto::{
     AutoRecoveryDto, BlobMapDto, CacheInfoDto, DocumentSummary, DocumentViewsDto, EntryKind,
-    ModelAvailability, ModelDiagramDto, ObjectDetailsDto, ObjectIdDto, OpenLoad, RecentFileDto,
-    TmdlViewDto, VisualFormatDto,
+    ModelAvailability, ObjectDetailsDto, ObjectIdDto, OpenLoad, RecentFileDto, TmdlViewDto,
+    VisualFormatDto,
 };
 use crate::error::AppError;
 use crate::mapping::{self, PathInfo};
@@ -169,23 +169,6 @@ pub async fn tmdl_view(
     })
     .await
     .map_err(worker_failed)?
-}
-
-/// Model view layouts from the semantic model's `diagramLayout.json`, if the document has one
-/// (`null` otherwise: the UI lays the tables out itself).
-#[tauri::command]
-#[specta::specta]
-pub async fn model_diagram(
-    doc_id: String,
-    state: State<'_, AppState>,
-) -> Result<Option<ModelDiagramDto>, AppError> {
-    let entry = document(&state, &doc_id)?;
-    Ok(entry
-        .session()
-        .opened()
-        .part("diagramLayout")
-        .and_then(|p| p.json.as_ref())
-        .map(views::model_diagram))
 }
 
 /// Format pane of a visual (read-only): its formatting objects (`visual.objects` →

@@ -104,7 +104,6 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             commands::document_views,
             commands::object_details,
             commands::tmdl_view,
-            commands::model_diagram,
             commands::visual_format,
             commands::blob_map,
             commands::set_blob_map,
@@ -242,7 +241,6 @@ mod tests {
             "ObjectDetailsDto",
             "AppError",
             "tmdlView",
-            "modelDiagram",
             "visualFormat",
             "recentFiles",
             "addRecentFile",
@@ -845,11 +843,12 @@ mod tests {
                 .iter()
                 .any(|f| f["path"] == "roles/Store Manager.tmdl")
         );
-        // No diagramLayout.json in this project: the Model view lays the tables out itself.
-        assert_eq!(
-            invoke(&webview, "model_diagram", json!({ "docId": "d1" })),
-            Ok(Value::Null)
-        );
+        // No diagramLayout.json in this project: the Model view lays the tables out itself
+        // (`model.diagram`, through `ops_execute`).
+        let diagram = run(&webview, "model.diagram", json!({ "docId": "d1" }));
+        assert_eq!(diagram["exists"], false, "{diagram}");
+        assert_eq!(diagram["editable"], true, "{diagram}");
+        assert_eq!(diagram["defaultLayout"], "All tables", "{diagram}");
 
         let detection = &views["detection"];
         assert_eq!(detection["format"], "pbip");

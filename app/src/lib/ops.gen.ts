@@ -2220,6 +2220,84 @@ export interface DiagnosticOut {
   origin?: OriginOut | null
 }
 
+/** A table card in a layout. */
+export interface DiagramNodeOut {
+  /**
+   * The table's name (the model's spelling), or the card's own name when
+   * no table of the model matches it.
+   */
+  table: string
+  /**
+   * The table's id; absent when the card names no table of the model (a
+   * deleted table: the card is kept and not shown).
+   */
+  tableId?: number | null
+  /** Position and size in pixels at 100% zoom. */
+  x: number
+  y: number
+  width: number
+  height: number
+  /** The card is collapsed to its header. */
+  collapsed: boolean
+}
+
+/** One change of the layouts. */
+export type DiagramOperation = {
+  type: 'placeTables'
+  layout?: string | null
+  tables: TablePlacement[]
+  /** Also adds the tables related to them that the layout lacks. */
+  related?: boolean
+} | {
+  type: 'removeTables'
+  layout: string
+  tables: string[]
+} | {
+  type: 'createLayout'
+  name?: string | null
+  tables?: TablePlacement[]
+  /** Also adds the tables related to them. */
+  related?: boolean
+} | {
+  type: 'renameLayout'
+  layout: string
+  newName: string
+} | {
+  type: 'deleteLayout'
+  layout: string
+}
+
+/** One layout (a tab of the Model view). */
+export interface DiagramOut {
+  name: string
+  /**
+   * The layout that shows every table ("All tables"): it cannot be
+   * renamed or deleted, nor tables removed from it.
+   */
+  isDefault: boolean
+  /** Zoom in percent. */
+  zoom: number
+  nodes: DiagramNodeOut[]
+}
+
+/** Result of `model.diagram.update`. */
+export interface DiagramUpdateOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  /** The layouts after the edit. */
+  diagram: ModelDiagramOut
+}
+
+export interface DiagramUpdateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** Applied in order as one undo step. */
+  operations: DiagramOperation[]
+  /** Undo label (default "Edit layout"). */
+  label?: string | null
+}
+
 /** What a document was compared with. */
 export type DiffAgainst = 'disk' | 'document' | 'path'
 
@@ -2919,6 +2997,51 @@ export interface ExplainMeasureParams {
   table?: string | null
   /** Provider id (default: the default provider). */
   provider?: string | null
+}
+
+/** An object under a Model explorer item. */
+export interface ExplorerChildOut {
+  /**
+   * The object's id (absent for objects without one: calculation items,
+   * functions).
+   */
+  id?: number | null
+  name: string
+  /**
+   * `column`, `measure`, `hierarchy`, `calculationItem`,
+   * `tablePermission`.
+   */
+  kind: string
+  hidden?: boolean
+}
+
+/** An item of a Model explorer section. */
+export interface ExplorerItemOut {
+  id?: number | null
+  name: string
+  /**
+   * `table`, `calculationGroup`, `culture`, `expression`, `parameter`,
+   * `function`, `measure`, `perspective`, `relationship`, `role`.
+   */
+  kind: string
+  hidden?: boolean
+  /**
+   * A short description: a measure's table, a relationship's
+   * cardinality and cross-filter direction, an expression's kind.
+   */
+  detail?: string | null
+  children?: ExplorerChildOut[]
+}
+
+/** A section of the Model explorer. */
+export interface ExplorerSectionOut {
+  /**
+   * `calculationGroups`, `cultures`, `expressions`, `functions`,
+   * `measures`, `perspectives`, `relationships`, `roles`, `tables`.
+   */
+  kind: string
+  label: string
+  items: ExplorerItemOut[]
 }
 
 export interface ExportModelOut {
@@ -4029,6 +4152,37 @@ export interface MeasuresValuesParams {
 export interface MemberPositionOut {
   visual: string
   position: PositionOut
+}
+
+/** Result of `model.diagram`. */
+export interface ModelDiagramOut {
+  /**
+   * The model has layouts (`diagramLayout.json`, a PBIX/PBIT
+   * `DiagramLayout` part, or layouts created by edits).
+   */
+  exists: boolean
+  /**
+   * Layout edits are possible: the document has a local model and no
+   * layout file DashCraft could not read.
+   */
+  editable: boolean
+  /** Why an existing layout file could not be read (it is kept as is). */
+  error?: string | null
+  /** The layout that shows every table. */
+  defaultLayout: string
+  /** The layout the file selects (absent when it names none). */
+  selectedLayout?: string | null
+  /** The layouts in file order. */
+  layouts: DiagramOut[]
+}
+
+/** Result of `model.explorer`. */
+export interface ModelExplorerOut {
+  /** The model's id and name. */
+  id: number
+  name: string
+  /** The sections in Power BI Desktop's order, empty ones included. */
+  sections: ExplorerSectionOut[]
 }
 
 /** Model documentation format. */
@@ -5662,6 +5816,19 @@ export interface TablePermissionOut {
   filterExpression?: string | null
 }
 
+/** Where a table goes in a layout. */
+export interface TablePlacement {
+  /** The table's name (case-insensitive). */
+  table: string
+  /**
+   * Left of the card in pixels at 100% zoom; absent keeps a placed
+   * card's, and places a new card to the right of the others.
+   */
+  x?: number | null
+  /** Top of the card; absent like `x`. */
+  y?: number | null
+}
+
 /** One table of a refresh. */
 export interface TableRefreshOut {
   name: string
@@ -6435,6 +6602,10 @@ export interface OpsCommands {
   'model.measures': { params: ModelMeasuresParams; output: ModelMeasuresOut }
   /** Every relationship: id, from/to columns, cardinalities, cross-filter direction, active flag. */
   'model.relationships': { params: DocParams; output: ModelRelationshipsOut }
+  /** Lists the Model view layouts of the semantic model (diagramLayout.json): each layout's table cards with their position, size and collapsed state, the default and the selected layout. */
+  'model.diagram': { params: DocParams; output: ModelDiagramOut }
+  /** The model's objects in the Model explorer's sections: calculation groups, cultures, expressions, functions, measures, perspectives, relationships, roles, tables. */
+  'model.explorer': { params: DocParams; output: ModelExplorerOut }
   /** The document's reports: name, dataset reference, theme, page and visual counts, report filters. */
   'report.list': { params: DocParams; output: ReportListOut }
   /** The pages of a report: names, size, visibility, visual and filter counts. */
@@ -6499,6 +6670,8 @@ export interface OpsCommands {
   'model.hierarchy.update': { params: UpdateHierarchyParams; output: HierarchyCreateOut }
   /** Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. */
   'model.dependencies': { params: DependenciesParams; output: DependenciesOut }
+  /** Moves table cards, adds and removes tables (with their related tables), and creates, renames and deletes Model view layouts, as one undo step; saved in diagramLayout.json. */
+  'model.diagram.update': { params: DiagramUpdateParams; output: DiagramUpdateOut }
   /** Moves a visual or a visual group (with the visuals in it) on its page as one undoable edit. */
   'report.visual.move': { params: MoveVisualParams; output: VisualPositionOut }
   /** Resizes a visual or a visual group (top-left corner fixed unless x or y is given; the visuals in a group scale with it unless it scrolls) as one undoable edit. */
@@ -6717,6 +6890,8 @@ export const OPS_META = {
   'model.tables': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.measures': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.relationships': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.diagram': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.explorer': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'report.list': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'report.pages': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'report.bookmarks': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
@@ -6749,6 +6924,7 @@ export const OPS_META = {
   'model.hierarchy.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.dependencies': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.diagram.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'report.visual.move': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'report.visual.resize': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'report.visual.wells': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
@@ -6892,6 +7068,10 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelMeasures: (params: ModelMeasuresParams, options?: O) => run('model.measures', params, options),
     /** Every relationship: id, from/to columns, cardinalities, cross-filter direction, active flag. */
     modelRelationships: (params: DocParams, options?: O) => run('model.relationships', params, options),
+    /** Lists the Model view layouts of the semantic model (diagramLayout.json): each layout's table cards with their position, size and collapsed state, the default and the selected layout. */
+    modelDiagram: (params: DocParams, options?: O) => run('model.diagram', params, options),
+    /** The model's objects in the Model explorer's sections: calculation groups, cultures, expressions, functions, measures, perspectives, relationships, roles, tables. */
+    modelExplorer: (params: DocParams, options?: O) => run('model.explorer', params, options),
     /** The document's reports: name, dataset reference, theme, page and visual counts, report filters. */
     reportList: (params: DocParams, options?: O) => run('report.list', params, options),
     /** The pages of a report: names, size, visibility, visual and filter counts. */
@@ -6956,6 +7136,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelHierarchyUpdate: (params: UpdateHierarchyParams, options?: O) => run('model.hierarchy.update', params, options),
     /** Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. */
     modelDependencies: (params: DependenciesParams, options?: O) => run('model.dependencies', params, options),
+    /** Moves table cards, adds and removes tables (with their related tables), and creates, renames and deletes Model view layouts, as one undo step; saved in diagramLayout.json. */
+    modelDiagramUpdate: (params: DiagramUpdateParams, options?: O) => run('model.diagram.update', params, options),
     /** Moves a visual or a visual group (with the visuals in it) on its page as one undoable edit. */
     reportVisualMove: (params: MoveVisualParams, options?: O) => run('report.visual.move', params, options),
     /** Resizes a visual or a visual group (top-left corner fixed unless x or y is given; the visuals in a group scale with it unless it scrolls) as one undoable edit. */

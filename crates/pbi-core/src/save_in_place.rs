@@ -69,13 +69,9 @@ const MAX_BYTES: u64 = 4 << 30;
 /// version control.
 const IGNORED_DIRS: &[&str] = &[".pbi", ".git", "node_modules"];
 /// Project structure files an in-place save never creates (they are
-/// generated with random ids when missing).
-const STRUCTURE_FILES: &[&str] = &[
-    ".platform",
-    "definition.pbism",
-    "definition.pbir",
-    "diagramLayout.json",
-];
+/// generated with random ids when missing). `diagramLayout.json` is not
+/// one: a project without one gets it when its Model view layout is edited.
+const STRUCTURE_FILES: &[&str] = &[".platform", "definition.pbism", "definition.pbir"];
 
 /// How a project file changed on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

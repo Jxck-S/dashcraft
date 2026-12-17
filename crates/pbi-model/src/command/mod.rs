@@ -15,6 +15,7 @@
 
 mod edit;
 mod history;
+mod layout;
 mod rename;
 mod report;
 mod snapshot;
@@ -33,6 +34,7 @@ pub use edit::{
     SetMeasureExpression, SetMeasureProperties, SetVisualObjects, SetVisualPosition,
 };
 pub use history::{History, HistoryResult};
+pub use layout::SetDiagramLayout;
 pub use rename::{MoveMeasure, RenameColumn, RenameExpression, RenameMeasure, RenameTable};
 pub use report::{
     AddPage, AddVisual, AddVisualField, ChangeVisualType, DeletePage, DeleteVisual,

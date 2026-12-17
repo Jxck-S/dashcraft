@@ -56,11 +56,6 @@ export const commands = {
 	 */
 	tmdlView: (docId: string) => typedError<TmdlViewDto, AppError>(__TAURI_INVOKE("tmdl_view", { docId })),
 	/**
-	 *  Model view layouts from the semantic model's `diagramLayout.json`, if the document has one
-	 *  (`null` otherwise: the UI lays the tables out itself).
-	 */
-	modelDiagram: (docId: string) => typedError<ModelDiagramDto | null, AppError>(__TAURI_INVOKE("model_diagram", { docId })),
-	/**
 	 *  Format pane of a visual (read-only): its formatting objects (`visual.objects` →
 	 *  `visual`, `visualContainerObjects` → `general`) as cards of readable properties, plus its
 	 *  position, size and layer.
@@ -275,26 +270,6 @@ export type DiagnosticDto = {
 	objectId: number | null,
 };
 
-/**  One Model view layout tab (`All tables`, custom layouts). */
-export type DiagramDto = {
-	name: string,
-	nodes: DiagramNodeDto[],
-	/**  Zoom in percent (100 = 100%). */
-	zoom: number,
-};
-
-/**  A table card position in a Model view layout (`diagramLayout.json` units = pixels at 100%). */
-export type DiagramNodeDto = {
-	/**  Table name (`nodeIndex`). */
-	table: string,
-	x: number,
-	y: number,
-	width: number,
-	height: number,
-	/**  The card is collapsed to its header. */
-	collapsed: boolean,
-};
-
 /**  Object counts for the status bar. */
 export type DocumentCounts = {
 	tables: number,
@@ -481,13 +456,6 @@ export type ModelAvailability =
 "remote" | 
 /**  No model found (or its schema could not be read). */
 "missing";
-
-/**  `diagramLayout.json` of the semantic model, if the document has one. */
-export type ModelDiagramDto = {
-	diagrams: DiagramDto[],
-	/**  Name of the layout shown first. */
-	defaultDiagram: string | null,
-};
 
 /**  [`ModelAvailability`] plus the reader's explanation. */
 export type ModelStatusDto = {

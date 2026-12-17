@@ -325,6 +325,44 @@ pub struct OpenedDocument {
     pub outline: Option<FormatOutline>,
 }
 
+/// The container and path of the model's Model view layout: the PBIX/PBIT
+/// `DiagramLayout` part, or `diagramLayout.json` in a TMDL/TMSL model folder.
+fn diagram_layout_location(
+    format: &DetectedFormat,
+    container: &Arc<dyn Container>,
+    source: Option<&ModelSource>,
+) -> Option<(Arc<dyn Container>, String)> {
+    match (format, source) {
+        (DetectedFormat::Pbix { .. } | DetectedFormat::Pbit, _) => {
+            Some((Arc::clone(container), "DiagramLayout".to_owned()))
+        }
+        (_, Some(source @ (ModelSource::Tmdl { .. } | ModelSource::Tmsl { .. }))) => Some((
+            Arc::clone(source.container()),
+            join(source.folder(), "diagramLayout.json"),
+        )),
+        _ => None,
+    }
+}
+
+/// The layout file at `path`, parsed (`None` without one).
+fn read_layout(
+    container: &dyn Container,
+    path: &str,
+) -> Option<Result<pbi_model::DiagramLayout, String>> {
+    if !container.is_file(path) {
+        return None;
+    }
+    Some(
+        container
+            .read(path)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| {
+                pbi_model::DiagramLayout::parse(&decode_text(&bytes).text)
+                    .map_err(|e| e.to_string())
+            }),
+    )
+}
+
 impl OpenedDocument {
     /// VertiPaq Analyzer statistics of a `.vpax`.
     #[must_use]
@@ -375,6 +413,20 @@ impl OpenedDocument {
     #[must_use]
     pub fn part(&self, kind: &str) -> Option<&MetadataPart> {
         self.parts.iter().find(|p| p.kind == kind)
+    }
+
+    /// Why the semantic model's Model view layout file (`diagramLayout.json`,
+    /// a PBIX/PBIT `DiagramLayout` part) could not be read; `None` when there
+    /// is no such file or it reads. Saving keeps an unreadable file as is.
+    #[must_use]
+    pub fn diagram_layout_error(&self) -> Option<String> {
+        self.document.model.as_ref()?;
+        let (container, path) = diagram_layout_location(
+            &self.detection.format,
+            &self.container,
+            self.model_source.as_ref(),
+        )?;
+        read_layout(container.as_ref(), &path)?.err()
     }
 
     /// PBIX/PBIT `Version` text, e.g. `1.32`.
@@ -777,7 +829,35 @@ impl<'o> Builder<'o> {
         }
     }
 
+    /// Reads the model's Model view layouts: `diagramLayout.json` next to a
+    /// PBIP/TMDL/TMSL model, the `DiagramLayout` part of a PBIX or PBIT.
+    /// A layout that does not parse stays a pass-through file (Info).
+    fn read_diagram_layout(&mut self) {
+        if self.doc.model.is_none() {
+            return;
+        }
+        let Some((container, path)) = diagram_layout_location(
+            &self.detection.format,
+            &self.container,
+            self.model_source.as_ref(),
+        ) else {
+            return;
+        };
+        match read_layout(container.as_ref(), &path) {
+            None => {}
+            Some(Ok(layout)) => self.doc.diagram_layout = Some(layout),
+            Some(Err(e)) => self.diag(
+                Diagnostic::info(
+                    codes::METADATA,
+                    format!("{path}: not read as a Model view layout, kept as is ({e})"),
+                )
+                .with_origin(Origin::file(&path)),
+            ),
+        }
+    }
+
     fn finish(mut self) -> OpenedDocument {
+        self.read_diagram_layout();
         self.doc.model_status = if self.doc.model.is_some() {
             ModelStatus::Local
         } else if self.remote

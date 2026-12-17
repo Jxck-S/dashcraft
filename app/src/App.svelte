@@ -15,6 +15,7 @@
   import Toasts, { type Toast } from './components/Toasts.svelte'
   import ViewAsDialog from './components/ViewAsDialog.svelte'
   import DataPane, { fieldKey, type DataTarget } from './components/panes/DataPane.svelte'
+  import ModelExplorer from './components/panes/ModelExplorer.svelte'
   import BookmarksPane from './components/panes/BookmarksPane.svelte'
   import FiltersPane from './components/panes/FiltersPane.svelte'
   import SelectionPane from './components/panes/SelectionPane.svelte'
@@ -45,7 +46,6 @@
     HierarchyDto,
     MeasureDto,
     MeasureValue,
-    ModelDiagramDto,
     ObjectDetailsDto,
     PageDto,
     RecentFileDto,
@@ -65,7 +65,7 @@
   import * as tableview from './lib/tableview'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type RelationshipEditParam } from './lib/ops'
+  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DiagramOperation, type ModelDiagramOut, type RelationshipEditParam } from './lib/ops'
   import { buildRibbon, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
@@ -143,7 +143,7 @@
   let parsePeopleRequest = $state<string | null>(null)
 
   // Model view.
-  let diagram = $state.raw<ModelDiagramDto | null>(null)
+  let diagram = $state.raw<ModelDiagramOut | null>(null)
   let modelZoom = $state(100)
   let modelFitToken = $state(0)
 
@@ -162,6 +162,10 @@
   // Dialogs.
   let powerQuery = $state<{ initial: number | null } | null>(null)
   let relationshipsOpen = $state(false)
+  /** A column dropped on a column in the Model view: the Create relationship dialog, prefilled. */
+  let relationshipDraft = $state<modeling.RelationshipDraft | null>(null)
+  /** The Model view's Data pane shows the tables (`tables`) or the Model explorer (`model`). */
+  let dataPaneTab = $state<'tables' | 'model'>('tables')
   /** Mark as date table / Date table settings: the table's id. */
   let dateTableId = $state<number | null>(null)
   /** Enter data: the Create Table dialog, for a new table or an Enter-data table's content. */
@@ -807,8 +811,24 @@
   }
 
   async function loadDiagram(docId: string) {
-    const result = await backend.modelDiagram()
+    const result = await ops.modelDiagram({ docId }, { latest: 'model-diagram' })
     if (docId === doc?.summary.docId && result.ok) diagram = result.value
+  }
+
+  /** Applies Model view layout edits (`model.diagram.update`) as one undo step. */
+  async function updateDiagram(operations: DiagramOperation[], label: string): Promise<ModelDiagramOut | null> {
+    if (!canEdit || !doc) return null
+    const docId = doc.summary.docId
+    const result = await ops.modelDiagramUpdate({ docId, operations, label })
+    if (docId !== doc?.summary.docId) return null
+    if (!result.ok) {
+      fail(result.error)
+      return null
+    }
+    diagram = result.value.diagram
+    status = { message: label, isError: false }
+    await refreshHistory()
+    return result.value.diagram
   }
 
   async function loadTmdl() {
@@ -2443,8 +2463,24 @@
   {/if}
 {/snippet}
 
+{#snippet dataPaneTabs()}
+  <div class="pane-tabs" role="tablist" aria-label="Data pane">
+    <button role="tab" aria-selected={dataPaneTab === 'tables'} class:active={dataPaneTab === 'tables'} onclick={() => (dataPaneTab = 'tables')}>Tables</button>
+    <button role="tab" aria-selected={dataPaneTab === 'model'} class:active={dataPaneTab === 'model'} onclick={() => (dataPaneTab = 'model')}>Model</button>
+  </div>
+{/snippet}
+
 {#snippet dataPane(initialShowHidden: boolean)}
-  <Pane title="Data" icon="getData" collapsed={collapsed.data} ontogglecollapse={() => (collapsed = { ...collapsed, data: !collapsed.data })}>
+  <Pane
+    title="Data"
+    icon="getData"
+    collapsed={collapsed.data}
+    ontogglecollapse={() => (collapsed = { ...collapsed, data: !collapsed.data })}
+    header={activeView === 'model' ? dataPaneTabs : undefined}
+  >
+    {#if activeView === 'model' && dataPaneTab === 'model' && doc}
+      <ModelExplorer docId={doc.summary.docId} version={history?.revision ?? 0} {selected} onselect={(id) => void select(id)} />
+    {:else}
     {#key doc?.summary.docId}
       <DataPane
         {tree}
@@ -2462,6 +2498,7 @@
         {initialShowHidden}
       />
     {/key}
+    {/if}
   </Pane>
 {/snippet}
 
@@ -2637,7 +2674,18 @@
               bind:parsePeople={parsePeopleRequest}
             />
           {:else if activeView === 'model'}
-            <ModelView tree={doc.tree} {diagram} {selected} onselect={(id) => void select(id)} zoom={modelZoom} onzoom={(p) => (modelZoom = p)} fitToken={modelFitToken} />
+            <ModelView
+              tree={doc.tree}
+              {diagram}
+              {selected}
+              onselect={(id) => void select(id)}
+              zoom={modelZoom}
+              onzoom={(p) => (modelZoom = p)}
+              fitToken={modelFitToken}
+              {canEdit}
+              onupdate={updateDiagram}
+              onrelate={(draft) => (relationshipDraft = draft)}
+            />
           {:else if activeView === 'dax'}
             <DaxQueryView bind:this={daxView} bind:tabs={daxTabs} bind:active={daxActive} hasData={dataLoaded} nextId={() => ++daxSeq} />
           {:else}
@@ -2770,6 +2818,22 @@
         onclose={() => (dateTableId = null)}
       />
     {/if}
+  {/if}
+
+  {#if relationshipDraft && doc}
+    {@const draft = relationshipDraft}
+    <RelationshipsDialog
+      relationships={doc.tree.relationships}
+      tables={doc.tree.tables}
+      {selected}
+      {canEdit}
+      initial={draft}
+      onselect={(id) => void select(id)}
+      validate={validateRelationship}
+      apply={(edit, label) => applyEdits([edit], label)}
+      ondetect={detectRelationships}
+      onclose={() => (relationshipDraft = null)}
+    />
   {/if}
 
   {#if relationshipsOpen && doc}
@@ -3239,5 +3303,28 @@
     .spinner {
       animation-duration: 2.4s;
     }
+  }
+
+  .pane-tabs {
+    display: flex;
+    gap: 16px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .pane-tabs button {
+    padding: 6px 0;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--color-text-muted);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .pane-tabs button.active {
+    border-bottom-color: var(--color-brand);
+    color: var(--color-text);
+    font-weight: 600;
   }
 </style>

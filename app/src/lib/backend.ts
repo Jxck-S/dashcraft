@@ -21,7 +21,6 @@ import {
   type BlobMapDto,
   type ColumnDto,
   type DocumentViewsDto,
-  type ModelDiagramDto,
   type ModelTreeDto,
   type ObjectDetailsDto,
   type RecentFileDto,
@@ -324,12 +323,6 @@ export function objectDetails(id: number): Promise<Outcome<ObjectDetailsDto>> {
 export function tmdlView(): Promise<Outcome<TmdlViewDto>> {
   const doc = current?.docId
   return doc ? call(() => commands.tmdlView(doc)) : Promise.resolve(NO_DOCUMENT)
-}
-
-/** Model view layouts from `diagramLayout.json` (`null` without one). */
-export function modelDiagram(): Promise<Outcome<ModelDiagramDto | null>> {
-  const doc = current?.docId
-  return doc ? call(() => commands.modelDiagram(doc)) : Promise.resolve(NO_DOCUMENT)
 }
 
 /** Format pane: a visual's formatting objects as readable cards. */

@@ -13,6 +13,7 @@ pub mod inspect;
 pub mod lint;
 pub mod m;
 pub mod meta;
+pub mod model_view;
 pub mod pdf;
 pub mod recovery;
 pub mod render;
@@ -85,6 +86,8 @@ pub fn catalog() -> Registry {
         .with::<inspect::ModelTables>()
         .with::<inspect::ModelMeasures>()
         .with::<inspect::ModelRelationships>()
+        .with::<model_view::ModelDiagram>()
+        .with::<model_view::ModelExplorer>()
         .with::<inspect::ReportList>()
         .with::<inspect::ReportPages>()
         .with::<inspect::ReportBookmarks>()
@@ -118,6 +121,7 @@ pub fn catalog() -> Registry {
         .with::<edit::ModelHierarchyDelete>()
         .with::<edit::ModelHierarchyUpdate>()
         .with::<edit::ModelDependencies>()
+        .with::<model_view::ModelDiagramUpdate>()
         .with::<edit::ReportVisualMove>()
         .with::<edit::ReportVisualResize>()
         .with::<report_edit::ReportVisualWells>()

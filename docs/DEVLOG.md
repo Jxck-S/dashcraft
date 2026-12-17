@@ -7,6 +7,30 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-17
 
+### M10.7: Model view editing
+
+- **What**: `pbi-model` gains `diagram` (`DiagramLayout`, `Diagram`, `DiagramNode`: typed known
+  keys in source order, the rest kept with their number spellings) on `Document::diagram_layout`
+  and the undoable `SetDiagramLayout` command; renaming a table renames its layout cards.
+  `pbi-core` reads `diagramLayout.json` and the PBIX/PBIT `DiagramLayout` part into it (an
+  unreadable file is kept verbatim and reported), and writes it in Desktop's shape (UTF-8 without
+  BOM, CRLF, 2-space indent, Desktop's key order; UTF-16LE in PBIT), byte-identical when unchanged,
+  through save-as and save in place (a layout added by an edit is created, one removed by undo is
+  deleted). `pbi-ops` gains `model.diagram` (layouts, cards with ids, sizes, collapsed), `model.diagram.update`
+  (`placeTables`, `removeTables`, `createLayout`, `renameLayout`, `deleteLayout`, `related` adds
+  related tables; one undo step; the "All tables" layout is fixed) and `model.explorer` (9
+  sections). App: the app-only `model_diagram` IPC and its DTOs are gone; `ModelView` drags cards,
+  edits layout tabs (+, rename, delete, menus), adds and removes tables and turns a column dropped
+  on a column into a prefilled Create relationship (`RelationshipsDialog`'s `initial`); the Data
+  pane's Model tab is the new `ModelExplorer`; pure helpers in `lib/diagram.ts`.
+- **Why**: DESKTOP-PLAN M10.7 and the GAPS `diagramLayout.json` and Model view rows.
+- **Numbers**: 13 new Rust tests (7 `pbi-model`, 3 `pbi-core`, 3 `pbi-ops` through
+  `Registry::execute`; `pbi-model`, `pbi-core`, `pbi-ops` 507 passed), 9 app unit tests
+  (`diagram.test.ts`; 151 in all), `dashcraft-app` 32; `scripts/app-checks/model-view.mjs` 42/42,
+  `relationships.mjs` 31/31.
+- **Open**: table colours, pin key fields, explorer actions (new role, perspective), dragging a
+  table from the Data pane onto a layout.
+
 ### M10.3 follow-up: exact undo of type conversions, refresh semantics, memory
 
 - **What**: the arrays `pbi-session` (`convert.rs`) keeps to undo and redo a data column's type
