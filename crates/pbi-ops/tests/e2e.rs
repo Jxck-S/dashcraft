@@ -1269,129 +1269,197 @@ async fn measure_move_refuses_a_calculation_group() {
     );
 }
 
-/// A measure moved out of a table that is then deleted (and the measure
-/// too, the second time): its report fields name its new table, and the
-/// deleted table's other fields (the Overview's report-level
-/// `Orders[Status]` filter) are kept, not read as a rename of that table, so
-/// the save goes through.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_measure_moved_out_of_a_deleted_table_saves() {
-    let Some(pbip) = fixture(PBIP) else {
-        eprintln!("SKIP: {PBIP} missing");
-        return;
-    };
-    for delete_measure in [false, true] {
-        let r = Runner::new();
-        let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
-        let measures = r.run("model.measures", json!({"docId": doc})).await;
-        let ytd = measure(&measures, "Sales YTD")["id"].clone();
-        let moved = r
-            .run(
-                "model.measure.move",
-                json!({"docId": doc, "measureId": ytd, "homeTable": "Date"}),
-            )
-            .await;
-        assert_eq!(moved["changed"], true, "{moved}");
-        if delete_measure {
-            r.run(
-                "model.measure.delete",
-                json!({"docId": doc, "measureId": ytd}),
-            )
-            .await;
+/// The `Entity` of every `kind` field (`Column`, `Measure`) named `property`
+/// in a report JSON value.
+fn field_entities(value: &Value, kind: &str, property: &str, out: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            if let Some(field) = map.get(kind)
+                && field["Property"] == property
+                && let Some(entity) = field["Expression"]["SourceRef"]["Entity"].as_str()
+            {
+                out.push(entity.to_owned());
+            }
+            for v in map.values() {
+                field_entities(v, kind, property, out);
+            }
         }
-        r.run(
-            "model.table.delete",
-            json!({"docId": doc, "table": "Orders"}),
-        )
-        .await;
-        let dir = tmp_dir("pbi-ops-move-delete-");
-        let out = r
-            .run("doc.saveAs", json!({"docId": doc, "outDir": dir.path()}))
-            .await;
-        assert_eq!(out["warnings"], json!([]), "{out}");
-        let overview = dir
-            .path()
-            .join("Acme Outfitters - Overview.Report/definition");
-        let report = std::fs::read_to_string(overview.join("report.json")).unwrap();
-        assert!(report.contains("\"Entity\": \"Orders\""), "{report}");
-        assert!(!report.contains("\"Entity\": \"Date\""), "{report}");
-        let visual = std::fs::read_to_string(
-            overview.join("pages/de11804d145ce7e78111/visuals/24f8ad03f5a0230faab0/visual.json"),
-        )
-        .unwrap();
-        assert!(
-            visual.contains("\"queryRef\": \"Date.Sales YTD\""),
-            "{visual}"
-        );
+        Value::Array(items) => {
+            for v in items {
+                field_entities(v, kind, property, out);
+            }
+        }
+        _ => {}
     }
 }
 
-/// A table renamed and then deleted after a measure moved out of it into a
-/// table that now has the deleted table's old name: the measure's fields
-/// name that table before and after, which says nothing about the deleted
-/// one, so its rename (read from its columns, the Overview's report-level
-/// `Orders[Status]` filter) still follows into the report. First a new
-/// `Orders` table, then `Date` and `Orders` swapping names.
+/// The text of every file under `dir`.
+fn tree_text(dir: &Path) -> String {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .map(|p| {
+            if p.is_dir() {
+                tree_text(&p)
+            } else {
+                std::fs::read_to_string(&p).unwrap_or_default()
+            }
+        })
+        .collect()
+}
+
+/// Tables deleted after a measure moved out of them (and the measure deleted
+/// too), renamed first, or with their name taken by another table: the save
+/// goes through, the deleted table's other fields (the Overview's
+/// report-level `Orders[Status]` filter) follow only its own renames, never
+/// the table a measure moved to, and the moved `Sales YTD` names the table
+/// it went to.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_deleted_table_renamed_after_a_measure_moved_out_saves() {
+async fn deleted_tables_keep_their_fields_through_moves_and_renames() {
     let Some(pbip) = fixture(PBIP) else {
         eprintln!("SKIP: {PBIP} missing");
         return;
     };
-    for swap in [false, true] {
+    let mv = |from: &str, to: &str| {
+        let params = json!({"table": from, "measure": "Sales YTD", "homeTable": to});
+        ("model.measure.move", params)
+    };
+    let delete_ytd = |table: &str| {
+        let params = json!({"table": table, "measure": "Sales YTD"});
+        ("model.measure.delete", params)
+    };
+    let delete = |table: &str| ("model.table.delete", json!({"table": table}));
+    let rename = |table: &str, new_name: &str| {
+        let params = json!({"table": table, "newName": new_name});
+        ("model.object.rename", params)
+    };
+    let create = |name: &str| {
+        let params = json!({"name": name, "expression": "ROW(\"x\", 1)"});
+        ("model.table.create", params)
+    };
+    // (steps, the `Status` filter's table, `Sales YTD`'s table, a table no
+    // field names any more and the one its fields name now)
+    let cases = [
+        (
+            vec![mv("Orders", "Date"), delete("Orders")],
+            "Orders",
+            "Date",
+            None,
+        ),
+        (
+            vec![mv("Orders", "Date"), delete_ytd("Date"), delete("Orders")],
+            "Orders",
+            "Date",
+            None,
+        ),
+        (
+            vec![
+                rename("Orders", "Orders Old"),
+                create("Orders"),
+                mv("Orders Old", "Orders"),
+                delete("Orders Old"),
+            ],
+            "Orders Old",
+            "Orders",
+            None,
+        ),
+        (
+            vec![
+                mv("Orders", "Date"),
+                rename("Orders", "Swap"),
+                rename("Date", "Orders"),
+                rename("Swap", "Date"),
+                delete("Date"),
+            ],
+            "Date",
+            "Orders",
+            None,
+        ),
+        (
+            vec![
+                mv("Orders", "Date"),
+                delete_ytd("Date"),
+                delete("Orders"),
+                rename("Stores", "Orders"),
+            ],
+            "Orders",
+            "Date",
+            Some(("Stores", "Orders")),
+        ),
+        (
+            vec![
+                mv("Orders", "Date"),
+                rename("Orders", "Orders 2"),
+                delete("Orders 2"),
+            ],
+            "Orders 2",
+            "Date",
+            None,
+        ),
+        (
+            vec![rename("Orders", "Orders Old"), delete("Orders Old")],
+            "Orders Old",
+            "Orders Old",
+            None,
+        ),
+        (
+            vec![delete("Orders"), create("Orders")],
+            "Orders",
+            "Orders",
+            None,
+        ),
+        (
+            vec![mv("Orders", "Date"), delete("Orders"), create("Orders")],
+            "Orders",
+            "Date",
+            None,
+        ),
+        // Only measures of `Targets` are on the reports.
+        (
+            vec![rename("Targets", "Targets Old"), delete("Targets Old")],
+            "Orders",
+            "Orders",
+            Some(("Targets", "Targets Old")),
+        ),
+    ];
+    for (i, (steps, status_table, ytd_table, renamed)) in cases.into_iter().enumerate() {
         let r = Runner::new();
         let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
-        let rename = |table: &str, new_name: &str| json!({"docId": doc, "table": table, "newName": new_name});
-        let (deleted, status_table, ytd_table) = if swap {
-            r.run(
-                "model.measure.move",
-                json!({"docId": doc, "table": "Orders", "measure": "Sales YTD", "homeTable": "Date"}),
-            )
-            .await;
-            for (table, new_name) in [("Orders", "Swap"), ("Date", "Orders"), ("Swap", "Date")] {
-                r.run("model.object.rename", rename(table, new_name)).await;
-            }
-            ("Date", "Date", "Orders")
-        } else {
-            r.run("model.object.rename", rename("Orders", "Orders Old"))
-                .await;
-            r.run(
-                "model.table.create",
-                json!({"docId": doc, "name": "Orders", "expression": "ROW(\"x\", 1)"}),
-            )
-            .await;
-            r.run(
-                "model.measure.move",
-                json!({"docId": doc, "table": "Orders Old", "measure": "Sales YTD", "homeTable": "Orders"}),
-            )
-            .await;
-            ("Orders Old", "Orders Old", "Orders")
-        };
-        r.run(
-            "model.table.delete",
-            json!({"docId": doc, "table": deleted}),
-        )
-        .await;
-        let dir = tmp_dir("pbi-ops-rename-move-delete-");
+        for (command, mut params) in steps {
+            params["docId"] = json!(doc);
+            r.run(command, params).await;
+        }
+        let dir = tmp_dir("pbi-ops-deleted-table-");
         let out = r
             .run("doc.saveAs", json!({"docId": doc, "outDir": dir.path()}))
             .await;
-        assert_eq!(out["warnings"], json!([]), "{out}");
+        assert_eq!(out["warnings"], json!([]), "case {i}: {out}");
         let overview = dir
             .path()
             .join("Acme Outfitters - Overview.Report/definition");
-        let report = std::fs::read_to_string(overview.join("report.json")).unwrap();
-        let entity = |name: &str| format!("\"Entity\": \"{name}\"");
-        assert!(report.contains(&entity(status_table)), "{report}");
-        assert!(!report.contains(&entity(ytd_table)), "{report}");
+        let report: Value =
+            serde_json::from_str(&std::fs::read_to_string(overview.join("report.json")).unwrap())
+                .unwrap();
+        let mut status = Vec::new();
+        field_entities(&report, "Column", "Status", &mut status);
+        status.dedup();
+        assert_eq!(status, [status_table], "case {i}");
         let visual = std::fs::read_to_string(
             overview.join("pages/de11804d145ce7e78111/visuals/24f8ad03f5a0230faab0/visual.json"),
         )
         .unwrap();
         assert!(
             visual.contains(&format!("\"queryRef\": \"{ytd_table}.Sales YTD\"")),
-            "{visual}"
+            "case {i}: {visual}"
         );
+        if let Some((was, now)) = renamed {
+            let text = tree_text(dir.path());
+            assert!(
+                !text.contains(&format!("\"Entity\": \"{was}\"")),
+                "case {i}"
+            );
+            assert!(text.contains(&format!("\"Entity\": \"{now}\"")), "case {i}");
+        }
     }
 }
 

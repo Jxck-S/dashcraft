@@ -1065,11 +1065,12 @@ fn net_renames(
 /// leaves them pointing at the new name (as in Power BI Desktop), so the
 /// model no longer says what the object was renamed to. A report field that
 /// differs from its baseline only in the name of a deleted object is taken
-/// as that object's rename (and only in the table of a deleted measure as
-/// its move). A deleted table some field still names as before, a name no
-/// table of `new` has taken, was not renamed, and a measure that moved out
-/// of it does not rename it; [`check_reports`] still refuses the save unless
-/// the renames account for every report change.
+/// as that object's rename, and one that differs only in the table of a
+/// deleted measure as its move. Moves are all found first: the fields of a
+/// measure that moved out of a table, deleted or not, never rename that
+/// table. A deleted table some field still names as before, a name no table
+/// of `new` has taken, was not renamed; [`check_reports`] still refuses the
+/// save unless the renames account for every report change.
 fn deleted_renames(
     old: &Model,
     new: &Model,
@@ -1118,109 +1119,132 @@ fn deleted_renames(
         report.visit_fields(&mut |f| out.push(f.base().clone()));
         out
     };
+    // Each field of the baseline reports with the current one in its place,
+    // for the reports whose fields still line up: same kind, both on a table.
+    let pairs: Vec<(FieldExpr, FieldExpr)> = old_reports
+        .iter()
+        .zip(new_reports)
+        .flat_map(|(old_report, new_report)| {
+            let (before, after) = (fields(old_report), fields(new_report));
+            if before.len() == after.len() {
+                before.into_iter().zip(after).collect()
+            } else {
+                Vec::new()
+            }
+        })
+        .filter(|(b, a)| {
+            b.entity().is_some()
+                && a.entity().is_some()
+                && std::mem::discriminant(b) == std::mem::discriminant(a)
+        })
+        .collect();
+    // Measures moved to another table and then deleted: the same name on
+    // another table. Found before any table rename is read, as the fields of
+    // a measure that moved out of a table say nothing about that table.
+    for (b, a) in &pairs {
+        if let (
+            FieldExpr::Measure {
+                entity: b_entity,
+                property: b_name,
+            },
+            FieldExpr::Measure {
+                entity: a_entity,
+                property: a_name,
+            },
+        ) = (b, a)
+            && b_name == a_name
+            && b_entity != a_entity
+            && let Some(&(table, name, _)) = deleted_fields
+                .iter()
+                .find(|(t, n, m)| *m && names_eq(t, b_entity) && names_eq(n, b_name))
+            && !moved
+                .iter()
+                .any(|(t, o, _, _)| names_eq(t, table) && names_eq(o, name))
+        {
+            moved.push((
+                table.to_owned(),
+                name.to_owned(),
+                name.to_owned(),
+                (a_entity.clone(), false),
+            ));
+        }
+    }
     // Deleted tables a field names under another name: (old name, new name,
     // read from a column). A column cannot leave its table, so it outweighs
-    // a measure, which may have moved out of the table instead.
+    // a measure.
     let mut renamed_tables: Vec<(&str, String, bool)> = Vec::new();
     // Deleted tables a field still names as before, when no table of the new
     // model has that name: a rename rewrites every reference, so these were
     // not renamed.
     let mut kept_tables: Vec<&str> = Vec::new();
-    for (old_report, new_report) in old_reports.iter().zip(new_reports) {
-        let (before, after) = (fields(old_report), fields(new_report));
-        if before.len() != after.len() {
+    for (b, a) in &pairs {
+        let (Some(b_entity), Some(a_entity)) = (b.entity(), a.entity()) else {
+            continue;
+        };
+        let moved_out = matches!(b, FieldExpr::Measure { property, .. }
+            if moved.iter().any(|(t, o, _, _)| names_eq(t, b_entity) && names_eq(o, property)));
+        if moved_out {
             continue;
         }
-        for (b, a) in before.iter().zip(&after) {
-            let (Some(b_entity), Some(a_entity)) = (b.entity(), a.entity()) else {
-                continue;
-            };
-            if std::mem::discriminant(b) != std::mem::discriminant(a) {
-                continue;
-            }
-            // A measure still in the model that moved out of the table says
-            // nothing about the table's name, wherever it went.
-            let moved_out = matches!(b, FieldExpr::Measure { property, .. }
-                if moved.iter().any(|(t, o, _, _)| names_eq(t, b_entity) && names_eq(o, property)));
-            if !moved_out
-                && let Some(&table) = deleted_tables.iter().find(|t| names_eq(t, b_entity))
-            {
-                let is_column = matches!(b, FieldExpr::Column { .. });
-                if b_entity == a_entity {
-                    // A surviving table may have taken the old name.
-                    if !new.tables.iter().any(|t| names_eq(&t.name, a_entity)) {
-                        kept_tables.push(table);
-                    }
-                } else {
-                    match renamed_tables
-                        .iter_mut()
-                        .find(|(o, _, _)| names_eq(o, table))
-                    {
-                        None => renamed_tables.push((table, a_entity.to_owned(), is_column)),
-                        Some(found) if is_column && !found.2 => {
-                            *found = (table, a_entity.to_owned(), true);
-                        }
-                        Some(_) => {}
-                    }
+        if let Some(&table) = deleted_tables.iter().find(|t| names_eq(t, b_entity)) {
+            let is_column = matches!(b, FieldExpr::Column { .. });
+            if b_entity == a_entity {
+                // A surviving table may have taken the old name.
+                if !new.tables.iter().any(|t| names_eq(&t.name, a_entity)) {
+                    kept_tables.push(table);
                 }
-            }
-            let ((
-                FieldExpr::Column {
-                    property: b_name, ..
-                },
-                FieldExpr::Column {
-                    property: a_name, ..
-                },
-            )
-            | (
-                FieldExpr::Measure {
-                    property: b_name, ..
-                },
-                FieldExpr::Measure {
-                    property: a_name, ..
-                },
-            )) = (b, a)
-            else {
-                continue;
-            };
-            let is_measure = matches!(b, FieldExpr::Measure { .. });
-            if b_name == a_name {
-                // A measure moved to another table and then deleted.
-                if is_measure
-                    && b_entity != a_entity
-                    && let Some(&(table, name, _)) = deleted_fields
-                        .iter()
-                        .find(|(t, n, m)| *m && names_eq(t, b_entity) && names_eq(n, b_name))
-                    && !moved
-                        .iter()
-                        .any(|(t, o, _, _)| names_eq(t, table) && names_eq(o, name))
-                {
-                    moved.push((
-                        table.to_owned(),
-                        name.to_owned(),
-                        name.to_owned(),
-                        (a_entity.to_owned(), false),
-                    ));
-                }
-                continue;
-            }
-            let Some(&(table, name, _)) = deleted_fields
-                .iter()
-                .find(|(t, n, m)| *m == is_measure && names_eq(t, b_entity) && names_eq(n, b_name))
-            else {
-                continue;
-            };
-            let list = if is_measure {
-                &mut *measures
             } else {
-                &mut *columns
-            };
-            if !list
-                .iter()
-                .any(|(t, o, _)| names_eq(t, table) && names_eq(o, name))
-            {
-                list.push((table.to_owned(), name.to_owned(), a_name.clone()));
+                match renamed_tables
+                    .iter_mut()
+                    .find(|(o, _, _)| names_eq(o, table))
+                {
+                    None => renamed_tables.push((table, a_entity.to_owned(), is_column)),
+                    Some(found) if is_column && !found.2 => {
+                        *found = (table, a_entity.to_owned(), true);
+                    }
+                    Some(_) => {}
+                }
             }
+        }
+        let ((
+            FieldExpr::Column {
+                property: b_name, ..
+            },
+            FieldExpr::Column {
+                property: a_name, ..
+            },
+        )
+        | (
+            FieldExpr::Measure {
+                property: b_name, ..
+            },
+            FieldExpr::Measure {
+                property: a_name, ..
+            },
+        )) = (b, a)
+        else {
+            continue;
+        };
+        if b_name == a_name {
+            continue;
+        }
+        let is_measure = matches!(b, FieldExpr::Measure { .. });
+        let Some(&(table, name, _)) = deleted_fields
+            .iter()
+            .find(|(t, n, m)| *m == is_measure && names_eq(t, b_entity) && names_eq(n, b_name))
+        else {
+            continue;
+        };
+        let list = if is_measure {
+            &mut *measures
+        } else {
+            &mut *columns
+        };
+        if !list
+            .iter()
+            .any(|(t, o, _)| names_eq(t, table) && names_eq(o, name))
+        {
+            list.push((table.to_owned(), name.to_owned(), a_name.clone()));
         }
     }
     for (old, new, _) in renamed_tables {

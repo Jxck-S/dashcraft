@@ -32,13 +32,14 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 - **Why**: DESKTOP-PLAN M10.5 and the editing row's open "hierarchy level edits" (GAPS §9).
 - **Save fix**: rebased on the M10.4 measure move, the property test found a save refused after a
   measure moved out of a table that was then deleted: `save_in_place` read the measure's report
-  fields (`Orders.Sales YTD` → `Date.Sales YTD`) as a rename of the deleted table. A deleted
-  table that a field still names unchanged (a name no surviving table has taken) is no longer
-  taken as renamed, and a moved measure no longer counts as evidence about its old table
-  (`a_measure_moved_out_of_a_deleted_table_saves`,
-  `a_deleted_table_renamed_after_a_measure_moved_out_saves`: the old name reused by a new table
-  or by a swap).
-- **Numbers**: pbi-model 102, pbi-core 172, pbi-ops 193 tests pass (new: the UpdateHierarchy
+  fields (`Orders.Sales YTD` → `Date.Sales YTD`) as a rename of the deleted table. Moved
+  measures (also moved and then deleted) are now all found before any table rename is read and
+  never count as evidence about their old table, and a deleted table that a field still names
+  unchanged (a name no surviving table has taken) is not taken as renamed
+  (`deleted_tables_keep_their_fields_through_moves_and_renames`: ten move, delete, rename and
+  name-reuse sequences, among them a measure moved and deleted before `Stores` takes the deleted
+  table's name, and a measures-only table renamed then deleted).
+- **Numbers**: pbi-model 102, pbi-core 172, pbi-ops 192 tests pass (new: the UpdateHierarchy
   command tests, `hierarchy_and_level_renames_follow_into_the_report`,
   `hierarchy_update_through_the_registry` with the `doc.applyEdits` batch repros,
   `updated_hierarchies_save_reopen_and_convert`, the property test's random hierarchy updates);
