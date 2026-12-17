@@ -13,7 +13,7 @@ use crate::query::Condition;
 #[cfg(doc)]
 use crate::report::Page;
 use crate::report::Position;
-use crate::semantic::{ColumnKind, DataType, Model, SummarizeBy, Table};
+use crate::semantic::{ColumnKind, DataType, Model, SummarizeBy, Table, TableKind};
 
 pub(super) fn changed(id: ObjectId, differs: bool) -> Vec<ChangeEvent> {
     if differs {
@@ -276,6 +276,169 @@ impl Command for RestoreColumnProperties {
 
     fn label(&self) -> String {
         "Edit column".to_owned()
+    }
+}
+
+/// Desktop's "Mark as date table" (`date_column: Some`) and its unmarking
+/// (`None`), in one step.
+///
+/// Marking sets the table's data category to `Time` and makes the date
+/// column the table's only key column (`isKey`), as Desktop saves it; marking
+/// a marked table with another column moves the key. Unmarking clears the
+/// category and the key of the table's date/time columns; it changes nothing
+/// on a table that is not marked. Checks: the date column is a date/time
+/// column of the table, and the table is not a calculation group. Desktop's
+/// checks of the loaded data (no blanks, unique and contiguous dates, one
+/// time of day) are left to the caller. Undo restores the previous category
+/// and key flags exactly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkAsDateTable {
+    pub table: ObjectId,
+    pub date_column: Option<ObjectId>,
+}
+
+impl Command for MarkAsDateTable {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let ObjectPath::Table { table: index } = expect_kind(doc, self.table, ObjectKind::Table)?
+        else {
+            return Err(CommandError::NotFound(self.table));
+        };
+        let t = model(doc)?
+            .tables
+            .get(index)
+            .ok_or(CommandError::NotFound(self.table))?;
+        let target = match self.date_column {
+            Some(column) => {
+                expect_kind(doc, column, ObjectKind::Column)?;
+                let Some(c) = t.columns.iter().find(|c| c.id == column) else {
+                    return Err(CommandError::Rejected(format!(
+                        "the date column of table '{}' must be one of its columns",
+                        t.name
+                    )));
+                };
+                if t.kind() == TableKind::CalculationGroup {
+                    return Err(CommandError::Rejected(format!(
+                        "'{}' is a calculation group; a calculation group cannot be a date table",
+                        t.name
+                    )));
+                }
+                if c.data_type != DataType::DateTime {
+                    return Err(CommandError::Rejected(format!(
+                        "{} is a {} column; the column of a date table must be of type date or date/time",
+                        dax_column_ref(&t.name, &c.name),
+                        c.data_type.as_str()
+                    )));
+                }
+                Some(column)
+            }
+            None => None,
+        };
+        let marked = t.is_date_table();
+        let category = match target {
+            Some(_) if marked => t.data_category.clone(),
+            Some(_) => Some(Table::DATE_CATEGORY.to_owned()),
+            None if marked => None,
+            None => t.data_category.clone(),
+        };
+        let keys: Vec<(ObjectId, bool)> = t
+            .columns
+            .iter()
+            .filter_map(|c| {
+                let key = match target {
+                    Some(id) => c.id == id,
+                    None if marked => c.is_key && c.data_type != DataType::DateTime,
+                    None => c.is_key,
+                };
+                (key != c.is_key).then_some((c.id, key))
+            })
+            .collect();
+        let (inverse, events) = RestoreDateTable {
+            table: self.table,
+            data_category: category,
+            keys,
+        }
+        .swap(doc)?;
+        Ok(Applied::new(inverse, events))
+    }
+
+    fn label(&self) -> String {
+        if self.date_column.is_some() {
+            "Mark as date table".to_owned()
+        } else {
+            "Unmark as date table".to_owned()
+        }
+    }
+}
+
+/// Inverse of [`MarkAsDateTable`]: puts back a table's data category and its
+/// columns' key flags, without checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RestoreDateTable {
+    table: ObjectId,
+    data_category: Option<String>,
+    keys: Vec<(ObjectId, bool)>,
+}
+
+impl RestoreDateTable {
+    /// Writes the stored state and returns the state it replaced plus the
+    /// change events.
+    fn swap(
+        &self,
+        doc: &mut Document,
+    ) -> Result<(RestoreDateTable, Vec<ChangeEvent>), CommandError> {
+        let ObjectPath::Table { table: index } = expect_kind(doc, self.table, ObjectKind::Table)?
+        else {
+            return Err(CommandError::NotFound(self.table));
+        };
+        let t = model(doc)?
+            .tables
+            .get(index)
+            .ok_or(CommandError::NotFound(self.table))?;
+        if let Some((missing, _)) = self
+            .keys
+            .iter()
+            .find(|(id, _)| !t.columns.iter().any(|c| c.id == *id))
+        {
+            return Err(CommandError::NotFound(*missing));
+        }
+        let t = model_mut(doc)?
+            .tables
+            .get_mut(index)
+            .ok_or(CommandError::NotFound(self.table))?;
+        let mut events = Vec::new();
+        let old_category = mem::replace(&mut t.data_category, self.data_category.clone());
+        if old_category != t.data_category {
+            events.push(ChangeEvent::ObjectChanged { id: self.table });
+        }
+        let mut old_keys = Vec::with_capacity(self.keys.len());
+        for (id, key) in &self.keys {
+            if let Some(c) = t.columns.iter_mut().find(|c| c.id == *id) {
+                old_keys.push((*id, c.is_key));
+                if c.is_key != *key {
+                    c.is_key = *key;
+                    events.push(ChangeEvent::ObjectChanged { id: *id });
+                }
+            }
+        }
+        Ok((
+            RestoreDateTable {
+                table: self.table,
+                data_category: old_category,
+                keys: old_keys,
+            },
+            events,
+        ))
+    }
+}
+
+impl Command for RestoreDateTable {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let (inverse, events) = self.swap(doc)?;
+        Ok(Applied::new(inverse, events))
+    }
+
+    fn label(&self) -> String {
+        "Mark as date table".to_owned()
     }
 }
 

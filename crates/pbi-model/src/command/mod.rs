@@ -29,8 +29,8 @@ use crate::ids::ObjectId;
 use crate::semantic::Model;
 
 pub use edit::{
-    MoveVisual, SetColumnProperties, SetDescription, SetFilterDefinition, SetMeasureExpression,
-    SetMeasureProperties, SetVisualObjects, SetVisualPosition,
+    MarkAsDateTable, MoveVisual, SetColumnProperties, SetDescription, SetFilterDefinition,
+    SetMeasureExpression, SetMeasureProperties, SetVisualObjects, SetVisualPosition,
 };
 pub use history::{History, HistoryResult};
 pub use rename::{MoveMeasure, RenameColumn, RenameExpression, RenameMeasure, RenameTable};

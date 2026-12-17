@@ -1,7 +1,8 @@
 // Tests of the modeling editors' pure helpers (src/lib/modeling.ts): the Properties pane's column
 // fields (sort by column, summarize by, data category, key), the names and checks of a new
-// calculated column, measure and table, a measure's home table choices, and the Manage
-// relationships dialog's create, edit and delete flows. Run by `npm run check`.
+// calculated column, measure and table, a measure's home table choices, the Mark as date table
+// dialog and menu, and the Manage relationships dialog's create, edit and delete flows. Run by
+// `npm run check`.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -15,12 +16,20 @@ import {
   conversionWarnings,
   createChange,
   dataCategoryValue,
+  dateColumnOptions,
+  dateTableBlocker,
+  dateTableChange,
+  dateTableDraft,
+  dateTableMenu,
+  dateTableSummary,
   deleteChange,
   draftOf,
   draftProblem,
   formatPresetOptions,
   homeTableOptions,
+  isDateTable,
   joinableColumns,
+  markedDateColumn,
   newColumnBlocker,
   newColumnError,
   newColumnName,
@@ -171,6 +180,79 @@ test('a type that cannot be inferred is explained without the dataType parameter
   assert.doesNotMatch(newColumnError(failure), /dataType/)
   assert.match(newColumnError(failure), /refresh the table's data/)
   assert.equal(newColumnError('the expression does not parse: x'), 'the expression does not parse: x')
+})
+
+const dateColumn = (name: string, dataType: string, isKey = false, kind = 'data') => ({ name, dataType, isKey, kind }) as never
+const calendar = (dataCategory: string | null, kind = 'calculatedTable') =>
+  ({
+    name: 'Date',
+    kind,
+    dataCategory,
+    columns: [dateColumn('Date', 'dateTime', dataCategory !== null), dateColumn('Year', 'int64'), dateColumn('Month Start', 'dateTime'), dateColumn('RowNumber-1', 'dateTime', true, 'rowNumber')],
+  }) as never
+
+test('date tables are tables with the Time data category and a key date column', () => {
+  assert.equal(isDateTable(calendar('Time')), true)
+  assert.equal(isDateTable(calendar('time')), true)
+  assert.equal(isDateTable(calendar(null)), false)
+  assert.deepEqual(dateColumnOptions(calendar(null)), ['Date', 'Month Start'])
+  assert.equal(markedDateColumn(calendar('Time')), 'Date')
+  assert.equal(markedDateColumn(calendar(null)), null)
+  assert.deepEqual(dateTableDraft(calendar('Time')), { mark: true, column: 'Date' })
+  assert.deepEqual(dateTableDraft(calendar(null)), { mark: true, column: 'Date' })
+  const noKey = { name: 'Date', dataCategory: 'Time', columns: [dateColumn('Day', 'dateTime'), dateColumn('Date', 'dateTime')] } as never
+  assert.equal(markedDateColumn(noKey), null)
+  assert.deepEqual(dateTableDraft(noKey), { mark: true, column: 'Day' })
+})
+
+test('mark as date table opens for date tables and tables with a date column only', () => {
+  assert.equal(dateTableBlocker(calendar(null), true), null)
+  assert.equal(dateTableBlocker(calendar('Time', 'remote'), true), null, 'a marked remote table can still be unmarked')
+  assert.match(dateTableBlocker(calendar(null, 'remote'), true) ?? '', /not available offline/)
+  assert.match(dateTableBlocker(calendar(null, 'calculationGroup'), true) ?? '', /calculation group/)
+  assert.match(dateTableBlocker({ name: 'Year', kind: 'regular', dataCategory: null, columns: [dateColumn('Year', 'int64')] } as never, true) ?? '', /no date column/)
+  assert.match(dateTableBlocker(null, true) ?? '', /Select a table/)
+  assert.match(dateTableBlocker(calendar('Time'), false) ?? '', /local model/)
+})
+
+test('the date table dialog applies a marking, a new date column or the unmarking', () => {
+  assert.deepEqual(dateTableChange(calendar(null), { mark: true, column: 'Date' }), { dateColumn: 'Date', label: "Mark 'Date' as a date table (Date)" })
+  assert.equal(dateTableChange(calendar(null), { mark: true, column: '' }), 'Choose a date column')
+  assert.equal(dateTableChange(calendar(null), { mark: false, column: 'Date' }), null)
+  assert.equal(dateTableChange(calendar('Time'), { mark: true, column: 'Date' }), null)
+  assert.deepEqual(dateTableChange(calendar('Time'), { mark: true, column: 'Month Start' }), { dateColumn: 'Month Start', label: "Mark 'Date' as a date table (Month Start)" })
+  assert.deepEqual(dateTableChange(calendar('Time'), { mark: false, column: 'Date' }), { dateColumn: null, label: "Unmark 'Date' as a date table" })
+})
+
+test('a valid date column is summarized by its dates', () => {
+  assert.equal(dateTableSummary({ valid: true, rows: 731, first: '2024-01-01', last: '2025-12-31' }), '731 dates from 2024-01-01 to 2025-12-31.')
+  assert.equal(dateTableSummary({ valid: true, rows: 1, first: '2024-01-01', last: '2024-01-01' }), '1 date on 2024-01-01.')
+  assert.equal(dateTableSummary({ valid: true, rows: 0, first: null, last: null }), 'The table has no rows yet.')
+  assert.equal(dateTableSummary({ valid: false, rows: 10, first: '2024-01-01', last: '2024-01-12' }), null)
+})
+
+test('the date table menu has Mark as date table and Date table settings', () => {
+  const opened: string[] = []
+  const unmarked = dateTableMenu(calendar(null), true, (t) => opened.push((t as { name: string }).name))
+  assert.deepEqual(
+    unmarked.map((m) => [m.label, m.enabled, m.checked]),
+    [
+      ['Mark as date table', true, false],
+      ['Date table settings', false, undefined],
+    ],
+  )
+  const marked = dateTableMenu(calendar('Time'), true, (t) => opened.push((t as { name: string }).name))
+  assert.deepEqual(
+    marked.map((m) => [m.enabled, m.checked]),
+    [
+      [true, true],
+      [true, undefined],
+    ],
+  )
+  marked[1].onclick?.()
+  assert.deepEqual(opened, ['Date'])
+  const readOnly = dateTableMenu(calendar('Time'), false, () => {})
+  assert.ok(readOnly.every((m) => m.enabled === false && /local model/.test(m.title ?? '')))
 })
 
 test('the relationship form needs a column on both sides and lists joinable columns', () => {

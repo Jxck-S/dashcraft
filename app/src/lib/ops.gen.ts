@@ -1493,6 +1493,26 @@ export interface DatasetReferenceOut {
   databaseName?: string | null
 }
 
+/** How a date column passes Desktop's date table checks. */
+export interface DateTableValidationOut {
+  /** The column can make the table a date table. */
+  valid: boolean
+  /**
+   * Why it cannot (absent when valid): `calculationGroup`,
+   * `remoteTable`, `notDate`, `notLoaded`, `blanks`, `duplicates`,
+   * `mixedTimes` or `gap`.
+   */
+  issue?: string | null
+  /** `Validated successfully`, or the problem. */
+  message: string
+  /** Rows of the loaded table. */
+  rows: number
+  /** The column's first date (`yyyy-mm-dd`; absent without dates). */
+  first?: string | null
+  /** The column's last date (`yyyy-mm-dd`; absent without dates). */
+  last?: string | null
+}
+
 /** Letter case `dax.format` gives keywords or function names. */
 export type DaxCasing = 'upper' | 'lower' | 'keep'
 
@@ -3628,6 +3648,59 @@ export interface MSignatureOut {
   nameStart: TextPositionOut
   /** End of the called name (exclusive). */
   nameEnd: TextPositionOut
+}
+
+/** Result of `model.table.markAsDate`. */
+export interface MarkAsDateOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The calculated tables and columns the edit recomputed over the
+   * loaded data, in order (absent when none).
+   */
+  recalculated?: RecalculatedOut[]
+  tableId: number
+  table: string
+  dryRun: boolean
+  /**
+   * The table is a date table after the edit (with `dryRun`, as the
+   * edit would leave it).
+   */
+  marked: boolean
+  /**
+   * Its date column after the edit (with `dryRun`, as the edit would
+   * leave it; absent when it has none).
+   */
+  dateColumn?: string | null
+  /** The table was a date table before the edit. */
+  wasMarked: boolean
+  /** Its date column before the edit (absent when it had none). */
+  previousDateColumn?: string | null
+  /** The checks of `dateColumn` (absent when unmarking). */
+  validation?: DateTableValidationOut | null
+}
+
+export interface MarkAsDateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The table's name. */
+  table?: string | null
+  /**
+   * The date column that makes the table a date table: a date or
+   * date/time column of the table whose loaded data has no blanks, one
+   * row per date, every day between its first and last date and one time
+   * of day. Absent or null unmarks the table.
+   */
+  dateColumn?: string | null
+  /**
+   * Only validate the date column and report the result; the document is
+   * unchanged.
+   */
+  dryRun?: boolean
 }
 
 export interface MashupConnectionOut {
@@ -6114,6 +6187,8 @@ export interface OpsCommands {
   'model.table.create': { params: CreateTableParams; output: TableCreateOut }
   /** Changes a calculated table's DAX expression, its columns following the result, or a table's description or visibility; the table and what depends on it are recomputed. */
   'model.table.update': { params: UpdateTableParams; output: TableUpdateOut }
+  /** Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step. */
+  'model.table.markAsDate': { params: MarkAsDateParams; output: MarkAsDateOut }
   /** Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
   'model.table.delete': { params: DeleteTableParams; output: ObjectDeleteOut }
   /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
@@ -6362,6 +6437,7 @@ export const OPS_META = {
   'model.column.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.table.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.table.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.table.markAsDate': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.table.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -6553,6 +6629,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelTableCreate: (params: CreateTableParams, options?: O) => run('model.table.create', params, options),
     /** Changes a calculated table's DAX expression, its columns following the result, or a table's description or visibility; the table and what depends on it are recomputed. */
     modelTableUpdate: (params: UpdateTableParams, options?: O) => run('model.table.update', params, options),
+    /** Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step. */
+    modelTableMarkAsDate: (params: MarkAsDateParams, options?: O) => run('model.table.markAsDate', params, options),
     /** Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
     modelTableDelete: (params: DeleteTableParams, options?: O) => run('model.table.delete', params, options),
     /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */

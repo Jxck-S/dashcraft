@@ -10,14 +10,15 @@ use pbi_model::{
     Annotation, Cardinality, ChangeEvent, Column, ColumnKind, ColumnRef, CommandGroup,
     CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship, CreateTable, CrossFilter,
     DataType, DeleteColumn, DeleteHierarchy, DeleteMeasure, DeleteRelationship, DeleteTable,
-    Hierarchy, HistoryResult, Level, Measure, MoveVisual, ObjectId, ObjectPath, Page, Partition,
-    PartitionMode, PartitionSource, Position, Relationship, SecurityFilteringBehavior,
-    SetColumnProperties, SetDescription, SetMeasureExpression, SetMeasureProperties,
-    SetRelationshipProperties, SetTableDefinition, SummarizeBy, Table, TableKind, names_eq,
+    Hierarchy, HistoryResult, Level, MarkAsDateTable, Measure, MoveVisual, ObjectId, ObjectPath,
+    Page, Partition, PartitionMode, PartitionSource, Position, Relationship,
+    SecurityFilteringBehavior, SetColumnProperties, SetDescription, SetMeasureExpression,
+    SetMeasureProperties, SetRelationshipProperties, SetTableDefinition, SummarizeBy, Table,
+    TableKind, names_eq,
 };
 use pbi_session::{
-    EditIssue, InferredColumn, MoveMeasureObject, RelationshipCheck, RenameKind, RenameObject,
-    RenamePreview, Session, dax_syntax_error, preview_move_measure, preview_rename,
+    DateTableCheck, EditIssue, InferredColumn, MoveMeasureObject, RelationshipCheck, RenameKind,
+    RenameObject, RenamePreview, Session, dax_syntax_error, preview_move_measure, preview_rename,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -2789,6 +2790,251 @@ impl Command for ModelTableUpdate {
             columns,
             added_columns,
             removed_columns,
+        })
+    }
+}
+
+/// `model.table.markAsDate`.
+#[derive(Debug)]
+pub struct ModelTableMarkAsDate;
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MarkAsDateParams {
+    /// The document id from `doc.open` (`d1`, …).
+    pub doc_id: String,
+    /// The table's id (instead of `table`).
+    #[serde(default)]
+    pub table_id: Option<u64>,
+    /// The table's name.
+    #[serde(default)]
+    pub table: Option<String>,
+    /// The date column that makes the table a date table: a date or
+    /// date/time column of the table whose loaded data has no blanks, one
+    /// row per date, every day between its first and last date and one time
+    /// of day. Absent or null unmarks the table.
+    #[serde(default)]
+    pub date_column: Option<String>,
+    /// Only validate the date column and report the result; the document is
+    /// unchanged.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+/// How a date column passes Desktop's date table checks.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DateTableValidationOut {
+    /// The column can make the table a date table.
+    pub valid: bool,
+    /// Why it cannot (absent when valid): `calculationGroup`,
+    /// `remoteTable`, `notDate`, `notLoaded`, `blanks`, `duplicates`,
+    /// `mixedTimes` or `gap`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
+    /// `Validated successfully`, or the problem.
+    pub message: String,
+    /// Rows of the loaded table.
+    pub rows: u64,
+    /// The column's first date (`yyyy-mm-dd`; absent without dates).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<String>,
+    /// The column's last date (`yyyy-mm-dd`; absent without dates).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
+}
+
+impl DateTableValidationOut {
+    fn of(check: &DateTableCheck, table: &str, column: &str) -> Self {
+        Self {
+            valid: check.is_valid(),
+            issue: check.issue.as_ref().map(|i| i.code().to_owned()),
+            message: check.issue.as_ref().map_or_else(
+                || "Validated successfully".to_owned(),
+                |i| i.message(table, column),
+            ),
+            rows: u64::try_from(check.rows).unwrap_or(u64::MAX),
+            first: check.first.clone(),
+            last: check.last.clone(),
+        }
+    }
+}
+
+/// Result of `model.table.markAsDate`.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkAsDateOut {
+    pub changed: bool,
+    pub revision: u64,
+    pub dirty: bool,
+    pub changed_object_ids: Vec<u64>,
+    /// The calculated tables and columns the edit recomputed over the
+    /// loaded data, in order (absent when none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recalculated: Vec<RecalculatedOut>,
+    pub table_id: u64,
+    pub table: String,
+    pub dry_run: bool,
+    /// The table is a date table after the edit (with `dryRun`, as the
+    /// edit would leave it).
+    pub marked: bool,
+    /// Its date column after the edit (with `dryRun`, as the edit would
+    /// leave it; absent when it has none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_column: Option<String>,
+    /// The table was a date table before the edit.
+    pub was_marked: bool,
+    /// Its date column before the edit (absent when it had none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_date_column: Option<String>,
+    /// The checks of `dateColumn` (absent when unmarking).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation: Option<DateTableValidationOut>,
+}
+
+/// Table `id`'s name, whether it is a date table and its date column (the
+/// date key column of a marked table).
+fn date_table_state(
+    session: &Session,
+    id: ObjectId,
+) -> Result<(String, bool, Option<String>), OpError> {
+    let document = session.document();
+    let t = match document.locate(id) {
+        Some(ObjectPath::Table { table }) => {
+            document.model.as_ref().and_then(|m| m.tables.get(table))
+        }
+        _ => None,
+    }
+    .ok_or_else(|| OpError::not_found(format!("no table with id {}", id.get())))?;
+    let marked = t.is_date_table();
+    let column = t
+        .columns
+        .iter()
+        .find(|c| marked && c.is_key && c.data_type == DataType::DateTime)
+        .map(|c| c.name.clone());
+    Ok((t.name.clone(), marked, column))
+}
+
+impl Command for ModelTableMarkAsDate {
+    type Params = MarkAsDateParams;
+    type Output = MarkAsDateOut;
+
+    fn meta() -> CommandMeta {
+        CommandMeta {
+            id: "model.table.markAsDate",
+            title: "Mark as date table",
+            summary: "Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step.",
+            category: Category::Edit,
+            mutates_document: true,
+            examples: &[
+                (
+                    "Mark a date table",
+                    r#"{"docId": "d1", "table": "Date", "dateColumn": "Date"}"#,
+                ),
+                (
+                    "Only validate a date column",
+                    r#"{"docId": "d1", "table": "Date", "dateColumn": "Date", "dryRun": true}"#,
+                ),
+                (
+                    "Unmark",
+                    r#"{"docId": "d1", "table": "Date", "dateColumn": null}"#,
+                ),
+            ],
+            since: SINCE_0_6_0,
+            ..BASE
+        }
+    }
+
+    async fn run(ws: &Workspace, params: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
+        // The checks need the data: the automatic first load.
+        let entry = if params.date_column.is_some() {
+            loaded_doc(ws, &params.doc_id, ctx).await?
+        } else {
+            doc(ws, &params.doc_id)?
+        };
+        resolve::require_model(&entry)?;
+        let session = entry.session();
+        let id = table_target(session, params.table_id, params.table.as_deref())?;
+        let (table, was_marked, previous_date_column) = date_table_state(session, id)?;
+        let (column, validation) = match params.date_column.as_deref() {
+            Some(name) => {
+                let column_id = model_object(session, None, Some(&table), Some(name), None)?;
+                let column = {
+                    let document = session.document();
+                    document
+                        .model
+                        .as_ref()
+                        .and_then(|m| m.table(&table))
+                        .and_then(|t| t.columns.iter().find(|c| c.id == column_id))
+                        .map(|c| c.name.clone())
+                        .ok_or_else(|| {
+                            OpError::not_found(format!("no column '{name}' in table '{table}'"))
+                        })?
+                };
+                let check = session.validate_date_table(&table, &column)?;
+                if let Some(issue) = check.issue.as_ref().filter(|_| !params.dry_run) {
+                    return Err(
+                        OpError::invalid_params(issue.message(&table, &column)).with_data(json!({
+                            "issue": issue.code(),
+                            "table": table,
+                            "column": column,
+                        })),
+                    );
+                }
+                let validation = DateTableValidationOut::of(&check, &table, &column);
+                (Some((column_id, column)), Some(validation))
+            }
+            None => (None, None),
+        };
+        let command = MarkAsDateTable {
+            table: id,
+            date_column: column.as_ref().map(|(id, _)| *id),
+        };
+        if params.dry_run {
+            let valid = validation.as_ref().is_none_or(|v| v.valid);
+            if valid {
+                let mut copy = (*session.document()).clone();
+                pbi_model::Command::apply(&command, &mut copy)?;
+            }
+            let history = session.document_history();
+            let (marked, date_column) = match (&column, valid) {
+                (Some((_, name)), true) => (true, Some(name.clone())),
+                (None, _) => (false, None),
+                (Some(_), false) => (was_marked, previous_date_column.clone()),
+            };
+            return Ok(MarkAsDateOut {
+                changed: false,
+                revision: history.revision,
+                dirty: history.dirty,
+                changed_object_ids: Vec::new(),
+                recalculated: Vec::new(),
+                table_id: id.get(),
+                table,
+                dry_run: true,
+                marked,
+                date_column,
+                was_marked,
+                previous_date_column,
+                validation,
+            });
+        }
+        let result = session.execute_document_command(command).await?;
+        let edit = DocumentEditOut::committed(ctx, &entry, &result);
+        let (table, marked, date_column) = date_table_state(session, id)?;
+        Ok(MarkAsDateOut {
+            changed: edit.changed,
+            revision: edit.revision,
+            dirty: edit.dirty,
+            changed_object_ids: edit.changed_object_ids,
+            recalculated: edit.recalculated,
+            table_id: id.get(),
+            table,
+            dry_run: false,
+            marked,
+            date_column,
+            was_marked,
+            previous_date_column,
+            validation,
         })
     }
 }

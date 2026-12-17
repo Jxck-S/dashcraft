@@ -1,10 +1,11 @@
 // Pure helpers of the modeling editors (M10.3 column properties in the Properties pane and the new
-// calculated column of the formula bar, M10.6 Manage relationships): option lists, the registry
-// edits they make and the labels of their undo steps. No backend calls, so they are unit-tested
-// with `node --test`.
+// calculated column of the formula bar, M10.2 and M10.4 new measures, new calculated tables, a
+// measure's home table and Mark as date table, M10.6 Manage relationships): option lists, the
+// registry edits they make and the labels of their undo steps. No backend calls, so they are
+// unit-tested with `node --test`.
 
 import type { ColumnDto, RelationshipCardinality, RelationshipDto, TableDto } from './bindings.ts'
-import type { DataCategoryParam, DataTypeParam, EditOperation, RecalculatedOut, RelationshipEditParam, SummarizeByParam } from './ops.gen.ts'
+import type { DataCategoryParam, DataTypeParam, DateTableValidationOut, EditOperation, RecalculatedOut, RelationshipEditParam, SummarizeByParam } from './ops.gen.ts'
 
 /** A select option of a Properties pane field or the relationship editor. */
 export interface Option {
@@ -236,6 +237,115 @@ export function homeTableOptions(tables: Pick<TableDto, 'name' | 'kind'>[], curr
     tables.filter((t) => canHoldMeasures(t)).map((t) => ({ value: t.name, label: t.name })),
     current,
   )
+}
+
+// -------------------------------------------------------------------------------------------------
+// Date tables (Mark as date table, Date table settings)
+// -------------------------------------------------------------------------------------------------
+
+/** The table is marked as a date table (Desktop writes `dataCategory: Time`). */
+export function isDateTable(table: Pick<TableDto, 'dataCategory'>): boolean {
+  return table.dataCategory?.toLowerCase() === 'time'
+}
+
+/** The columns the date column dropdown offers: the table's date/time columns, in table order. */
+export function dateColumnOptions(table: Pick<TableDto, 'columns'>): string[] {
+  return table.columns.filter((c) => c.kind !== 'rowNumber' && c.dataType === 'dateTime').map((c) => c.name)
+}
+
+/** The date column of a marked table (its key date/time column), or `null`. */
+export function markedDateColumn(table: Pick<TableDto, 'dataCategory' | 'columns'>): string | null {
+  if (!isDateTable(table)) return null
+  return table.columns.find((c) => c.isKey && c.kind !== 'rowNumber' && c.dataType === 'dateTime')?.name ?? null
+}
+
+type DateTableTarget = Pick<TableDto, 'name' | 'kind' | 'dataCategory' | 'columns'>
+
+/**
+ * Why the Mark as date table dialog cannot open for `table`, or `null` when it can. A marked table
+ * can always be unmarked; marking needs a date/time column the session can validate.
+ */
+export function dateTableBlocker(table: DateTableTarget | null, editable: boolean): string | null {
+  if (!editable) return 'Mark as date table needs a document with a local model'
+  if (!table) return 'Select a table in the Data pane first'
+  if (isDateTable(table)) return null
+  if (table.kind === 'calculationGroup') return `'${table.name}' is a calculation group: it cannot be a date table`
+  if (table.kind === 'remote') return `'${table.name}' is not available offline: its dates cannot be validated`
+  if (dateColumnOptions(table).length === 0) return `'${table.name}' has no date column: a date table needs a column of type Date or Date/time`
+  return null
+}
+
+/** The Mark as date table dialog's fields. */
+export interface DateTableDraft {
+  mark: boolean
+  /** The chosen date column (`''`: none yet). */
+  column: string
+}
+
+/** The dialog starts on: marked, with the current date column (else the first date column). */
+export function dateTableDraft(table: Pick<TableDto, 'dataCategory' | 'columns'>): DateTableDraft {
+  return { mark: true, column: markedDateColumn(table) ?? dateColumnOptions(table)[0] ?? '' }
+}
+
+/** What OK applies: `dateColumn` `null` unmarks; the label names the undo step. */
+export interface DateTableChange {
+  dateColumn: string | null
+  label: string
+}
+
+/**
+ * The change the dialog's OK applies: a problem to show, or `null` when the draft keeps the
+ * table's current marking (OK only closes).
+ */
+export function dateTableChange(table: Pick<TableDto, 'name' | 'dataCategory' | 'columns'>, draft: DateTableDraft): DateTableChange | string | null {
+  if (!draft.mark) return isDateTable(table) ? { dateColumn: null, label: `Unmark '${table.name}' as a date table` } : null
+  if (!draft.column) return 'Choose a date column'
+  if (isDateTable(table) && markedDateColumn(table) === draft.column) return null
+  return { dateColumn: draft.column, label: `Mark '${table.name}' as a date table (${draft.column})` }
+}
+
+/** The line under "Validated successfully": how many dates, from when to when. */
+export function dateTableSummary(validation: Pick<DateTableValidationOut, 'valid' | 'rows' | 'first' | 'last'>): string | null {
+  if (!validation.valid) return null
+  if (validation.rows === 0 || !validation.first || !validation.last) return 'The table has no rows yet.'
+  const rows = `${validation.rows} ${validation.rows === 1 ? 'date' : 'dates'}`
+  return validation.first === validation.last ? `${rows} on ${validation.first}.` : `${rows} from ${validation.first} to ${validation.last}.`
+}
+
+/** An entry of the date table menu (a `MenuItem` of shell.ts). */
+export interface DateTableMenuItem {
+  label: string
+  icon: 'markDateTable' | 'settings'
+  checked?: boolean
+  enabled: boolean
+  title: string
+  onclick: () => void
+}
+
+/**
+ * Table tools → Calendars → Mark as date table and the Data pane's table menu: "Mark as date
+ * table" (checked when marked) and "Date table settings" (marked tables), both opening the dialog.
+ */
+export function dateTableMenu<T extends DateTableTarget>(table: T, editable: boolean, open: (table: T) => void): DateTableMenuItem[] {
+  const blocker = dateTableBlocker(table, editable)
+  const marked = isDateTable(table)
+  return [
+    {
+      label: 'Mark as date table',
+      icon: 'markDateTable',
+      checked: marked,
+      enabled: blocker === null,
+      title: blocker ?? (marked ? `'${table.name}' is the date table: change its date column or unmark it` : `Use a date column of '${table.name}' to mark it as a date table`),
+      onclick: () => open(table),
+    },
+    {
+      label: 'Date table settings',
+      icon: 'settings',
+      enabled: blocker === null && marked,
+      title: blocker ?? (marked ? `Change the date column of '${table.name}'` : `'${table.name}' is not marked as a date table`),
+      onclick: () => open(table),
+    },
+  ]
 }
 
 // -------------------------------------------------------------------------------------------------

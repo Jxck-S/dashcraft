@@ -75,6 +75,16 @@ impl Table {
         }
     }
 
+    /// `true` for a table marked as a date table (data category `Time`).
+    pub fn is_date_table(&self) -> bool {
+        self.data_category
+            .as_deref()
+            .is_some_and(|c| c.eq_ignore_ascii_case(Self::DATE_CATEGORY))
+    }
+
+    /// The data category of a date table.
+    pub const DATE_CATEGORY: &'static str = "Time";
+
     /// Classifies the table from its partitions (see [`TableKind`]).
     pub fn kind(&self) -> TableKind {
         let sources = self.partitions.iter().map(|p| &p.source);
