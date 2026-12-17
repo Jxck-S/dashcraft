@@ -13,6 +13,15 @@
     commit: (field: 'description' | 'displayFolder' | 'formatString', value: string) => Promise<string | null>
     /** A column's modeling properties (Column tools in Desktop); absent for measures and tables. */
     column?: ColumnPropertyEdit
+    /** A measure's home table (M10.4); absent for columns and tables. */
+    homeTable?: HomeTableEdit
+  }
+
+  /** The table a measure belongs to: a list of the tables that can hold it, applied on change. */
+  export interface HomeTableEdit {
+    value: string
+    options: Option[]
+    commit: (table: string) => Promise<string | null>
   }
 
   /** Sort by column, summarize by, data category and key of the selected column (M10.3). */
@@ -55,7 +64,7 @@
   // The edited object's fields replace their read-only rows.
   const editing = $derived(edit && details && edit.id === details.id ? edit : null)
   const EDITED_LABELS = ['Format string', 'Display folder']
-  const edited = $derived(editing?.column ? [...EDITED_LABELS, ...COLUMN_FIELD_LABELS] : EDITED_LABELS)
+  const edited = $derived(editing?.column ? [...EDITED_LABELS, ...COLUMN_FIELD_LABELS] : editing?.homeTable ? [...EDITED_LABELS, 'Home table'] : EDITED_LABELS)
   const properties = $derived(editing ? (details?.properties ?? []).filter((p) => !edited.includes(p.label)) : (details?.properties ?? []))
 
   const KIND_LABELS: Record<ObjectKindDto, string> = {
@@ -103,6 +112,10 @@
       {#key editing.id}
         <div class="edit" role="group" aria-label={`Edit ${details.name}`}>
           <PropertyField id="prop-description" label="Description" value={editing.description} multiline placeholder="Add a description" oncommit={(v) => editing.commit('description', v)} />
+          {#if editing.homeTable}
+            {@const home = editing.homeTable}
+            <PropertyField id="prop-home-table" label="Home table" value={home.value} options={home.options} oncommit={(v) => home.commit(v)} />
+          {/if}
           {#if editing.displayFolder !== undefined}
             <PropertyField id="prop-display-folder" label="Display folder" value={editing.displayFolder} placeholder="None" oncommit={(v) => editing.commit('displayFolder', v)} />
           {/if}

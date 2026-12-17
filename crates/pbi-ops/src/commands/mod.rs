@@ -38,8 +38,11 @@ pub const SINCE: &str = "0.3.0";
 /// Version that added the commands registered after the v1 catalog shipped.
 pub const SINCE_0_4_0: &str = "0.4.0";
 
-/// Version that ships the commands added after 0.4.0 (unreleased).
+/// Version that added the commands registered after 0.4.0.
 pub const SINCE_0_5_0: &str = "0.5.0";
+
+/// Version that ships the commands added after 0.5.0 (unreleased).
+pub const SINCE_0_6_0: &str = "0.6.0";
 
 /// Defaults of [`CommandMeta`]: agent-safe, read-only, quick.
 pub(crate) const BASE: CommandMeta = CommandMeta {
@@ -94,6 +97,7 @@ pub fn catalog() -> Registry {
         .with::<edit::ModelMeasureCreate>()
         .with::<edit::ModelMeasureUpdate>()
         .with::<edit::ModelMeasureDelete>()
+        .with::<edit::ModelMeasureMove>()
         .with::<edit::ModelRelationshipCreate>()
         .with::<edit::ModelRelationshipUpdate>()
         .with::<edit::ModelRelationshipDelete>()

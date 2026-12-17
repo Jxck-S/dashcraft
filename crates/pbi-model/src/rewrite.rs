@@ -40,6 +40,13 @@ pub enum Rename {
         old: String,
         new: String,
     },
+    /// Measure `measure` moved from table `old` to table `new` (its home
+    /// table); its name is unchanged.
+    MeasureTable {
+        measure: String,
+        old: String,
+        new: String,
+    },
 }
 
 fn set_if_different(slot: &mut String, value: &str) -> bool {
@@ -79,10 +86,11 @@ pub fn renamed_native_query_ref(
 }
 
 /// The table, column and measure renames from `old` to `new`, matched by
-/// [`ObjectId`], as [`Rename`]s to apply in order. Every renamed name goes
-/// through a unique placeholder first, so swapped names (`A` ↔ `B`) and a
-/// table renamed together with its columns come out right. Empty when
-/// nothing was renamed.
+/// [`ObjectId`], as [`Rename`]s to apply in order, including the measures
+/// moved to another home table ([`Rename::MeasureTable`]). Every renamed
+/// name goes through a unique placeholder first, so swapped names (`A` ↔
+/// `B`) and a table renamed together with its columns come out right.
+/// Empty when nothing was renamed or moved.
 #[must_use]
 pub fn renames_between(old: &Model, new: &Model) -> Vec<Rename> {
     struct Field<'a> {
@@ -90,6 +98,9 @@ pub fn renames_between(old: &Model, new: &Model) -> Vec<Rename> {
         table: &'a str,
         old: &'a str,
         new: &'a str,
+        /// A moved measure: the new home table's name in `old` (`true`) or,
+        /// for a table `old` does not have, in `new` (`false`).
+        to: Option<(&'a str, bool)>,
     }
     impl Field<'_> {
         fn rename(&self, table: String, old: String, new: String) -> Rename {
@@ -106,38 +117,53 @@ pub fn renames_between(old: &Model, new: &Model) -> Vec<Rename> {
         .filter(|t| t.id.is_assigned())
         .map(|t| (t.id, t))
         .collect();
+    let old_measures: HashMap<ObjectId, (&Table, &str)> = old
+        .tables
+        .iter()
+        .flat_map(|t| {
+            t.measures
+                .iter()
+                .filter(|m| m.id.is_assigned())
+                .map(move |m| (m.id, (t, m.name.as_str())))
+        })
+        .collect();
     let mut tables: Vec<(&str, &str)> = Vec::new();
     let mut fields: Vec<Field<'_>> = Vec::new();
     for table in new.tables.iter().filter(|t| t.id.is_assigned()) {
-        let Some(prev) = before.get(&table.id) else {
-            continue;
-        };
-        if prev.name != table.name {
-            tables.push((&prev.name, &table.name));
+        let prev = before.get(&table.id);
+        if let Some(prev) = prev {
+            if prev.name != table.name {
+                tables.push((&prev.name, &table.name));
+            }
+            for c in table.columns.iter().filter(|c| c.id.is_assigned()) {
+                if let Some(o) = prev.columns.iter().find(|o| o.id == c.id)
+                    && o.name != c.name
+                {
+                    fields.push(Field {
+                        measure: false,
+                        table: &prev.name,
+                        old: &o.name,
+                        new: &c.name,
+                        to: None,
+                    });
+                }
+            }
         }
-        let columns = table
-            .columns
-            .iter()
-            .filter(|c| c.id.is_assigned())
-            .filter_map(|c| {
-                let o = prev.columns.iter().find(|o| o.id == c.id)?;
-                Some((false, o.name.as_str(), c.name.as_str()))
+        for m in table.measures.iter().filter(|m| m.id.is_assigned()) {
+            let Some(&(home, name)) = old_measures.get(&m.id) else {
+                continue;
+            };
+            let to = (home.id != table.id).then_some(match prev {
+                Some(prev) => (prev.name.as_str(), true),
+                None => (table.name.as_str(), false),
             });
-        let measures = table
-            .measures
-            .iter()
-            .filter(|m| m.id.is_assigned())
-            .filter_map(|m| {
-                let o = prev.measures.iter().find(|o| o.id == m.id)?;
-                Some((true, o.name.as_str(), m.name.as_str()))
-            });
-        for (measure, old, new) in columns.chain(measures) {
-            if old != new {
+            if to.is_some() || name != m.name {
                 fields.push(Field {
-                    measure,
-                    table: &prev.name,
-                    old,
-                    new,
+                    measure: true,
+                    table: &home.name,
+                    old: name,
+                    new: &m.name,
+                    to,
                 });
             }
         }
@@ -150,6 +176,11 @@ pub fn renames_between(old: &Model, new: &Model) -> Vec<Rename> {
             .position(|(old, _)| *old == name)
             .map_or_else(|| name.to_owned(), table_slot)
     };
+    let home_now = |f: &Field<'_>| match f.to {
+        Some((name, true)) => table_now(name),
+        Some((name, false)) => name.to_owned(),
+        None => table_now(f.table),
+    };
     let mut out = Vec::with_capacity(2 * (tables.len() + fields.len()));
     for (i, f) in fields.iter().enumerate() {
         out.push(f.rename(f.table.to_owned(), f.old.to_owned(), slot(i)));
@@ -161,7 +192,14 @@ pub fn renames_between(old: &Model, new: &Model) -> Vec<Rename> {
         });
     }
     for (i, f) in fields.iter().enumerate() {
-        out.push(f.rename(table_now(f.table), slot(i), f.new.to_owned()));
+        if f.to.is_some() {
+            out.push(Rename::MeasureTable {
+                measure: slot(i),
+                old: table_now(f.table),
+                new: home_now(f),
+            });
+        }
+        out.push(f.rename(home_now(f), slot(i), f.new.to_owned()));
     }
     for (i, (_, new)) in tables.iter().enumerate() {
         out.push(Rename::Table {
@@ -187,6 +225,12 @@ impl Rename {
                 if names_eq(entity, table) && names_eq(property, old) =>
             {
                 set_if_different(property, new)
+            }
+            (
+                Rename::MeasureTable { measure, old, new },
+                FieldExpr::Measure { entity, property },
+            ) if names_eq(entity, old) && names_eq(property, measure) => {
+                set_if_different(entity, new)
             }
             (
                 Rename::Column { table, old, new },
@@ -320,6 +364,13 @@ impl Rename {
                 {
                     set_if_different(&mut r.name, new)
                 }
+                Rename::MeasureTable { measure, old, new }
+                    if r.schema.is_empty()
+                        && names_eq(&r.table, old)
+                        && names_eq(&r.name, measure) =>
+                {
+                    set_if_different(&mut r.table, new)
+                }
                 _ => false,
             };
         }
@@ -364,6 +415,14 @@ impl Rename {
                 }
                 format!("{head}.{new}")
             }
+            Rename::MeasureTable { measure, old, new } => {
+                let head = inner.get(..old.len())?;
+                let rest = inner.get(old.len()..)?.strip_prefix('.')?;
+                if !names_eq(head, old) || !names_eq(rest, measure) {
+                    return None;
+                }
+                format!("{new}.{rest}")
+            }
         };
         let out = format!("{prefix}{rewritten}{suffix}");
         (out != query_ref).then_some(out)
@@ -375,10 +434,18 @@ impl Rename {
             return false;
         }
         let mut aliases = HashMap::new();
-        if !matches!(self, Rename::Table { .. }) {
-            collect_aliases(value, &mut aliases);
+        let mut moved = false;
+        match self {
+            Rename::Table { .. } => {}
+            Rename::MeasureTable { measure, old, new } => {
+                moved = move_aliased_measures(value, measure, old, new);
+            }
+            Rename::Column { .. } | Rename::Measure { .. } => {
+                collect_aliases(value, &mut aliases);
+            }
         }
-        self.rewrite_json(value, &aliases)
+        let rewritten = self.rewrite_json(value, &aliases);
+        moved || rewritten
     }
 
     /// Rewrites JSON values inside a property bag.
@@ -431,6 +498,21 @@ impl Rename {
                             {
                                 changed |= set_if_different(property, new);
                             }
+                        }
+                    }
+                    Rename::MeasureTable { measure, old, new } => {
+                        if let Some(Value::Object(field)) = map.get_mut("Measure")
+                            && field
+                                .get("Property")
+                                .and_then(Value::as_str)
+                                .is_some_and(|p| names_eq(p, measure))
+                            && let Some(Value::String(entity)) = field
+                                .get_mut("Expression")
+                                .and_then(|e| e.get_mut("SourceRef"))
+                                .and_then(|s| s.get_mut("Entity"))
+                            && names_eq(entity, old)
+                        {
+                            changed |= set_if_different(entity, new);
                         }
                     }
                 }
@@ -487,6 +569,172 @@ fn resolve_entity(expression: &Value, aliases: &HashMap<String, String>) -> Opti
         Some(Value::String(alias)) => aliases.get(alias).cloned(),
         _ => None,
     }
+}
+
+/// Points the references to measure `measure` that go through a `From`
+/// alias of table `old` at table `new`, query by query (each object with a
+/// `From` list): the alias's own entity becomes `new` when the measure is
+/// all it is used for, else the references use an alias of `new` (an
+/// existing one, or one added to the `From` list).
+fn move_aliased_measures(value: &mut Value, measure: &str, old: &str, new: &str) -> bool {
+    let mut changed = false;
+    match value {
+        Value::Object(map) => {
+            let aliases: Vec<String> = match map.get("From") {
+                Some(Value::Array(from)) => from
+                    .iter()
+                    .filter(|s| {
+                        s.get("Entity")
+                            .and_then(Value::as_str)
+                            .is_some_and(|e| names_eq(e, old))
+                    })
+                    .filter_map(|s| s.get("Name").and_then(Value::as_str).map(str::to_owned))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            for alias in aliases {
+                let (mut all, mut moved) = (0usize, 0usize);
+                for (key, child) in map.iter() {
+                    if key != "From" {
+                        count_alias(child, &alias, measure, &mut all, &mut moved);
+                    }
+                }
+                if moved == 0 {
+                    continue;
+                }
+                let Some(Value::Array(from)) = map.get_mut("From") else {
+                    continue;
+                };
+                if moved == all {
+                    for source in from.iter_mut() {
+                        if source.get("Name").and_then(Value::as_str) == Some(alias.as_str())
+                            && let Some(Value::String(entity)) = source.get_mut("Entity")
+                        {
+                            changed |= set_if_different(entity, new);
+                        }
+                    }
+                    continue;
+                }
+                let target = alias_of(from, new);
+                for (key, child) in map.iter_mut() {
+                    if key != "From" {
+                        changed |= retarget_alias(child, &alias, measure, &target);
+                    }
+                }
+            }
+            for child in map.values_mut() {
+                changed |= move_aliased_measures(child, measure, old, new);
+            }
+        }
+        Value::Array(items) => {
+            for child in items {
+                changed |= move_aliased_measures(child, measure, old, new);
+            }
+        }
+        _ => {}
+    }
+    changed
+}
+
+/// Whether `field` (a `Measure` object) names `measure` through `alias`.
+fn is_aliased_measure(field: &Value, alias: &str, measure: &str) -> bool {
+    field
+        .get("Expression")
+        .and_then(|e| e.get("SourceRef"))
+        .and_then(|s| s.get("Source"))
+        .and_then(Value::as_str)
+        == Some(alias)
+        && field
+            .get("Property")
+            .and_then(Value::as_str)
+            .is_some_and(|p| names_eq(p, measure))
+}
+
+/// Counts the uses of `alias` (`SourceRef.Source`) in `value`: all of them,
+/// and those that name measure `measure`.
+fn count_alias(value: &Value, alias: &str, measure: &str, all: &mut usize, moved: &mut usize) {
+    match value {
+        Value::Object(map) => {
+            if map
+                .get("SourceRef")
+                .and_then(|s| s.get("Source"))
+                .and_then(Value::as_str)
+                == Some(alias)
+            {
+                *all += 1;
+            }
+            if map
+                .get("Measure")
+                .is_some_and(|f| is_aliased_measure(f, alias, measure))
+            {
+                *moved += 1;
+            }
+            map.values()
+                .for_each(|v| count_alias(v, alias, measure, all, moved));
+        }
+        Value::Array(items) => items
+            .iter()
+            .for_each(|v| count_alias(v, alias, measure, all, moved)),
+        _ => {}
+    }
+}
+
+/// The name of a `From` source of table `table`, added (with a free name)
+/// when there is none.
+fn alias_of(from: &mut Vec<Value>, table: &str) -> String {
+    let name_of = |s: &Value| s.get("Name").and_then(Value::as_str).map(str::to_owned);
+    if let Some(name) = from
+        .iter()
+        .filter(|s| {
+            s.get("Entity")
+                .and_then(Value::as_str)
+                .is_some_and(|e| names_eq(e, table))
+                && s.get("Type").and_then(Value::as_u64).unwrap_or(0) == 0
+        })
+        .find_map(name_of)
+    {
+        return name;
+    }
+    let taken: Vec<String> = from.iter().filter_map(name_of).collect();
+    let base: String = table
+        .chars()
+        .find(char::is_ascii_alphabetic)
+        .map_or_else(|| "t".to_owned(), |c| c.to_ascii_lowercase().to_string());
+    let name = std::iter::once(base.clone())
+        .chain((1..).map(|n| format!("{base}{n}")))
+        .find(|n| !taken.contains(n))
+        .unwrap_or(base);
+    from.push(serde_json::json!({"Name": name, "Entity": table, "Type": 0}));
+    name
+}
+
+/// Points the `Measure` fields naming `measure` through `alias` at alias
+/// `target`.
+fn retarget_alias(value: &mut Value, alias: &str, measure: &str, target: &str) -> bool {
+    let mut changed = false;
+    match value {
+        Value::Object(map) => {
+            if let Some(field) = map.get_mut("Measure")
+                && is_aliased_measure(field, alias, measure)
+                && let Some(Value::String(source)) = field
+                    .get_mut("Expression")
+                    .and_then(|e| e.get_mut("SourceRef"))
+                    .and_then(|s| s.get_mut("Source"))
+            {
+                changed |= set_if_different(source, target);
+            }
+            for child in map.values_mut() {
+                changed |= retarget_alias(child, alias, measure, target);
+            }
+        }
+        Value::Array(items) => {
+            for child in items {
+                changed |= retarget_alias(child, alias, measure, target);
+            }
+        }
+        _ => {}
+    }
+    changed
 }
 
 #[cfg(test)]
@@ -698,6 +946,154 @@ mod tests {
         assert!(column("Stores", "Region", "Area").apply_to_json(&mut selector));
         assert_eq!(selector["selector"]["metadata"], "Stores.Area");
         assert!(!column("Other", "Area", "X").apply_to_json(&mut selector));
+    }
+
+    #[test]
+    fn moved_measures_follow_to_their_new_table() {
+        let moved = Rename::MeasureTable {
+            measure: "Total".into(),
+            old: "Sales".into(),
+            new: "Metrics".into(),
+        };
+        let mut f = FieldExpr::measure("sales", "TOTAL");
+        assert!(moved.apply_to_field(&mut f));
+        assert_eq!((f.entity(), f.property()), (Some("Metrics"), Some("TOTAL")));
+        // Other measures of the table and same-named columns stay.
+        let mut other = FieldExpr::measure("Sales", "Count");
+        let mut column = FieldExpr::column("Sales", "Total");
+        assert!(!moved.apply_to_field(&mut other));
+        assert!(!moved.apply_to_field(&mut column));
+        assert_eq!(
+            moved.apply_to_query_ref("Sales.Total").as_deref(),
+            Some("Metrics.Total")
+        );
+        assert_eq!(moved.apply_to_query_ref("Sales.Count"), None);
+
+        // An alias only the measure uses now names the new table; an alias
+        // shared with a column keeps its table and the measure gets one of
+        // its own.
+        let mut only = json!({
+            "From": [{"Name": "s", "Entity": "Sales", "Type": 0}],
+            "Where": [{"Condition": {"Comparison": {"Left": {"Measure": {
+                "Expression": {"SourceRef": {"Source": "s"}}, "Property": "Total"}}}}}]
+        });
+        assert!(moved.apply_to_json(&mut only));
+        assert_eq!(
+            only["From"],
+            json!([{"Name": "s", "Entity": "Metrics", "Type": 0}])
+        );
+        let measure = || json!({"Measure": {"Expression": {"SourceRef": {"Source": "s"}}, "Property": "Total"}});
+        let mut shared = json!({
+            "From": [
+                {"Name": "s", "Entity": "Sales", "Type": 0},
+                {"Name": "m", "Entity": "Stores", "Type": 0}
+            ],
+            "Select": [
+                {"Column": {"Expression": {"SourceRef": {"Source": "s"}}, "Property": "Amount"}},
+                measure()
+            ],
+            "OrderBy": [{"Expression": measure()}]
+        });
+        assert!(moved.apply_to_json(&mut shared));
+        assert_eq!(
+            shared["From"][2],
+            json!({"Name": "m1", "Entity": "Metrics", "Type": 0})
+        );
+        assert_eq!(shared["From"][0]["Entity"], "Sales");
+        assert_eq!(
+            shared["Select"][0]["Column"]["Expression"]["SourceRef"]["Source"],
+            "s"
+        );
+        for m in [&shared["Select"][1], &shared["OrderBy"][0]["Expression"]] {
+            assert_eq!(m["Measure"]["Expression"]["SourceRef"]["Source"], "m1");
+        }
+        // Entity references and selector metadata.
+        let mut visual = json!({
+            "field": {"Measure": {"Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": "Total"}},
+            "queryRef": "Sales.Total",
+            "selector": {"metadata": "Sales.Total"}
+        });
+        assert!(moved.apply_to_json(&mut visual));
+        assert_eq!(
+            visual["field"]["Measure"]["Expression"]["SourceRef"]["Entity"],
+            "Metrics"
+        );
+        assert_eq!(visual["queryRef"], "Metrics.Total");
+        assert_eq!(visual["selector"]["metadata"], "Metrics.Total");
+        assert!(!moved.apply_to_json(&mut visual));
+
+        let mut report_measure = ReportMeasure {
+            table: "Sales".into(),
+            name: "Share".into(),
+            expression: "[Total] / 2".into(),
+            references: vec![crate::report::MeasureReference {
+                schema: String::new(),
+                table: "Sales".into(),
+                name: "Total".into(),
+            }],
+            ..ReportMeasure::default()
+        };
+        assert!(moved.apply_to_report_measure(&mut report_measure));
+        assert_eq!(report_measure.table, "Sales");
+        assert_eq!(report_measure.references[0].table, "Metrics");
+    }
+
+    #[test]
+    fn renames_between_models_follow_moved_measures() {
+        use crate::semantic::Measure;
+        let measure = |id, name: &str| Measure {
+            id: ObjectId(id),
+            name: name.into(),
+            ..Measure::default()
+        };
+        let table = |id, name: &str, measures| Table {
+            id: ObjectId(id),
+            name: name.into(),
+            measures,
+            ..Table::default()
+        };
+        let old = Model {
+            tables: vec![
+                table(1, "Sales", vec![measure(2, "Total"), measure(3, "Count")]),
+                table(4, "Stores", vec![]),
+            ],
+            ..Model::default()
+        };
+        // Total moves to Stores, which is renamed; Count moves to a new
+        // table and is renamed.
+        let new = Model {
+            tables: vec![
+                table(1, "Sales", vec![]),
+                table(4, "Shops", vec![measure(2, "Total")]),
+                table(5, "Metrics", vec![measure(3, "Rows")]),
+            ],
+            ..Model::default()
+        };
+        let renames = renames_between(&old, &new);
+        let follow = |mut f: FieldExpr| {
+            for r in &renames {
+                r.apply_to_field(&mut f);
+            }
+            (
+                f.entity().map(str::to_owned),
+                f.property().map(str::to_owned),
+            )
+        };
+        let names = |t: &str, p: &str| (Some(t.to_owned()), Some(p.to_owned()));
+        assert_eq!(
+            follow(FieldExpr::measure("Sales", "Total")),
+            names("Shops", "Total")
+        );
+        assert_eq!(
+            follow(FieldExpr::measure("Sales", "Count")),
+            names("Metrics", "Rows")
+        );
+        let back = renames_between(&new, &old);
+        let mut f = FieldExpr::measure("Shops", "Total");
+        for r in &back {
+            r.apply_to_field(&mut f);
+        }
+        assert_eq!((f.entity(), f.property()), (Some("Sales"), Some("Total")));
     }
 
     #[test]

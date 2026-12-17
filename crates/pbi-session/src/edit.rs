@@ -16,6 +16,11 @@
 //! it cannot (expressions that do not parse, ambiguous unqualified
 //! references, refresh policies) without changing anything.
 //!
+//! [`MoveMeasureObject`] changes the home table of a measure: report fields
+//! follow ([`MoveMeasure`]) and DAX that qualifies the measure with its old
+//! table names the new one; [`preview_move_measure`] reports what it would
+//! rewrite.
+//!
 //! [`ModelRenames`] finds the renames between two document states (by
 //! [`ObjectId`]) so the session can rename the loaded data and its derived
 //! columns instead of reloading.
@@ -29,7 +34,7 @@ use pbi_model::names::name_key;
 use pbi_model::props::PropValue;
 use pbi_model::{
     Applied, ColumnKind, Command, CommandError, CommandGroup, Document, ExpressionKind, Model,
-    ObjectId, ObjectKind, ObjectPath, PartitionSource, RenameColumn, RenameExpression,
+    MoveMeasure, ObjectId, ObjectKind, ObjectPath, PartitionSource, RenameColumn, RenameExpression,
     RenameMeasure, RenameTable, ReplaceObjects, Snapshot, names_eq,
 };
 use serde::{Deserialize, Serialize};
@@ -107,45 +112,176 @@ impl Command for RenameObject {
     fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
         let plan = Plan::new(doc, self.object, &self.new_name)?;
         let renamed = plan.model_command().apply(doc)?;
-        let rewritten = match plan.rewrite(doc) {
-            Ok(rewritten) => rewritten,
-            Err(err) => {
-                // As below: reverting the rename just applied cannot fail.
-                let _ = renamed.inverse.apply(doc);
-                return Err(err);
-            }
-        };
-        if rewritten.items.is_empty() {
-            return Ok(renamed);
-        }
-        let replace = ReplaceObjects {
-            label: self.label(),
-            items: rewritten.items,
-        };
-        match replace.apply(doc) {
-            Ok(applied) => {
-                let mut events = renamed.events;
-                events.extend(applied.events);
-                Ok(Applied {
-                    inverse: Box::new(CommandGroup {
-                        label: self.label(),
-                        commands: vec![applied.inverse, renamed.inverse],
-                    }),
-                    events,
-                })
-            }
-            Err(err) => {
-                // Reverting a rename just applied to this document cannot
-                // fail; nothing better to do if it does.
-                let _ = renamed.inverse.apply(doc);
-                Err(err)
-            }
-        }
+        with_rewrites(doc, &plan, renamed, self.label())
     }
 
     fn label(&self) -> String {
         format!("Rename to '{}'", self.new_name)
     }
+}
+
+/// Applies the DAX and M rewrites of `plan` on `doc` after the structured
+/// edit `applied`, as one step with it; reverts `applied` on failure.
+fn with_rewrites(
+    doc: &mut Document,
+    plan: &Plan,
+    applied: Applied,
+    label: String,
+) -> Result<Applied, CommandError> {
+    let rewritten = match plan.rewrite(doc) {
+        Ok(rewritten) => rewritten,
+        Err(err) => {
+            // As below: reverting the edit just applied cannot fail.
+            let _ = applied.inverse.apply(doc);
+            return Err(err);
+        }
+    };
+    if rewritten.items.is_empty() {
+        return Ok(applied);
+    }
+    let replace = ReplaceObjects {
+        label: label.clone(),
+        items: rewritten.items,
+    };
+    match replace.apply(doc) {
+        Ok(replaced) => {
+            let mut events = applied.events;
+            events.extend(replaced.events);
+            Ok(Applied {
+                inverse: Box::new(CommandGroup {
+                    label,
+                    commands: vec![replaced.inverse, applied.inverse],
+                }),
+                events,
+            })
+        }
+        Err(err) => {
+            // Reverting an edit just applied to this document cannot fail;
+            // nothing better to do if it does.
+            let _ = applied.inverse.apply(doc);
+            Err(err)
+        }
+    }
+}
+
+/// What [`MoveMeasureObject`] does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeasureMovePreview {
+    pub measure: String,
+    /// The measure's home table before the move.
+    pub old_table: String,
+    /// Its home table after the move.
+    pub new_table: String,
+    /// DAX expressions that are rewritten: `'Old'[Measure]` → `'New'[Measure]`.
+    pub rewrites: Vec<DaxRewrite>,
+    /// References that are not rewritten and may need a manual fix.
+    pub warnings: Vec<String>,
+}
+
+/// Changes the home table of a measure ([`MoveMeasure`]: report fields
+/// follow) and rewrites the DAX that names it with its old table
+/// (`'Old'[Measure]` → `'New'[Measure]`; DAX finds a qualified measure in
+/// its home table only). Unqualified `[Measure]` references need no change:
+/// measure names are model-wide. One undo step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MoveMeasureObject {
+    pub measure: ObjectId,
+    pub table: ObjectId,
+}
+
+impl Command for MoveMeasureObject {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let (moved, plan) = move_measure(doc, self.measure, self.table)?;
+        match plan {
+            Some(plan) => with_rewrites(doc, &plan, moved, self.label()),
+            None => Ok(moved),
+        }
+    }
+
+    fn label(&self) -> String {
+        "Change home table".to_owned()
+    }
+}
+
+/// Moves the measure without rewriting DAX; with the plan of the DAX
+/// rewrites unless nothing changed.
+fn move_measure(
+    doc: &mut Document,
+    measure: ObjectId,
+    table: ObjectId,
+) -> Result<(Applied, Option<Plan>), CommandError> {
+    let from = match doc.locate(measure) {
+        Some(ObjectPath::Measure { table, .. }) => doc
+            .model
+            .as_ref()
+            .and_then(|m| m.tables.get(table))
+            .map(|t| t.name.clone()),
+        _ => None,
+    };
+    let moved = MoveMeasure {
+        measure,
+        table,
+        index: None,
+    }
+    .apply(doc)?;
+    let Some(from) = from.filter(|_| !moved.events.is_empty()) else {
+        return Ok((moved, None));
+    };
+    match Plan::new(doc, measure, "") {
+        Ok(mut plan) => {
+            plan.new.clone_from(&plan.old);
+            plan.moved_from = Some(from);
+            Ok((moved, Some(plan)))
+        }
+        Err(err) => {
+            let _ = moved.inverse.apply(doc);
+            Err(err)
+        }
+    }
+}
+
+/// What [`MoveMeasureObject`] would rewrite in `doc`, and what it would
+/// leave.
+///
+/// # Errors
+/// The move is invalid (see [`MoveMeasure`]).
+pub fn preview_move_measure(
+    doc: &Document,
+    measure: ObjectId,
+    table: ObjectId,
+) -> Result<MeasureMovePreview, CommandError> {
+    let mut working = doc.clone();
+    let (_, plan) = move_measure(&mut working, measure, table)?;
+    let Some(plan) = plan else {
+        let name = |id| match doc.locate(id) {
+            Some(ObjectPath::Measure { table, measure }) => doc
+                .model
+                .as_ref()
+                .and_then(|m| m.tables.get(table))
+                .map(|t| {
+                    let m = t.measures.get(measure).map(|m| m.name.clone());
+                    (t.name.clone(), m.unwrap_or_default())
+                }),
+            _ => None,
+        };
+        let (table, measure) = name(measure).unwrap_or_default();
+        return Ok(MeasureMovePreview {
+            measure,
+            old_table: table.clone(),
+            new_table: table,
+            rewrites: Vec::new(),
+            warnings: Vec::new(),
+        });
+    };
+    let rewritten = plan.rewrite(&working)?;
+    Ok(MeasureMovePreview {
+        measure: plan.old.clone(),
+        old_table: plan.moved_from.clone().unwrap_or_default(),
+        new_table: plan.table.clone(),
+        rewrites: rewritten.rewrites,
+        warnings: rewritten.warnings.into_iter().map(|(_, w)| w).collect(),
+    })
 }
 
 /// Why DAX expression `text` does not parse (`line L, column C: …`), or
@@ -203,6 +339,9 @@ struct Plan {
     /// Finding references ([`dax_scan`]), not renaming: warnings say
     /// what may refer to the object instead of what is not rewritten.
     probe: bool,
+    /// Measure moved to `table` from this table ([`MoveMeasureObject`]):
+    /// rewrites `'from'[old]` to `'table'[old]` instead of renaming.
+    moved_from: Option<String>,
 }
 
 impl Plan {
@@ -260,6 +399,7 @@ impl Plan {
                 .any(|x| x.id != table_id && column_in(x)),
             column_named_old: model.tables.iter().any(column_in),
             probe: false,
+            moved_from: None,
             old,
             new: new_name.to_owned(),
         })
@@ -575,6 +715,9 @@ impl Plan {
         property: &str,
         out: &mut Rewritten,
     ) -> bool {
+        if let Some(from) = &self.moved_from {
+            return self.requalify_text(text, owner, (location, property), from, out);
+        }
         let bare = self.bare(owner);
         let Some(change) = self.change(bare) else {
             return false;
@@ -639,6 +782,102 @@ impl Plan {
         });
         true
     }
+
+    /// [`text`](Self::text) for a moved measure: rewrites `'from'[old]` to
+    /// name the new home table.
+    fn requalify_text(
+        &self,
+        text: &mut String,
+        owner: ObjectId,
+        (location, property): (&str, &str),
+        from: &str,
+        out: &mut Rewritten,
+    ) -> bool {
+        match requalify_measure(text, from, &self.old, &self.table) {
+            Ok(None) => false,
+            Ok(Some(after)) => {
+                let before = mem::replace(text, after.clone());
+                out.owners.push(owner);
+                out.rewrites.push(DaxRewrite {
+                    location: location.to_owned(),
+                    property: property.to_owned(),
+                    before,
+                    after,
+                });
+                true
+            }
+            Err(_) => {
+                if text.to_lowercase().contains(&self.old.to_lowercase()) {
+                    out.warnings.push((
+                        owner,
+                        format!(
+                            "{location} {property} does not parse; references to '{from}'[{}] in it were not rewritten",
+                            self.old
+                        ),
+                    ));
+                }
+                false
+            }
+        }
+    }
+}
+
+/// Rewrites the references to measure `measure` qualified with table `old`
+/// (`old[measure]`, `'old'[measure]`) to name table `new`, quoted only if
+/// the old name was quoted or the new one needs it. `Ok(None)` when there is
+/// none.
+///
+/// # Errors
+/// The expression does not parse; nothing is rewritten.
+pub(crate) fn requalify_measure(
+    src: &str,
+    old: &str,
+    measure: &str,
+    new: &str,
+) -> Result<Option<String>, pbi_dax::ParseError> {
+    let expr = pbi_dax::parse_expression(src)?;
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    for (reference, span) in pbi_dax::reference_sites(&expr) {
+        let pbi_dax::Reference::Column { table, column } = &reference else {
+            continue;
+        };
+        if !names_eq(table, old) || !names_eq(column, measure) {
+            continue;
+        }
+        let Some(token) = pbi_dax::tokenize(span.text(src))
+            .into_iter()
+            .find(|t| !t.is_trivia())
+        else {
+            continue;
+        };
+        let quoted = match token.kind {
+            pbi_dax::TokenKind::Ident => false,
+            pbi_dax::TokenKind::QuotedIdent => true,
+            _ => continue,
+        };
+        if let (Some(start), Some(end)) = (
+            span.start.checked_add(token.span.start),
+            span.start.checked_add(token.span.end),
+        ) {
+            edits.push((start, end, pbi_dax::rename::quote_table_name(new, !quoted)));
+        }
+    }
+    if edits.is_empty() {
+        return Ok(None);
+    }
+    edits.sort_by_key(|(start, _, _)| *start);
+    let mut out = String::with_capacity(src.len());
+    let mut at = 0;
+    for (start, end, text) in edits {
+        if start < at {
+            continue;
+        }
+        out.push_str(src.get(at..start).unwrap_or(""));
+        out.push_str(&text);
+        at = end;
+    }
+    out.push_str(src.get(at..).unwrap_or(""));
+    Ok((out != src).then_some(out))
 }
 
 /// How rewrites, warnings and dependents name a report-level measure.
@@ -824,6 +1063,9 @@ pub(crate) struct ModelRenames {
     pub columns: Vec<(String, String, String)>,
     /// `(table, old, new)` with the table's new name.
     pub measures: Vec<(String, String, String)>,
+    /// Measures moved to another home table: `(old table, measure, new
+    /// table)` with the new names.
+    pub moved: Vec<(String, String, String)>,
 }
 
 impl ModelRenames {
@@ -835,7 +1077,30 @@ impl ModelRenames {
             .filter(|t| t.id.is_assigned())
             .map(|t| (t.id, t))
             .collect();
+        let homes: HashMap<ObjectId, ObjectId> = old
+            .tables
+            .iter()
+            .flat_map(|t| {
+                t.measures
+                    .iter()
+                    .filter(|m| m.id.is_assigned())
+                    .map(move |m| (m.id, t.id))
+            })
+            .collect();
         for table in &new.tables {
+            for m in &table.measures {
+                if let Some(&home) = homes.get(&m.id)
+                    && home != table.id
+                    && let Some(from) = new
+                        .tables
+                        .iter()
+                        .find(|t| t.id == home)
+                        .or_else(|| old_tables.get(&home).copied())
+                {
+                    out.moved
+                        .push((from.name.clone(), m.name.clone(), table.name.clone()));
+                }
+            }
             let Some(before) = old_tables.get(&table.id).filter(|_| table.id.is_assigned()) else {
                 continue;
             };
@@ -870,7 +1135,10 @@ impl ModelRenames {
 
     /// `true` when nothing was renamed.
     pub fn is_empty(&self) -> bool {
-        self.tables.is_empty() && self.columns.is_empty() && self.measures.is_empty()
+        self.tables.is_empty()
+            && self.columns.is_empty()
+            && self.measures.is_empty()
+            && self.moved.is_empty()
     }
 
     /// The renames of stored tables and columns.
@@ -1013,6 +1281,12 @@ impl ModelRenames {
                 bare: !ambiguous,
             });
         }
+        for (from, measure, to) in &self.moved {
+            if let Ok(Some(text)) = requalify_measure(dax, from, measure, to) {
+                *dax = text;
+                changed = true;
+            }
+        }
         changed
     }
 }
@@ -1102,6 +1376,101 @@ mod tests {
 
     fn id(doc: &Document, f: impl Fn(&Model) -> Option<ObjectId>) -> ObjectId {
         f(doc.model.as_ref().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn moving_a_measure_requalifies_dax_references() {
+        let mut d = doc();
+        let model = d.model.as_mut().unwrap();
+        model.tables[0].measures.push(Measure::new(
+            "Share",
+            "DIVIDE ( Orders[Total Sales], 'orders'[Total Sales] ) + [Total Sales]",
+        ));
+        model.tables[1]
+            .measures
+            .push(Measure::new("Broken Ref", "SUM(Orders[Total Sales]"));
+        d.assign_ids();
+        let original = d.clone();
+        let measure = id(&d, |m| m.measure("Orders", "Total Sales").map(|x| x.id));
+        let returns = id(&d, |m| m.table("Returns").map(|t| t.id));
+        let preview = preview_move_measure(&d, measure, returns).unwrap();
+        assert_eq!(
+            (preview.old_table.as_str(), preview.new_table.as_str()),
+            ("Orders", "Returns")
+        );
+        assert_eq!(preview.rewrites.len(), 1, "{preview:#?}");
+        assert!(
+            preview
+                .warnings
+                .iter()
+                .any(|w| w.contains("'Returns'[Broken Ref]")),
+            "{preview:#?}"
+        );
+        let applied = MoveMeasureObject {
+            measure,
+            table: returns,
+        }
+        .apply(&mut d)
+        .unwrap();
+        let model = d.model.as_ref().unwrap();
+        assert!(model.measure("Orders", "Total Sales").is_none());
+        assert_eq!(model.measure("Returns", "Total Sales").unwrap().id, measure);
+        assert_eq!(
+            model.measure("Orders", "Share").unwrap().expression,
+            "DIVIDE ( Returns[Total Sales], 'Returns'[Total Sales] ) + [Total Sales]"
+        );
+        applied.inverse.apply(&mut d).unwrap();
+        assert_eq!(d, original);
+
+        // Moving it to its own table changes nothing.
+        let orders = id(&d, |m| m.table("Orders").map(|t| t.id));
+        let same = MoveMeasureObject {
+            measure,
+            table: orders,
+        }
+        .apply(&mut d)
+        .unwrap();
+        assert!(same.events.is_empty());
+        assert_eq!(d, original);
+
+        let renames = ModelRenames::between(original.model.as_ref().unwrap(), &{
+            let mut moved = original.clone();
+            MoveMeasure {
+                measure,
+                table: returns,
+                index: None,
+            }
+            .apply(&mut moved)
+            .unwrap();
+            moved.model.unwrap()
+        });
+        assert_eq!(
+            renames.moved,
+            [("Orders".into(), "Total Sales".into(), "Returns".into())]
+        );
+        let mut dax = "CALCULATE('Orders'[Total Sales])".to_owned();
+        assert!(renames.rewrite_dax(&mut dax, "Orders", original.model.as_ref().unwrap()));
+        assert_eq!(dax, "CALCULATE('Returns'[Total Sales])");
+    }
+
+    #[test]
+    fn requalified_table_names_are_quoted_only_when_needed() {
+        let rewrite = |src: &str, new: &str| requalify_measure(src, "Sales", "M", new).unwrap();
+        assert_eq!(
+            rewrite("Sales[M]", "Web Sales"),
+            Some("'Web Sales'[M]".into())
+        );
+        assert_eq!(rewrite("'Sales'[M]", "Web"), Some("'Web'[M]".into()));
+        assert_eq!(
+            rewrite("Sales[M] + SALES [M]", "Web"),
+            Some("Web[M] + Web [M]".into())
+        );
+        // Other measures, other tables, strings and comments stay.
+        assert_eq!(
+            rewrite("Sales[N] + Other[M] + \"Sales[M]\" -- Sales[M]", "Web"),
+            None
+        );
+        assert!(requalify_measure("Sales[M", "Sales", "M", "Web").is_err());
     }
 
     #[test]

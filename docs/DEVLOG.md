@@ -7,6 +7,37 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-17
 
+### M10.2, M10.4: New measure, New table, measure home table
+
+- **What**: `pbi-model` gains the undoable `MoveMeasure` command (`PlaceMeasure` puts it back on
+  undo) and `Rename::MeasureTable`, which moves Measure fields in report JSON to the new table
+  (through an alias of the new table when other fields share the old one's `From` alias);
+  `pbi-session` gains `MoveMeasureObject`
+  (DAX that qualifies the measure with its old table is rewritten) and `preview_move_measure`;
+  `pbi-ops` gains `model.measure.move` (by id or table and name, `dryRun`, since 0.6.0) and the
+  `moveMeasure` operation of `doc.applyEdits`; `pbi-core`'s `save_in_place` writes a moved
+  measure into the target table's TMDL file (or `model.bim`). App: a pending "new object"
+  (column, measure or table) replaces the New column state; Home, Modeling and Table tools →
+  **New measure** and the Data pane's table, column and measure menus open the formula bar on
+  `Measure = ` (`lib/modeling.ts`: `newMeasureName` unique across the model,
+  `newMeasureTable`, `newMeasureBlocker`); Modeling and Table tools → **New table** on
+  `Table = ` (`newTableName`, `newTableBlocker`); Enter runs `model.measure.create` or
+  `model.table.create`. The Properties pane and Measure tools → **Home table** lists
+  (`homeTableOptions`, no calculation groups; `RibbonField` options) move the measure. New
+  WebView2 check `scripts/app-checks/new-measure-table.mjs`.
+- **Why**: DESKTOP-PLAN M10.2 (new calculated table) and M10.4 (measure home table); the GAPS
+  §10 modeling row listed the new measure and table editors as open.
+- **Numbers**: app unit tests 94 → 99; `new-measure-table.mjs` 37 of 37 checks pass (ribbon and
+  Data pane entry points, `Measure 2`, Esc, create, QAT Undo labels, refresh then
+  `DISTINCT(Stores[Region])`, the Home table list without the calculation group, move, undo,
+  redo, saved `Targets.tmdl` / `Orders.tmdl` / `Table.tmdl`); `new-column.mjs` 23 of 23 and
+  `editing-smoke.mjs` 23 of 23 still pass; 8 new Rust tests (`pbi-model` 3, `pbi-session` 2,
+  `pbi-core` 1, `pbi-ops` e2e 2) and `model.measure.move` in the seeded random edit sequences of
+  `crates/pbi-ops/tests/property.rs`; the four crates pass 572 tests. Registry catalog
+  130 → 131 commands.
+  Open: Enter data, Mark as date table, measure format presets, dynamic format strings, KPI
+  settings, Quick measure.
+
 ### M10.3: static DAX type inference for new calculated columns and tables
 
 - **What**: `pbi-dax` gains `typing` (`static_scalar_type`, `static_table_columns`,

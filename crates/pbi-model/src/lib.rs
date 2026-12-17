@@ -53,7 +53,7 @@ pub use command::{
     AddPage, AddVisual, AddVisualField, Applied, ChangeEvent, ChangeVisualType, Command,
     CommandError, CommandGroup, CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship,
     CreateTable, DeleteColumn, DeleteHierarchy, DeleteMeasure, DeletePage, DeleteRelationship,
-    DeleteTable, DeleteVisual, History, HistoryResult, MoveVisual, MoveVisualField,
+    DeleteTable, DeleteVisual, History, HistoryResult, MoveMeasure, MoveVisual, MoveVisualField,
     RemoveVisualField, RenameColumn, RenameExpression, RenameMeasure, RenamePage, RenameTable,
     ReplaceObjects, SetColumnProperties, SetDescription, SetFilterDefinition, SetMeasureExpression,
     SetMeasureProperties, SetRelationshipProperties, SetTableDefinition, SetVisualObjects,

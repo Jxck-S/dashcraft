@@ -156,7 +156,8 @@ pub use derived::{
     is_derived,
 };
 pub use edit::{
-    DaxRewrite, RenameKind, RenameObject, RenamePreview, dax_syntax_error, preview_rename,
+    DaxRewrite, MeasureMovePreview, MoveMeasureObject, RenameKind, RenameObject, RenamePreview,
+    dax_syntax_error, preview_move_measure, preview_rename,
 };
 pub use error::SessionError;
 pub use export::{

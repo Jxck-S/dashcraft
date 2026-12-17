@@ -839,6 +839,11 @@ fn refresh_sources(synced: &mut OpenedDocument, after: &PbipOutput) {
 // Report sync
 // ---------------------------------------------------------------------------
 
+/// A measure moved to another home table: (old table name, old name, new
+/// name, the new home table's name in the old model (`true`) or, for a table
+/// the old model does not have, in the new one (`false`)).
+type MovedMeasure = (String, String, String, (String, bool));
+
 /// The renames from `old` to `new` (tables, columns and measures matched
 /// by id, plus the [renames of deleted objects](deleted_renames) read from
 /// the reports), as a sequence that turns `old` references into `new` ones
@@ -860,8 +865,31 @@ fn net_renames(
     // (old table name, old name, new name)
     let mut columns: Vec<(String, String, String)> = Vec::new();
     let mut measures: Vec<(String, String, String)> = Vec::new();
+    let mut moved: Vec<MovedMeasure> = Vec::new();
+    let old_measures: HashMap<ObjectId, (&pbi_model::Table, &str)> = old
+        .tables
+        .iter()
+        .flat_map(|t| {
+            t.measures
+                .iter()
+                .filter(|m| m.id.is_assigned())
+                .map(move |m| (m.id, (t, m.name.as_str())))
+        })
+        .collect();
     for table in &new.tables {
-        let Some(before) = old_tables.get(&table.id) else {
+        let before = old_tables.get(&table.id);
+        for m in table.measures.iter().filter(|m| m.id.is_assigned()) {
+            if let Some(&(home, name)) = old_measures.get(&m.id)
+                && home.id != table.id
+            {
+                let to = match before {
+                    Some(before) => (before.name.clone(), true),
+                    None => (table.name.clone(), false),
+                };
+                moved.push((home.name.clone(), name.to_owned(), m.name.clone(), to));
+            }
+        }
+        let Some(before) = before else {
             continue;
         };
         if before.name != table.name {
@@ -889,6 +917,7 @@ fn net_renames(
         &mut tables,
         &mut columns,
         &mut measures,
+        &mut moved,
     );
     let mut n = 0usize;
     let mut placeholder = || {
@@ -897,6 +926,7 @@ fn net_renames(
     };
     let column_slots: Vec<String> = columns.iter().map(|_| placeholder()).collect();
     let measure_slots: Vec<String> = measures.iter().map(|_| placeholder()).collect();
+    let moved_slots: Vec<String> = moved.iter().map(|_| placeholder()).collect();
     let table_slots: Vec<String> = tables.iter().map(|_| placeholder()).collect();
     let mut out = Vec::new();
     for ((table, old, _), slot) in columns.iter().zip(&column_slots) {
@@ -907,6 +937,13 @@ fn net_renames(
         });
     }
     for ((table, old, _), slot) in measures.iter().zip(&measure_slots) {
+        out.push(Rename::Measure {
+            table: table.clone(),
+            old: old.clone(),
+            new: slot.clone(),
+        });
+    }
+    for ((table, old, _, _), slot) in moved.iter().zip(&moved_slots) {
         out.push(Rename::Measure {
             table: table.clone(),
             old: old.clone(),
@@ -940,6 +977,19 @@ fn net_renames(
             new: new.clone(),
         });
     }
+    for ((table, _, new, (to, in_old)), slot) in moved.iter().zip(&moved_slots) {
+        let to = if *in_old { table_now(to) } else { to.clone() };
+        out.push(Rename::MeasureTable {
+            measure: slot.clone(),
+            old: table_now(table),
+            new: to.clone(),
+        });
+        out.push(Rename::Measure {
+            table: to,
+            old: slot.clone(),
+            new: new.clone(),
+        });
+    }
     for ((_, new), slot) in tables.iter().zip(&table_slots) {
         out.push(Rename::Table {
             old: slot.clone(),
@@ -954,8 +1004,9 @@ fn net_renames(
 /// leaves them pointing at the new name (as in Power BI Desktop), so the
 /// model no longer says what the object was renamed to. A report field that
 /// differs from its baseline only in the name of a deleted object is taken
-/// as that object's rename; [`check_reports`] still refuses the save unless
-/// the renames account for every report change.
+/// as that object's rename (and only in the table of a deleted measure as
+/// its move); [`check_reports`] still refuses the save unless the renames
+/// account for every report change.
 fn deleted_renames(
     old: &Model,
     new: &Model,
@@ -963,6 +1014,7 @@ fn deleted_renames(
     tables: &mut Vec<(String, String)>,
     columns: &mut Vec<(String, String, String)>,
     measures: &mut Vec<(String, String, String)>,
+    moved: &mut Vec<MovedMeasure>,
 ) {
     let survivors: HashMap<ObjectId, &pbi_model::Table> = new
         .tables
@@ -973,6 +1025,12 @@ fn deleted_renames(
     let mut deleted_tables: Vec<&str> = Vec::new();
     // (table name, field name, is a measure)
     let mut deleted_fields: Vec<(&str, &str, bool)> = Vec::new();
+    // Measures can move to another table, so look them up model-wide.
+    let new_measures: std::collections::HashSet<ObjectId> = new
+        .tables
+        .iter()
+        .flat_map(|t| t.measures.iter().map(|m| m.id))
+        .collect();
     for table in old.tables.iter().filter(|t| t.id.is_assigned()) {
         let survivor = survivors.get(&table.id);
         if survivor.is_none() {
@@ -984,7 +1042,7 @@ fn deleted_renames(
             }
         }
         for m in table.measures.iter().filter(|m| m.id.is_assigned()) {
-            if survivor.is_none_or(|t| !t.measures.iter().any(|n| n.id == m.id)) {
+            if !new_measures.contains(&m.id) {
                 deleted_fields.push((&table.name, &m.name, true));
             }
         }
@@ -1036,6 +1094,23 @@ fn deleted_renames(
             };
             let is_measure = matches!(b, FieldExpr::Measure { .. });
             if b_name == a_name {
+                // A measure moved to another table and then deleted.
+                if is_measure
+                    && b_entity != a_entity
+                    && let Some(&(table, name, _)) = deleted_fields
+                        .iter()
+                        .find(|(t, n, m)| *m && names_eq(t, b_entity) && names_eq(n, b_name))
+                    && !moved
+                        .iter()
+                        .any(|(t, o, _, _)| names_eq(t, table) && names_eq(o, name))
+                {
+                    moved.push((
+                        table.to_owned(),
+                        name.to_owned(),
+                        name.to_owned(),
+                        (a_entity.to_owned(), false),
+                    ));
+                }
                 continue;
             }
             let Some(&(table, name, _)) = deleted_fields
@@ -1653,7 +1728,7 @@ fn rename_native_query_refs(value: &mut Value, rename: &Rename) -> bool {
     let (table, old, new, kind) = match rename {
         Rename::Column { table, old, new } => (table, old, new, "Column"),
         Rename::Measure { table, old, new } => (table, old, new, "Measure"),
-        Rename::Table { .. } => return false,
+        Rename::Table { .. } | Rename::MeasureTable { .. } => return false,
     };
     walk_native(value, table, old, new, kind)
 }
@@ -1842,6 +1917,61 @@ mod tests {
         assert_eq!(
             value,
             json!({"projections": [measure_field("Sales", "C"), measure_field("Sales", "A")]})
+        );
+    }
+
+    #[test]
+    fn moved_measures_rewrite_report_json_even_when_deleted() {
+        let mut ids = IdGen::new();
+        let table = |ids: &mut IdGen, name: &str, measures: &[&str]| Table {
+            id: ids.next_id(),
+            name: name.into(),
+            measures: measures
+                .iter()
+                .map(|m| Measure {
+                    id: ids.next_id(),
+                    name: (*m).into(),
+                    ..Measure::default()
+                })
+                .collect(),
+            ..Table::default()
+        };
+        let old = Model {
+            tables: vec![
+                table(&mut ids, "Sales", &["A", "B"]),
+                table(&mut ids, "Stores", &[]),
+            ],
+            ..Model::default()
+        };
+        // A moves to Stores (renamed Shops) and B moves there and is deleted.
+        let mut new = old.clone();
+        let a = new.tables[0].measures.remove(0);
+        new.tables[0].measures.clear();
+        new.tables[1].measures.push(a);
+        new.tables[1].name = "Shops".into();
+        let report = |entity: &str| Report {
+            pages: vec![Page {
+                visuals: vec![Visual {
+                    projections: vec![Projection {
+                        field: FieldExpr::measure(entity, "B"),
+                        query_ref: format!("{entity}.B"),
+                        ..Projection::default()
+                    }],
+                    ..Visual::default()
+                }],
+                ..Page::default()
+            }],
+            ..Report::default()
+        };
+
+        let renames = net_renames(&old, &new, &[report("Sales")], &[report("Shops")]);
+        let mut value = json!({
+            "projections": [measure_field("Sales", "A"), measure_field("Sales", "B")]
+        });
+        assert!(rename_json(&mut value, &renames));
+        assert_eq!(
+            value,
+            json!({"projections": [measure_field("Shops", "A"), measure_field("Shops", "B")]})
         );
     }
 

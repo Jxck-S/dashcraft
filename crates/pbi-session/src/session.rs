@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::derived::{Applied, DerivedEntry, synthetic_column};
 use crate::edit::{
-    ModelRenames, RenameObject, RenamePreview, preview_rename, rename_results, structure_changed,
+    MeasureMovePreview, ModelRenames, MoveMeasureObject, RenameObject, RenamePreview,
+    preview_move_measure, preview_rename, rename_results, structure_changed,
 };
 use crate::error::SessionError;
 use crate::identifiers::{IdentifierGenerator, RandomIdentifiers, lineage_tags};
@@ -617,6 +618,27 @@ impl Session {
             object,
             new_name: new_name.to_owned(),
         };
+        let result = self.edit_locked(true, |history, document, check| {
+            history.execute_boxed_checked(document, Box::new(command), check)
+        })?;
+        Ok((result, preview))
+    }
+
+    /// Changes the home table of a measure and rewrites the DAX that names
+    /// it with its old table ([`MoveMeasureObject`]) as one undo step. Also
+    /// returns what was rewritten and what was left (see
+    /// [`preview_move_measure`]).
+    ///
+    /// # Errors
+    /// See [`execute_document_command`](Self::execute_document_command).
+    pub async fn move_measure(
+        &self,
+        measure: ObjectId,
+        table: ObjectId,
+    ) -> Result<(HistoryResult, MeasureMovePreview), CommandError> {
+        let _refresh = self.inner.refresh_lock.lock().await;
+        let preview = preview_move_measure(&self.document(), measure, table)?;
+        let command = MoveMeasureObject { measure, table };
         let result = self.edit_locked(true, |history, document, check| {
             history.execute_boxed_checked(document, Box::new(command), check)
         })?;

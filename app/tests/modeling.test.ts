@@ -1,7 +1,7 @@
 // Tests of the modeling editors' pure helpers (src/lib/modeling.ts): the Properties pane's column
-// fields (sort by column, summarize by, data category, key), the new calculated column's name and
-// checks, and the Manage relationships dialog's create, edit and delete flows. Run by
-// `npm run check`.
+// fields (sort by column, summarize by, data category, key), the names and checks of a new
+// calculated column, measure and table, a measure's home table choices, and the Manage
+// relationships dialog's create, edit and delete flows. Run by `npm run check`.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -19,11 +19,17 @@ import {
   draftOf,
   draftProblem,
   formatPresetOptions,
+  homeTableOptions,
   joinableColumns,
   newColumnBlocker,
   newColumnError,
   newColumnName,
   newDraft,
+  newMeasureBlocker,
+  newMeasureName,
+  newMeasureTable,
+  newTableBlocker,
+  newTableName,
   nextStep,
   sortByOptions,
   submitChange,
@@ -114,6 +120,50 @@ test('new column refuses calculation groups, remote tables and models that canno
   assert.match(newColumnBlocker(table('remote'), true) ?? '', /not available offline/)
   assert.match(newColumnBlocker(null, true) ?? '', /Select a table/)
   assert.match(newColumnBlocker(table('regular'), false) ?? '', /local model/)
+})
+
+test('a new measure takes the first "Measure" name free in the whole model and its home table', () => {
+  const named = (...names: string[]) => names.map((name, i) => ({ id: i, name })) as never[]
+  const sales = { name: 'Sales', columns: named('Amount'), measures: named('Total') }
+  const other = { name: 'Other', columns: named('Measure 2'), measures: named('measure') }
+  assert.equal(newMeasureName([sales], sales), 'Measure')
+  assert.equal(newMeasureName([sales, other], sales), 'Measure 2')
+  assert.equal(newMeasureName([sales, other], other), 'Measure 3')
+  assert.equal(newMeasureName([], null), 'Measure')
+})
+
+test('a new table takes the first "Table" name no table or query has', () => {
+  assert.equal(newTableName([{ name: 'Sales' }]), 'Table')
+  assert.equal(newTableName([{ name: 'table' }, { name: 'Table 3' }]), 'Table 2')
+  assert.equal(newTableName([{ name: 'Table' }], [{ name: 'Table 2' }]), 'Table 3')
+})
+
+test('a new measure goes to the preferred table, else the first visible table that can hold one', () => {
+  const t = (name: string, kind: string, hidden = false) => ({ name, kind, hidden }) as never as { name: string; kind: 'regular'; hidden: boolean }
+  const tables = [t('Time Calc', 'calculationGroup'), t('Hidden', 'regular', true), t('Sales', 'regular')]
+  assert.equal(newMeasureTable(tables, tables[1])?.name, 'Hidden')
+  assert.equal(newMeasureTable(tables, null)?.name, 'Sales')
+  assert.equal(newMeasureTable(tables.slice(0, 2), null)?.name, 'Hidden')
+  assert.equal(newMeasureTable([tables[0]], null), null)
+})
+
+test('new measure refuses calculation groups and models that cannot be edited; new table needs an editable model', () => {
+  const table = (kind: string) => ({ name: 'T', kind }) as never
+  assert.equal(newMeasureBlocker(table('regular'), true), null)
+  assert.equal(newMeasureBlocker(table('remote'), true), null)
+  assert.match(newMeasureBlocker(table('calculationGroup'), true) ?? '', /calculation group/)
+  assert.match(newMeasureBlocker(null, true) ?? '', /no table/)
+  assert.match(newMeasureBlocker(table('regular'), false) ?? '', /local model/)
+  assert.equal(newTableBlocker(true), null)
+  assert.match(newTableBlocker(false) ?? '', /local model/)
+})
+
+test('a measure can move to any table but a calculation group', () => {
+  const tables = [{ name: 'Sales', kind: 'regular' }, { name: 'Time Calc', kind: 'calculationGroup' }, { name: 'Metrics', kind: 'calculatedTable' }] as never[]
+  assert.deepEqual(
+    homeTableOptions(tables, 'Sales').map((o) => o.value),
+    ['Sales', 'Metrics'],
+  )
 })
 
 test('a type that cannot be inferred is explained without the dataType parameter', () => {

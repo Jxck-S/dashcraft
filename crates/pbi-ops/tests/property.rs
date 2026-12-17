@@ -451,7 +451,7 @@ fn table_expression(t: &Targets, rng: &mut Rng) -> String {
 /// parameters without `docId`.
 fn random_edit(t: &Targets, rng: &mut Rng) -> (&'static str, Value) {
     let filters = ["oneDirection", "bothDirections", "automatic", "sideways"];
-    match rng.below(19) {
+    match rng.below(20) {
         0 => {
             let mut p = json!({"table": t.table(rng), "name": new_name(rng),
                 "expression": measure_expression(t, rng)});
@@ -613,6 +613,13 @@ fn random_edit(t: &Targets, rng: &mut Rng) -> (&'static str, Value) {
             }
             ("model.table.update", p)
         }
+        18 => {
+            let (id, _, _) = t.measure(rng);
+            (
+                "model.measure.move",
+                json!({"measureId": id, "homeTable": t.table(rng)}),
+            )
+        }
         _ => {
             let edits: Vec<Value> = (0..2 + rng.below(2))
                 .map(|_| {
@@ -632,6 +639,7 @@ fn edit_type(command: &str) -> &'static str {
         "model.measure.create" => "createMeasure",
         "model.measure.update" => "updateMeasure",
         "model.measure.delete" => "deleteMeasure",
+        "model.measure.move" => "moveMeasure",
         "model.setMeasureExpression" => "setMeasureExpression",
         "model.object.rename" => "renameObject",
         "model.object.setDescription" => "setDescription",
