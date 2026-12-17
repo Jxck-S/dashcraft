@@ -10,11 +10,11 @@ use pbi_model::{
     Annotation, Cardinality, ChangeEvent, Column, ColumnKind, ColumnRef, CommandGroup,
     CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship, CreateTable, CrossFilter,
     DataType, DeleteColumn, DeleteHierarchy, DeleteMeasure, DeleteRelationship, DeleteTable,
-    Hierarchy, HistoryResult, Level, MarkAsDateTable, Measure, MoveVisual, ObjectId, ObjectPath,
-    Page, Partition, PartitionMode, PartitionSource, Position, Relationship,
-    SecurityFilteringBehavior, SetColumnProperties, SetDescription, SetMeasureExpression,
-    SetMeasureProperties, SetRelationshipProperties, SetTableDefinition, SummarizeBy, Table,
-    TableKind, names_eq,
+    Hierarchy, HistoryResult, Level, LevelColumn, LevelUpdate, MarkAsDateTable, Measure,
+    MoveVisual, ObjectId, ObjectPath, Page, Partition, PartitionMode, PartitionSource, Position,
+    Relationship, SecurityFilteringBehavior, SetColumnProperties, SetDescription,
+    SetMeasureExpression, SetMeasureProperties, SetRelationshipProperties, SetTableDefinition,
+    SummarizeBy, Table, TableKind, UpdateHierarchy, names_eq,
 };
 use pbi_session::{
     DateTableCheck, EditIssue, InferredColumn, MoveMeasureObject, RelationshipCheck, RenameKind,
@@ -3623,6 +3623,265 @@ impl Command for ModelHierarchyDelete {
     }
 }
 
+/// A level of `model.hierarchy.update`: one of the hierarchy's levels
+/// (`levelId`), or a new one on a column of the hierarchy's table.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateLevelParam {
+    /// A level of the hierarchy to keep (renamed with `name`); omitted for a
+    /// new level.
+    #[serde(default)]
+    pub level_id: Option<u64>,
+    /// The level's column by name: required for a new level (or
+    /// `columnId`), moves a kept level to another column.
+    #[serde(default)]
+    pub column: Option<String>,
+    /// The level's column by id, instead of `column`.
+    #[serde(default)]
+    pub column_id: Option<u64>,
+    /// The level name; a new level is named after its column when omitted.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// What `model.hierarchy.update` changes; `None` keeps the value.
+struct HierarchyChanges {
+    name: Option<String>,
+    description: Option<String>,
+    display_folder: Option<String>,
+    is_hidden: Option<bool>,
+    levels: Option<Vec<UpdateLevelParam>>,
+}
+
+/// The command that applies `changes` to hierarchy `id`. Levels named by
+/// `levelId` keep their ids; new ones get lineage tags as Power BI Desktop
+/// writes them. The parameters are checked here against the document as it
+/// is (typed errors for a single command); the command itself applies the
+/// changes to the hierarchy as it is when it runs, so an earlier edit of
+/// the same `doc.applyEdits` batch is kept.
+fn update_hierarchy(
+    session: &Session,
+    id: ObjectId,
+    changes: HierarchyChanges,
+) -> Result<UpdateHierarchy, OpError> {
+    let document = session.document();
+    let not_hierarchy = || OpError::not_found(format!("no hierarchy with id {}", id.get()));
+    let (table, hierarchy) = match document.locate(id) {
+        Some(ObjectPath::Hierarchy { table, hierarchy }) => (table, hierarchy),
+        Some(_) => {
+            return Err(OpError::invalid_params(format!(
+                "object {} is not a hierarchy",
+                id.get()
+            )));
+        }
+        None => return Err(not_hierarchy()),
+    };
+    let model = document
+        .model
+        .as_ref()
+        .ok_or_else(|| OpError::no_document("the document has no semantic model"))?;
+    let t = model.tables.get(table).ok_or_else(not_hierarchy)?;
+    let h = t.hierarchies.get(hierarchy).ok_or_else(not_hierarchy)?;
+    let levels = match changes.levels {
+        None => None,
+        Some(levels) => {
+            let mut out = Vec::with_capacity(levels.len());
+            for (i, param) in levels.into_iter().enumerate() {
+                let column = match (param.column, param.column_id) {
+                    (Some(_), Some(_)) => {
+                        return Err(OpError::invalid_params(format!(
+                            "levels[{i}]: give column or columnId, not both"
+                        )));
+                    }
+                    (Some(name), None) => Some(LevelColumn::Name(name)),
+                    (None, Some(column_id)) => {
+                        let Some(ObjectPath::Column { table: ct, .. }) =
+                            document.locate(ObjectId(column_id))
+                        else {
+                            return Err(OpError::not_found(format!(
+                                "levels[{i}]: no column with id {column_id}"
+                            )));
+                        };
+                        if ct != table {
+                            let owner = model.tables.get(ct).map_or("", |o| o.name.as_str());
+                            return Err(OpError::invalid_params(format!(
+                                "levels[{i}]: column {column_id} is in table '{owner}', not in the hierarchy's table '{}'",
+                                t.name
+                            )));
+                        }
+                        Some(LevelColumn::Id(ObjectId(column_id)))
+                    }
+                    (None, None) => None,
+                };
+                let level = match param.level_id {
+                    Some(level_id) => {
+                        if !h.levels.iter().any(|l| l.id.get() == level_id) {
+                            return Err(OpError::invalid_params(format!(
+                                "levels[{i}]: {level_id} is not a level of hierarchy '{}'",
+                                h.name
+                            ))
+                            .with_data(json!({
+                                "levelIds": h.levels.iter().map(|l| l.id.get()).collect::<Vec<_>>()
+                            })));
+                        }
+                        LevelUpdate {
+                            level: Some(ObjectId(level_id)),
+                            name: param.name,
+                            column,
+                            lineage_tag: None,
+                        }
+                    }
+                    None => {
+                        if column.is_none() {
+                            return Err(OpError::invalid_params(format!(
+                                "levels[{i}]: a new level needs column or columnId"
+                            )));
+                        }
+                        LevelUpdate {
+                            level: None,
+                            name: param.name,
+                            column,
+                            lineage_tag: session.new_lineage_tag(),
+                        }
+                    }
+                };
+                out.push(level);
+            }
+            Some(out)
+        }
+    };
+    Ok(UpdateHierarchy {
+        hierarchy: id,
+        name: changes.name,
+        description: changes
+            .description
+            .map(|s| Some(s).filter(|s| !s.is_empty())),
+        display_folder: changes
+            .display_folder
+            .map(|s| Some(s).filter(|s| !s.is_empty())),
+        is_hidden: changes.is_hidden,
+        levels,
+    })
+}
+
+/// `model.hierarchy.update`.
+#[derive(Debug)]
+pub struct ModelHierarchyUpdate;
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateHierarchyParams {
+    /// The document id from `doc.open` (`d1`, …).
+    pub doc_id: String,
+    /// The hierarchy's id (instead of `table` and `hierarchy`).
+    #[serde(default)]
+    pub hierarchy_id: Option<u64>,
+    /// The hierarchy's table.
+    #[serde(default)]
+    pub table: Option<String>,
+    /// The hierarchy's name.
+    #[serde(default)]
+    pub hierarchy: Option<String>,
+    /// A new name: not a column, measure or other hierarchy of the table.
+    /// Report fields that use the hierarchy follow.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The description; empty clears it.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// The display folder (`A\B` nests); empty clears it.
+    #[serde(default)]
+    pub display_folder: Option<String>,
+    #[serde(default)]
+    pub is_hidden: Option<bool>,
+    /// All the levels in their new order, top first: kept levels by
+    /// `levelId`, new ones by column; levels left out are removed. Omitted:
+    /// the levels stay as they are.
+    #[serde(default)]
+    pub levels: Option<Vec<UpdateLevelParam>>,
+}
+
+impl Command for ModelHierarchyUpdate {
+    type Params = UpdateHierarchyParams;
+    type Output = HierarchyCreateOut;
+
+    fn meta() -> CommandMeta {
+        CommandMeta {
+            id: "model.hierarchy.update",
+            title: "Change a hierarchy",
+            summary: "Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels.",
+            category: Category::Edit,
+            mutates_document: true,
+            examples: &[
+                (
+                    "Hide and move to a folder",
+                    r#"{"docId": "d1", "table": "Stores", "hierarchy": "Geography", "isHidden": true, "displayFolder": "Places\\Hierarchies"}"#,
+                ),
+                (
+                    "Rename a level and add one below it",
+                    r#"{"docId": "d1", "hierarchyId": 57, "levels": [{"levelId": 58, "name": "Area"}, {"levelId": 59}, {"column": "Store ID", "name": "Code"}]}"#,
+                ),
+            ],
+            since: SINCE_0_6_0,
+            ..BASE
+        }
+    }
+
+    async fn run(ws: &Workspace, params: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
+        let entry = doc(ws, &params.doc_id)?;
+        resolve::require_model(&entry)?;
+        let session = entry.session();
+        let id = hierarchy_target(
+            session,
+            params.hierarchy_id,
+            params.table.as_deref(),
+            params.hierarchy.as_deref(),
+        )?;
+        let command = update_hierarchy(
+            session,
+            id,
+            HierarchyChanges {
+                name: params.name,
+                description: params.description,
+                display_folder: params.display_folder,
+                is_hidden: params.is_hidden,
+                levels: params.levels,
+            },
+        )?;
+        let result = session.execute_document_command(command).await?;
+        let (table, name, level_ids) = {
+            let document = session.document();
+            match document.locate(id) {
+                Some(ObjectPath::Hierarchy { table, hierarchy }) => document
+                    .model
+                    .as_ref()
+                    .and_then(|m| m.tables.get(table))
+                    .and_then(|t| {
+                        let h = t.hierarchies.get(hierarchy)?;
+                        Some((
+                            t.name.clone(),
+                            h.name.clone(),
+                            h.levels.iter().map(|l| l.id.get()).collect(),
+                        ))
+                    })
+                    .unwrap_or_default(),
+                _ => Default::default(),
+            }
+        };
+        let edit = DocumentEditOut::committed(ctx, &entry, &result);
+        Ok(HierarchyCreateOut {
+            changed: edit.changed,
+            revision: edit.revision,
+            dirty: edit.dirty,
+            changed_object_ids: edit.changed_object_ids,
+            hierarchy_id: id.get(),
+            table,
+            name,
+            level_ids,
+        })
+    }
+}
+
 /// `model.dependencies`.
 #[derive(Debug)]
 pub struct ModelDependencies;
@@ -4577,6 +4836,25 @@ pub enum EditOperation {
         #[serde(default)]
         hierarchy: Option<String>,
     },
+    /// Like `model.hierarchy.update`.
+    UpdateHierarchy {
+        #[serde(default)]
+        hierarchy_id: Option<u64>,
+        #[serde(default)]
+        table: Option<String>,
+        #[serde(default)]
+        hierarchy: Option<String>,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        description: Option<String>,
+        #[serde(default)]
+        display_folder: Option<String>,
+        #[serde(default)]
+        is_hidden: Option<bool>,
+        #[serde(default)]
+        levels: Option<Vec<UpdateLevelParam>>,
+    },
 }
 
 /// `doc.applyEdits`.
@@ -4958,6 +5236,31 @@ impl Command for DocumentApplyEdits {
                         hierarchy.as_deref(),
                     )?,
                 }),
+                EditOperation::UpdateHierarchy {
+                    hierarchy_id,
+                    table,
+                    hierarchy,
+                    name,
+                    description,
+                    display_folder,
+                    is_hidden,
+                    levels,
+                } => {
+                    let id = hierarchy_target(
+                        session,
+                        hierarchy_id,
+                        table.as_deref(),
+                        hierarchy.as_deref(),
+                    )?;
+                    let changes = HierarchyChanges {
+                        name,
+                        description,
+                        display_folder,
+                        is_hidden,
+                        levels,
+                    };
+                    group.with(update_hierarchy(session, id, changes)?)
+                }
             };
         }
         if relationships {

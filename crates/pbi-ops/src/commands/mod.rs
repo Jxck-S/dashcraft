@@ -111,6 +111,7 @@ pub fn catalog() -> Registry {
         .with::<edit::ModelTableDelete>()
         .with::<edit::ModelHierarchyCreate>()
         .with::<edit::ModelHierarchyDelete>()
+        .with::<edit::ModelHierarchyUpdate>()
         .with::<edit::ModelDependencies>()
         .with::<edit::ReportVisualMove>()
         .with::<edit::ReportVisualResize>()

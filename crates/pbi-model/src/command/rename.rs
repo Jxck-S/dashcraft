@@ -88,19 +88,25 @@ pub(super) fn check_report_measures(
 }
 
 /// Snapshots of every report part whose field references change (report
-/// filters and measures, page filters, visuals).
-fn report_snapshots(doc: &Document, rename: &Rename) -> Vec<Snapshot> {
+/// filters and measures, page filters, visuals) when `renames` are applied
+/// in order.
+pub(super) fn report_snapshots(doc: &Document, renames: &[Rename]) -> Vec<Snapshot> {
     let mut out = Vec::new();
     for report in &doc.reports {
         let mut filters = report.filters.clone();
-        if rename.apply_to_filters(&mut filters) {
+        if renames
+            .iter()
+            .fold(false, |acc, r| r.apply_to_filters(&mut filters) | acc)
+        {
             out.push(Snapshot::ReportFilters {
                 report: report.id,
                 filters,
             });
         }
         let mut measures = report.measures.clone();
-        if rename.apply_to_report_measures(&mut measures) {
+        if renames.iter().fold(false, |acc, r| {
+            r.apply_to_report_measures(&mut measures) | acc
+        }) {
             out.push(Snapshot::ReportMeasures {
                 report: report.id,
                 measures,
@@ -108,7 +114,10 @@ fn report_snapshots(doc: &Document, rename: &Rename) -> Vec<Snapshot> {
         }
         for page in &report.pages {
             let mut filters = page.filters.clone();
-            if rename.apply_to_filters(&mut filters) {
+            if renames
+                .iter()
+                .fold(false, |acc, r| r.apply_to_filters(&mut filters) | acc)
+            {
                 out.push(Snapshot::PageFilters {
                     page: page.id,
                     filters,
@@ -116,7 +125,10 @@ fn report_snapshots(doc: &Document, rename: &Rename) -> Vec<Snapshot> {
             }
             for visual in &page.visuals {
                 let mut v = visual.clone();
-                if rename.apply_to_visual(&mut v) {
+                if renames
+                    .iter()
+                    .fold(false, |acc, r| r.apply_to_visual(&mut v) | acc)
+                {
                     out.push(Snapshot::Visual(v));
                 }
             }
@@ -247,7 +259,7 @@ impl Command for RenameTable {
             }
         }
         items.extend(query_order(model, &old, &self.new_name));
-        items.extend(report_snapshots(doc, &rename));
+        items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         ReplaceObjects {
             label: self.label(),
             items,
@@ -405,7 +417,7 @@ impl Command for RenameColumn {
                 items.push(Snapshot::Relationship(r));
             }
         }
-        items.extend(report_snapshots(doc, &rename));
+        items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         ReplaceObjects {
             label: self.label(),
             items,
@@ -457,7 +469,7 @@ impl Command for RenameMeasure {
         let mut renamed = measure.clone();
         renamed.name.clone_from(&self.new_name);
         let mut items = vec![Snapshot::Measure(renamed)];
-        items.extend(report_snapshots(doc, &rename));
+        items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         ReplaceObjects {
             label: self.label(),
             items,
@@ -531,7 +543,7 @@ impl Command for MoveMeasure {
             old: source.name.clone(),
             new: target.name.clone(),
         };
-        let report_items = report_snapshots(doc, &rename);
+        let report_items = report_snapshots(doc, std::slice::from_ref(&rename));
         let placed = PlaceMeasure {
             measure: self.measure,
             table: self.table,

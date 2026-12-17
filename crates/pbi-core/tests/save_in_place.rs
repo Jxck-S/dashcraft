@@ -142,6 +142,22 @@ fn rename(doc: &mut Document, rename: &Rename) {
                 .name,
         ),
         Rename::Column { .. } | Rename::MeasureTable { .. } => unreachable!("not used"),
+        Rename::Hierarchy { table, old, new } => {
+            let table = model.table_mut(table).unwrap();
+            let h = table.hierarchies.iter_mut().find(|h| &h.name == old);
+            new.clone_into(&mut h.unwrap().name);
+        }
+        Rename::Level {
+            table,
+            hierarchy,
+            old,
+            new,
+        } => {
+            let table = model.table_mut(table).unwrap();
+            let h = table.hierarchies.iter_mut().find(|h| &h.name == hierarchy);
+            let level = h.unwrap().levels.iter_mut().find(|l| &l.name == old);
+            new.clone_into(&mut level.unwrap().name);
+        }
     }
     for relationship in &mut model.relationships {
         rename.apply_to_relationship(relationship);
@@ -360,6 +376,72 @@ fn renames_move_the_table_file_and_follow_into_the_report() {
     // Renaming back restores the original files.
     let outcome = save_in_place(&outcome.saved, &mut fingerprint, &opened.document, false).unwrap();
     assert_eq!(outcome.deleted, [new_file]);
+    assert_eq!(changed(&original, &files(&root)), Vec::<String>::new());
+}
+
+#[test]
+fn hierarchy_and_level_renames_follow_into_the_report() {
+    const MATRIX: &str = "Acme Outfitters - Overview.Report/definition/pages/59126dbf5023ae95f4dc/visuals/919615d40ce0dca8a7ba/visual.json";
+    const PRODUCTS_TMDL: &str = "AcmeOutfitters.SemanticModel/definition/tables/Products.tmdl";
+    let (_dir, root) = project();
+    let original = files(&root);
+    let opened = open(&root);
+    let mut fingerprint = ProjectFingerprint::scan(&opened).unwrap();
+    let mut edited = opened.document.clone();
+    rename(
+        &mut edited,
+        &Rename::Level {
+            table: "Products".into(),
+            hierarchy: "Product Hierarchy".into(),
+            old: "Category".into(),
+            new: "Group".into(),
+        },
+    );
+    rename(
+        &mut edited,
+        &Rename::Hierarchy {
+            table: "Products".into(),
+            old: "Product Hierarchy".into(),
+            new: "Catalog".into(),
+        },
+    );
+
+    let outcome = save_in_place(&opened, &mut fingerprint, &edited, false).unwrap();
+    let saved = files(&root);
+    let matrix = String::from_utf8(saved[MATRIX].clone()).unwrap();
+    assert!(matrix.contains("\"Hierarchy\": \"Catalog\""), "{matrix}");
+    assert!(matrix.contains("\"Level\": \"Group\""), "{matrix}");
+    assert!(
+        matrix.contains("\"queryRef\": \"Products.Catalog.Group\""),
+        "{matrix}"
+    );
+    assert!(matrix.contains("\"nativeQueryRef\": \"Group\""), "{matrix}");
+    assert!(!matrix.contains("Product Hierarchy"), "{matrix}");
+    let products = String::from_utf8(saved[PRODUCTS_TMDL].clone()).unwrap();
+    assert!(products.contains("hierarchy Catalog"), "{products}");
+    assert!(products.contains("level Group"), "{products}");
+
+    let reopened = open(&root);
+    let table = reopened
+        .document
+        .model
+        .as_ref()
+        .unwrap()
+        .table("Products")
+        .unwrap();
+    assert!(
+        table
+            .hierarchies
+            .iter()
+            .any(|h| h.name == "Catalog" && h.levels.first().is_some_and(|l| l.name == "Group"))
+    );
+    assert_eq!(
+        normalized(&reopened.document.reports),
+        normalized(&edited.reports)
+    );
+
+    // Renaming back restores the original files.
+    save_in_place(&outcome.saved, &mut fingerprint, &opened.document, false).unwrap();
     assert_eq!(changed(&original, &files(&root)), Vec::<String>::new());
 }
 

@@ -260,6 +260,8 @@ pub struct HierarchyOut {
     pub is_hidden: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_folder: Option<String>,
     pub levels: Vec<LevelOut>,
 }
 
@@ -1385,6 +1387,7 @@ pub fn table_out(t: &Table, opts: BuildOptions) -> TableOut {
                 name: h.name.clone(),
                 is_hidden: h.is_hidden,
                 description: h.description.clone(),
+                display_folder: h.display_folder.clone(),
                 levels: h
                     .levels
                     .iter()

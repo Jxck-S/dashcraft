@@ -1,9 +1,12 @@
 <script module lang="ts">
-  import type { TableDto } from '../../lib/bindings'
+  import type { HierarchyDto, LevelDto, TableDto } from '../../lib/bindings'
   import type { TreeField } from '../../lib/model'
 
   /** What a Data pane context menu is about. */
-  export type DataTarget = { kind: 'table'; table: TableDto } | { kind: 'field'; table: TableDto; field: TreeField }
+  export type DataTarget =
+    | { kind: 'table'; table: TableDto }
+    | { kind: 'field'; table: TableDto; field: TreeField }
+    | { kind: 'level'; table: TableDto; hierarchy: HierarchyDto; level: LevelDto }
 
   /** Key of a field for `used`: lower-cased `table`, NUL, `field`. */
   export function fieldKey(table: string, field: string): string {
@@ -17,18 +20,23 @@
   import Menu from '../shell/Menu.svelte'
   import type { ModelTreeDto, TableStatus } from '../../lib/backend'
   import { compactCount, dataTypeLabel, tableState, tableTooltip } from '../../lib/data'
-  import { nameTooltip, treeTables, type SelectedId } from '../../lib/model'
+  import { nameTooltip, rangeIds, toggleId, treeTables, visibleFieldIds, type SelectedId, type TreeNode } from '../../lib/model'
   import type { MenuItem } from '../../lib/shell'
 
   // Data pane (Desktop's field list): search, tables with their measures, columns and
-  // hierarchies sorted by name, Desktop field icons (Σ numeric, calculator measure, fx
-  // calculated column, calendar date, globe geography, hierarchy), hidden objects greyed (shown
-  // with "View hidden"), the fields of the selected visual checked, table data chips, and
-  // context menus (refresh, CSV, quick queries).
+  // hierarchies sorted by name in their display folders (`A\B` nests), hierarchies expanding to
+  // their levels, Desktop field icons (Σ numeric, calculator measure, fx calculated column,
+  // calendar date, globe geography, hierarchy), hidden objects greyed (shown with "View hidden"),
+  // the fields of the selected visual checked, table data chips, context menus (refresh, CSV,
+  // quick queries, hierarchies), Ctrl/Shift+click multi-selection of fields and inline rename.
   let {
     tree,
     selected,
     onselect,
+    multi = [],
+    onselectmany,
+    renaming = null,
+    onrename,
     statuses = [],
     used = null,
     values = null,
@@ -39,6 +47,14 @@
     tree: ModelTreeDto | null
     selected: SelectedId
     onselect: (id: number) => void
+    /** The fields of a multi-selection (Ctrl/Shift+click); empty without one. */
+    multi?: number[]
+    /** Ctrl+click adds or removes a field, Shift+click selects the fields between; without it a click selects one. */
+    onselectmany?: (ids: number[]) => void
+    /** The hierarchy or level renamed in place. */
+    renaming?: number | null
+    /** The new name (Enter or leaving the field), or `null` (Esc). */
+    onrename?: (name: string | null) => void
     statuses?: TableStatus[]
     /** Fields of the selected visual (Report view): shown with a checked box. `null`: no boxes. */
     used?: Set<string> | null
@@ -56,14 +72,25 @@
   let filter = $state('')
   let showHidden = $state(untrack(() => initialShowHidden))
   let expanded = $state<Record<number, boolean>>({})
+  let openFolders = $state<Record<string, boolean>>({})
+  let openHierarchies = $state<Record<number, boolean>>({})
   let menu = $state<{ items: MenuItem[]; x: number; y: number } | null>(null)
+  /** Where a Shift+click range starts: the field clicked last. */
+  let anchor: number | null = null
 
   const rows = $derived(tree ? treeTables(tree, filter, showHidden) : [])
   const searching = $derived(filter.trim() !== '')
   const startExpanded = $derived((tree?.tables.length ?? 0) <= 4)
   const hiddenCount = $derived(
-    tree ? tree.tables.reduce((n, t) => n + (t.hidden ? 1 : 0) + t.columns.filter((c) => c.hidden && c.kind !== 'rowNumber').length + t.measures.filter((m) => m.hidden).length, 0) : 0,
+    tree
+      ? tree.tables.reduce(
+          (n, t) => n + (t.hidden ? 1 : 0) + t.columns.filter((c) => c.hidden && c.kind !== 'rowNumber').length + t.measures.filter((m) => m.hidden).length + t.hierarchies.filter((h) => h.hidden).length,
+          0,
+        )
+      : 0,
   )
+  const multiSet = $derived(new Set(multi))
+  const fieldIds = $derived(new Set(rows.flatMap((r) => r.fields.map((f) => f.item.id))))
 
   function isOpen(table: TableDto): boolean {
     return searching || (expanded[table.id] ?? startExpanded)
@@ -76,7 +103,74 @@
   function setAll(open: boolean) {
     if (!tree) return
     expanded = Object.fromEntries(tree.tables.map((t) => [t.id, open]))
+    if (!open) {
+      openFolders = {}
+      openHierarchies = {}
+    }
   }
+
+  const folderKey = (table: TableDto, path: string) => `${table.id}\u0000${path.toLowerCase()}`
+
+  function isFolderOpen(table: TableDto, path: string): boolean {
+    return searching || (openFolders[folderKey(table, path)] ?? false)
+  }
+
+  function toggleFolder(table: TableDto, path: string) {
+    openFolders[folderKey(table, path)] = !isFolderOpen(table, path)
+  }
+
+  /** A hierarchy shows its levels when expanded, or while one of them is selected or renamed. */
+  function isHierarchyOpen(h: HierarchyDto): boolean {
+    return openHierarchies[h.id] ?? h.levels.some((l) => l.id === selected || l.id === renaming)
+  }
+
+  function toggleHierarchy(h: HierarchyDto) {
+    openHierarchies[h.id] = !isHierarchyOpen(h)
+  }
+
+  function isSelected(id: number): boolean {
+    return selected === id || multiSet.has(id)
+  }
+
+  /** The fields shown, top to bottom (Shift+click ranges). */
+  function visibleOrder(): number[] {
+    return rows.flatMap((r) => (isOpen(r.table) ? visibleFieldIds(r.nodes, (path) => isFolderOpen(r.table, path)) : []))
+  }
+
+  function clickField(event: MouseEvent, id: number) {
+    if (onselectmany && (event.ctrlKey || event.metaKey)) {
+      const base = multi.length > 0 ? multi : selected != null && fieldIds.has(selected) ? [selected] : []
+      anchor = id
+      onselectmany(toggleId(base, id))
+      return
+    }
+    if (onselectmany && event.shiftKey && anchor != null) {
+      onselectmany(rangeIds(visibleOrder(), anchor, id))
+      return
+    }
+    anchor = id
+    onselect(id)
+  }
+
+  /** The rename field takes the focus with its text selected. */
+  function focusRename(input: HTMLInputElement) {
+    input.focus()
+    input.select()
+  }
+
+  function renameKeydown(event: KeyboardEvent) {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      onrename?.((event.currentTarget as HTMLInputElement).value)
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      onrename?.(null)
+    }
+  }
+
+  const indent = (depth: number) => `${24 + depth * 16}px`
+  const branchIndent = (depth: number) => `${2 + depth * 16}px`
 
   function tableIcon(table: TableDto): IconName {
     if (table.kind === 'calculatedTable') return 'calcTable'
@@ -112,7 +206,7 @@
         )
       }
       case 'hierarchy':
-        return nameTooltip(f.item.name, null, `Hierarchy: ${f.item.levels.join(' › ')}`)
+        return nameTooltip(f.item.name, null, `Hierarchy: ${f.item.levels.map((l) => l.name).join(' › ')}`, f.item.displayFolder ? `Display folder: ${f.item.displayFolder}` : null, f.item.description)
       case 'column':
         return nameTooltip(
           f.item.name,
@@ -170,7 +264,7 @@
 
     {#if tree && rows.length > 0}
       <ul class="tree" role="tree" aria-label={tree.name ?? 'Model'}>
-        {#each rows as { table, fields } (table.id)}
+        {#each rows as { table, fields, nodes } (table.id)}
           {@const open = isOpen(table)}
           {@const status = statusByName.get(table.name)}
           <li role="treeitem" aria-expanded={open} aria-selected={selected === table.id}>
@@ -200,27 +294,7 @@
             </div>
             {#if open}
               <ul role="group">
-                {#each fields as f (f.item.id)}
-                  {@const icon = fieldIcon(f)}
-                  {@const isUsed = used?.has(fieldKey(table.name, f.item.name)) ?? false}
-                  <li role="treeitem" aria-selected={selected === f.item.id}>
-                    <button
-                      class="row label leaf"
-                      class:selected={selected === f.item.id}
-                      class:hidden-item={f.item.hidden}
-                      title={fieldTooltip(f)}
-                      onclick={() => onselect(f.item.id)}
-                      oncontextmenu={(e) => openMenu(e, { kind: 'field', table, field: f })}
-                    >
-                      {#if used}
-                        <span class="box" class:checked={isUsed} aria-hidden="true">{#if isUsed}<Icon name="check" size={10} />{/if}</span>
-                      {/if}
-                      <span class="ficon">{#if icon}<Icon name={icon} size={16} />{/if}</span>
-                      <span class="name">{f.item.name}</span>
-                      {#if f.item.hidden}<Icon name="hidden" size={12} title="Hidden" />{/if}
-                    </button>
-                  </li>
-                {/each}
+                {@render nodeList(table, nodes, 0)}
                 {#if fields.length === 0}
                   <li class="empty-leaf muted">No fields</li>
                 {/if}
@@ -232,6 +306,113 @@
     {/if}
   </div>
 </div>
+
+{#snippet nodeList(table: TableDto, list: TreeNode[], depth: number)}
+  {#each list as node (node.kind === 'folder' ? `folder:${node.path}` : `field:${node.field.item.id}`)}
+    {#if node.kind === 'folder'}
+      {@const folderOpen = isFolderOpen(table, node.path)}
+      <li role="treeitem" aria-expanded={folderOpen} aria-selected="false">
+        <div class="row folder-row" role="presentation" style:padding-left={branchIndent(depth)}>
+          <button class="twisty" class:open={folderOpen} onclick={() => toggleFolder(table, node.path)} aria-label={`${folderOpen ? 'Collapse' : 'Expand'} folder ${node.name}`}>
+            <Icon name="chevron" size={12} />
+          </button>
+          <button class="label" title={`Display folder: ${node.path}`} onclick={() => toggleFolder(table, node.path)}>
+            <span class="ficon"><Icon name="folder" size={16} /></span>
+            <span class="name">{node.name}</span>
+          </button>
+        </div>
+        {#if folderOpen}
+          <ul role="group">
+            {@render nodeList(table, node.nodes, depth + 1)}
+          </ul>
+        {/if}
+      </li>
+    {:else}
+      {@render fieldRow(table, node.field, depth)}
+    {/if}
+  {/each}
+{/snippet}
+
+{#snippet renameField(name: string)}
+  <input class="rename" value={name} aria-label={`Rename ${name}`} spellcheck="false" use:focusRename onkeydown={renameKeydown} onblur={(e) => onrename?.(e.currentTarget.value)} />
+{/snippet}
+
+{#snippet fieldRow(table: TableDto, f: TreeField, depth: number)}
+  {@const icon = fieldIcon(f)}
+  {@const isUsed = used?.has(fieldKey(table.name, f.item.name)) ?? false}
+  {#if f.kind === 'hierarchy'}
+    {@const h = f.item}
+    {@const levelsOpen = isHierarchyOpen(h)}
+    <li role="treeitem" aria-expanded={levelsOpen} aria-selected={isSelected(h.id)}>
+      <div class="row" class:selected={isSelected(h.id)} class:hidden-item={h.hidden} role="presentation" style:padding-left={branchIndent(depth)} oncontextmenu={(e) => openMenu(e, { kind: 'field', table, field: f })}>
+        <button class="twisty" class:open={levelsOpen} onclick={() => toggleHierarchy(h)} aria-label={`${levelsOpen ? 'Collapse' : 'Expand'} hierarchy ${h.name}`}>
+          <Icon name="chevron" size={12} />
+        </button>
+        {#if renaming === h.id && onrename}
+          <span class="label">
+            <span class="ficon"><Icon name="hierarchy" size={16} /></span>
+            {@render renameField(h.name)}
+          </span>
+        {:else}
+          <button class="label" title={fieldTooltip(f)} onclick={(e) => clickField(e, h.id)} ondblclick={() => toggleHierarchy(h)}>
+            {#if used}
+              <span class="box" class:checked={isUsed} aria-hidden="true">{#if isUsed}<Icon name="check" size={10} />{/if}</span>
+            {/if}
+            <span class="ficon"><Icon name="hierarchy" size={16} /></span>
+            <span class="name">{h.name}</span>
+            {#if h.hidden}<Icon name="hidden" size={12} title="Hidden" />{/if}
+          </button>
+        {/if}
+      </div>
+      {#if levelsOpen}
+        <ul role="group">
+          {#each h.levels as level (level.id)}
+            <li role="treeitem" aria-selected={selected === level.id}>
+              {#if renaming === level.id && onrename}
+                <div class="row label leaf level" role="presentation" style:padding-left={indent(depth + 1)}>
+                  <span class="ficon"></span>
+                  {@render renameField(level.name)}
+                </div>
+              {:else}
+                <button
+                  class="row label leaf level"
+                  class:selected={selected === level.id}
+                  class:hidden-item={h.hidden}
+                  style:padding-left={indent(depth + 1)}
+                  title={nameTooltip(level.name, null, `Level of ${h.name}`, `Column: ${level.column}`)}
+                  onclick={() => onselect(level.id)}
+                  oncontextmenu={(e) => openMenu(e, { kind: 'level', table, hierarchy: h, level })}
+                >
+                  <span class="ficon"></span>
+                  <span class="name">{level.name}</span>
+                </button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </li>
+  {:else}
+    <li role="treeitem" aria-selected={isSelected(f.item.id)}>
+      <button
+        class="row label leaf"
+        class:selected={isSelected(f.item.id)}
+        class:hidden-item={f.item.hidden}
+        style:padding-left={indent(depth)}
+        title={fieldTooltip(f)}
+        onclick={(e) => clickField(e, f.item.id)}
+        oncontextmenu={(e) => openMenu(e, { kind: 'field', table, field: f })}
+      >
+        {#if used}
+          <span class="box" class:checked={isUsed} aria-hidden="true">{#if isUsed}<Icon name="check" size={10} />{/if}</span>
+        {/if}
+        <span class="ficon">{#if icon}<Icon name={icon} size={16} />{/if}</span>
+        <span class="name">{f.item.name}</span>
+        {#if f.item.hidden}<Icon name="hidden" size={12} title="Hidden" />{/if}
+      </button>
+    </li>
+  {/if}
+{/snippet}
 
 {#if menu}
   <Menu items={menu.items} x={menu.x} y={menu.y} onclose={() => (menu = null)} />
@@ -317,6 +498,26 @@
     list-style: none;
     margin: 0;
     padding: 0;
+  }
+
+  /* Shift+click selects fields, not text. */
+  .tree {
+    user-select: none;
+  }
+
+  .rename {
+    flex: 1;
+    min-width: 0;
+    height: 22px;
+    margin-right: 8px;
+    padding: 0 4px;
+    border: 1px solid var(--color-brand);
+    border-radius: 2px;
+    background: var(--color-pane);
+    color: var(--color-text);
+    font: inherit;
+    font-size: 13px;
+    user-select: text;
   }
 
   .row {

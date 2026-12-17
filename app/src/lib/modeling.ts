@@ -1,11 +1,11 @@
 // Pure helpers of the modeling editors (M10.3 column properties in the Properties pane and the new
 // calculated column of the formula bar, M10.2 and M10.4 new measures, new calculated tables, a
-// measure's home table and Mark as date table, M10.6 Manage relationships): option lists, the
-// registry edits they make and the labels of their undo steps. No backend calls, so they are
-// unit-tested with `node --test`.
+// measure's home table and Mark as date table, M10.5 hierarchies and multi-select property edits,
+// M10.6 Manage relationships): option lists, the registry edits they make and the labels of their
+// undo steps. No backend calls, so they are unit-tested with `node --test`.
 
-import type { ColumnDto, RelationshipCardinality, RelationshipDto, TableDto } from './bindings.ts'
-import type { DataCategoryParam, DataTypeParam, DateTableValidationOut, EditOperation, RecalculatedOut, RelationshipEditParam, SummarizeByParam } from './ops.gen.ts'
+import type { ColumnDto, HierarchyDto, RelationshipCardinality, RelationshipDto, TableDto } from './bindings.ts'
+import type { DataCategoryParam, DataTypeParam, DateTableValidationOut, EditOperation, RecalculatedOut, RelationshipEditParam, SummarizeByParam, UpdateLevelParam } from './ops.gen.ts'
 
 /** A select option of a Properties pane field or the relationship editor. */
 export interface Option {
@@ -517,4 +517,185 @@ export async function submitChange(
   if (step === 'confirm') return { kind: 'confirm', validation, confirmed: key }
   const error = await apply(change.edit, change.label)
   return error ? { kind: 'failed', error, validation } : { kind: 'applied', validation }
+}
+
+// -------------------------------------------------------------------------------------------------
+// Hierarchies (M10.5)
+// -------------------------------------------------------------------------------------------------
+
+/** A hierarchy action of the Data pane or the Properties pane: the registry edit and its undo label. */
+export interface HierarchyChange {
+  edit: EditOperation
+  label: string
+}
+
+type HierarchyOf = Pick<HierarchyDto, 'id' | 'name' | 'levels'>
+
+/**
+ * The name "Create hierarchy" gives a hierarchy over `column`: "<column> Hierarchy", else
+ * "<column> Hierarchy 2", "… 3", … the first that no column, measure or hierarchy of the table
+ * has (case-insensitive, as model names are).
+ */
+export function newHierarchyName(table: Pick<TableDto, 'columns' | 'measures' | 'hierarchies'>, column: string): string {
+  const taken = new Set([...table.columns, ...table.measures, ...table.hierarchies].map((o) => o.name.toLowerCase()))
+  const base = `${column} Hierarchy`
+  if (!taken.has(base.toLowerCase())) return base
+  let n = 2
+  while (taken.has(`${base} ${n}`.toLowerCase())) n++
+  return `${base} ${n}`
+}
+
+/** Data pane, column → Create hierarchy: a new hierarchy with the column as its only level. */
+export function createHierarchyChange(table: Pick<TableDto, 'name' | 'columns' | 'measures' | 'hierarchies'>, column: string): HierarchyChange & { name: string } {
+  const name = newHierarchyName(table, column)
+  return { name, edit: { type: 'createHierarchy', table: table.name, name, levels: [{ column }] }, label: `Create hierarchy '${name}'` }
+}
+
+/** The levels of `h` as `updateHierarchy` keeps them (by id, in order). */
+function keptLevels(h: HierarchyOf): UpdateLevelParam[] {
+  return h.levels.map((l) => ({ levelId: l.id }))
+}
+
+/** Why `column` cannot be added to `h` (it already is a level), or `null`. */
+export function addLevelBlocker(h: HierarchyOf, column: string): string | null {
+  return h.levels.some((l) => l.column.toLowerCase() === column.toLowerCase()) ? `'${column}' is already a level of '${h.name}'` : null
+}
+
+/** Add to hierarchy: `column` becomes the bottom level of `h`, named after it. */
+export function addLevelChange(h: HierarchyOf, column: string): HierarchyChange {
+  return { edit: { type: 'updateHierarchy', hierarchyId: h.id, levels: [...keptLevels(h), { column }] }, label: `Add '${column}' to hierarchy '${h.name}'` }
+}
+
+/**
+ * Remove from hierarchy: the level goes, the others keep their order. Removing the only level
+ * deletes the hierarchy, as a hierarchy needs a level. `null` for an unknown level.
+ */
+export function removeLevelChange(h: HierarchyOf, levelId: number): HierarchyChange | null {
+  const level = h.levels.find((l) => l.id === levelId)
+  if (!level) return null
+  if (h.levels.length === 1) return { edit: { type: 'deleteHierarchy', hierarchyId: h.id }, label: `Delete hierarchy '${h.name}'` }
+  const levels = keptLevels(h).filter((l) => l.levelId !== levelId)
+  return { edit: { type: 'updateHierarchy', hierarchyId: h.id, levels }, label: `Remove level '${level.name}' from hierarchy '${h.name}'` }
+}
+
+/** Move up (`-1`) or down (`1`) one place; `null` at the top or bottom or for an unknown level. */
+export function moveLevelChange(h: HierarchyOf, levelId: number, delta: -1 | 1): HierarchyChange | null {
+  const from = h.levels.findIndex((l) => l.id === levelId)
+  const to = from + delta
+  if (from < 0 || to < 0 || to >= h.levels.length) return null
+  const levels = keptLevels(h)
+  const [moved] = levels.splice(from, 1)
+  levels.splice(to, 0, moved)
+  return { edit: { type: 'updateHierarchy', hierarchyId: h.id, levels }, label: `Move level '${h.levels[from].name}' ${delta < 0 ? 'up' : 'down'}` }
+}
+
+/** Renames a level; `null` when the name is blank or unchanged or the level unknown. */
+export function renameLevelChange(h: HierarchyOf, levelId: number, name: string): HierarchyChange | null {
+  const level = h.levels.find((l) => l.id === levelId)
+  const next = name.trim()
+  if (!level || next === '' || next === level.name) return null
+  const levels = h.levels.map((l): UpdateLevelParam => (l.id === levelId ? { levelId: l.id, name: next } : { levelId: l.id }))
+  return { edit: { type: 'updateHierarchy', hierarchyId: h.id, levels }, label: `Rename level '${level.name}' to '${next}'` }
+}
+
+/** Renames a hierarchy (report fields that use it follow); `null` when blank or unchanged. */
+export function renameHierarchyChange(h: Pick<HierarchyDto, 'id' | 'name'>, name: string): HierarchyChange | null {
+  const next = name.trim()
+  if (next === '' || next === h.name) return null
+  return { edit: { type: 'updateHierarchy', hierarchyId: h.id, name: next }, label: `Rename hierarchy '${h.name}' to '${next}'` }
+}
+
+/** The Properties pane's "Add level" list: the table's columns that are not levels of `h` yet. */
+export function levelColumnOptions(table: Pick<TableDto, 'columns'>, h: HierarchyOf): Option[] {
+  const used = new Set(h.levels.map((l) => l.column.toLowerCase()))
+  const columns = table.columns.filter((c) => c.kind !== 'rowNumber' && !used.has(c.name.toLowerCase()))
+  return [{ value: '', label: columns.length > 0 ? 'Choose a column…' : 'No other columns' }, ...columns.map((c) => ({ value: c.name, label: c.name }))]
+}
+
+// -------------------------------------------------------------------------------------------------
+// Multi-select property edits (M10.5)
+// -------------------------------------------------------------------------------------------------
+
+/** The properties the Properties pane edits for several selected fields at once. */
+export type MultiField = 'description' | 'displayFolder' | 'formatString' | 'isHidden'
+
+/** A selected column, measure or hierarchy with the properties a multi-select edit changes. */
+export interface MultiTarget {
+  kind: 'column' | 'measure' | 'hierarchy'
+  id: number
+  name: string
+  hidden: boolean
+  description: string | null
+  displayFolder: string | null
+  /** `null` for a hierarchy (it has none) as for a field without one. */
+  formatString: string | null
+}
+
+/** The selected `ids` that are columns, measures or hierarchies of `tables`, in selection order. */
+export function multiTargets(tables: Pick<TableDto, 'columns' | 'measures' | 'hierarchies'>[], ids: readonly number[]): MultiTarget[] {
+  const byId = new Map<number, MultiTarget>()
+  for (const t of tables) {
+    for (const c of t.columns) {
+      if (c.kind === 'rowNumber') continue
+      byId.set(c.id, { kind: 'column', id: c.id, name: c.name, hidden: c.hidden, description: c.description ?? null, displayFolder: c.displayFolder ?? null, formatString: c.formatString ?? null })
+    }
+    for (const m of t.measures) {
+      byId.set(m.id, { kind: 'measure', id: m.id, name: m.name, hidden: m.hidden, description: m.description ?? null, displayFolder: m.displayFolder ?? null, formatString: m.formatString ?? null })
+    }
+    for (const h of t.hierarchies) {
+      byId.set(h.id, { kind: 'hierarchy', id: h.id, name: h.name, hidden: h.hidden, description: h.description ?? null, displayFolder: h.displayFolder ?? null, formatString: null })
+    }
+  }
+  return [...new Set(ids)].flatMap((id) => byId.get(id) ?? [])
+}
+
+function multiValue(t: MultiTarget, field: MultiField): string {
+  return field === 'isHidden' ? String(t.hidden) : (t[field] ?? '')
+}
+
+/** Whether `field` can be edited for all of `targets`: hierarchies have no format string. */
+export function multiFieldApplies(targets: readonly MultiTarget[], field: MultiField): boolean {
+  return targets.length > 0 && (field !== 'formatString' || targets.every((t) => t.kind !== 'hierarchy'))
+}
+
+/** The value `targets` share for `field` (`''` = none; `'true'`/`'false'` for hidden), or `null` when they differ. */
+export function sharedValue(targets: readonly MultiTarget[], field: MultiField): string | null {
+  if (targets.length === 0) return null
+  const first = multiValue(targets[0], field)
+  return targets.every((t) => multiValue(t, field) === first) ? first : null
+}
+
+/**
+ * The edits that set `field` to `value` (`''` clears it) on every target that differs, for one
+ * `doc.applyEdits` undo step. Hierarchies are skipped for a format string.
+ */
+export function multiEdits(targets: readonly MultiTarget[], field: MultiField, value: string): EditOperation[] {
+  const patch = field === 'isHidden' ? { isHidden: value === 'true' } : field === 'description' ? { description: value } : field === 'displayFolder' ? { displayFolder: value } : null
+  const edits: EditOperation[] = []
+  for (const t of targets) {
+    if (multiValue(t, field) === value) continue
+    if (t.kind === 'column') edits.push({ type: 'updateColumn', columnId: t.id, ...(patch ?? { formatString: value }) })
+    else if (t.kind === 'measure') edits.push({ type: 'updateMeasure', measureId: t.id, ...(patch ?? { formatString: value }) })
+    else if (patch) edits.push({ type: 'updateHierarchy', hierarchyId: t.id, ...patch })
+  }
+  return edits
+}
+
+const MULTI_FIELD_NAMES: Record<Exclude<MultiField, 'isHidden'>, string> = { description: 'description', displayFolder: 'display folder', formatString: 'format string' }
+
+/** "2 columns, 1 measure": what is selected. */
+export function multiSummary(targets: readonly MultiTarget[]): string {
+  const count = (kind: MultiTarget['kind']) => targets.filter((t) => t.kind === kind).length
+  return (['column', 'measure', 'hierarchy'] as const)
+    .map((kind) => [count(kind), kind === 'hierarchy' ? ['hierarchy', 'hierarchies'] : [kind, `${kind}s`]] as const)
+    .filter(([n]) => n > 0)
+    .map(([n, [one, many]]) => `${n} ${n === 1 ? one : many}`)
+    .join(', ')
+}
+
+/** The undo label of a multi-select edit. */
+export function multiLabel(targets: readonly MultiTarget[], field: MultiField, value: string): string {
+  const what = `${targets.length} ${targets.length === 1 ? 'field' : 'fields'}`
+  if (field === 'isHidden') return `${value === 'true' ? 'Hide' : 'Unhide'} ${what}`
+  return `${value === '' ? 'Clear' : 'Change'} the ${MULTI_FIELD_NAMES[field]} of ${what}`
 }

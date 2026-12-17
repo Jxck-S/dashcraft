@@ -7,6 +7,47 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-17
 
+### M10.5: hierarchies and folders, multi-select property edits
+
+- **What**: `pbi-model` gains `Command::UpdateHierarchy` (name, description, display folder,
+  visibility and levels in one command with an exact inverse; kept levels keep their ids, new
+  ones get fresh ids, omitted ones are removed) and follows hierarchy and level renames into
+  report fields (`rewrite.rs`). The command is a set of changes (`LevelUpdate`, `LevelColumn`)
+  resolved against the hierarchy as it is when it runs, so an earlier edit of the same
+  `doc.applyEdits` group (a description, a rename, another level edit) is kept (review fix). `pbi-core::save_in_place` follows those renames into report JSON.
+  `pbi-ops` adds `model.hierarchy.update` and the `updateHierarchy` edit of `doc.applyEdits`:
+  `levels` as `{ levelId, name? }` (keep, rename) or `{ column, name? }` (add from a column of the
+  table), with typed errors for unknown and foreign columns, duplicate columns and level names
+  and an empty list; the inspect outputs list a hierarchy's display folder. The app's
+  `HierarchyDto` carries description, display folder and levels. Data pane: `A\B` display
+  folders nest for columns, measures and hierarchies (`;` lists several), hierarchies expand to
+  their levels, column menu **Create hierarchy** (`<Column> Hierarchy`, `… 2` when taken) and
+  **Add to hierarchy**, level menu Rename (inline), Remove from hierarchy (the last level deletes
+  the hierarchy) and Move up/down, hierarchy menu Rename and Delete from model (confirmed); Ctrl+click and Shift+click
+  select several columns, measures and hierarchies of any tables. Properties pane: a hierarchy's
+  name, description, display folder, hidden and levels (rename, reorder, remove, add); for a
+  multi-selection, the shared description, display folder, format string and hidden, each change
+  one `doc.applyEdits` undo step (no new batch command needed). `docs/COMMANDS.md`,
+  `app/src/lib/ops.gen.ts` and `bindings.ts` regenerated.
+- **Why**: DESKTOP-PLAN M10.5 and the editing row's open "hierarchy level edits" (GAPS §9).
+- **Save fix**: rebased on the M10.4 measure move, the property test found a save refused after a
+  measure moved out of a table that was then deleted: `save_in_place` read the measure's report
+  fields (`Orders.Sales YTD` → `Date.Sales YTD`) as a rename of the deleted table. Moved
+  measures (also moved and then deleted) are now all found before any table rename is read and
+  never count as evidence about their old table, and a deleted table that a field still names
+  unchanged (a name no surviving table has taken) is not taken as renamed
+  (`deleted_tables_keep_their_fields_through_moves_and_renames`: ten move, delete, rename and
+  name-reuse sequences, among them a measure moved and deleted before `Stores` takes the deleted
+  table's name, and a measures-only table renamed then deleted).
+- **Numbers**: pbi-model 102, pbi-core 172, pbi-ops 192 tests pass (new: the UpdateHierarchy
+  command tests, `hierarchy_and_level_renames_follow_into_the_report`,
+  `hierarchy_update_through_the_registry` with the `doc.applyEdits` batch repros,
+  `updated_hierarchies_save_reopen_and_convert`, the property test's random hierarchy updates);
+  app unit tests 104 → 117 (`app/tests/dataTree.test.ts` new); `scripts/app-checks/hierarchies.mjs`
+  54 of 54 checks, `new-measure-table.mjs` 37 of 37 after the rebase. Open: drag and drop onto
+  hierarchies and of levels, "Add to hierarchy" as a true submenu, and a hierarchy renamed and
+  then deleted before a save is not followed into report JSON.
+
 ### M10.2: Mark as date table and Date table settings
 
 - **What**: `pbi-model` gains the undoable `Command::MarkAsDateTable` (inverse

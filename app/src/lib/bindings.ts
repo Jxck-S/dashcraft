@@ -436,8 +436,11 @@ export type HierarchyDto = {
 	id: number,
 	name: string,
 	hidden: boolean,
-	/**  Level names, top to bottom. */
-	levels: string[],
+	description: string | null,
+	/**  `A\B` nests folder `B` in folder `A`. */
+	displayFolder: string | null,
+	/**  Top to bottom. */
+	levels: LevelDto[],
 };
 
 /**
@@ -451,6 +454,13 @@ export type Json = JsonValue;
  *  its 64-bit integers (JSON numbers are JS `number`s on the UI side anyway).
  */
 export type JsonValue = null | boolean | number | null | string | JsonValue[] | { [key in string]: JsonValue };
+
+export type LevelDto = {
+	id: number,
+	name: string,
+	/**  The column of the hierarchy's table the level shows. */
+	column: string,
+};
 
 export type MeasureDto = {
 	id: number,

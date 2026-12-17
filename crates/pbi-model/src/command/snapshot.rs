@@ -9,7 +9,7 @@ use crate::ids::ObjectId;
 use crate::props::Annotation;
 use crate::query::Filter;
 use crate::report::{ReportMeasure, Visual};
-use crate::semantic::{Column, Measure, NamedExpression, Relationship, Role, Table};
+use crate::semantic::{Column, Hierarchy, Measure, NamedExpression, Relationship, Role, Table};
 
 /// New value for one object (or object part), addressed by ID.
 #[derive(Debug, Clone, PartialEq)]
@@ -17,6 +17,8 @@ pub enum Snapshot {
     Table(Table),
     Column(Column),
     Measure(Measure),
+    /// A user hierarchy with its levels.
+    Hierarchy(Hierarchy),
     Relationship(Relationship),
     Expression(NamedExpression),
     Role(Role),
@@ -50,6 +52,7 @@ impl Snapshot {
             Snapshot::Table(x) => x.id,
             Snapshot::Column(x) => x.id,
             Snapshot::Measure(x) => x.id,
+            Snapshot::Hierarchy(x) => x.id,
             Snapshot::Relationship(x) => x.id,
             Snapshot::Expression(x) => x.id,
             Snapshot::Role(x) => x.id,
@@ -67,6 +70,7 @@ impl Snapshot {
             Snapshot::Table(_) => ObjectKind::Table,
             Snapshot::Column(_) => ObjectKind::Column,
             Snapshot::Measure(_) => ObjectKind::Measure,
+            Snapshot::Hierarchy(_) => ObjectKind::Hierarchy,
             Snapshot::Relationship(_) => ObjectKind::Relationship,
             Snapshot::Expression(_) => ObjectKind::Expression,
             Snapshot::Role(_) => ObjectKind::Role,
@@ -153,6 +157,10 @@ fn swap_in(doc: &mut Document, value: &mut Snapshot) -> Result<(), CommandError>
         (ObjectPath::Measure { table, measure }, Snapshot::Measure(v)) => {
             let t = model_mut(doc)?.tables.get_mut(table).ok_or_else(missing)?;
             mem::swap(t.measures.get_mut(measure).ok_or_else(missing)?, v);
+        }
+        (ObjectPath::Hierarchy { table, hierarchy }, Snapshot::Hierarchy(v)) => {
+            let t = model_mut(doc)?.tables.get_mut(table).ok_or_else(missing)?;
+            mem::swap(t.hierarchies.get_mut(hierarchy).ok_or_else(missing)?, v);
         }
         (ObjectPath::Relationship { relationship }, Snapshot::Relationship(v)) => {
             let m = model_mut(doc)?;
@@ -261,6 +269,10 @@ fn diff_events(old: &Snapshot, new: &Snapshot, events: &mut Vec<ChangeEvent>) {
         }
         (Snapshot::Measure(a), Snapshot::Measure(b)) => {
             named_event(a.id, &a.name, &b.name, a != b, events);
+        }
+        (Snapshot::Hierarchy(a), Snapshot::Hierarchy(b)) => {
+            named_event(a.id, &a.name, &b.name, a != b, events);
+            diff_children(&a.levels, &b.levels, |l| (l.id, &l.name), events);
         }
         (Snapshot::Relationship(a), Snapshot::Relationship(b)) => {
             named_event(a.id, &a.name, &b.name, a != b, events);

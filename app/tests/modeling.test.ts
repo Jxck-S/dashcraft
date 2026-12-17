@@ -1,8 +1,8 @@
 // Tests of the modeling editors' pure helpers (src/lib/modeling.ts): the Properties pane's column
 // fields (sort by column, summarize by, data category, key), the names and checks of a new
 // calculated column, measure and table, a measure's home table choices, the Mark as date table
-// dialog and menu, and the Manage relationships dialog's create, edit and delete flows. Run by
-// `npm run check`.
+// dialog and menu, the Manage relationships dialog's create, edit and delete flows, the hierarchy
+// editor and multi-select property edits. Run by `npm run check`.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -12,9 +12,12 @@ import {
   DATA_TYPES,
   FORMAT_PRESETS,
   SUMMARIZE_BY,
+  addLevelBlocker,
+  addLevelChange,
   columnPatch,
   conversionWarnings,
   createChange,
+  createHierarchyChange,
   dataCategoryValue,
   dateColumnOptions,
   dateTableBlocker,
@@ -29,17 +32,29 @@ import {
   homeTableOptions,
   isDateTable,
   joinableColumns,
+  levelColumnOptions,
   markedDateColumn,
+  moveLevelChange,
+  multiEdits,
+  multiFieldApplies,
+  multiLabel,
+  multiSummary,
+  multiTargets,
   newColumnBlocker,
   newColumnError,
   newColumnName,
   newDraft,
+  newHierarchyName,
   newMeasureBlocker,
   newMeasureName,
   newMeasureTable,
   newTableBlocker,
   newTableName,
   nextStep,
+  removeLevelChange,
+  renameHierarchyChange,
+  renameLevelChange,
+  sharedValue,
   sortByOptions,
   submitChange,
   summarizeByValue,
@@ -363,4 +378,137 @@ test('a failed check or apply shows the reason', async () => {
   const outcome = await submitChange(change, null, refused.validate, refused.apply)
   assert.equal(outcome.kind, 'failed')
   assert.equal(outcome.kind === 'failed' ? outcome.error : '', 'relationship not found')
+})
+
+// Hierarchies (M10.5)
+
+const PRODUCT_HIERARCHY = {
+  id: 50,
+  name: 'Product Hierarchy',
+  levels: [
+    { id: 51, name: 'Category', column: 'Category' },
+    { id: 52, name: 'Subcategory', column: 'Subcategory' },
+    { id: 53, name: 'Product', column: 'Product Name' },
+  ],
+}
+const PRODUCTS = {
+  name: 'Products',
+  columns: [column(1, 'Category'), column(2, 'Subcategory'), column(3, 'Product Name'), column(4, 'Color'), column(5, 'RowNumber-1', 'rowNumber')],
+  measures: [{ name: 'Color Hierarchy 2' }] as never[],
+  hierarchies: [PRODUCT_HIERARCHY] as never[],
+}
+
+test('Create hierarchy names it after the column, unique in the table', () => {
+  assert.equal(newHierarchyName(PRODUCTS, 'Category'), 'Category Hierarchy')
+  const taken = { ...PRODUCTS, hierarchies: [{ name: 'color hierarchy' }] as never[] }
+  assert.equal(newHierarchyName(taken, 'Color'), 'Color Hierarchy 3')
+  assert.deepEqual(createHierarchyChange(PRODUCTS, 'Color'), {
+    name: 'Color Hierarchy',
+    edit: { type: 'createHierarchy', table: 'Products', name: 'Color Hierarchy', levels: [{ column: 'Color' }] },
+    label: "Create hierarchy 'Color Hierarchy'",
+  })
+})
+
+test('Add to hierarchy appends a level unless the column already is one', () => {
+  assert.equal(addLevelBlocker(PRODUCT_HIERARCHY, 'category'), "'category' is already a level of 'Product Hierarchy'")
+  assert.equal(addLevelBlocker(PRODUCT_HIERARCHY, 'Color'), null)
+  assert.deepEqual(addLevelChange(PRODUCT_HIERARCHY, 'Color').edit, {
+    type: 'updateHierarchy',
+    hierarchyId: 50,
+    levels: [{ levelId: 51 }, { levelId: 52 }, { levelId: 53 }, { column: 'Color' }],
+  })
+  assert.deepEqual(
+    levelColumnOptions(PRODUCTS, PRODUCT_HIERARCHY).map((o) => o.value),
+    ['', 'Color'],
+  )
+  assert.equal(levelColumnOptions({ columns: [] }, PRODUCT_HIERARCHY)[0].label, 'No other columns')
+})
+
+test('levels move, rename and leave by id; the last level deletes the hierarchy', () => {
+  assert.deepEqual(moveLevelChange(PRODUCT_HIERARCHY, 53, -1)?.edit, { type: 'updateHierarchy', hierarchyId: 50, levels: [{ levelId: 51 }, { levelId: 53 }, { levelId: 52 }] })
+  assert.equal(moveLevelChange(PRODUCT_HIERARCHY, 53, -1)?.label, "Move level 'Product' up")
+  assert.deepEqual(moveLevelChange(PRODUCT_HIERARCHY, 51, 1)?.edit, { type: 'updateHierarchy', hierarchyId: 50, levels: [{ levelId: 52 }, { levelId: 51 }, { levelId: 53 }] })
+  assert.equal(moveLevelChange(PRODUCT_HIERARCHY, 51, -1), null)
+  assert.equal(moveLevelChange(PRODUCT_HIERARCHY, 53, 1), null)
+  assert.equal(moveLevelChange(PRODUCT_HIERARCHY, 99, 1), null)
+
+  assert.deepEqual(renameLevelChange(PRODUCT_HIERARCHY, 53, ' Item ')?.edit, { type: 'updateHierarchy', hierarchyId: 50, levels: [{ levelId: 51 }, { levelId: 52 }, { levelId: 53, name: 'Item' }] })
+  assert.equal(renameLevelChange(PRODUCT_HIERARCHY, 53, 'Product'), null)
+  assert.equal(renameLevelChange(PRODUCT_HIERARCHY, 53, '  '), null)
+
+  assert.deepEqual(removeLevelChange(PRODUCT_HIERARCHY, 52), {
+    edit: { type: 'updateHierarchy', hierarchyId: 50, levels: [{ levelId: 51 }, { levelId: 53 }] },
+    label: "Remove level 'Subcategory' from hierarchy 'Product Hierarchy'",
+  })
+  const single = { ...PRODUCT_HIERARCHY, levels: [PRODUCT_HIERARCHY.levels[0]] }
+  assert.deepEqual(removeLevelChange(single, 51)?.edit, { type: 'deleteHierarchy', hierarchyId: 50 })
+  assert.equal(removeLevelChange(PRODUCT_HIERARCHY, 99), null)
+})
+
+test('a hierarchy rename trims and skips blank or unchanged names', () => {
+  assert.deepEqual(renameHierarchyChange(PRODUCT_HIERARCHY, ' Products '), {
+    edit: { type: 'updateHierarchy', hierarchyId: 50, name: 'Products' },
+    label: "Rename hierarchy 'Product Hierarchy' to 'Products'",
+  })
+  assert.equal(renameHierarchyChange(PRODUCT_HIERARCHY, 'Product Hierarchy'), null)
+  assert.equal(renameHierarchyChange(PRODUCT_HIERARCHY, ''), null)
+})
+
+// Multi-select property edits (M10.5)
+
+const SALES = {
+  columns: [
+    { id: 1, name: 'Amount', kind: 'data', hidden: false, description: null, displayFolder: 'Money', formatString: '0.00' },
+    { id: 2, name: 'Row', kind: 'rowNumber', hidden: true },
+  ],
+  measures: [{ id: 3, name: 'Total', hidden: false, description: 'Sum', displayFolder: 'Money', formatString: '0.00' }],
+  hierarchies: [{ id: 4, name: 'Dates', hidden: true, description: null, displayFolder: null, levels: [] }],
+} as never
+
+test('the selected fields of any table become targets, in selection order', () => {
+  const other = { columns: [{ id: 9, name: 'Region', kind: 'data', hidden: false }], measures: [], hierarchies: [] } as never
+  const targets = multiTargets([SALES, other], [3, 2, 9, 3, 1, 77])
+  assert.deepEqual(
+    targets.map((t) => `${t.kind}:${t.name}`),
+    ['measure:Total', 'column:Region', 'column:Amount'],
+  )
+  assert.equal(multiSummary(targets), '2 columns, 1 measure')
+  assert.equal(multiSummary(multiTargets([SALES], [4])), '1 hierarchy')
+})
+
+test('shared values show; differing ones are null', () => {
+  const targets = multiTargets([SALES], [1, 3])
+  assert.equal(sharedValue(targets, 'displayFolder'), 'Money')
+  assert.equal(sharedValue(targets, 'formatString'), '0.00')
+  assert.equal(sharedValue(targets, 'isHidden'), 'false')
+  assert.equal(sharedValue(targets, 'description'), null)
+  assert.equal(multiFieldApplies(targets, 'formatString'), true)
+  const withHierarchy = multiTargets([SALES], [1, 4])
+  assert.equal(sharedValue(withHierarchy, 'isHidden'), null)
+  assert.equal(sharedValue(withHierarchy, 'description'), '')
+  assert.equal(multiFieldApplies(withHierarchy, 'formatString'), false)
+  assert.equal(multiFieldApplies(withHierarchy, 'displayFolder'), true)
+})
+
+test('one edit per field that changes, for one undo step', () => {
+  const targets = multiTargets([SALES], [1, 3, 4])
+  assert.deepEqual(multiEdits(targets, 'isHidden', 'true'), [
+    { type: 'updateColumn', columnId: 1, isHidden: true },
+    { type: 'updateMeasure', measureId: 3, isHidden: true },
+  ])
+  assert.deepEqual(multiEdits(targets, 'displayFolder', 'Money\\Base'), [
+    { type: 'updateColumn', columnId: 1, displayFolder: 'Money\\Base' },
+    { type: 'updateMeasure', measureId: 3, displayFolder: 'Money\\Base' },
+    { type: 'updateHierarchy', hierarchyId: 4, displayFolder: 'Money\\Base' },
+  ])
+  assert.deepEqual(multiEdits(targets, 'description', ''), [{ type: 'updateMeasure', measureId: 3, description: '' }])
+  assert.deepEqual(multiEdits(targets, 'formatString', '#,0'), [
+    { type: 'updateColumn', columnId: 1, formatString: '#,0' },
+    { type: 'updateMeasure', measureId: 3, formatString: '#,0' },
+  ])
+  assert.deepEqual(multiEdits(targets, 'displayFolder', 'Money').length, 1)
+  assert.equal(multiLabel(targets, 'isHidden', 'true'), 'Hide 3 fields')
+  assert.equal(multiLabel(targets, 'isHidden', 'false'), 'Unhide 3 fields')
+  assert.equal(multiLabel(targets, 'displayFolder', 'A'), 'Change the display folder of 3 fields')
+  assert.equal(multiLabel(targets, 'description', ''), 'Clear the description of 3 fields')
 })

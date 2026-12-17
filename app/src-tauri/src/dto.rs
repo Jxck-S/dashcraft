@@ -280,8 +280,20 @@ pub struct HierarchyDto {
     pub id: ObjectIdDto,
     pub name: String,
     pub hidden: bool,
-    /// Level names, top to bottom.
-    pub levels: Vec<String>,
+    pub description: Option<String>,
+    /// `A\B` nests folder `B` in folder `A`.
+    pub display_folder: Option<String>,
+    /// Top to bottom.
+    pub levels: Vec<LevelDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LevelDto {
+    pub id: ObjectIdDto,
+    pub name: String,
+    /// The column of the hierarchy's table the level shows.
+    pub column: String,
 }
 
 /// Relationship cardinality, `from` side first.

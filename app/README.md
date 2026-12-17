@@ -150,7 +150,10 @@ results and DTOs. Locations below refer to the Desktop shell above.
   covers the panes and failures show as error toasts. After a webview reload the backend's
   document is shown again without reparsing (`doc.list` + `document_views`).
 - **Data pane**: model tree. Tables (icons for regular / calculated / remote tables) expand to
-  measures, columns and hierarchies sorted by name, as in Power BI Desktop. Hidden objects are
+  measures, columns and hierarchies sorted by name in their display folders (`A\B` nests folder
+  `B` in `A`; `;` lists a field in several folders), hierarchies expand to their levels, as
+  in Power BI Desktop. Ctrl+click and Shift+click select several fields of any tables; the
+  Properties pane then edits their shared properties together. Hidden objects are
   greyed with an eye icon ("View hidden" in the ⋯ menu), and the search box matches table, field
   and source-column names. Tooltips show the **source column when it differs from the display
   name**, the data type, the description and, for measures, the current value.
@@ -781,6 +784,7 @@ on Windows 10 and 11.
   intercept them yet ([tauri-apps/tauri#9198](https://github.com/tauri-apps/tauri/issues/9198)).
   Closing the window asks first.
 - Ctrl+S while a formula or Properties field holds an uncommitted draft saves without the draft.
-- Editing covers existing objects only: creating or deleting tables, columns, measures,
-  hierarchies and relationships, and moving visuals, are registry commands without a UI yet
-  (M10, M18).
+- Creating tables and measures, deleting tables, columns and measures, and moving visuals are
+  registry commands without a UI yet (M10, M18); new calculated columns, hierarchies and
+  relationships have one. Hierarchy levels are added through the column menu or the Properties
+  pane, not by drag and drop.

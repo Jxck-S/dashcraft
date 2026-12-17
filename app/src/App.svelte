@@ -7,7 +7,7 @@
   import DropOverlay from './components/DropOverlay.svelte'
   import Icon from './components/Icon.svelte'
   import PowerQueryDialog from './components/PowerQueryDialog.svelte'
-  import PropertiesPane, { type PropertyEdit } from './components/PropertiesPane.svelte'
+  import PropertiesPane, { type MultiPropertyEdit, type PropertyEdit } from './components/PropertiesPane.svelte'
   import RefreshPanel from './components/RefreshPanel.svelte'
   import RelationshipsDialog from './components/RelationshipsDialog.svelte'
   import DateTableDialog from './components/DateTableDialog.svelte'
@@ -41,6 +41,7 @@
     DocumentHistory,
     Edit,
     FilterSpec,
+    HierarchyDto,
     MeasureDto,
     MeasureValue,
     ModelDiagramDto,
@@ -60,7 +61,7 @@
   import * as editing from './lib/editing'
   import * as modeling from './lib/modeling'
   import { baseName, formatTimestamp, plural } from './lib/format'
-  import { daxColumnRef, daxTableRef, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
+  import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
   import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type RelationshipEditParam } from './lib/ops'
   import { buildRibbon, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
@@ -180,6 +181,10 @@
   const NEW_OBJECT_KINDS: Record<NewObject['kind'], string> = { column: 'Calculated column', measure: 'Measure', table: 'Calculated table' }
   let newObject = $state.raw<NewObject | null>(null)
   let newObjectSeq = 0
+  /** The Data pane's multi-selection (Ctrl/Shift+click): two or more fields, edited together. */
+  let multiSelected = $state.raw<number[]>([])
+  /** The hierarchy or level renamed in place in the Data pane. */
+  let renaming = $state<number | null>(null)
   type PropertyField = Parameters<PropertyEdit['commit']>[0]
   const FIELD_NAMES: Record<PropertyField, string> = { description: 'description', displayFolder: 'display folder', formatString: 'format string' }
 
@@ -296,9 +301,13 @@
     return { label: s.measure.name, ref: daxColumnRef(s.table.name, s.measure.name), isMeasure: true }
   })
 
-  /** The Properties pane's editable fields of the selected measure, column or table. */
+  /** The Properties pane's editable fields of the selected measure, column, hierarchy or table. */
   const propertyEdit = $derived.by((): PropertyEdit | null => {
     const s = selection
+    if (canEdit && doc && selected != null && !s) {
+      const found = findHierarchy(doc.tree, selected)
+      return found && !found.level ? hierarchyEdit(found.table, found.hierarchy) : null
+    }
     if (!canEdit || !s) return null
     if (s.kind === 'measure') {
       const m = s.measure
@@ -326,6 +335,56 @@
     const t = s.table
     const commit = (_field: PropertyField, value: string) => applyEdits([{ type: 'updateTable', tableId: t.id, description: value }], `Change the description of table '${t.name}'`)
     return { id: t.id, description: t.description, commit }
+  })
+
+  /** Applies a hierarchy action as one undo step (`null`: nothing to change). */
+  function applyHierarchyChange(change: modeling.HierarchyChange | null): Promise<string | null> {
+    return change ? applyEdits([change.edit], change.label) : Promise.resolve(null)
+  }
+
+  /** The Properties pane's hierarchy editor: name, description, display folder, hidden and levels (`model.hierarchy.update`). */
+  function hierarchyEdit(table: TableDto, h: HierarchyDto): PropertyEdit {
+    const commit = (field: PropertyField, value: string) => {
+      if (field === 'formatString') return Promise.resolve('A hierarchy has no format string.')
+      const patch = field === 'description' ? { description: value } : { displayFolder: value }
+      return applyEdits([{ type: 'updateHierarchy', hierarchyId: h.id, ...patch }], `Change the ${FIELD_NAMES[field]} of hierarchy '${h.name}'`)
+    }
+    const named = (name: string, run: () => Promise<string | null>) => (name.trim() === '' ? Promise.resolve('Enter a name.') : run())
+    return {
+      id: h.id,
+      description: h.description ?? null,
+      displayFolder: h.displayFolder ?? null,
+      commit,
+      hierarchy: {
+        name: h.name,
+        hidden: h.hidden,
+        levels: h.levels.map((l) => ({ id: l.id, name: l.name, column: l.column })),
+        columnOptions: modeling.levelColumnOptions(table, h),
+        rename: (name) => named(name, () => applyHierarchyChange(modeling.renameHierarchyChange(h, name))),
+        setHidden: (hidden) => (hidden === h.hidden ? Promise.resolve(null) : applyEdits([{ type: 'updateHierarchy', hierarchyId: h.id, isHidden: hidden }], `${hidden ? 'Hide' : 'Unhide'} hierarchy '${h.name}'`)),
+        renameLevel: (levelId, name) => named(name, () => applyHierarchyChange(modeling.renameLevelChange(h, levelId, name))),
+        moveLevel: (levelId, delta) => applyHierarchyChange(modeling.moveLevelChange(h, levelId, delta)),
+        removeLevel: (levelId) => applyHierarchyChange(modeling.removeLevelChange(h, levelId)),
+        addLevel: (column) => (column === '' ? Promise.resolve(null) : applyHierarchyChange(modeling.addLevelChange(h, column))),
+      },
+    }
+  }
+
+  /** The Properties pane for a multi-selection: the shared properties, each edit one undo step. */
+  const multiEdit = $derived.by((): MultiPropertyEdit | null => {
+    if (!canEdit || !doc || multiSelected.length < 2) return null
+    const targets = modeling.multiTargets(doc.tree.tables, multiSelected)
+    if (targets.length < 2) return null
+    const fields: modeling.MultiField[] = ['description', 'displayFolder', 'formatString', 'isHidden']
+    return {
+      summary: modeling.multiSummary(targets),
+      values: Object.fromEntries(fields.map((f) => [f, modeling.sharedValue(targets, f)])) as Record<modeling.MultiField, string | null>,
+      formatString: modeling.multiFieldApplies(targets, 'formatString'),
+      commit: (field, value) => {
+        const edits = modeling.multiEdits(targets, field, value)
+        return edits.length === 0 ? Promise.resolve(null) : applyEdits(edits, modeling.multiLabel(targets, field, value))
+      },
+    }
   })
 
   const isMac = typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac')
@@ -580,6 +639,8 @@
   function resetViews() {
     selected = null
     newObject = null
+    multiSelected = []
+    renaming = null
     lastTableId = null
     details = null
     detailsError = null
@@ -763,6 +824,8 @@
   async function afterEdit() {
     if (!doc) return
     const docId = doc.summary.docId
+    // A selected model object the edit removed (a deleted hierarchy, a removed level) is unselected.
+    const selectedModelObject = selected != null && owners.has(selected)
     const views = await backend.loadViews(docId)
     if (docId !== doc?.summary.docId) return
     if (!views.ok) {
@@ -776,7 +839,12 @@
     if (activeView === 'tmdl') void loadTmdl()
     void loadDiagram(docId)
     void loadSecurity(docId)
-    if (selected != null) void select(selected)
+    if (selected != null && selectedModelObject && !owners.has(selected)) {
+      selected = null
+      details = null
+      detailsError = null
+      ++detailsSeq
+    } else if (selected != null) void select(selected)
     await Promise.all([refreshHistory(), dataChanged()])
   }
 
@@ -1358,6 +1426,7 @@
 
   async function select(id: number) {
     selected = id
+    multiSelected = []
     // Selecting another object drops a new column, measure or table that was not committed.
     newObject = null
     const owner = owners.get(id)
@@ -1382,6 +1451,41 @@
   function selectVisual(id: number | null) {
     selectedVisualId = id
     if (id != null) void select(id)
+  }
+
+  /** Data pane Ctrl/Shift+click: two or more fields are edited together in the Properties pane. */
+  function selectMany(ids: number[]) {
+    if (ids.length === 1) {
+      void select(ids[0])
+      return
+    }
+    ++detailsSeq
+    selected = null
+    details = null
+    detailsError = null
+    detailsLoading = false
+    newObject = null
+    multiSelected = ids
+    if (ids.length > 0) {
+      const owner = owners.get(ids[ids.length - 1])
+      if (owner) lastTableId = owner.id
+    }
+  }
+
+  /** The Data pane's in-place rename of a hierarchy or level (Enter or leaving the field). */
+  async function commitRename(name: string | null) {
+    const id = renaming
+    renaming = null
+    if (id == null || name == null || !doc) return
+    const found = findHierarchy(doc.tree, id)
+    if (!found) return
+    if (name.trim() === '') {
+      fail('Enter a name.')
+      return
+    }
+    const change = found.level ? modeling.renameLevelChange(found.hierarchy, found.level.id, name) : modeling.renameHierarchyChange(found.hierarchy, name)
+    const error = await applyHierarchyChange(change)
+    if (error) fail(error)
   }
 
   /** Shows a page of the current report; the page left is pushed on the Back history. */
@@ -1646,6 +1750,18 @@
         { header: true, label: 'Quick queries' },
         { label: 'Show top 100 rows', icon: 'play', enabled: localModel, onclick: () => quickQuery(`EVALUATE\n\tTOPN(100, ${daxTableRef(t.name)})\n`) },
       )
+    } else if (target.kind === 'level') {
+      const { hierarchy: h, level } = target
+      const index = h.levels.findIndex((l) => l.id === level.id)
+      const hierarchyAction = (change: modeling.HierarchyChange | null) => () => void applyHierarchyChange(change).then((error) => error && fail(error))
+      items.push(
+        ...properties(h.id),
+        { label: 'Rename', enabled: canEdit, title: canEdit ? `Rename level '${level.name}'` : 'Needs a document with a local model', onclick: () => (renaming = level.id) },
+        { label: 'Remove from hierarchy', icon: 'close', enabled: canEdit, title: h.levels.length === 1 ? `Deletes '${h.name}': it has no other level` : `Remove '${level.name}' from '${h.name}'`, onclick: hierarchyAction(modeling.removeLevelChange(h, level.id)) },
+        { separator: true, label: '' },
+        { label: 'Move up', icon: 'chevronUp', enabled: canEdit && index > 0, onclick: hierarchyAction(modeling.moveLevelChange(h, level.id, -1)) },
+        { label: 'Move down', icon: 'chevronDown', enabled: canEdit && index >= 0 && index < h.levels.length - 1, onclick: hierarchyAction(modeling.moveLevelChange(h, level.id, 1)) },
+      )
     } else if (target.field.kind === 'measure') {
       const m = target.field.item
       const name = m.name.replaceAll(']', ']]')
@@ -1668,17 +1784,46 @@
       )
     } else if (target.field.kind === 'column') {
       const c = target.field.item
+      const table = target.table
       items.push(
         ...properties(c.id),
-        newMeasureItem(target.table),
-        newColumnItem(target.table),
-        { label: 'View data', icon: 'data', onclick: () => showTable(target.table.name) },
+        newMeasureItem(table),
+        newColumnItem(table),
+        { label: 'View data', icon: 'data', onclick: () => showTable(table.name) },
+        { separator: true, label: '' },
+        {
+          label: 'Create hierarchy',
+          icon: 'hierarchy',
+          enabled: canEdit && c.kind !== 'rowNumber',
+          title: canEdit ? `A new hierarchy of '${table.name}' with '${c.name}' as its level` : 'Needs a document with a local model',
+          onclick: () => void createHierarchy(table, c.name),
+        },
+      )
+      if (table.hierarchies.length > 0) {
+        items.push({ header: true, label: 'Add to hierarchy' })
+        for (const h of table.hierarchies) {
+          const blocker = modeling.addLevelBlocker(h, c.name)
+          items.push({
+            label: h.name,
+            icon: 'hierarchy',
+            enabled: canEdit && blocker === null,
+            title: blocker ?? `Add '${c.name}' to '${h.name}' as its bottom level`,
+            onclick: () => void applyHierarchyChange(modeling.addLevelChange(h, c.name)).then((error) => error && fail(error)),
+          })
+        }
+      }
+      items.push(
         { separator: true, label: '' },
         { header: true, label: 'Quick queries' },
-        { label: 'Show data preview', icon: 'play', enabled: localModel, onclick: () => quickQuery(`EVALUATE\n\tTOPN(100, DISTINCT(${daxColumnRef(target.table.name, c.name)}))\n`) },
+        { label: 'Show data preview', icon: 'play', enabled: localModel, onclick: () => quickQuery(`EVALUATE\n\tTOPN(100, DISTINCT(${daxColumnRef(table.name, c.name)}))\n`) },
       )
     } else {
-      items.push(...properties(target.field.item.id))
+      const h = target.field.item
+      items.push(
+        ...properties(h.id),
+        { label: 'Rename', enabled: canEdit, title: canEdit ? `Rename hierarchy '${h.name}'` : 'Needs a document with a local model', onclick: () => (renaming = h.id) },
+        { label: 'Delete from model', icon: 'close', enabled: canEdit, title: canEdit ? `Delete hierarchy '${h.name}'` : 'Needs a document with a local model', onclick: () => void deleteHierarchy(h) },
+      )
     }
     return items
   }
@@ -1687,6 +1832,29 @@
   function newMeasureItem(table: TableDto): MenuItem {
     const blocker = modeling.newMeasureBlocker(table, canEdit)
     return { label: 'New measure', icon: 'newMeasure', enabled: blocker === null, title: blocker ?? `Add a measure to '${table.name}'`, onclick: () => startNewMeasure(table) }
+  }
+
+  /** Column → Create hierarchy: "<column> Hierarchy" with the column as its level, then selected. */
+  async function createHierarchy(table: TableDto, column: string) {
+    const change = modeling.createHierarchyChange(table, column)
+    const error = await applyEdits([change.edit], change.label)
+    if (error) {
+      fail(error)
+      return
+    }
+    const created = doc?.tree.tables.find((t) => t.name === table.name)?.hierarchies.find((h) => h.name === change.name)
+    if (created) void select(created.id)
+  }
+
+  /** Hierarchy → Delete from model, after a confirmation (one undo step). */
+  async function deleteHierarchy(h: HierarchyDto) {
+    const choice = await ask('Delete hierarchy', [`Are you sure you want to delete '${h.name}' from the model?`, 'Undo restores it.'], [
+      { id: 'delete', label: 'Delete', primary: true },
+      { id: 'cancel', label: 'Cancel' },
+    ])
+    if (choice !== 'delete') return
+    const error = await applyEdits([{ type: 'deleteHierarchy', hierarchyId: h.id }], `Delete hierarchy '${h.name}'`)
+    if (error) fail(error)
   }
 
   /** "New column" of the Data pane context menu: a calculated column of `table`. */
@@ -2104,7 +2272,7 @@
     onclose={closable ? () => (panes = { ...panes, properties: false }) : undefined}
     width={280}
   >
-    <PropertiesPane {details} loading={detailsLoading} error={detailsError} explain={measureExplain} edit={propertyEdit} />
+    <PropertiesPane {details} loading={detailsLoading} error={detailsError} explain={measureExplain} edit={propertyEdit} multi={multiEdit} />
   </Pane>
 {/snippet}
 
@@ -2133,6 +2301,10 @@
         {tree}
         {selected}
         onselect={(id) => void select(id)}
+        multi={multiSelected}
+        onselectmany={selectMany}
+        {renaming}
+        onrename={(name) => void commitRename(name)}
         {statuses}
         used={usedFields}
         values={measureValues}
