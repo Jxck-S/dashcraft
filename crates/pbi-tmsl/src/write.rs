@@ -7,7 +7,7 @@ use pbi_model::{
     ColumnKind, CrossFilter, Culture, DataType, ExpressionKind, Hierarchy, Level, Measure, Model,
     NamedExpression, Partition, PartitionMode, PartitionSource, Perspective, PropValue,
     PropertyBag, QueryGroup, Relationship, Role, SecurityFilteringBehavior, SummarizeBy,
-    TMDL_EXTENDED_PROPERTY, TMSL_EXTENDED_PROPERTIES, Table, TablePermission,
+    TMDL_EXTENDED_PROPERTY, TMSL_EXTENDED_PROPERTIES, Table, TablePermission, Variation,
 };
 use serde_json::Value;
 
@@ -166,7 +166,7 @@ fn write_selection_expression(e: &CalculationGroupExpression, style: KeyOrder) -
 }
 
 fn write_column(c: &Column, style: KeyOrder) -> Value {
-    let extra = tom_extended_properties(tom_related_column_details(c));
+    let extra = tom_variations(tom_extended_properties(tom_related_column_details(c)));
     let mut w = ObjWriter::new(&extra);
     let column_type = match c.kind {
         ColumnKind::Data { .. } => ColumnType::Data,
@@ -289,7 +289,60 @@ fn tom_extended_properties(extra: Cow<'_, PropertyBag>) -> Cow<'_, PropertyBag> 
     Cow::Owned(bag)
 }
 
-/// A measure's dynamic format string read from TMDL (or set in code) is an/// expression in `extra`; TOM JSON wraps it as `{"expression": …}`. JSON
+/// A column's variations read from TMDL or VertiPaq metadata are
+/// `variation <name>` objects; TOM JSON writes a `variations` array. Objects
+/// with members the array items don't model are written as they were.
+fn tom_variations(extra: Cow<'_, PropertyBag>) -> Cow<'_, PropertyBag> {
+    const KNOWN: [&str; 4] = [
+        "isDefault",
+        "relationship",
+        "defaultHierarchy",
+        "defaultColumn",
+    ];
+    let Some((key, value)) = extra
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("variation"))
+    else {
+        return extra;
+    };
+    let objects: Vec<&PropValue> = match value {
+        PropValue::List(items) => items.iter().collect(),
+        other => vec![other],
+    };
+    let converted: Option<Vec<Value>> = objects
+        .into_iter()
+        .map(|item| match item {
+            PropValue::Object(o)
+                if o.name.is_some()
+                    && o.description.is_none()
+                    && o.expression.is_none()
+                    && o.properties.keys().all(|k| KNOWN.contains(&k.as_str())) =>
+            {
+                Some(Variation::from_tmdl_object(o).to_tmsl_json())
+            }
+            _ => None,
+        })
+        .collect();
+    let Some(items) = converted.filter(|i| !i.is_empty()) else {
+        return extra;
+    };
+    let key = key.clone();
+    let value = PropValue::Json(Value::Array(items));
+    let bag: PropertyBag = extra
+        .iter()
+        .map(|(k, v)| {
+            if *k == key {
+                ("variations".to_owned(), value.clone())
+            } else {
+                (k.clone(), v.clone())
+            }
+        })
+        .collect();
+    Cow::Owned(bag)
+}
+
+/// A measure's dynamic format string read from TMDL (or set in code) is an
+/// expression in `extra`; TOM JSON wraps it as `{"expression": …}`. JSON
 /// read from TMSL is written as it was.
 fn tom_format_string_definition(extra: &PropertyBag) -> Cow<'_, PropertyBag> {
     let text = match extra.get("formatStringDefinition") {

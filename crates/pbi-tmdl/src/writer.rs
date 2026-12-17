@@ -15,7 +15,7 @@ use pbi_model::{
     ColumnKind, CrossFilter, Culture, Database, ExpressionKind, Hierarchy, Level, Measure, Model,
     NamedExpression, Partition, PartitionMode, PartitionSource, Perspective, PropValue,
     PropertyBag, QueryGroup, RawObject, Relationship, Role, SecurityFilteringBehavior,
-    TMDL_EXTENDED_PROPERTY, TMSL_EXTENDED_PROPERTIES, Table, TableKind, TablePermission,
+    TMDL_EXTENDED_PROPERTY, TMSL_EXTENDED_PROPERTIES, Table, TableKind, TablePermission, Variation,
 };
 
 use crate::cst::{MAX_DEPTH, Node, TmdlFile, parse_file};
@@ -24,6 +24,7 @@ use crate::lexer::{IndentStyle, Line, LineEnding, is_keyword};
 use crate::load::{COLON_VALUE_KEY, Fragment, fragment};
 
 const JOIN_ON_DATE: &str = "joinOnDateBehavior";
+const SHOW_AS_VARIATIONS_ONLY: &str = "showAsVariationsOnly";
 const FORMAT_STRING_DEFINITION: &str = "formatStringDefinition";
 const DETAIL_ROWS_DEFINITION: &str = "detailRowsDefinition";
 const DEFAULT_DETAIL_ROWS_DEFINITION: &str = "defaultDetailRowsDefinition";
@@ -1052,6 +1053,14 @@ impl Out {
         self.line(0, &format!("table {}", quote_name(&t.name)));
         self.flag(1, "isHidden", t.is_hidden);
         self.flag(1, "isPrivate", t.is_private);
+        // Desktop writes `showAsVariationsOnly` before the lineage tag.
+        let variations_only = t
+            .extra
+            .get_key_value(SHOW_AS_VARIATIONS_ONLY)
+            .filter(|(_, v)| !is_child_object(v));
+        if let Some((k, v)) = variations_only {
+            self.prop(1, k, v, 0);
+        }
         self.text(1, "lineageTag", t.lineage_tag.as_deref());
         self.text(1, "sourceLineageTag", t.source_lineage_tag.as_deref());
         self.text(1, "dataCategory", t.data_category.as_deref());
@@ -1068,6 +1077,9 @@ impl Out {
         let mut skip: Vec<&str> = groups.iter().map(|(k, _)| *k).collect();
         if detail_rows.is_some() {
             skip.push(DEFAULT_DETAIL_ROWS_DEFINITION);
+        }
+        if variations_only.is_some() {
+            skip.push(SHOW_AS_VARIATIONS_ONLY);
         }
         self.extras_scalars(1, &extra, &skip);
         // Desktop writes the default detail rows as a child object, after a
@@ -1239,7 +1251,7 @@ impl Out {
         if let Some(t) = explicit_type {
             self.raw_text(2, "type", t);
         }
-        let extra = tmdl_extended_properties(tmdl_related_column_details(c));
+        let extra = tmdl_variations(tmdl_extended_properties(tmdl_related_column_details(c)));
         // TOM writes `relatedColumnDetails` as a child block after a blank line.
         let details: Vec<&str> = extra
             .iter()
@@ -1488,7 +1500,59 @@ fn tmdl_extended_properties(extra: Cow<'_, PropertyBag>) -> Cow<'_, PropertyBag>
     Cow::Owned(bag)
 }
 
-/// The definition object `key` of a bag, written after a blank line: an/// expression or an unnamed object.
+/// TOM JSON (TMSL) keeps a column's variations as a `variations` array; TMDL
+/// writes one `variation <name>` object per item. Items with members TMDL
+/// objects don't model are written as they were.
+fn tmdl_variations(extra: Cow<'_, PropertyBag>) -> Cow<'_, PropertyBag> {
+    const KNOWN: [&str; 5] = [
+        "name",
+        "relationship",
+        "defaultHierarchy",
+        "defaultColumn",
+        "isDefault",
+    ];
+    let Some((key, PropValue::Json(serde_json::Value::Array(items)))) = extra
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("variations"))
+    else {
+        return extra;
+    };
+    let converted: Option<Vec<PropValue>> = items
+        .iter()
+        .map(|item| {
+            let known = item
+                .as_object()
+                .is_some_and(|o| o.keys().all(|k| KNOWN.contains(&k.as_str())));
+            known
+                .then(|| Variation::from_tmsl_json(item))
+                .flatten()
+                .map(|v| PropValue::Object(Box::new(v.to_tmdl_object())))
+        })
+        .collect();
+    let Some(mut objects) = converted.filter(|o| !o.is_empty()) else {
+        return extra;
+    };
+    let value = if objects.len() == 1 {
+        objects.remove(0)
+    } else {
+        PropValue::List(objects)
+    };
+    let key = key.clone();
+    let bag: PropertyBag = extra
+        .iter()
+        .map(|(k, v)| {
+            if *k == key {
+                ("variation".to_owned(), value.clone())
+            } else {
+                (k.clone(), v.clone())
+            }
+        })
+        .collect();
+    Cow::Owned(bag)
+}
+
+/// The definition object `key` of a bag, written after a blank line: an
+/// expression or an unnamed object.
 fn definition<'a>(bag: &'a PropertyBag, key: &str) -> Option<&'a PropValue> {
     bag.get(key).filter(|v| match v {
         PropValue::Expression(_) => true,

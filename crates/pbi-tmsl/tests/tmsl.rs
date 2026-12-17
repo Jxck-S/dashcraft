@@ -1275,3 +1275,55 @@ const EXPECTED_ACME_EXTRAS: &[&str] = &[
     "model.dataAccessOptions",
     "Orders[Sales (Scaled)].formatStringDefinition",
 ];
+
+/// Auto date/time objects made in TMDL form (`variation` objects, the
+/// `showAsVariationsOnly` flag, `joinOnDateBehavior`) are written in the
+/// shape of TOM JSON and read back to the same variations.
+#[test]
+fn auto_date_time_objects_are_written_as_tom_json() {
+    let mut orders = Table::new("Orders");
+    orders
+        .columns
+        .push(Column::data("Order Date", DataType::DateTime));
+    let mut model = Model {
+        tables: vec![orders],
+        ..Model::default()
+    };
+    let mut n = 0;
+    let plan =
+        pbi_model::plan_auto_date_time(&model, true, pbi_model::AutoDateStyle::Tmdl, &mut || {
+            n += 1;
+            format!("00000000-0000-0000-0000-{n:012}")
+        })
+        .unwrap();
+    model.tables = plan.tables;
+    model.relationships = plan.relationships;
+    model.annotations = plan.annotations;
+    let json = to_json(&model, &WriteOptions::default());
+    let tables = json["model"]["tables"].as_array().unwrap();
+    let local = &tables[2];
+    let local_name = local["name"].as_str().unwrap();
+    assert!(local_name.starts_with("LocalDateTable_"), "{local}");
+    assert_eq!(
+        (&local["isHidden"], &local["showAsVariationsOnly"]),
+        (&json!(true), &json!(true))
+    );
+    let relationship = &json["model"]["relationships"][0];
+    assert_eq!(relationship["joinOnDateBehavior"], "datePartOnly");
+    let variations = &tables[1]["columns"][0]["variations"];
+    assert_eq!(
+        variations,
+        &json!([{
+            "name": "Variation",
+            "relationship": relationship["name"],
+            "defaultHierarchy": { "table": local_name, "hierarchy": "Date Hierarchy" },
+            "isDefault": true
+        }])
+    );
+    let text = write_text(&model, &WriteOptions::default());
+    let again = read_text(&text, &ReadOptions::default()).unwrap();
+    assert_eq!(
+        column(&again.model, "Orders", "Order Date").variations(),
+        column(&model, "Orders", "Order Date").variations()
+    );
+}

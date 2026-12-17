@@ -433,6 +433,13 @@ impl Session {
         format!("{table}-{}", self.inner.identifiers.lineage_tag())
     }
 
+    /// A GUID from the session's [`IdentifierGenerator`], for the names of
+    /// objects Power BI Desktop names by GUID (auto date/time tables).
+    #[must_use]
+    pub fn new_identifier(&self) -> String {
+        self.inner.identifiers.lineage_tag()
+    }
+
     /// A name for a relationship about to be created: a GUID from the
     /// session's [`IdentifierGenerator`], as Power BI Desktop names them,
     /// not in use by another relationship.

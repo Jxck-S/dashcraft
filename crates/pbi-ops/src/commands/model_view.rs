@@ -315,11 +315,16 @@ fn unique_name(layout: &DiagramLayout, name: &str, except: Option<&str>) -> Resu
     }
 }
 
-/// The tables related to `tables` by a relationship, in model order.
+/// The tables related to `tables` by a relationship, in model order; not the
+/// hidden auto date/time tables, which Desktop never shows in a layout.
 fn related_tables<'m>(model: &'m Model, tables: &[&Table]) -> Vec<&'m Table> {
     let names: Vec<&str> = tables.iter().map(|t| t.name.as_str()).collect();
     let mut related = BTreeSet::new();
-    for r in &model.relationships {
+    for r in model
+        .relationships
+        .iter()
+        .filter(|r| !model.is_auto_date_relationship(r))
+    {
         for (a, b) in [(&r.from.table, &r.to.table), (&r.to.table, &r.from.table)] {
             if names.iter().any(|n| names_eq(n, a)) {
                 related.insert(b.to_lowercase());
@@ -798,6 +803,7 @@ fn explorer(model: &Model) -> ModelExplorerOut {
     let relationships = model
         .relationships
         .iter()
+        .filter(|r| !model.is_auto_date_relationship(r))
         .map(|r| {
             let name = format!(
                 "{} → {}",
@@ -825,7 +831,7 @@ fn explorer(model: &Model) -> ModelExplorerOut {
     let tables = model
         .tables
         .iter()
-        .filter(|t| t.calculation_group.is_none())
+        .filter(|t| t.calculation_group.is_none() && !t.is_auto_date_table())
         .map(|t| {
             let mut it = item(Some(t.id.get()), &t.name, "table");
             it.hidden = t.is_hidden;

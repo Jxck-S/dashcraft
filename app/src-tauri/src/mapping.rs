@@ -176,8 +176,18 @@ pub(crate) fn model_tree(opened: &OpenedDocument) -> ModelTreeDto {
             .and_then(|l| u32::try_from(l).ok()),
         source_kind: source.map(|s| s.kind().to_owned()),
         source_folder: source.map(|s| s.folder().to_owned()),
-        tables: model.tables.iter().map(table).collect(),
-        relationships: model.relationships.iter().map(relationship).collect(),
+        tables: model
+            .tables
+            .iter()
+            .filter(|t| !t.is_auto_date_table())
+            .map(|t| table(model, t))
+            .collect(),
+        relationships: model
+            .relationships
+            .iter()
+            .filter(|r| !model.is_auto_date_relationship(r))
+            .map(relationship)
+            .collect(),
         expressions: model.expressions.iter().map(expression).collect(),
     }
 }
@@ -191,7 +201,7 @@ pub(crate) fn table_kind(kind: TableKind) -> TableKindDto {
     }
 }
 
-fn table(t: &pbi_model::Table) -> TableDto {
+fn table(model: &pbi_model::Model, t: &pbi_model::Table) -> TableDto {
     TableDto {
         id: id(t.id),
         name: t.name.clone(),
@@ -200,27 +210,27 @@ fn table(t: &pbi_model::Table) -> TableDto {
         kind: table_kind(t.kind()),
         data_category: t.data_category.clone(),
         expression: t.calculated_expression().map(str::to_owned),
-        columns: t.columns.iter().map(column).collect(),
+        columns: t.columns.iter().map(|c| column(model, c)).collect(),
         measures: t.measures.iter().map(measure).collect(),
         partitions: t.partitions.iter().map(partition).collect(),
-        hierarchies: t
-            .hierarchies
+        hierarchies: t.hierarchies.iter().map(hierarchy).collect(),
+    }
+}
+
+fn hierarchy(h: &pbi_model::Hierarchy) -> HierarchyDto {
+    HierarchyDto {
+        id: id(h.id),
+        name: h.name.clone(),
+        hidden: h.is_hidden,
+        description: non_empty(h.description.as_deref()),
+        display_folder: non_empty(h.display_folder.as_deref()),
+        levels: h
+            .levels
             .iter()
-            .map(|h| HierarchyDto {
-                id: id(h.id),
-                name: h.name.clone(),
-                hidden: h.is_hidden,
-                description: non_empty(h.description.as_deref()),
-                display_folder: non_empty(h.display_folder.as_deref()),
-                levels: h
-                    .levels
-                    .iter()
-                    .map(|l| LevelDto {
-                        id: id(l.id),
-                        name: l.name.clone(),
-                        column: l.column.clone(),
-                    })
-                    .collect(),
+            .map(|l| LevelDto {
+                id: id(l.id),
+                name: l.name.clone(),
+                column: l.column.clone(),
             })
             .collect(),
     }
@@ -235,7 +245,7 @@ fn column_kind(kind: &ColumnKind) -> ColumnKindDto {
     }
 }
 
-fn column(c: &pbi_model::Column) -> ColumnDto {
+fn column(model: &pbi_model::Model, c: &pbi_model::Column) -> ColumnDto {
     ColumnDto {
         id: id(c.id),
         name: c.name.clone(),
@@ -252,6 +262,14 @@ fn column(c: &pbi_model::Column) -> ColumnDto {
         summarize_by: c.summarize_by.as_ref().map(|s| s.as_str().to_owned()),
         data_category: c.data_category.clone(),
         is_group: pbi_core::grouping::is_group_column(c),
+        variation: c.default_variation().and_then(|v| {
+            let (table, h) = model.variation_hierarchy(c)?;
+            Some(VariationDto {
+                name: v.name,
+                table: table.name.clone(),
+                hierarchy: hierarchy(h),
+            })
+        }),
     }
 }
 

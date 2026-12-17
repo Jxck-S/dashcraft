@@ -1028,6 +1028,108 @@ fn pbit_data_model_schema_is_utf16_tmsl_and_round_trips() {
     assert_eq!(again.format, loaded.format);
 }
 
+/// The COVID-19 template has auto date/time on: Desktop's private
+/// `DateTableTemplate_*` and a hidden `LocalDateTable_*` that `COVID[Date]`
+/// shows through its `variations`. Saved as PBIP they are written in the
+/// shape TOM writes (`showAsVariationsOnly` before the lineage tag, the
+/// `variations` array as a `variation` object), and written back to TOM JSON
+/// the variation and the table flags are the template's again.
+#[test]
+fn pbit_auto_date_tables_convert_to_tmdl_in_desktop_shape_and_back() {
+    const LOCAL: &str = "LocalDateTable_d10bc129-7e77-4c5a-b3dd-b8487b54dfe3";
+    let Some((path, _)) = microsoft_sample("covid-19-us-tracking") else {
+        return;
+    };
+    let opened = open(&path);
+    let m = model(&opened);
+    assert_eq!(m.time_intelligence_enabled(), Some(true));
+    assert!(m.tables[0].is_date_table_template());
+    let date = m.table("COVID").unwrap().column("Date").unwrap();
+    let (local, hierarchy) = m.variation_hierarchy(date).unwrap();
+    assert_eq!(
+        (local.name.as_str(), hierarchy.name.as_str()),
+        (LOCAL, "Date Hierarchy")
+    );
+    assert!(local.is_local_date_table() && local.is_hidden);
+    let relationship = date.default_variation().unwrap().relationship.unwrap();
+    let joined = m
+        .relationships
+        .iter()
+        .find(|r| r.name == relationship)
+        .unwrap();
+    assert!(joined.joins_on_date_part());
+    assert!(m.is_auto_date_relationship(joined));
+
+    let dir = tmp_dir();
+    let out = dir.path().join("covid");
+    save_as_pbip(&opened, &out, &SaveOptions::default()).unwrap();
+    let definition = out.join("COVID-19 US Tracking Sample.SemanticModel/definition");
+    let read = |rel: &str| {
+        std::fs::read_to_string(definition.join(rel))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    let local_tmdl = read(&format!("tables/{LOCAL}.tmdl"));
+    assert!(
+        local_tmdl.starts_with(&format!(
+            "table {LOCAL}\n\tisHidden\n\tshowAsVariationsOnly\n\tlineageTag: \
+             f5385248-abde-45c0-8746-aefa5bb1a0eb\n"
+        )),
+        "{local_tmdl}"
+    );
+    let covid_tmdl = read("tables/COVID.tmdl");
+    let variation = format!(
+        "\n\n\t\tvariation Variation\n\t\t\tisDefault\n\t\t\trelationship: {relationship}\n\t\t\t\
+         defaultHierarchy: {LOCAL}.'Date Hierarchy'\n\n"
+    );
+    assert!(covid_tmdl.contains(&variation), "{covid_tmdl}");
+    assert!(!covid_tmdl.contains("variations"), "{covid_tmdl}");
+
+    let project = open(&out);
+    let reopened = model(&project);
+    assert_eq!(
+        reopened
+            .table("COVID")
+            .unwrap()
+            .column("Date")
+            .unwrap()
+            .variations(),
+        date.variations()
+    );
+    let tom = |model: &Model| pbi_tmsl::to_json(model, &pbi_tmsl::WriteOptions::default());
+    let column = |json: &Value, table: &str, column: &str| -> Value {
+        let tables = json["model"]["tables"].as_array().unwrap();
+        let table = tables.iter().find(|t| t["name"] == table).unwrap();
+        let columns = table["columns"].as_array().unwrap();
+        columns
+            .iter()
+            .find(|c| c["name"] == column)
+            .unwrap()
+            .clone()
+    };
+    let (before, after) = (tom(m), tom(reopened));
+    assert_eq!(
+        column(&after, "COVID", "Date")["variations"],
+        column(&before, "COVID", "Date")["variations"]
+    );
+    let flags = |json: &Value| -> Vec<Value> {
+        json["model"]["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                json!([
+                    t["name"],
+                    t["isHidden"],
+                    t["isPrivate"],
+                    t["showAsVariationsOnly"]
+                ])
+            })
+            .collect()
+    };
+    assert_eq!(flags(&after), flags(&before));
+}
+
 // ---------------------------------------------------------------------------
 // Round trips
 // ---------------------------------------------------------------------------

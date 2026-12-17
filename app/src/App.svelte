@@ -229,7 +229,7 @@
   let aiStatus = $state.raw<AiStatusOut | null>(null)
   let aiDemo = $state(false)
   let optionsOpen = $state(false)
-  let optionsPage = $state<'ai' | 'autoRecovery'>('ai')
+  let optionsPage = $state<'ai' | 'autoRecovery' | 'dataLoad'>('ai')
   /** Unsaved edits of an earlier session that ended without saving (Document recovery). */
   let recovery = $state.raw<backend.RecoveryJournal[] | null>(null)
   /** The journal being restored or discarded. */
@@ -943,6 +943,12 @@
       ++detailsSeq
     } else if (selected != null) void select(selected)
     await Promise.all([refreshHistory(), dataChanged()])
+  }
+
+  /** Options → CURRENT FILE (Auto date/time) changed the document as one undo step. */
+  async function fileOptionChanged(message: string) {
+    status = { message, isError: false }
+    await afterEdit()
   }
 
   /** Applies `edits` as one undo step; resolves an error message, or `null` once the views show it. */
@@ -3110,7 +3116,16 @@
 
   {#if optionsOpen}
     {#await import('./components/ai/OptionsDialog.svelte') then { default: OptionsDialog }}
-      <OptionsDialog status={aiStatus} demo={aiDemo} page={optionsPage} onstatus={(s) => (aiStatus = s)} onclose={() => (optionsOpen = false)} />
+      <OptionsDialog
+        status={aiStatus}
+        demo={aiDemo}
+        page={optionsPage}
+        onstatus={(s) => (aiStatus = s)}
+        onclose={() => (optionsOpen = false)}
+        docId={doc?.summary.docId ?? null}
+        editable={canEdit}
+        onfilechanged={fileOptionChanged}
+      />
     {/await}
   {/if}
 

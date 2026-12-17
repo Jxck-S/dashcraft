@@ -135,7 +135,8 @@ impl<'a> FilterBuilder<'a> {
         relative::resolve(condition, now).map(Cow::Owned)
     }
 
-    /// Resolves a column or (non-variation) hierarchy-level field.
+    /// Resolves a column or hierarchy-level field; a level of an auto
+    /// date/time variation resolves to the column of the local date table.
     ///
     /// # Errors
     /// A user-facing reason for measures, unknown fields and columns that
@@ -147,13 +148,31 @@ impl<'a> FilterBuilder<'a> {
                 entity,
                 hierarchy,
                 level,
-                variation,
+                variation: Some(variation),
             } => {
-                if variation.is_some() {
-                    return Err(format!(
-                        "auto date/time hierarchy level {entity}.{hierarchy}.{level} is not supported"
-                    ));
-                }
+                let (t, lvl) = self
+                    .model
+                    .variation_level(
+                        entity,
+                        &variation.property,
+                        &variation.name,
+                        hierarchy,
+                        level,
+                    )
+                    .ok_or_else(|| {
+                        format!(
+                            "auto date/time level {entity}.{}.{}.{hierarchy}.{level} is not in the model",
+                            variation.property, variation.name
+                        )
+                    })?;
+                (t.name.as_str(), lvl.column.as_str())
+            }
+            FieldExpr::HierarchyLevel {
+                entity,
+                hierarchy,
+                level,
+                variation: None,
+            } => {
                 let lvl = self
                     .model
                     .table(entity)

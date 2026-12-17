@@ -57,8 +57,8 @@ pub use command::{
     CreateTable, DeleteColumn, DeleteColumnCascade, DeleteHierarchy, DeleteMeasure, DeletePage,
     DeleteRelationship, DeleteTable, DeleteVisual, History, HistoryResult, LevelColumn,
     LevelUpdate, MarkAsDateTable, MoveMeasure, MoveVisual, MoveVisualField, RemoveVisualField,
-    RenameColumn, RenameExpression, RenameMeasure, RenamePage, RenameTable, ReplaceObjects,
-    SetColumnProperties, SetDescription, SetDiagramLayout, SetFilterDefinition,
+    RenameColumn, RenameExpression, RenameMeasure, RenamePage, RenameTable, ReplaceModelStructure,
+    ReplaceObjects, SetColumnProperties, SetDescription, SetDiagramLayout, SetFilterDefinition,
     SetMeasureExpression, SetMeasureProperties, SetRelationshipProperties, SetTableDefinition,
     SetVisualObjects, SetVisualPosition, Snapshot, UpdateHierarchy, is_valid_pbir_name,
 };
@@ -88,9 +88,10 @@ pub use report::{
 pub use report_wells::{WellSpec, has_series_y_exclusion, well_spec, wells_for_visual_type};
 pub use rewrite::{Rename, renames_between};
 pub use semantic::{
-    CalculationGroup, CalculationGroupExpression, CalculationItem, Cardinality, Column, ColumnKind,
-    ColumnRef, CrossFilter, Culture, DataType, Database, ExpressionKind, FieldKind, Hierarchy,
-    Level, Measure, Model, NamedExpression, Partition, PartitionMode, PartitionSource, Perspective,
-    QueryGroup, Relationship, Role, SecurityFilteringBehavior, SummarizeBy, Table, TableKind,
-    TablePermission,
+    AutoDatePlan, AutoDateStyle, CalculationGroup, CalculationGroupExpression, CalculationItem,
+    Cardinality, Column, ColumnKind, ColumnRef, CrossFilter, Culture, DataType, Database,
+    ExpressionKind, FieldKind, Hierarchy, HierarchyRef, Level, Measure, Model, NamedExpression,
+    Partition, PartitionMode, PartitionSource, Perspective, QueryGroup, Relationship, Role,
+    SecurityFilteringBehavior, SummarizeBy, Table, TableKind, TablePermission, Variation,
+    plan_auto_date_time,
 };

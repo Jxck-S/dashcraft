@@ -129,6 +129,8 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.table.create`](#modeltablecreate) | Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data (else its formula), and it is computed at once. | M A |
 | [`model.table.update`](#modeltableupdate) | Changes a calculated table's DAX expression, its columns following the result, or a table's description or visibility; the table and what depends on it are recomputed. | M A |
 | [`model.table.markAsDate`](#modeltablemarkasdate) | Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step. | M A |
+| [`model.autoDateTime.get`](#modelautodatetimeget) | The file's auto date/time option, the hidden local date table of each date column and the date columns turning it on would cover. | A |
+| [`model.autoDateTime.set`](#modelautodatetimeset) | Turns the file's auto date/time option on or off as one undoable edit: on adds a hidden local date table, relationship and variation for every eligible date column; off removes them. | M A |
 | [`model.table.delete`](#modeltabledelete) | Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. | M A |
 | [`model.enterData`](#modelenterdata) | Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. | M A |
 | [`model.enterData.update`](#modelenterdataupdate) | Replaces the columns and rows of a table created with Enter data as one undoable edit; kept columns keep their identity, lineage tags, measures and relationships, and the table is loaded again. | M A |
@@ -932,6 +934,32 @@ Result:
 Examples:
 
 - Roles of d1: `{"docId":"d1"}`
+
+### `model.autoDateTime.get`
+
+**Auto date/time.** The file's auto date/time option, the hidden local date table of each date column and the date columns turning it on would cover.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `enabled` | boolean | The option for this file: the model annotation `__PBI_TimeIntelligenceEnabled`, else whether local date tables exist. |
+| `annotation`? | boolean \| null | The annotation's value (absent when the model has none). |
+| `template`? | string \| null | The `DateTableTemplate_<guid>` table, if any. |
+| `localDateTables` | LocalDateTableOut[] | The date columns with a local date table. |
+| `eligibleColumns` | AutoDateColumnOut[] | Date columns turning the option on would give a local date table (Desktop's rules: import tables not marked as date table, date or date/time columns not on the many side of a relationship). |
+
+Examples:
+
+- The option and the local date tables: `{"docId":"d1"}`
 
 ### `model.enterData.get`
 
@@ -3994,6 +4022,39 @@ Examples:
 - Mark a date table: `{"docId":"d1","table":"Date","dateColumn":"Date"}`
 - Only validate a date column: `{"docId":"d1","table":"Date","dateColumn":"Date","dryRun":true}`
 - Unmark: `{"docId":"d1","table":"Date","dateColumn":null}`
+
+### `model.autoDateTime.set`
+
+**Auto date/time.** Turns the file's auto date/time option on or off as one undoable edit: on adds a hidden local date table, relationship and variation for every eligible date column; off removes them.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `enabled` | boolean | On: a local date table, relationship and variation for every eligible date column without one. Off: removes them all. |
+| `identifiers` (optional) | string[] | GUIDs for the new tables, partitions, relationships and lineage tags, used in order (`8-4-4-4-12` hex digits); when absent or used up, the session generates them. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The local date tables the edit computed, in order (absent when none). |
+| `enabled` | boolean |  |
+| `createdTables`? | string[] | The tables created (the template first; absent when none). |
+| `removedTables`? | string[] | The tables removed (absent when none). |
+| `columns`? | AutoDateColumnOut[] | The columns given or stripped of a variation (absent when none). |
+
+Examples:
+
+- Turn auto date/time on: `{"docId":"d1","enabled":true}`
+- Turn it off (removes the local date tables): `{"docId":"d1","enabled":false}`
 
 ### `model.table.delete`
 

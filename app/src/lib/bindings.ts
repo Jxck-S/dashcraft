@@ -188,6 +188,13 @@ export type ColumnDto = {
 	dataCategory: string | null,
 	/**  A group or bin column (Edit groups instead of New group). */
 	isGroup: boolean,
+	/**
+	 *  The auto date/time hierarchy the column shows (its default variation).
+	 *  Power BI Desktop's hidden auto date/time tables (local date tables and
+	 *  the template) and their relationships are not listed in the tree, as
+	 *  in Desktop: a local date table shows only as its column's hierarchy.
+	 */
+	variation: VariationDto | null,
 };
 
 /**  How a column gets its values. */
@@ -762,6 +769,18 @@ export type TmdlSourceDto =
 export type TmdlViewDto = {
 	source: TmdlSourceDto,
 	files: TmdlFileDto[],
+};
+
+/**
+ *  A column's variation: the hierarchy of a hidden local date table that the
+ *  Data pane shows under the column (auto date/time).
+ */
+export type VariationDto = {
+	name: string,
+	/**  The local date table. */
+	table: string,
+	/**  Its hierarchy (Date Hierarchy: Year, Quarter, Month, Day). */
+	hierarchy: HierarchyDto,
 };
 
 export type VisualDto = {

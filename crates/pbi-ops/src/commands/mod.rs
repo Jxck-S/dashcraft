@@ -2,6 +2,7 @@
 //! struct implementing [`Command`](crate::Command); [`catalog`] registers
 //! them in catalog order.
 
+pub mod auto_date_time;
 pub mod canvas;
 pub mod data;
 pub mod dax;
@@ -114,6 +115,8 @@ pub fn catalog() -> Registry {
         .with::<edit::ModelTableCreate>()
         .with::<edit::ModelTableUpdate>()
         .with::<edit::ModelTableMarkAsDate>()
+        .with::<auto_date_time::ModelAutoDateTimeGet>()
+        .with::<auto_date_time::ModelAutoDateTimeSet>()
         .with::<edit::ModelTableDelete>()
         .with::<enter_data::ModelEnterData>()
         .with::<enter_data::ModelEnterDataUpdate>()

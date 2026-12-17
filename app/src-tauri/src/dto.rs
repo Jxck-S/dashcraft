@@ -230,6 +230,23 @@ pub struct ColumnDto {
     pub data_category: Option<String>,
     /// A group or bin column (Edit groups instead of New group).
     pub is_group: bool,
+    /// The auto date/time hierarchy the column shows (its default variation).
+    /// Power BI Desktop's hidden auto date/time tables (local date tables and
+    /// the template) and their relationships are not listed in the tree, as
+    /// in Desktop: a local date table shows only as its column's hierarchy.
+    pub variation: Option<VariationDto>,
+}
+
+/// A column's variation: the hierarchy of a hidden local date table that the
+/// Data pane shows under the column (auto date/time).
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct VariationDto {
+    pub name: String,
+    /// The local date table.
+    pub table: String,
+    /// Its hierarchy (Date Hierarchy: Year, Quarter, Month, Day).
+    pub hierarchy: HierarchyDto,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
