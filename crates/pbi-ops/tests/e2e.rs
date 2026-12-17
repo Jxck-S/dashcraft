@@ -1269,6 +1269,63 @@ async fn measure_move_refuses_a_calculation_group() {
     );
 }
 
+/// A measure moved out of a table that is then deleted (and the measure
+/// too, the second time): its report fields name its new table, and the
+/// deleted table's other fields (the Overview's report-level
+/// `Orders[Status]` filter) are kept, not read as a rename of that table, so
+/// the save goes through.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_measure_moved_out_of_a_deleted_table_saves() {
+    let Some(pbip) = fixture(PBIP) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    for delete_measure in [false, true] {
+        let r = Runner::new();
+        let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+        let measures = r.run("model.measures", json!({"docId": doc})).await;
+        let ytd = measure(&measures, "Sales YTD")["id"].clone();
+        let moved = r
+            .run(
+                "model.measure.move",
+                json!({"docId": doc, "measureId": ytd, "homeTable": "Date"}),
+            )
+            .await;
+        assert_eq!(moved["changed"], true, "{moved}");
+        if delete_measure {
+            r.run(
+                "model.measure.delete",
+                json!({"docId": doc, "measureId": ytd}),
+            )
+            .await;
+        }
+        r.run(
+            "model.table.delete",
+            json!({"docId": doc, "table": "Orders"}),
+        )
+        .await;
+        let dir = tmp_dir("pbi-ops-move-delete-");
+        let out = r
+            .run("doc.saveAs", json!({"docId": doc, "outDir": dir.path()}))
+            .await;
+        assert_eq!(out["warnings"], json!([]), "{out}");
+        let overview = dir
+            .path()
+            .join("Acme Outfitters - Overview.Report/definition");
+        let report = std::fs::read_to_string(overview.join("report.json")).unwrap();
+        assert!(report.contains("\"Entity\": \"Orders\""), "{report}");
+        assert!(!report.contains("\"Entity\": \"Date\""), "{report}");
+        let visual = std::fs::read_to_string(
+            overview.join("pages/de11804d145ce7e78111/visuals/24f8ad03f5a0230faab0/visual.json"),
+        )
+        .unwrap();
+        assert!(
+            visual.contains("\"queryRef\": \"Date.Sales YTD\""),
+            "{visual}"
+        );
+    }
+}
+
 /// A moved measure keeps its value: what its DAX resolved against its old
 /// home table (unqualified columns, `COUNTROWS()`) names that table.
 #[tokio::test(flavor = "multi_thread")]

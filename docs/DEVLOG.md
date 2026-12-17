@@ -30,11 +30,17 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   one `doc.applyEdits` undo step (no new batch command needed). `docs/COMMANDS.md`,
   `app/src/lib/ops.gen.ts` and `bindings.ts` regenerated.
 - **Why**: DESKTOP-PLAN M10.5 and the editing row's open "hierarchy level edits" (GAPS §9).
-- **Numbers**: pbi-model 101, pbi-core 171, pbi-ops 185 tests pass (new: the UpdateHierarchy
+- **Save fix**: rebased on the M10.4 measure move, the property test found a save refused after a
+  measure moved out of a table that was then deleted: `save_in_place` read the measure's report
+  fields (`Orders.Sales YTD` → `Date.Sales YTD`) as a rename of the deleted table. A deleted
+  table that a field still names unchanged is no longer taken as renamed, and a moved measure
+  no longer renames its old table (`a_measure_moved_out_of_a_deleted_table_saves`).
+- **Numbers**: pbi-model 102, pbi-core 172, pbi-ops 192 tests pass (new: the UpdateHierarchy
   command tests, `hierarchy_and_level_renames_follow_into_the_report`,
-  `hierarchy_update_through_the_registry`, `updated_hierarchies_save_reopen_and_convert`, the
-  property test's random hierarchy updates); app unit tests 94 → 107 (`app/tests/dataTree.test.ts`
-  new); `scripts/app-checks/hierarchies.mjs` 54 of 54 checks. Open: drag and drop onto
+  `hierarchy_update_through_the_registry` with the `doc.applyEdits` batch repros,
+  `updated_hierarchies_save_reopen_and_convert`, the property test's random hierarchy updates);
+  app unit tests 104 → 117 (`app/tests/dataTree.test.ts` new); `scripts/app-checks/hierarchies.mjs`
+  54 of 54 checks, `new-measure-table.mjs` 37 of 37 after the rebase. Open: drag and drop onto
   hierarchies and of levels, "Add to hierarchy" as a true submenu, and a hierarchy renamed and
   then deleted before a save is not followed into report JSON.
 
