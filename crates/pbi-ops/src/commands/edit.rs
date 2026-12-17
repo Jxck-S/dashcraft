@@ -5717,36 +5717,55 @@ impl Command for ModelRelationshipDetect {
             edit: None,
         };
         if params.apply && !detection.relationships.is_empty() {
-            let mut group = CommandGroup::new(format!(
-                "Autodetect {} relationship{}",
-                detection.relationships.len(),
-                if detection.relationships.len() == 1 {
-                    ""
-                } else {
-                    "s"
-                }
-            ));
             let mut names: Vec<String> = Vec::new();
+            let mut edits: Vec<EditOperation> = Vec::new();
             for d in &detection.relationships {
-                let mut r = d.relationship.clone();
+                let r = &d.relationship;
                 let mut name = session.new_relationship_name();
                 // The session checks the document only, not the names given
-                // to this group.
+                // to these edits.
                 for _ in 0..8 {
                     if !names.iter().any(|n| names_eq(n, &name)) {
                         break;
                     }
                     name = session.new_relationship_name();
                 }
-                r.name.clone_from(&name);
-                names.push(name);
-                group = group.with(CreateRelationship {
-                    relationship: r,
-                    index: None,
+                names.push(name.clone());
+                edits.push(EditOperation::CreateRelationship {
+                    from: end(&r.from),
+                    to: end(&r.to),
+                    from_cardinality: Some(cardinality_param(&r.from_cardinality)),
+                    to_cardinality: Some(cardinality_param(&r.to_cardinality)),
+                    cross_filtering_behavior: Some(match r.cross_filtering_behavior {
+                        CrossFilter::BothDirections => CrossFilterParam::BothDirections,
+                        _ => CrossFilterParam::OneDirection,
+                    }),
+                    security_filtering_behavior: Some(match r.security_filtering_behavior {
+                        SecurityFilteringBehavior::BothDirections => {
+                            SecurityFilterParam::BothDirections
+                        }
+                        SecurityFilteringBehavior::None => SecurityFilterParam::None,
+                        _ => SecurityFilterParam::OneDirection,
+                    }),
+                    is_active: Some(r.is_active),
+                    name: Some(name),
                 });
             }
-            refuse_invalid(&session.validate_relationship_edit(&group))?;
-            let result = session.execute_document_command(group).await?;
+            let count = edits.len();
+            // Created through doc.applyEdits, and journaled as it: a recovery
+            // replay creates these relationships, whatever data is loaded then.
+            let apply = ApplyEditsParams {
+                doc_id: params.doc_id.clone(),
+                edits,
+                label: Some(format!(
+                    "Autodetect {count} relationship{}",
+                    if count == 1 { "" } else { "s" }
+                )),
+            };
+            let journal = serde_json::to_value(&apply)
+                .map_err(|e| OpError::internal(format!("journal: {e}")))?;
+            let edit = DocumentApplyEdits::run(ws, apply, ctx).await?;
+            ctx.journal_as(DocumentApplyEdits::meta().id, journal);
             let document = session.document();
             if let Some(model) = document.model.as_ref() {
                 for (detected, name) in relationships.iter_mut().zip(&names) {
@@ -5757,10 +5776,17 @@ impl Command for ModelRelationshipDetect {
                 }
             }
             out.applied = true;
-            out.edit = Some(DocumentEditOut::committed(ctx, &entry, &result));
+            out.edit = Some(edit);
         }
         out.relationships = relationships;
         Ok(out)
+    }
+}
+
+fn cardinality_param(c: &Cardinality) -> CardinalityParam {
+    match c {
+        Cardinality::One => CardinalityParam::One,
+        _ => CardinalityParam::Many,
     }
 }
 

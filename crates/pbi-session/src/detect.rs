@@ -2,9 +2,11 @@
 //! after a data load): columns with the same name in two tables, joined
 //! where the loaded data has a unique side and the values match.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
-use pbi_engine::{EncodedColumn, ValueKey};
+use pbi_engine::{EncodedColumn, TableData, ValueKey};
 use pbi_model::names::{dax_column_ref, name_key};
 use pbi_model::{
     Cardinality, ColumnKind, ColumnRef, DataType, Model, ObjectId, Relationship, TableKind,
@@ -50,15 +52,42 @@ pub struct Detection {
     pub unloaded: Vec<String>,
 }
 
-/// A column autodetect can join.
-struct Key<'a> {
+/// A column autodetect may join, before its values are read.
+struct Column<'a> {
     table: &'a str,
     column: &'a str,
     data_type: &'a DataType,
     is_key: bool,
+    data: &'a TableData,
+    /// [`match_key`] of its name.
+    name: String,
+}
+
+/// A column autodetect can join, with its values.
+struct Key<'a> {
+    table: &'a str,
+    column: &'a str,
+    is_key: bool,
     rows: usize,
     encoded: Arc<EncodedColumn>,
     profile: KeyProfile,
+}
+
+impl<'a> Column<'a> {
+    /// Reads its values (encodings are cached with the table, so only
+    /// columns with a same-named column in another table are read).
+    fn key(&self) -> Result<Key<'a>, String> {
+        let encoded = self.data.encoded(self.column).map_err(|e| e.to_string())?;
+        let profile = profile(&encoded);
+        Ok(Key {
+            table: self.table,
+            column: self.column,
+            is_key: self.is_key,
+            rows: self.data.row_count(),
+            encoded,
+            profile,
+        })
+    }
 }
 
 /// A candidate relationship and how much autodetect prefers it.
@@ -85,8 +114,11 @@ impl Session {
     /// to pairs with at least one of these tables (after a refresh that
     /// loaded them).
     ///
+    /// Only columns with a same-named column in another table are read; a
+    /// pair whose values cannot be read is skipped with the reason.
+    ///
     /// # Errors
-    /// An engine error encoding a column.
+    /// None today; the `Result` leaves room for engine errors.
     pub fn detect_relationships(
         &self,
         tables: Option<&[String]>,
@@ -101,7 +133,7 @@ impl Session {
             tables.is_none_or(|list| list.iter().any(|t| name_key(t) == name_key(table)))
         };
 
-        let mut keys: Vec<Key> = Vec::new();
+        let mut columns: Vec<Column> = Vec::new();
         for table in model
             .tables
             .iter()
@@ -121,40 +153,94 @@ impl Session {
                 {
                     continue;
                 }
-                let encoded = data.encoded(&column.name)?;
-                let profile = profile(&encoded);
-                keys.push(Key {
+                columns.push(Column {
                     table: &table.name,
                     column: &column.name,
                     data_type: &column.data_type,
                     is_key: column.is_key,
-                    rows: data.row_count(),
-                    encoded,
-                    profile,
+                    data,
+                    name: match_key(&column.name),
                 });
             }
         }
 
+        // Same-named columns of two tables, at least one of them wanted, not
+        // joined yet; in model order.
+        let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (i, c) in columns.iter().enumerate() {
+            by_name.entry(c.name.as_str()).or_default().push(i);
+        }
+        let mut pairs: Vec<(usize, usize)> = Vec::new();
+        for same in by_name.values() {
+            for (n, &i) in same.iter().enumerate() {
+                for &j in same.iter().skip(n + 1) {
+                    let (Some(a), Some(b)) = (columns.get(i), columns.get(j)) else {
+                        continue;
+                    };
+                    if name_key(a.table) == name_key(b.table)
+                        || !(wanted(a.table) || wanted(b.table))
+                    {
+                        continue;
+                    }
+                    let joined = model.relationships.iter().any(|r| {
+                        (r.from.matches(a.table, a.column) && r.to.matches(b.table, b.column))
+                            || (r.from.matches(b.table, b.column)
+                                && r.to.matches(a.table, a.column))
+                    });
+                    if !joined {
+                        pairs.push((i, j));
+                    }
+                }
+            }
+        }
+        pairs.sort_unstable();
+
+        let comparable = |i: usize, j: usize| match (columns.get(i), columns.get(j)) {
+            (Some(a), Some(b)) => family(a.data_type) == family(b.data_type),
+            _ => false,
+        };
+
+        // Only the columns of these pairs, of comparable types, are read.
+        let mut keys: HashMap<usize, Result<Key, String>> = HashMap::new();
+        for &(i, j) in pairs.iter().filter(|&&(i, j)| comparable(i, j)) {
+            for k in [i, j] {
+                if let (Entry::Vacant(slot), Some(c)) = (keys.entry(k), columns.get(k)) {
+                    slot.insert(c.key());
+                }
+            }
+        }
+
         let mut candidates: Vec<Candidate> = Vec::new();
-        for (i, a) in keys.iter().enumerate() {
-            for b in keys.iter().skip(i + 1) {
-                if name_key(a.table) == name_key(b.table)
-                    || match_key(a.column) != match_key(b.column)
-                    || !(wanted(a.table) || wanted(b.table))
-                {
+        for (i, j) in pairs {
+            let (Some(ca), Some(cb)) = (columns.get(i), columns.get(j)) else {
+                continue;
+            };
+            let skip = |reason: String| SkippedPair {
+                from: ColumnRef::new(ca.table, ca.column),
+                to: ColumnRef::new(cb.table, cb.column),
+                reason,
+            };
+            if !comparable(i, j) {
+                detection.skipped.push(skip(format!(
+                    "their data types differ ({} and {})",
+                    ca.data_type.as_str(),
+                    cb.data_type.as_str()
+                )));
+                continue;
+            }
+            let (a, b) = match (keys.get(&i), keys.get(&j)) {
+                (Some(Ok(a)), Some(Ok(b))) => (a, b),
+                (Some(Err(e)), _) | (_, Some(Err(e))) => {
+                    detection
+                        .skipped
+                        .push(skip(format!("their values cannot be read: {e}")));
                     continue;
                 }
-                let joined = model.relationships.iter().any(|r| {
-                    (r.from.matches(a.table, a.column) && r.to.matches(b.table, b.column))
-                        || (r.from.matches(b.table, b.column) && r.to.matches(a.table, a.column))
-                });
-                if joined {
-                    continue;
-                }
-                match candidate(a, b, candidates.len()) {
-                    Ok(c) => candidates.push(c),
-                    Err(skip) => detection.skipped.push(skip),
-                }
+                _ => continue,
+            };
+            match candidate(a, b, candidates.len()) {
+                Ok(c) => candidates.push(c),
+                Err(skip) => detection.skipped.push(skip),
             }
         }
         candidates.sort_by_key(|c| c.rank);
@@ -226,24 +312,14 @@ fn related(r: &Relationship, a: &str, b: &str) -> bool {
         || (name_key(&r.from.table) == name_key(b) && name_key(&r.to.table) == name_key(a))
 }
 
-/// The relationship `a` and `b` would make, or why not.
+/// The relationship `a` and `b` (of comparable types) would make, or why
+/// not.
 fn candidate(a: &Key, b: &Key, order: usize) -> Result<Candidate, SkippedPair> {
     let skip = |from: &Key, to: &Key, reason: String| SkippedPair {
         from: ColumnRef::new(from.table, from.column),
         to: ColumnRef::new(to.table, to.column),
         reason,
     };
-    if family(a.data_type) != family(b.data_type) {
-        return Err(skip(
-            a,
-            b,
-            format!(
-                "their data types differ ({} and {})",
-                a.data_type.as_str(),
-                b.data_type.as_str()
-            ),
-        ));
-    }
     let (a_one, b_one) = (a.profile.can_be_one_side(), b.profile.can_be_one_side());
     // `from` is the many side; of two unique columns, the smaller table.
     let (from, to) = match (a_one, b_one) {

@@ -14,7 +14,9 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   tables with comparable types; one side unique and non-blank; at least half of the many side's
   distinct values found on the one side; key columns and `…ID`/`…Key`/`…Code` names first; pairs
   of tables already related and candidates that would add a second active filter path are
-  skipped with the reason), `KeyProfile` and `SuggestedRelationship` (both sides unique →
+  skipped with the reason; only columns with a same-named column of a comparable type in another
+  table are read, so no other column's encoding is cached, and a pair whose values cannot be
+  read is skipped), `KeyProfile` and `SuggestedRelationship` (both sides unique →
   one-to-one both directions, one → many-to-one / one-to-many single, none → many-to-many
   single). Relationship validation now refuses a one side with duplicate values (`REL003`, an
   error naming the first repeated value, Desktop's "The cardinality you selected isn't valid for
@@ -22,7 +24,9 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   warning when the data is not loaded; one-to-one needs both sides clean. `pbi-model`
   refuses a security filter both ways unless filters go both ways. `pbi-ops`: new
   `model.relationship.detect` (`tables` to limit it, `apply` creates all as one undo step
-  "Autodetect N relationships"; output: proposals with matched values, skipped pairs, unloaded
+  "Autodetect N relationships" through `doc.applyEdits` and is journaled for recovery as those
+  explicit `createRelationship` edits (new `Ctx::journal_as`), so a restore does not re-run
+  detection on whatever data is loaded then; output: proposals with matched values, skipped pairs, unloaded
   tables), `model.relationship.validate` returns `suggested`, `model.relationship.create` (and
   the `createRelationship` edit) takes `securityFilteringBehavior`, and create, update and
   `doc.applyEdits` refuse every validation error. App: Manage relationships → **Autodetect**
@@ -39,12 +43,13 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   guess. The date relationships are not found (different column names, and `Date` is a
   calculated table, which detect leaves out); `Stores[City]` and `[State]` (two blank online
   stores), `[Region]` and the cities are skipped.
-- **Numbers**: `pbi-session` `tests/relationships.rs` 6 new tests (duplicates, blanks, one-to-one,
-  suggestions, detect heuristics on synthetic models, Acme re-detected), `pbi-model` 97 (+1),
-  `pbi-ops` 195 (e2e 37 with the new `relationship_autodetect_through_the_registry`, which also
-  saves the detected relationships to TMDL; save 25, GT-6 green), Desktop ground truth 13
+- **Numbers**: `pbi-session` `tests/relationships.rs` 7 new tests (duplicates, blanks, one-to-one,
+  suggestions, detect heuristics on synthetic models, only same-named columns read, Acme
+  re-detected), `pbi-model` 97 (+1), `pbi-ops` 196 (e2e 37 with the new
+  `relationship_autodetect_through_the_registry`, which also saves the detected relationships to
+  TMDL; recovery 5 with `autodetected_relationships_replay_as_created`; save 25, GT-6 green), Desktop ground truth 13
   green, `dashcraft-app` 33, app unit tests 107 (+3); `relationships.mjs` 31/31,
-  `modeling-a11y.mjs` 51/51. 133 registry commands.
+  `modeling-a11y.mjs` 51/51. 134 registry commands.
 - **Open**: the option "Autodetect new relationships after data is loaded" (needs a new
   backend-stored app setting); Desktop's exact autodetect thresholds and its default
   cross-filter direction for many-to-many are not recorded as ground truth.

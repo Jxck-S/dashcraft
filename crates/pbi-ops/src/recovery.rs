@@ -7,10 +7,13 @@
 //! document gets a journal on its first edit: a JSON-lines file whose first
 //! line says how to reopen the document (the `doc.open` parameters) and
 //! whose next lines are the registry commands that changed its revision, in
-//! order. `doc.recovery.restore` reopens the document and replays them
-//! through the registry (object ids are assigned deterministically, so the
-//! ids the commands name match). A save, Save As, reload or explicit close
-//! deletes the journal; a crash leaves it for `doc.recovery.list`.
+//! order (a command whose edit depends on more than the document, such as
+//! `model.relationship.detect` on the loaded data, is journaled as the
+//! `doc.applyEdits` it made). `doc.recovery.restore` reopens the document
+//! and replays them through the registry (object ids are assigned
+//! deterministically, so the ids the commands name match). A save, Save As,
+//! reload or explicit close deletes the journal; a crash leaves it for
+//! `doc.recovery.list`.
 //!
 //! [ADR-0013]: ../../../docs/adr/0013-save-conflicts-and-recovery.md
 

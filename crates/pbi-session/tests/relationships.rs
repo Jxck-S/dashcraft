@@ -424,6 +424,73 @@ async fn autodetect_after_a_refresh_looks_at_the_tables_it_loaded() {
     );
 }
 
+/// Autodetect reads (and so caches the encoding of) only the columns with a
+/// same-named column of a comparable type in another table: not a fact
+/// table's amounts, nor a name that is a number elsewhere.
+#[tokio::test]
+async fn autodetect_reads_only_same_named_columns() {
+    let s = session(
+        &[
+            table(
+                "Sales",
+                &[("Store ID", "int64"), ("Amount", "double")],
+                r#"c0 = Int64.Type, c1 = number"#,
+                r#"{1, 2.5}, {2, 4.0}, {1, 8.25}"#,
+            ),
+            table(
+                "Stores",
+                &[("Store ID", "int64"), ("Name", "string")],
+                r#"c0 = Int64.Type, c1 = text"#,
+                r#"{1, \"North\"}, {2, \"South\"}"#,
+            ),
+            table(
+                "Codes",
+                &[("Name", "int64")],
+                r#"c0 = Int64.Type"#,
+                r#"{7}"#,
+            ),
+        ],
+        "[]",
+    );
+    s.refresh(RefreshOptions::all()).await.unwrap();
+    let found = s.detect_relationships(None).unwrap();
+    let proposed: Vec<String> = found
+        .relationships
+        .iter()
+        .map(|d| describe(&d.relationship))
+        .collect();
+    assert_eq!(
+        proposed,
+        ["Sales[Store ID] many:one Stores[Store ID] oneDirection"]
+    );
+    assert_eq!(found.skipped.len(), 1, "{:#?}", found.skipped);
+    assert!(
+        found.skipped[0]
+            .reason
+            .contains("their data types differ (string and int64)"),
+        "{:#?}",
+        found.skipped
+    );
+
+    // Encoding a column autodetect read adds nothing; one it did not read
+    // adds its dictionary.
+    let snapshot = s.snapshot();
+    for (table, read, unread) in [
+        ("Sales", "Store ID", "Amount"),
+        ("Stores", "Store ID", "Name"),
+    ] {
+        let data = snapshot.table(table).unwrap();
+        let before = data.memory_bytes();
+        data.encoded(read).unwrap();
+        assert_eq!(data.memory_bytes(), before, "{table}[{read}] was read");
+        data.encoded(unread).unwrap();
+        assert!(
+            data.memory_bytes() > before,
+            "{table}[{unread}] was read by autodetect"
+        );
+    }
+}
+
 fn reference_root() -> PathBuf {
     std::env::var_os("DASHCRAFT_REFERENCE")
         .map(PathBuf::from)

@@ -294,3 +294,106 @@ async fn only_journals_that_replay_from_the_saved_document_are_kept() {
     r.ws.set_recovery(None);
     assert_eq!(journal_files(&store), 0);
 }
+
+/// A `Regions` table next to the mini project's `Sales`, with `regions`
+/// as its rows.
+fn write_regions(pbip: &Path, regions: &[&str]) {
+    let definition = pbip.with_file_name("Mini.SemanticModel/definition");
+    let rows: Vec<String> = regions.iter().map(|r| format!("{{\"{r}\"}}")).collect();
+    std::fs::write(
+        definition.join("tables/Regions.tmdl"),
+        format!(
+            "table Regions\n\
+             \n\
+             \tcolumn Region\n\
+             \t\tdataType: string\n\
+             \t\tsummarizeBy: none\n\
+             \t\tsourceColumn: Region\n\
+             \n\
+             \tpartition Regions = m\n\
+             \t\tmode: import\n\
+             \t\tsource =\n\
+             \t\t\t\tlet\n\
+             \t\t\t\t    Source = #table(type table [Region = text], {{{}}})\n\
+             \t\t\t\tin\n\
+             \t\t\t\t    Source\n",
+            rows.join(", ")
+        ),
+    )
+    .unwrap();
+    let model = definition.join("model.tmdl");
+    let text = std::fs::read_to_string(&model).unwrap();
+    if !text.contains("ref table Regions") {
+        std::fs::write(&model, format!("{text}ref table Regions\n")).unwrap();
+    }
+}
+
+/// Autodetect's result depends on the loaded data, so it is journaled as
+/// the relationships it created: a restore makes the same ones whatever the
+/// data is then.
+#[tokio::test]
+async fn autodetected_relationships_replay_as_created() {
+    let dir = tmp_dir("recovery-detect-");
+    let pbip = mini_pbip(dir.path());
+    write_regions(&pbip, &["East", "West", "North"]);
+    let store = dir.path().join("store");
+
+    let before = {
+        let r = runner(&store);
+        let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+        r.run("data.refresh", json!({"docId": doc})).await;
+        let found = r
+            .run(
+                "model.relationship.detect",
+                json!({"docId": doc, "apply": true}),
+            )
+            .await;
+        assert_eq!(found["applied"], json!(true), "{found}");
+        assert_eq!(
+            found["relationships"].as_array().unwrap().len(),
+            1,
+            "{found}"
+        );
+        r.run("model.relationships", json!({"docId": doc})).await
+    };
+    let rels = before["relationships"].as_array().unwrap();
+    assert_eq!(rels.len(), 1, "{before}");
+    assert_eq!(
+        (&rels[0]["from"], &rels[0]["to"]),
+        (
+            &json!({"table": "Sales", "column": "Region"}),
+            &json!({"table": "Regions", "column": "Region"})
+        ),
+        "{before}"
+    );
+
+    let id = runner(&store).run("doc.recovery.list", json!({})).await["journals"][0]["recoveryId"]
+        .clone();
+    let journal = RecoveryStore::new(&store)
+        .read(id.as_str().unwrap())
+        .unwrap();
+    let step = &journal.entries[0];
+    assert_eq!(step.command, "doc.applyEdits", "{:?}", journal.entries);
+    assert_eq!(
+        step.params["edits"][0]["type"],
+        json!("createRelationship"),
+        "{}",
+        step.params
+    );
+
+    // The data changed since: Regions repeats a region, so autodetect would
+    // find nothing now; the replay (without loading data) still creates it.
+    write_regions(&pbip, &["East", "East", "West", "North"]);
+    let r = runner(&store);
+    let restored = r
+        .run("doc.recovery.restore", json!({"recoveryId": id}))
+        .await;
+    assert_eq!(
+        (&restored["replayed"], restored.get("failed")),
+        (&json!(1), None),
+        "{restored}"
+    );
+    let doc = restored["docId"].as_str().unwrap().to_owned();
+    let after = r.run("model.relationships", json!({"docId": doc})).await;
+    assert_eq!(after, before);
+}
