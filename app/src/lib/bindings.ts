@@ -703,6 +703,11 @@ export type RelationshipDto = {
 	cardinality: RelationshipCardinality,
 	crossFilter: CrossFilterDirection,
 	active: boolean,
+	/**
+	 *  "Apply security filter in both directions" (TOM
+	 *  `securityFilteringBehavior: bothDirections`).
+	 */
+	securityFilterBoth: boolean,
 };
 
 export type ReportDto = {

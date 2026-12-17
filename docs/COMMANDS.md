@@ -116,10 +116,11 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.measure.update`](#modelmeasureupdate) | Changes a measure's expression, format string, display folder, description or visibility as one undoable edit. | M A |
 | [`model.measure.delete`](#modelmeasuredelete) | Deletes a measure as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. | M A |
 | [`model.measure.move`](#modelmeasuremove) | Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it. | M A |
-| [`model.relationship.create`](#modelrelationshipcreate) | Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data. | M A |
+| [`model.relationship.create`](#modelrelationshipcreate) | Adds a relationship as one undoable edit; refuses a second active filter path and one-side keys with duplicates or blanks in the loaded data. Filters follow it at once. | M A |
 | [`model.relationship.update`](#modelrelationshipupdate) | Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. | M A |
 | [`model.relationship.delete`](#modelrelationshipdelete) | Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it. | M A |
-| [`model.relationship.validate`](#modelrelationshipvalidate) | Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys. | A |
+| [`model.relationship.validate`](#modelrelationshipvalidate) | Checks a relationship create, update or delete without applying it (model rules, ambiguous paths, duplicate or blank one-side keys); suggests a cardinality from the data. | A |
+| [`model.relationship.detect`](#modelrelationshipdetect) | Finds relationships as Desktop's Autodetect: same-named columns, one side unique and non-blank in the loaded data, no ambiguous path; apply creates them as one undo step. | M A |
 | [`model.column.create`](#modelcolumncreate) | Adds a DAX calculated column to a table as one undoable edit, computes it over the loaded data and infers its data type unless dataType is given. | M A |
 | [`model.column.update`](#modelcolumnupdate) | Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed. | M A |
 | [`model.column.delete`](#modelcolumndelete) | Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. | M A |
@@ -3434,7 +3435,7 @@ Examples:
 
 ### `model.relationship.create`
 
-**Create a relationship.** Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data.
+**Create a relationship.** Adds a relationship as one undoable edit; refuses a second active filter path and one-side keys with duplicates or blanks in the loaded data. Filters follow it at once.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -3448,6 +3449,7 @@ Parameters:
 | `fromCardinality` (optional) | `"one"` \| `"many"` \| null | Default `many`. |
 | `toCardinality` (optional) | `"one"` \| `"many"` \| null | Default `one`. |
 | `crossFilteringBehavior` (optional) | `"oneDirection"` \| `"bothDirections"` \| null | Default `oneDirection`. |
+| `securityFilteringBehavior` (optional) | `"oneDirection"` \| `"none"` \| `"bothDirections"` \| null | Default `oneDirection`; `bothDirections` ("Apply security filter in both directions") needs `crossFilteringBehavior: bothDirections`. |
 | `isActive` (optional) | boolean \| null | Default `true`. Two tables have at most one active relationship. |
 | `name` (optional) | string \| null | Unique among relationships; a new GUID by default, as Power BI Desktop names them. |
 
@@ -3568,7 +3570,7 @@ Examples:
 
 ### `model.relationship.validate`
 
-**Validate a relationship edit.** Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys.
+**Validate a relationship edit.** Checks a relationship create, update or delete without applying it (model rules, ambiguous paths, duplicate or blank one-side keys); suggests a cardinality from the data.
 
 _agent-safe; since 0.4.0._
 
@@ -3586,11 +3588,42 @@ Result:
 | `valid` | boolean | No errors: the edit can be applied (warnings do not stop it). |
 | `errors` | RelationshipIssueOut[] | What stops the edit. |
 | `warnings` | RelationshipIssueOut[] | What the edit would leave to look at. |
+| `suggested`? | SuggestedRelationshipOut \| null | Create and update: the cardinality and cross-filter direction the loaded data suggests for the relationship's two columns, as Desktop preselects them (absent when either column has no data loaded). |
 
 Examples:
 
 - Activate a second date relationship: `{"docId":"d1","edit":{"type":"update","relationshipId":7,"isActive":true}}`
 - A new relationship: `{"docId":"d1","edit":{"type":"create","from":{"table":"Returns","column":"Order ID"},"to":{"table":"Orders","column":"Order ID"}}}`
+
+### `model.relationship.detect`
+
+**Autodetect relationships.** Finds relationships as Desktop's Autodetect: same-named columns, one side unique and non-blank in the loaded data, no ambiguous path; apply creates them as one undo step.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `apply` (optional) | boolean | Create the relationships found, as one undoable edit. Default `false`: only list them. |
+| `tables` (optional) | string[] \| null | Only pairs with at least one of these tables (the tables a refresh just loaded); default all tables. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `relationships` | DetectedRelationshipOut[] | The new relationships, in the order they are created. |
+| `skipped` | SkippedPairOut[] | Same-named column pairs left alone, with the reason. |
+| `unloaded` | string[] | Tables that were not looked at because their data is not loaded: refresh them first. |
+| `applied` | boolean | Whether the relationships were created (`apply` and at least one). |
+| `edit`? | DocumentEditOut \| null | After `apply`: the document's state as for any edit. |
+
+Examples:
+
+- List the relationships autodetect would add: `{"docId":"d1"}`
+- Create them: `{"docId":"d1","apply":true}`
+- After loading new tables: `{"docId":"d1","apply":true,"tables":["Returns"]}`
 
 ### `model.column.create`
 

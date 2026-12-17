@@ -155,9 +155,10 @@ fn insert(
 ///
 /// Checks: a valid name not used by another relationship, both columns
 /// exist on two different tables, no relationship already joins the same
-/// two columns, and an active one is the only active relationship between
-/// its two tables. Desktop's further checks (ambiguous paths, key
-/// uniqueness in the data) are left to the caller.
+/// two columns, security filters cross both ways only when filters do, and
+/// an active one is the only active relationship between its two tables.
+/// Desktop's further checks (ambiguous paths, key uniqueness in the data)
+/// are left to the caller.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CreateRelationship {
     pub relationship: Relationship,
@@ -425,6 +426,14 @@ fn check_relationship(model: &Model, new: &Relationship) -> Result<(), CommandEr
                 label(r)
             )));
         }
+    }
+    if new.security_filtering_behavior == SecurityFilteringBehavior::BothDirections
+        && new.cross_filtering_behavior != CrossFilter::BothDirections
+    {
+        return Err(CommandError::Rejected(format!(
+            "relationship {}: security filters cross both ways only when filters do; set crossFilteringBehavior to bothDirections too",
+            label(new)
+        )));
     }
     if new.is_active {
         check_only_active(model, new, None, "create this one inactive")?;

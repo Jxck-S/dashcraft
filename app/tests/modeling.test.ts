@@ -26,6 +26,7 @@ import {
   dateTableMenu,
   dateTableSummary,
   deleteChange,
+  detectMessage,
   draftOf,
   draftProblem,
   formatPresetOptions,
@@ -51,15 +52,19 @@ import {
   newTableBlocker,
   newTableName,
   nextStep,
+  pairKey,
   removeLevelChange,
   renameHierarchyChange,
   renameLevelChange,
   sharedValue,
   sortByOptions,
   submitChange,
+  suggestionOf,
   summarizeByValue,
   updateChange,
   withCurrent,
+  withSuggestion,
+  type RelationshipDraft,
   type Validation,
 } from '../src/lib/modeling.ts'
 
@@ -76,6 +81,7 @@ const SHIP_DATE: RelationshipDto = {
   cardinality: 'manyToOne',
   crossFilter: 'single',
   active: false,
+  securityFilterBoth: false,
 }
 
 test('sort by column lists the other columns of the table and None', () => {
@@ -308,6 +314,59 @@ test('edit sends only what changed; nothing changed is no edit', () => {
     crossFilteringBehavior: 'oneDirection',
     securityFilteringBehavior: 'oneDirection',
   })
+})
+
+test('the security filter goes both ways only with cross-filter direction Both', () => {
+  const draft = { ...newDraft(), fromTable: 'Returns', fromColumn: 'Order ID', toTable: 'Orders', toColumn: 'Order ID', cardinality: 'oneToOne' as const }
+  // Checked while the direction is Single: not sent.
+  assert.equal('securityFilteringBehavior' in createChange({ ...draft, securityBoth: true }).edit, false)
+  const both = createChange({ ...draft, crossFilter: 'both', securityBoth: true })
+  assert.deepEqual(both.check, {
+    type: 'create',
+    from: { table: 'Returns', column: 'Order ID' },
+    to: { table: 'Orders', column: 'Order ID' },
+    fromCardinality: 'one',
+    toCardinality: 'one',
+    crossFilteringBehavior: 'bothDirections',
+    securityFilteringBehavior: 'bothDirections',
+    isActive: true,
+  })
+  const shipBoth = { ...SHIP_DATE, crossFilter: 'both' as const }
+  assert.equal(draftOf({ ...shipBoth, securityFilterBoth: true }).securityBoth, true)
+  assert.deepEqual(updateChange(shipBoth, { ...draftOf(shipBoth), securityBoth: true })?.edit, {
+    type: 'updateRelationship',
+    relationshipId: 40,
+    securityFilteringBehavior: 'bothDirections',
+  })
+  const secured = { ...shipBoth, securityFilterBoth: true }
+  assert.deepEqual(updateChange(secured, { ...draftOf(secured), securityBoth: false })?.edit, {
+    type: 'updateRelationship',
+    relationshipId: 40,
+    securityFilteringBehavior: 'oneDirection',
+  })
+  // Checked while Single is not sent: nothing changed.
+  assert.equal(updateChange(SHIP_DATE, { ...draftOf(SHIP_DATE), securityBoth: true }), null)
+})
+
+test("the data's suggestion maps to the editor's cardinality and direction", () => {
+  assert.equal(suggestionOf(null), null)
+  assert.deepEqual(suggestionOf({ fromCardinality: 'many', toCardinality: 'one', crossFilteringBehavior: 'oneDirection' }), { cardinality: 'manyToOne', crossFilter: 'single' })
+  assert.deepEqual(suggestionOf({ fromCardinality: 'one', toCardinality: 'many', crossFilteringBehavior: 'oneDirection' }), { cardinality: 'oneToMany', crossFilter: 'single' })
+  assert.deepEqual(suggestionOf({ fromCardinality: 'one', toCardinality: 'one', crossFilteringBehavior: 'bothDirections' }), { cardinality: 'oneToOne', crossFilter: 'both' })
+  assert.deepEqual(suggestionOf({ fromCardinality: 'many', toCardinality: 'many', crossFilteringBehavior: 'oneDirection' }), { cardinality: 'manyToMany', crossFilter: 'single' })
+  const draft = { ...newDraft(), crossFilter: 'both' as const, securityBoth: true }
+  assert.deepEqual(withSuggestion(draft, { cardinality: 'manyToMany', crossFilter: 'single' }), { ...draft, cardinality: 'manyToMany', crossFilter: 'single', securityBoth: false })
+  assert.deepEqual(withSuggestion(draft, { cardinality: 'oneToOne', crossFilter: 'both' }), { ...draft, cardinality: 'oneToOne' })
+  const pair = { fromTable: 'Orders', fromColumn: 'Store ID', toTable: 'Stores', toColumn: 'Store ID' }
+  const drafted: RelationshipDraft = { ...newDraft(), ...pair }
+  assert.equal(pairKey(drafted), pairKey({ ...drafted, cardinality: 'oneToOne' } as RelationshipDraft))
+  assert.notEqual(pairKey(drafted), pairKey({ ...drafted, toColumn: 'City' }))
+})
+
+test('autodetect says how many relationships it found', () => {
+  assert.equal(detectMessage(0), 'Found no new relationships.')
+  assert.equal(detectMessage(1), 'Found 1 new relationship.')
+  assert.equal(detectMessage(4), 'Found 4 new relationships.')
 })
 
 test('delete names the relationship', () => {

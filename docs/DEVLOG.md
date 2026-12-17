@@ -7,6 +7,48 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-17
 
+### M10.6: Relationship autodetect, data cardinality checks, security filter option
+
+- **What**: `pbi-session` gains `Session::detect_relationships` (`detect.rs`: Desktop's
+  Autodetect over the loaded data: same-named columns, ignoring case and spaces, of regular
+  tables with comparable types; one side unique and non-blank; at least half of the many side's
+  distinct values found on the one side; key columns and `…ID`/`…Key`/`…Code` names first; pairs
+  of tables already related and candidates that would add a second active filter path are
+  skipped with the reason), `KeyProfile` and `SuggestedRelationship` (both sides unique →
+  one-to-one both directions, one → many-to-one / one-to-many single, none → many-to-many
+  single). Relationship validation now refuses a one side with duplicate values (`REL003`, an
+  error naming the first repeated value, Desktop's "The cardinality you selected isn't valid for
+  this relationship") or blank values (new `REL004`) in the loaded data, and keeps `REL003` a
+  warning when the data is not loaded; one-to-one needs both sides clean. `pbi-model`
+  refuses a security filter both ways unless filters go both ways. `pbi-ops`: new
+  `model.relationship.detect` (`tables` to limit it, `apply` creates all as one undo step
+  "Autodetect N relationships"; output: proposals with matched values, skipped pairs, unloaded
+  tables), `model.relationship.validate` returns `suggested`, `model.relationship.create` (and
+  the `createRelationship` edit) takes `securityFilteringBehavior`, and create, update and
+  `doc.applyEdits` refuse every validation error. App: Manage relationships → **Autodetect**
+  ("Found N new relationships", one undo step); Create/Edit relationship checks the change as
+  the fields change (errors before OK), preselects the data's cardinality and direction for a
+  new column pair, and adds **Apply security filter in both directions** (enabled only with
+  Both; `RelationshipDto.securityFilterBoth`). New WebView2 check
+  `scripts/app-checks/relationships.mjs` (port 9348).
+- **Why**: DESKTOP-PLAN M10.6 open items (security-filter option, auto-detect, cardinality
+  against the data); GAPS §10 modeling row. On Acme, with its four key relationships deleted,
+  detect finds the same four (`Orders` to `Customers`, `Products` and `Stores` many-to-one
+  single, `Returns` to `Orders` one-to-one both); the committed `Orders → Customers` filters both
+  ways and `Returns → Orders` also has the security filter both ways, which detect does not
+  guess. The date relationships are not found (different column names, and `Date` is a
+  calculated table, which detect leaves out); `Stores[City]` and `[State]` (two blank online
+  stores), `[Region]` and the cities are skipped.
+- **Numbers**: `pbi-session` `tests/relationships.rs` 6 new tests (duplicates, blanks, one-to-one,
+  suggestions, detect heuristics on synthetic models, Acme re-detected), `pbi-model` 97 (+1),
+  `pbi-ops` 195 (e2e 37 with the new `relationship_autodetect_through_the_registry`, which also
+  saves the detected relationships to TMDL; save 25, GT-6 green), Desktop ground truth 13
+  green, `dashcraft-app` 33, app unit tests 107 (+3); `relationships.mjs` 31/31,
+  `modeling-a11y.mjs` 51/51. 133 registry commands.
+- **Open**: the option "Autodetect new relationships after data is loaded" (needs a new
+  backend-stored app setting); Desktop's exact autodetect thresholds and its default
+  cross-filter direction for many-to-many are not recorded as ground truth.
+
 ### M10.5: hierarchies and folders, multi-select property edits
 
 - **What**: `pbi-model` gains `Command::UpdateHierarchy` (name, description, display folder,

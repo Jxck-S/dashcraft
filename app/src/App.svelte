@@ -868,7 +868,28 @@
     if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
     const result = await ops.modelRelationshipValidate({ docId: doc.summary.docId, edit: check })
     if (!result.ok) return result.error
-    return { errors: result.value.errors.map((i) => i.message), warnings: result.value.warnings.map((i) => i.message) }
+    return {
+      errors: result.value.errors.map((i) => i.message),
+      warnings: result.value.warnings.map((i) => i.message),
+      suggested: modeling.suggestionOf(result.value.suggested),
+    }
+  }
+
+  /** Manage relationships → Autodetect: `model.relationship.detect` creates what it finds, one undo step. */
+  async function detectRelationships(): Promise<string> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const docId = doc.summary.docId
+    const result = await ops.modelRelationshipDetect({ docId, apply: true })
+    if (!result.ok) return result.error
+    const found = result.value.relationships.length
+    const message = modeling.detectMessage(found)
+    const unloaded = result.value.unloaded.length > 0 ? ` Not looked at (no data loaded; refresh first): ${result.value.unloaded.join(', ')}.` : ''
+    if (docId !== doc?.summary.docId) return message
+    if (result.value.applied) {
+      status = { message: `Autodetect: ${message}`, isError: false }
+      await afterEdit()
+    }
+    return `${message}${unloaded}`
   }
 
   /** The formula bar's `Name = expression`: a rename and the new expression as one undo step. */
@@ -2623,6 +2644,7 @@
       onselect={(id) => void select(id)}
       validate={validateRelationship}
       apply={(edit, label) => applyEdits([edit], label)}
+      ondetect={detectRelationships}
       onclose={() => (relationshipsOpen = false)}
     />
   {/if}

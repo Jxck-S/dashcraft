@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import type { RelationshipDto, TableDto } from '../lib/bindings'
@@ -13,20 +14,24 @@
     joinableColumns,
     changeKey,
     newDraft,
+    pairKey,
     submitChange,
     relationshipLabel,
     updateChange,
+    withSuggestion,
     type RelationshipChange,
     type RelationshipDraft,
     type Validation,
   } from '../lib/modeling'
   import type { EditOperation, RelationshipEditParam } from '../lib/ops.gen'
-  import { NOT_AVAILABLE } from '../lib/shell'
 
   // Modeling / Home → Manage relationships: every relationship with its columns, cardinality,
   // cross-filter direction and state; New, Edit and Delete open a second dialog (as in Desktop)
-  // that checks the change with `model.relationship.validate` first, shows its errors and
-  // warnings, and applies it as one undo step. The list follows the model (undo included).
+  // that checks the change with `model.relationship.validate` as the fields change and again on
+  // OK, shows its errors and warnings, and applies it as one undo step. A new relationship gets
+  // the cardinality and cross-filter direction its columns' data suggests. Autodetect creates the
+  // relationships `model.relationship.detect` finds, one undo step. The list follows the model
+  // (undo included).
   let {
     relationships,
     tables,
@@ -35,6 +40,7 @@
     onselect,
     validate,
     apply,
+    ondetect,
     onclose,
   }: {
     relationships: RelationshipDto[]
@@ -47,6 +53,8 @@
     validate: (check: RelationshipEditParam) => Promise<Validation | string>
     /** Applies one change as one undo step; resolves an error message, or `null`. */
     apply: (edit: EditOperation, label: string) => Promise<string | null>
+    /** Autodetect: creates the relationships the data suggests (one undo step); resolves the message to show. */
+    ondetect: () => Promise<string>
     onclose: () => void
   } = $props()
 
@@ -60,12 +68,18 @@
     confirmed: string | null
     error: string | null
     busy: boolean
+    /** The column pair whose suggested cardinality and direction were preselected. */
+    suggestedFor: string | null
   }
 
   // svelte-ignore state_referenced_locally
   let current = $state<number | null>(relationships.some((r) => r.id === selected) ? selected : null)
   let editor = $state<Editor | null>(null)
   let newButton = $state<HTMLButtonElement | null>(null)
+  let detecting = $state(false)
+  let detected = $state('')
+  /** The latest check: answers of older ones are dropped. */
+  let checks = 0
   const chosen = $derived(relationships.find((r) => r.id === current) ?? null)
   const tableNames = $derived(tables.map((t) => t.name))
 
@@ -78,7 +92,15 @@
   function open(mode: Mode) {
     const target = mode === 'create' ? null : chosen
     if (!canEdit || (mode !== 'create' && !target)) return
-    editor = { mode, target, draft: target ? draftOf(target) : newDraft(), validation: null, confirmed: null, error: null, busy: false }
+    editor = { mode, target, draft: target ? draftOf(target) : newDraft(), validation: null, confirmed: null, error: null, busy: false, suggestedFor: null }
+  }
+
+  async function autodetect() {
+    if (!canEdit || detecting) return
+    detecting = true
+    detected = ''
+    detected = await ondetect()
+    detecting = false
   }
 
   function change(e: Editor): RelationshipChange | null | string {
@@ -101,6 +123,7 @@
     }
     e.busy = true
     e.error = null
+    checks++
     const outcome = await submitChange(next, e.confirmed, validate, apply)
     e.busy = false
     e.validation = outcome.validation
@@ -133,6 +156,47 @@
     else editor.draft = { ...editor.draft, toColumn: column }
   }
 
+  /** As in Desktop, a single direction also clears "Apply security filter in both directions". */
+  function setCrossFilter(crossFilter: string) {
+    if (!editor) return
+    const both = crossFilter === 'both'
+    editor.draft = { ...editor.draft, crossFilter: both ? 'both' : 'single', securityBoth: both && editor.draft.securityBoth }
+  }
+
+  // Checks the change as the fields change, so data problems (duplicate or blank keys on a one
+  // side) show before OK; a new pair of columns first takes the cardinality and direction their
+  // data suggests.
+  $effect(() => {
+    const e = editor
+    if (!e || e.mode === 'delete') return
+    const draft = { ...e.draft }
+    const next = e.mode === 'edit' ? (e.target ? updateChange(e.target, draft) : null) : draftProblem(draft) ? null : createChange(draft)
+    const seq = ++checks
+    if (!next) {
+      untrack(() => {
+        if (e.validation) e.validation = null
+      })
+      return
+    }
+    const timer = setTimeout(async () => {
+      const answer = await validate(next.check)
+      if (seq !== checks || editor !== e || typeof answer === 'string') return
+      const pair = pairKey(e.draft)
+      if (e.mode === 'create' && e.suggestedFor !== pair) {
+        e.suggestedFor = pair
+        if (answer.suggested) {
+          const suggested = withSuggestion(e.draft, answer.suggested)
+          if (suggested.cardinality !== e.draft.cardinality || suggested.crossFilter !== e.draft.crossFilter) {
+            e.draft = suggested
+            return
+          }
+        }
+      }
+      e.validation = answer
+    }, 150)
+    return () => clearTimeout(timer)
+  })
+
   const applyLabel = $derived.by(() => {
     const e = editor
     if (!e) return 'OK'
@@ -164,11 +228,12 @@
       </tbody>
     </table>
   {/if}
+  <p class="detected" role="status">{detecting ? 'Looking for relationships…' : detected}</p>
   {#snippet footer()}
     <button bind:this={newButton} disabled={!canEdit} title={canEdit ? 'Create a relationship' : 'This document cannot be edited: it has no local model.'} onclick={() => open('create')}>New relationship</button>
     <button disabled={!canEdit || !chosen} title={chosen ? 'Edit the selected relationship' : 'Select a relationship first'} onclick={() => open('edit')}>Edit</button>
     <button disabled={!canEdit || !chosen} title={chosen ? 'Delete the selected relationship' : 'Select a relationship first'} onclick={() => open('delete')}>Delete</button>
-    <button disabled title={NOT_AVAILABLE}>Autodetect</button>
+    <button disabled={!canEdit || detecting} title={canEdit ? 'Create the relationships the loaded data suggests' : 'This document cannot be edited: it has no local model.'} onclick={() => void autodetect()}>Autodetect</button>
     <span class="spacer"></span>
     <button class="primary" onclick={onclose}>Close</button>
   {/snippet}
@@ -214,11 +279,16 @@
             {#each CARDINALITY_OPTIONS as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
           </select>
           <label for="rel-cross-filter">Cross-filter direction</label>
-          <select id="rel-cross-filter" bind:value={e.draft.crossFilter}>
+          <select id="rel-cross-filter" value={e.draft.crossFilter} onchange={(ev) => setCrossFilter(ev.currentTarget.value)}>
             {#each CROSS_FILTER_OPTIONS as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
           </select>
           <span></span>
           <label class="check"><input type="checkbox" bind:checked={e.draft.active} /> Make this relationship active</label>
+          <span></span>
+          <label class="check" class:off={e.draft.crossFilter !== 'both'} title={e.draft.crossFilter === 'both' ? undefined : 'Needs cross-filter direction Both'}>
+            <input id="rel-security" type="checkbox" bind:checked={e.draft.securityBoth} disabled={e.draft.crossFilter !== 'both'} />
+            Apply security filter in both directions
+          </label>
         </div>
       {/if}
       {#if e.error}<p class="error" role="alert">{e.error}</p>{/if}
@@ -382,6 +452,16 @@
     gap: 6px;
     color: var(--color-text);
     font-size: 13px;
+  }
+
+  label.check.off {
+    color: var(--color-text-muted);
+  }
+
+  .detected {
+    min-height: 1em;
+    margin: 8px 0 0;
+    font-size: 12px;
   }
 
   select {

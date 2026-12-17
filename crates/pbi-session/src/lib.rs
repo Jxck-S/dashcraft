@@ -130,6 +130,7 @@ mod created;
 mod csv_load;
 pub mod dependents;
 pub mod derived;
+mod detect;
 pub mod edit;
 mod error;
 pub mod export;
@@ -155,6 +156,7 @@ pub use derived::{
     DERIVED_ANNOTATION, DERIVED_KIND_ANNOTATION, DerivedColumn, DerivedColumnInfo, DerivedKind,
     is_derived,
 };
+pub use detect::{DetectedRelationship, Detection, SkippedPair};
 pub use edit::{
     DaxRewrite, MeasureMovePreview, MoveMeasureObject, RenameKind, RenameObject, RenamePreview,
     dax_syntax_error, preview_move_measure, preview_rename,
@@ -196,6 +198,7 @@ pub use session::{
     DocumentHistory, RevisionSnapshot, SaveAsReport, SaveReport, Session, TableInfo,
 };
 pub use validate::{
-    DateTableCheck, DateTableIssue, DuplicateKeys, EditIssue, RelationshipCheck, SortByConflict,
+    DateTableCheck, DateTableIssue, DuplicateKeys, EditIssue, KeyProfile, RelationshipCheck,
+    SortByConflict, SuggestedRelationship,
 };
 pub use xlsx_load::inspect_xlsx;

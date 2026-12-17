@@ -319,6 +319,10 @@ fn relationship(r: &pbi_model::Relationship) -> RelationshipDto {
         cardinality: cardinality(r),
         cross_filter: cross_filter(&r.cross_filtering_behavior),
         active: r.is_active,
+        security_filter_both: matches!(
+            r.security_filtering_behavior,
+            pbi_model::SecurityFilteringBehavior::BothDirections
+        ),
     }
 }
 

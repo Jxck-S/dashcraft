@@ -5,7 +5,17 @@
 // undo steps. No backend calls, so they are unit-tested with `node --test`.
 
 import type { ColumnDto, HierarchyDto, RelationshipCardinality, RelationshipDto, TableDto } from './bindings.ts'
-import type { DataCategoryParam, DataTypeParam, DateTableValidationOut, EditOperation, RecalculatedOut, RelationshipEditParam, SummarizeByParam, UpdateLevelParam } from './ops.gen.ts'
+import type {
+  DataCategoryParam,
+  DataTypeParam,
+  DateTableValidationOut,
+  EditOperation,
+  RecalculatedOut,
+  RelationshipEditParam,
+  SuggestedRelationshipOut,
+  SummarizeByParam,
+  UpdateLevelParam,
+} from './ops.gen.ts'
 
 /** A select option of a Properties pane field or the relationship editor. */
 export interface Option {
@@ -364,6 +374,8 @@ export interface RelationshipDraft {
   cardinality: DraftCardinality
   crossFilter: 'single' | 'both'
   active: boolean
+  /** "Apply security filter in both directions": only with cross-filter direction Both. */
+  securityBoth: boolean
 }
 
 export const CARDINALITY_OPTIONS: { value: DraftCardinality; label: string }[] = [
@@ -380,7 +392,7 @@ export const CROSS_FILTER_OPTIONS: { value: RelationshipDraft['crossFilter']; la
 
 /** An empty Create relationship form: many to one, single direction, active. */
 export function newDraft(): RelationshipDraft {
-  return { fromTable: '', fromColumn: '', toTable: '', toColumn: '', cardinality: 'manyToOne', crossFilter: 'single', active: true }
+  return { fromTable: '', fromColumn: '', toTable: '', toColumn: '', cardinality: 'manyToOne', crossFilter: 'single', active: true, securityBoth: false }
 }
 
 /** The Edit relationship form of an existing relationship. */
@@ -393,6 +405,7 @@ export function draftOf(r: RelationshipDto): RelationshipDraft {
     cardinality: r.cardinality === 'unknown' ? 'manyToOne' : r.cardinality,
     crossFilter: r.crossFilter === 'both' ? 'both' : 'single',
     active: r.active,
+    securityBoth: r.securityFilterBoth,
   }
 }
 
@@ -422,6 +435,9 @@ function ends(cardinality: DraftCardinality): { fromCardinality: 'one' | 'many';
 
 const crossFiltering = (c: RelationshipDraft['crossFilter']): 'oneDirection' | 'bothDirections' => (c === 'both' ? 'bothDirections' : 'oneDirection')
 
+/** The security filter goes both ways only when filters do. */
+const securityBoth = (draft: RelationshipDraft): boolean => draft.crossFilter === 'both' && draft.securityBoth
+
 /** A relationship change as `model.relationship.validate` checks it and `doc.applyEdits` applies it. */
 export interface RelationshipChange {
   check: RelationshipEditParam
@@ -434,7 +450,14 @@ export interface RelationshipChange {
 export function createChange(draft: RelationshipDraft): RelationshipChange {
   const from = { table: draft.fromTable, column: draft.fromColumn }
   const to = { table: draft.toTable, column: draft.toColumn }
-  const fields = { from, to, ...ends(draft.cardinality), crossFilteringBehavior: crossFiltering(draft.crossFilter), isActive: draft.active }
+  const fields = {
+    from,
+    to,
+    ...ends(draft.cardinality),
+    crossFilteringBehavior: crossFiltering(draft.crossFilter),
+    ...(securityBoth(draft) ? { securityFilteringBehavior: 'bothDirections' as const } : {}),
+    isActive: draft.active,
+  }
   return {
     check: { type: 'create', ...fields },
     edit: { type: 'createRelationship', ...fields },
@@ -443,17 +466,26 @@ export function createChange(draft: RelationshipDraft): RelationshipChange {
 }
 
 /**
- * Edit relationship: the changed cardinality, cross-filter direction and state, or `null` when
- * nothing changed. Turning off both directions also resets the security filter, as Desktop's
- * dialog does.
+ * Edit relationship: the changed cardinality, cross-filter direction, security filter and state,
+ * or `null` when nothing changed. Turning off both directions also resets the security filter, as
+ * Desktop's dialog does.
  */
 export function updateChange(r: RelationshipDto, draft: RelationshipDraft): RelationshipChange | null {
   const before = draftOf(r)
-  const fields: { fromCardinality?: 'one' | 'many'; toCardinality?: 'one' | 'many'; crossFilteringBehavior?: 'oneDirection' | 'bothDirections'; securityFilteringBehavior?: 'oneDirection'; isActive?: boolean } = {}
+  const fields: {
+    fromCardinality?: 'one' | 'many'
+    toCardinality?: 'one' | 'many'
+    crossFilteringBehavior?: 'oneDirection' | 'bothDirections'
+    securityFilteringBehavior?: 'oneDirection' | 'bothDirections'
+    isActive?: boolean
+  } = {}
   if (draft.cardinality !== before.cardinality || r.cardinality === 'unknown') Object.assign(fields, ends(draft.cardinality))
   if (draft.crossFilter !== before.crossFilter) {
     fields.crossFilteringBehavior = crossFiltering(draft.crossFilter)
     if (draft.crossFilter === 'single') fields.securityFilteringBehavior = 'oneDirection'
+  }
+  if (draft.crossFilter === 'both' && securityBoth(draft) !== r.securityFilterBoth) {
+    fields.securityFilteringBehavior = securityBoth(draft) ? 'bothDirections' : 'oneDirection'
   }
   if (draft.active !== r.active) fields.isActive = draft.active
   if (Object.keys(fields).length === 0) return null
@@ -477,6 +509,39 @@ export function deleteChange(r: RelationshipDto): RelationshipChange {
 export interface Validation {
   errors: string[]
   warnings: string[]
+  /** The cardinality and cross-filter direction the loaded data suggests for the two columns. */
+  suggested?: Suggestion | null
+}
+
+/** What Desktop preselects for two columns from their data. */
+export interface Suggestion {
+  cardinality: DraftCardinality
+  crossFilter: RelationshipDraft['crossFilter']
+}
+
+/** `model.relationship.validate`'s `suggested` as the editor's fields, or `null`. */
+export function suggestionOf(s: SuggestedRelationshipOut | null | undefined): Suggestion | null {
+  if (!s) return null
+  const from = s.fromCardinality === 'one'
+  const to = s.toCardinality === 'one'
+  const cardinality: DraftCardinality = from && to ? 'oneToOne' : from ? 'oneToMany' : to ? 'manyToOne' : 'manyToMany'
+  return { cardinality, crossFilter: s.crossFilteringBehavior === 'bothDirections' ? 'both' : 'single' }
+}
+
+/** The columns a draft joins: the data's suggestion is preselected once per column pair. */
+export function pairKey(draft: Pick<RelationshipDraft, 'fromTable' | 'fromColumn' | 'toTable' | 'toColumn'>): string {
+  return JSON.stringify([draft.fromTable, draft.fromColumn, draft.toTable, draft.toColumn])
+}
+
+/** `draft` with the suggested cardinality and cross-filter direction; the security filter stays only both ways. */
+export function withSuggestion(draft: RelationshipDraft, suggestion: Suggestion): RelationshipDraft {
+  const crossFilter = suggestion.crossFilter
+  return { ...draft, cardinality: suggestion.cardinality, crossFilter, securityBoth: crossFilter === 'both' && draft.securityBoth }
+}
+
+/** Autodetect's answer in Manage relationships. */
+export function detectMessage(found: number): string {
+  return found === 0 ? 'Found no new relationships.' : `Found ${found} new relationship${found === 1 ? '' : 's'}.`
 }
 
 /** The editor's next step after a check: show the errors, ask about the warnings, or apply. */

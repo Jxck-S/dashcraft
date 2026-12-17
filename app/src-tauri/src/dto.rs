@@ -332,6 +332,9 @@ pub struct RelationshipDto {
     pub cardinality: RelationshipCardinality,
     pub cross_filter: CrossFilterDirection,
     pub active: bool,
+    /// "Apply security filter in both directions" (TOM
+    /// `securityFilteringBehavior: bothDirections`).
+    pub security_filter_both: bool,
 }
 
 /// Language of an expression or code block.
