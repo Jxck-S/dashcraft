@@ -7,6 +7,33 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-17
 
+### M10.1 dependency-aware delete, M10.11 linter after edits
+
+- **What**: deletes list what they break and what goes with them. `pbi-session`
+  `delete_dependents` gives each dependent a kind (measure, calculated column, visual, filter,
+  role, relationship, level, sort by, …); relationships also list the visuals that combine
+  fields of their two tables and lose their only filter path, and hierarchies their levels'
+  report uses. `model.column.delete` takes `cascade` (new `pbi-model` command
+  `DeleteColumnCascade`: the relationships, hierarchy levels, hierarchies left empty and sort-by
+  settings on the column go with it, one undo step) and reports `removed` and
+  `requiresCascade`; `model.dependencies` accepts hierarchies and levels. Three lint rules
+  (`pbi-core`, `RULES.md`): LINT021 a second active filter path between two tables (on the
+  shared `pbi_model::filter_paths`), LINT022 a sort-by column with several values per value on
+  the loaded data (`Session::lint`), LINT023 a visible measure in a hidden table (info).
+  `doc.lint` lints the session's in-memory document plus its data. App: one delete dialog
+  (`DeleteDialog`, `DependentsList`, `lib/deletion.ts`) for the Data pane, Table view, Model
+  view, Properties pane and Delete key, with the dependents grouped by kind; Manage
+  relationships lists a relationship's dependents before Delete; the app re-runs `doc.lint`
+  400 ms after each edit, undo, redo and refresh (latest request wins) into a **Problems** tab
+  of the diagnostics panel and a status-bar count (`lib/problems.ts`).
+- **Why**: [DESKTOP-PLAN](DESKTOP-PLAN.md) M10.1 and M10.11.
+- **Numbers**: lint rules 20 → 23; new tests `pbi-model` 3, `pbi-core` 3 (lint), `pbi-session` 3
+  (dependents), `pbi-ops` 2 (`column_delete_cascade_through_the_registry`,
+  `lint_follows_edits_through_the_registry`), app 7 (`deletion.test.ts`; 157 in all); new
+  WebView2 check `scripts/app-checks/delete-lint.mjs`.
+- **Open**: deleting a data column (it comes from the query, so it needs a Power Query step);
+  report uses (visuals, filters) are listed, not rewritten; the commit hash once merged.
+
 ### M10.7: Model view editing
 
 - **What**: `pbi-model` gains `diagram` (`DiagramLayout`, `Diagram`, `DiagramNode`: typed known

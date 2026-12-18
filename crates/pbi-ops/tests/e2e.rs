@@ -1674,7 +1674,7 @@ async fn relationship_create_and_delete_through_the_registry() {
     );
     assert_eq!(
         dry["dependents"],
-        json!([{"location": "measure 'Orders'[Shipped Sales]", "property": "expression"}])
+        json!([{"location": "measure 'Orders'[Shipped Sales]", "property": "expression", "kind": "measure"}])
     );
     let uses = r
         .run(
@@ -1686,6 +1686,30 @@ async fn relationship_create_and_delete_through_the_registry() {
         (&uses["kind"], &uses["table"], &uses["dependents"]),
         (&json!("relationship"), &json!("Orders"), &dry["dependents"])
     );
+
+    // Orders → Products is the only path between them: the visuals with
+    // fields on both sides lose their filter, so they are its dependents.
+    let products = relationship(&all, ("Orders", "Product ID"), ("Products", "Product ID"));
+    let dry = r
+        .run(
+            "model.relationship.delete",
+            json!({"docId": doc, "relationshipId": products["relationshipId"], "dryRun": true}),
+        )
+        .await;
+    let visuals = dry["dependents"].as_array().unwrap();
+    assert!(!visuals.is_empty(), "{dry}");
+    for v in visuals {
+        assert_eq!(
+            (&v["kind"], &v["property"]),
+            (&json!("visual"), &json!("filterPath")),
+            "{dry}"
+        );
+        let location = v["location"].as_str().unwrap();
+        assert!(
+            location.starts_with("visual '") && location.contains(" on page '"),
+            "{v}"
+        );
+    }
 
     // Delete by name: Stores no longer filters Orders; undo restores it.
     let deleted = r
@@ -3419,6 +3443,195 @@ async fn column_and_table_delete_through_the_registry() {
     assert_eq!(restored["relationships"], relationships["relationships"]);
 }
 
+/// M10.1: a calculated column that hierarchies and a sort order use goes
+/// only with `cascade`, which removes those uses in the same undo step (as
+/// Power BI Desktop does); the dry run lists them and says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn column_delete_cascade_through_the_registry() {
+    let Some(pbip) = fixture(PBIP) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let with_doc = |params: Value| {
+        let mut params = params;
+        params["docId"] = json!(doc);
+        params
+    };
+    let tables = || r.run("model.tables", with_doc(json!({})));
+    let date = |tables: &Value| {
+        tables["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "Date")
+            .unwrap()
+            .clone()
+    };
+    let before = tables().await;
+    r.run(
+        "model.column.create",
+        with_doc(
+            json!({"table": "Date", "name": "Month Index", "expression": "MONTH('Date'[Date])"}),
+        ),
+    )
+    .await;
+    r.run(
+        "model.column.update",
+        with_doc(json!({"table": "Date", "column": "Month", "sortByColumn": "Month Index"})),
+    )
+    .await;
+    let fiscal = r
+        .run(
+            "model.hierarchy.create",
+            with_doc(json!({"table": "Date", "name": "Fiscal",
+                "levels": [{"column": "Year"}, {"column": "Month Index", "name": "Period"}]})),
+        )
+        .await;
+    r.run(
+        "model.hierarchy.create",
+        with_doc(json!({"table": "Date", "name": "Months", "levels": [{"column": "Month Index"}]})),
+    )
+    .await;
+    let built = tables().await;
+
+    // A level is an object of its own for `model.dependencies`.
+    let level = r
+        .run(
+            "model.dependencies",
+            with_doc(json!({"objectId": fiscal["levelIds"][1]})),
+        )
+        .await;
+    assert_eq!(
+        (
+            &level["kind"],
+            &level["table"],
+            &level["name"],
+            &level["dependents"]
+        ),
+        (
+            &json!("level"),
+            &json!("Date"),
+            &json!("Period"),
+            &json!([])
+        ),
+        "{level}"
+    );
+
+    let column = json!({"table": "Date", "column": "Month Index"});
+    let removed = json!([
+        "level 'Date'[Fiscal].[Period]",
+        "hierarchy 'Date'[Months]",
+        "sort by column of 'Date'[Month]"
+    ]);
+    let mut params = column.clone();
+    params["dryRun"] = json!(true);
+    let dry = r.run("model.column.delete", with_doc(params)).await;
+    assert_eq!(
+        (
+            &dry["changed"],
+            &dry["revision"],
+            &dry["requiresCascade"],
+            &dry["removed"],
+            &dry["dependents"]
+        ),
+        (&json!(false), &json!(4), &json!(true), &removed, &json!([])),
+        "{dry}"
+    );
+
+    // Without cascade the structural uses block it, as before.
+    let err = r
+        .try_run("model.column.delete", with_doc(column.clone()))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, OpErrorCode::InvalidParams);
+    assert!(err.message.contains("is used by"), "{}", err.message);
+
+    let mut params = column.clone();
+    params["cascade"] = json!(true);
+    let out = r.run("model.column.delete", with_doc(params)).await;
+    assert_eq!(
+        (
+            &out["changed"],
+            &out["revision"],
+            &out["requiresCascade"],
+            &out["removed"]
+        ),
+        (&json!(true), &json!(5), &json!(false), &removed),
+        "{out}"
+    );
+    let after = date(&tables().await);
+    assert_eq!(
+        after["hierarchies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| {
+                let levels: Vec<&str> = h["levels"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|l| l["name"].as_str().unwrap())
+                    .collect();
+                (h["name"].as_str().unwrap(), levels)
+            })
+            .collect::<Vec<_>>(),
+        [
+            ("Calendar", vec!["Year", "Quarter", "Month", "Date"]),
+            ("Fiscal", vec!["Year"])
+        ]
+    );
+    let month = column_of(&after, "Month");
+    assert!(month.get("sortByColumn").is_none(), "{month}");
+    assert!(
+        after["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["name"] != "Month Index"),
+        "{after}"
+    );
+
+    // One undo step brings all of it back, ids included.
+    r.run("doc.undo", with_doc(json!({}))).await;
+    assert_eq!(tables().await, built);
+
+    // `doc.applyEdits` takes the same flag.
+    let edits = |cascade: bool| {
+        let mut edit = column.clone();
+        edit["type"] = json!("deleteColumn");
+        edit["cascade"] = json!(cascade);
+        with_doc(json!({"edits": [edit]}))
+    };
+    assert_eq!(
+        error_code(r.try_run("doc.applyEdits", edits(false)).await),
+        OpErrorCode::InvalidParams
+    );
+    let applied = r.run("doc.applyEdits", edits(true)).await;
+    assert_eq!(applied["changed"], true, "{applied}");
+    assert_eq!(
+        date(&tables().await)["hierarchies"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    for _ in 0..5 {
+        r.run("doc.undo", with_doc(json!({}))).await;
+    }
+    assert_eq!(tables().await, before);
+}
+
+fn column_of<'a>(table: &'a Value, name: &str) -> &'a Value {
+    table["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap_or_else(|| panic!("no column {name}: {table}"))
+}
+
 #[tokio::test]
 async fn calculated_column_create_through_the_registry() {
     let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
@@ -3982,6 +4195,18 @@ async fn hierarchy_create_and_delete_through_the_registry() {
     assert!(
         location.contains("(pivotTable) on page 'Product Detail'"),
         "{location}"
+    );
+    assert_eq!(dependents[0]["kind"], "visual", "{out}");
+    let uses = r
+        .run(
+            "model.dependencies",
+            with_doc(json!({"objectId": out["objectId"]})),
+        )
+        .await;
+    assert_eq!(
+        (&uses["kind"], &uses["table"], &uses["dependents"]),
+        (&json!("hierarchy"), &json!("Products"), &out["dependents"]),
+        "{uses}"
     );
 
     let out = delete(json!({"hierarchyId": id})).await.unwrap();
@@ -5083,6 +5308,88 @@ async fn lint_findings_carry_the_object_id() {
         .find(|f| f["message"].as_str().unwrap_or_default().contains("Nope"))
         .unwrap_or_else(|| panic!("no finding for Sales[Nope]: {lint}"));
     assert_eq!(&finding["object"], id, "{finding}");
+}
+
+/// M10.11: `doc.lint` checks the document as edited, with the rules that
+/// need loaded data: a sort-by column that is not one value per value of the
+/// column once the data is in (LINT022), a broken reference left by a delete
+/// (LINT007) and visible measures of a hidden table (LINT023); undo clears
+/// them again.
+#[tokio::test(flavor = "multi_thread")]
+async fn lint_follows_edits_through_the_registry() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query", "autoRefresh": false}))
+        .await;
+    let lint = || r.run("doc.lint", json!({"docId": doc}));
+    let undo = || r.run("doc.undo", json!({"docId": doc}));
+    let of = |report: &Value, rule: &str| -> Vec<Value> {
+        report["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["rule"] == rule)
+            .cloned()
+            .collect()
+    };
+    let clean = lint().await;
+    assert_eq!(clean["findings"], json!([]), "{clean}");
+
+    // Not loaded yet, the sort-by edit is accepted and nothing contradicts it.
+    r.run(
+        "model.column.update",
+        json!({"docId": doc, "table": "Date", "column": "Year", "sortByColumn": "Month Number"}),
+    )
+    .await;
+    assert!(of(&lint().await, "LINT022").is_empty());
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    let report = lint().await;
+    let found = of(&report, "LINT022");
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(found[0]["severity"], "error", "{report}");
+    assert!(
+        found[0]["message"].as_str().unwrap().starts_with(
+            "column `Date[Year]` sorts by `Date[Month Number]`, which has more than one value for `"
+        ),
+        "{report}"
+    );
+    undo().await;
+    assert_eq!(lint().await["findings"], json!([]));
+
+    // A deleted measure breaks the ones that use it until undo.
+    r.run(
+        "model.measure.delete",
+        json!({"docId": doc, "table": "Orders", "measure": "Total Cost"}),
+    )
+    .await;
+    let report = lint().await;
+    let broken = of(&report, "LINT007");
+    assert!(
+        broken
+            .iter()
+            .any(|f| f["message"].as_str().unwrap().contains("Gross Margin")),
+        "{report}"
+    );
+    undo().await;
+    assert_eq!(lint().await["findings"], json!([]));
+
+    r.run(
+        "model.table.update",
+        json!({"docId": doc, "table": "Orders", "isHidden": true}),
+    )
+    .await;
+    let report = lint().await;
+    let hidden = of(&report, "LINT023");
+    assert!(!hidden.is_empty(), "{report}");
+    assert!(hidden.iter().all(|f| f["severity"] == "info"), "{report}");
+    assert_eq!(report["summary"]["errors"], 0, "{report}");
+    undo().await;
+    assert_eq!(lint().await["findings"], json!([]));
 }
 
 /// Bookmarks on the example's Stores report: `report.bookmarks`, `canvas.applyBookmark` from

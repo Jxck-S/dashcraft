@@ -120,12 +120,12 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.measure.move`](#modelmeasuremove) | Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it. | M A |
 | [`model.relationship.create`](#modelrelationshipcreate) | Adds a relationship as one undoable edit; refuses a second active filter path and one-side keys with duplicates or blanks in the loaded data. Filters follow it at once. | M A |
 | [`model.relationship.update`](#modelrelationshipupdate) | Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. | M A |
-| [`model.relationship.delete`](#modelrelationshipdelete) | Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it. | M A |
+| [`model.relationship.delete`](#modelrelationshipdelete) | Deletes a relationship as one undoable edit and lists the DAX that names it and the visuals that lose their only filter path; dryRun only lists them. | M A |
 | [`model.relationship.validate`](#modelrelationshipvalidate) | Checks a relationship create, update or delete without applying it (model rules, ambiguous paths, duplicate or blank one-side keys); suggests a cardinality from the data. | A |
 | [`model.relationship.detect`](#modelrelationshipdetect) | Finds relationships as Desktop's Autodetect: same-named columns, one side unique and non-blank in the loaded data, no ambiguous path; apply creates them as one undo step. | M A |
 | [`model.column.create`](#modelcolumncreate) | Adds a DAX calculated column to a table as one undoable edit, computes it over the loaded data and infers its data type unless dataType is given. | M A |
 | [`model.column.update`](#modelcolumnupdate) | Changes a column's expression, type (converting loaded data), format, folder, description, visibility, sort-by column, summarization, category or key flag; dependants are recomputed. | M A |
-| [`model.column.delete`](#modelcolumndelete) | Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. | M A |
+| [`model.column.delete`](#modelcolumndelete) | Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns, and ones relationships, levels or sort orders use unless cascade deletes those too. | M A |
 | [`model.table.create`](#modeltablecreate) | Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data (else its formula), and it is computed at once. | M A |
 | [`model.table.update`](#modeltableupdate) | Changes a calculated table's DAX expression, its columns following the result, or a table's description or visibility; the table and what depends on it are recomputed. | M A |
 | [`model.table.markAsDate`](#modeltablemarkasdate) | Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step. | M A |
@@ -136,7 +136,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.hierarchy.create`](#modelhierarchycreate) | Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. | M A |
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
 | [`model.hierarchy.update`](#modelhierarchyupdate) | Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. | M A |
-| [`model.dependencies`](#modeldependencies) | Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. | A |
+| [`model.dependencies`](#modeldependencies) | Lists what refers to a table, column, measure, hierarchy, level or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. | A |
 | [`model.diagram.update`](#modeldiagramupdate) | Moves table cards, adds and removes tables (with their related tables), and creates, renames and deletes Model view layouts, as one undo step; saved in diagramLayout.json. | M A |
 | [`report.visual.move`](#reportvisualmove) | Moves a visual or a visual group (with the visuals in it) on its page as one undoable edit. | M A |
 | [`report.visual.resize`](#reportvisualresize) | Resizes a visual or a visual group (top-left corner fixed unless x or y is given; the visuals in a group scale with it unless it scrolls) as one undoable edit. | M A |
@@ -160,7 +160,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`doc.history`](#dochistory) | Returns the document revision, dirty state and undo/redo availability. | A |
 | [`doc.save`](#docsave) | Saves the edits into the opened PBIP project, writing only changed files; files changed on disk since the open are a conflict unless overwrite. | M A W |
 | [`doc.saveAs`](#docsaveas) | Saves the document, edits included, as a new PBIP project from any format and continues editing there: later doc.save writes to it; imported data is not carried over. | M L A W |
-| [`doc.lint`](#doclint) | Broken-reference checks (visual fields, queryRefs, filters, DAX/M, relationships, layout) as the `lint --json` report. | A |
+| [`doc.lint`](#doclint) | Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report. | A |
 | [`data.refresh`](#datarefresh) | Loads the data offline (PBIP cache, M partitions with the blob map, embedded PBIX data, calculated objects); per-table rows, time and status. | M L A |
 | [`data.tables`](#datatables) | Loaded rows, columns and last refresh status of every table, the derived columns and the local data cache. | A |
 | [`data.page`](#datapage) | One page of a table's rows (sorted, SQL-filtered), raw or formatted; loads the data on first use. | A |
@@ -960,7 +960,7 @@ Examples:
 
 ### `model.dependencies`
 
-**Object dependents.** Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields.
+**Object dependents.** Lists what refers to a table, column, measure, hierarchy, level or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields.
 
 _agent-safe; since 0.3.0._
 
@@ -969,7 +969,7 @@ Parameters:
 | Field | Type | Description |
 |---|---|---|
 | `docId` | string | The document id from `doc.open` (`d1`, …). |
-| `objectId` (optional) | integer \| null | The object's id (instead of `table`): also a relationship's id from `model.relationships`. |
+| `objectId` (optional) | integer \| null | The object's id (instead of `table`): also a relationship's id from `model.relationships`, or a hierarchy's or level's id. |
 | `table` (optional) | string \| null | The table, or the table of `column` / `measure`. |
 | `column` (optional) | string \| null | A column of `table`. |
 | `measure` (optional) | string \| null | A measure of `table`. |
@@ -979,11 +979,11 @@ Result:
 | Field | Type | Description |
 |---|---|---|
 | `objectId` | integer |  |
-| `kind` | string | `table`, `column`, `measure` or `relationship`. |
-| `table` | string | The table, or the table of the column or measure (the from table of a relationship). |
+| `kind` | string | `table`, `column`, `measure`, `hierarchy`, `level` or `relationship`. |
+| `table` | string | The table, or the table of the column, measure, hierarchy or level (the from table of a relationship). |
 | `name` | string |  |
 | `revision` | integer | The document revision the list was computed on. |
-| `dependents` | DependentOut[] | What refers to the object: DAX expressions, relationships, hierarchy levels, sort-by columns, role permissions, report, page and visual fields and filters. |
+| `dependents` | DependentOut[] | What refers to the object: DAX expressions, relationships, hierarchy levels, sort-by columns, role permissions, report, page and visual fields and filters; for a relationship, also the visuals that lose their only filter path without it. |
 | `warnings` | string[] | References that cannot be confirmed (DAX that does not parse, ambiguous unqualified names, M queries naming a table). |
 
 Examples:
@@ -1051,7 +1051,7 @@ Examples:
 
 ### `doc.lint`
 
-**Lint a document.** Broken-reference checks (visual fields, queryRefs, filters, DAX/M, relationships, layout) as the `lint --json` report.
+**Lint a document.** Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report.
 
 _agent-safe; since 0.3.0._
 
@@ -3615,7 +3615,7 @@ Examples:
 
 ### `model.relationship.delete`
 
-**Delete a relationship.** Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it.
+**Delete a relationship.** Deletes a relationship as one undoable edit and lists the DAX that names it and the visuals that lose their only filter path; dryRun only lists them.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -3801,7 +3801,7 @@ Examples:
 
 ### `model.column.delete`
 
-**Delete a calculated column.** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks.
+**Delete a calculated column.** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns, and ones relationships, levels or sort orders use unless cascade deletes those too.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -3813,7 +3813,8 @@ Parameters:
 | `columnId` (optional) | integer \| null | The column's id (instead of `table` and `column`). |
 | `table` (optional) | string \| null | The column's table. |
 | `column` (optional) | string \| null | The column's name. |
-| `dryRun` (optional) | boolean | Only check the delete and list what refers to the column; the document is unchanged. |
+| `dryRun` (optional) | boolean | Only check the delete and list what refers to the column and what goes with it; the document is unchanged. |
+| `cascade` (optional) | boolean | Also delete the relationships on the column, its hierarchy levels and other columns' sort by it, in the same undo step, as Power BI Desktop does; without it such a column is refused. |
 
 Result:
 
@@ -3829,14 +3830,16 @@ Result:
 | `table` | string | The table, or the column's or hierarchy's table. |
 | `name` | string |  |
 | `dryRun` | boolean |  |
-| `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed. |
-| `removed` | string[] | `model.table.delete`: what is deleted with the table (relationships that join it, role row filters on it). |
+| `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed, nor is what is in `removed`. |
+| `removed` | string[] | What is deleted with the object: for a table, the relationships that join it and the role row filters on it; for a column, the relationships on it, its hierarchy levels (and a hierarchy left without levels) and other columns' sort by it (see `requiresCascade`). |
+| `requiresCascade` | boolean | `model.column.delete`: the column can only go with `cascade`, which also deletes what `removed` lists. |
 | `warnings` | string[] | References that cannot be confirmed (DAX that does not parse, ambiguous unqualified names, M queries naming a table). |
 
 Examples:
 
 - What uses a calculated column: `{"docId":"d1","table":"Orders","column":"Line Cost","dryRun":true}`
 - Delete by id: `{"docId":"d1","columnId":42}`
+- Delete with its relationships, levels and sort orders: `{"docId":"d1","table":"Orders","column":"Line Cost","cascade":true}`
 
 ### `model.table.create`
 
@@ -3977,8 +3980,9 @@ Result:
 | `table` | string | The table, or the column's or hierarchy's table. |
 | `name` | string |  |
 | `dryRun` | boolean |  |
-| `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed. |
-| `removed` | string[] | `model.table.delete`: what is deleted with the table (relationships that join it, role row filters on it). |
+| `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed, nor is what is in `removed`. |
+| `removed` | string[] | What is deleted with the object: for a table, the relationships that join it and the role row filters on it; for a column, the relationships on it, its hierarchy levels (and a hierarchy left without levels) and other columns' sort by it (see `requiresCascade`). |
+| `requiresCascade` | boolean | `model.column.delete`: the column can only go with `cascade`, which also deletes what `removed` lists. |
 | `warnings` | string[] | References that cannot be confirmed (DAX that does not parse, ambiguous unqualified names, M queries naming a table). |
 
 Examples:
@@ -4125,8 +4129,9 @@ Result:
 | `table` | string | The table, or the column's or hierarchy's table. |
 | `name` | string |  |
 | `dryRun` | boolean |  |
-| `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed. |
-| `removed` | string[] | `model.table.delete`: what is deleted with the table (relationships that join it, role row filters on it). |
+| `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed, nor is what is in `removed`. |
+| `removed` | string[] | What is deleted with the object: for a table, the relationships that join it and the role row filters on it; for a column, the relationships on it, its hierarchy levels (and a hierarchy left without levels) and other columns' sort by it (see `requiresCascade`). |
+| `requiresCascade` | boolean | `model.column.delete`: the column can only go with `cascade`, which also deletes what `removed` lists. |
 | `warnings` | string[] | References that cannot be confirmed (DAX that does not parse, ambiguous unqualified names, M queries naming a table). |
 
 Examples:

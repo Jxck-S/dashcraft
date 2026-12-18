@@ -1,6 +1,6 @@
 //! `doc.lint`.
 
-use pbi_core::lint::{LintOptions, lint};
+use pbi_core::lint::LintOptions;
 use pbi_model::Severity;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -116,7 +116,7 @@ impl Command for DocLint {
         CommandMeta {
             id: "doc.lint",
             title: "Lint a document",
-            summary: "Broken-reference checks (visual fields, queryRefs, filters, DAX/M, relationships, layout) as the `lint --json` report.",
+            summary: "Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report.",
             category: Category::Lint,
             examples: &[
                 ("All rules", r#"{"docId": "d1"}"#),
@@ -139,9 +139,10 @@ impl Command for DocLint {
         if let Some(min) = p.min_severity {
             opts.min_severity = min.into();
         }
+        // The document as edited so far (not the file on disk), plus the
+        // rules that need the loaded data.
         let session = entry.session().clone();
-        let opened = session.opened();
-        let report = tokio::task::spawn_blocking(move || lint(&opened, &opts)).await?;
+        let report = tokio::task::spawn_blocking(move || session.lint(&opts)).await?;
         let reader_errors: Vec<DiagnosticOut> = entry
             .session()
             .document()

@@ -1334,6 +1334,68 @@ fn delete_column_refuses_query_columns_and_structural_uses() {
 }
 
 #[test]
+fn delete_column_cascade_removes_structural_uses_in_one_undo_step() {
+    let mut doc = sample_document();
+    for column in &mut doc.model.as_mut().unwrap().tables[0].columns {
+        column.kind = ColumnKind::Calculated {
+            expression: "1".into(),
+        };
+    }
+    let cascade = |doc: &Document, column: &str| DeleteColumnCascade {
+        column: column_id(doc, "Stores", column),
+    };
+    assert_eq!(
+        cascade(&doc, "Store ID").removed(&doc).unwrap(),
+        ["relationship 'Orders'[Store ID] → 'Stores'[Store ID]"]
+    );
+    let command = cascade(&doc, "Store ID");
+    assert_round_trip(&mut doc, command, |doc, _| {
+        let model = doc.model.as_ref().unwrap();
+        assert!(model.relationships.is_empty());
+        assert!(model.column("Stores", "Store ID").is_none());
+    });
+    assert_eq!(
+        cascade(&doc, "Store Name").removed(&doc).unwrap(),
+        ["level 'Stores'[Geography].[Store]"]
+    );
+    let command = cascade(&doc, "Store Name");
+    assert_round_trip(&mut doc, command, |doc, _| {
+        let h = &doc.model.as_ref().unwrap().tables[0].hierarchies[0];
+        assert_eq!(h.levels.len(), 1);
+        assert_eq!(h.levels[0].name, "Region");
+    });
+    assert_eq!(
+        cascade(&doc, "Region Rank").removed(&doc).unwrap(),
+        ["sort by column of 'Stores'[Region]"]
+    );
+    let command = cascade(&doc, "Region Rank");
+    assert_round_trip(&mut doc, command, |doc, _| {
+        let region = doc.model.as_ref().unwrap().column("Stores", "Region");
+        assert_eq!(region.unwrap().sort_by_column, None);
+    });
+    // The last level of a hierarchy takes the hierarchy along.
+    doc.model.as_mut().unwrap().tables[0].hierarchies[0]
+        .levels
+        .truncate(1);
+    assert_eq!(
+        cascade(&doc, "Region").removed(&doc).unwrap(),
+        ["hierarchy 'Stores'[Geography]"]
+    );
+    let command = cascade(&doc, "Region");
+    assert_round_trip(&mut doc, command, |doc, _| {
+        assert!(doc.model.as_ref().unwrap().tables[0].hierarchies.is_empty());
+    });
+    // A data column is still refused, and nothing else is removed.
+    doc.model.as_mut().unwrap().tables[0].columns[2].kind = ColumnKind::Data {
+        source_column: "Region".into(),
+    };
+    let before = doc.clone();
+    let refused = cascade(&doc, "Region").apply(&mut doc);
+    assert!(matches!(refused, Err(CommandError::Rejected(m)) if m.contains("is a data column")));
+    assert_eq!(doc, before);
+}
+
+#[test]
 fn create_column_round_trips_and_checks() {
     let mut doc = sample_document();
     let original = doc.clone();

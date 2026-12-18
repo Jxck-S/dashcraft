@@ -9,12 +9,12 @@ use pbi_core::ReportSource;
 use pbi_model::{
     Annotation, Cardinality, ChangeEvent, Column, ColumnKind, ColumnRef, CommandGroup,
     CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship, CreateTable, CrossFilter,
-    DataType, DeleteColumn, DeleteHierarchy, DeleteMeasure, DeleteRelationship, DeleteTable,
-    Hierarchy, HistoryResult, Level, LevelColumn, LevelUpdate, MarkAsDateTable, Measure,
-    MoveVisual, ObjectId, ObjectPath, Page, Partition, PartitionMode, PartitionSource, Position,
-    Relationship, SecurityFilteringBehavior, SetColumnProperties, SetDescription,
-    SetMeasureExpression, SetMeasureProperties, SetRelationshipProperties, SetTableDefinition,
-    SummarizeBy, Table, TableKind, UpdateHierarchy, names_eq,
+    DataType, DeleteColumn, DeleteColumnCascade, DeleteHierarchy, DeleteMeasure,
+    DeleteRelationship, DeleteTable, Hierarchy, HistoryResult, Level, LevelColumn, LevelUpdate,
+    MarkAsDateTable, Measure, MoveVisual, ObjectId, ObjectPath, Page, Partition, PartitionMode,
+    PartitionSource, Position, Relationship, SecurityFilteringBehavior, SetColumnProperties,
+    SetDescription, SetMeasureExpression, SetMeasureProperties, SetRelationshipProperties,
+    SetTableDefinition, SummarizeBy, Table, TableKind, UpdateHierarchy, names_eq,
 };
 use pbi_session::convert::type_label;
 use pbi_session::{
@@ -1086,8 +1086,25 @@ pub struct DependentOut {
     /// E.g. `measure 'Orders'[Twice]` or `visual 'card1' (card) on page
     /// 'Overview' of report 'Sales'`.
     pub location: String,
-    /// E.g. `expression`, `fields`, `filters`, `filterExpression`.
+    /// E.g. `expression`, `fields`, `filters`, `filterExpression`,
+    /// `filterPath` (a visual whose fields only one relationship joins).
     pub property: String,
+    /// What the location is, for grouping: `measure`, `calculatedColumn`,
+    /// `calculatedTable`, `calculationItem`, `calculationGroup`, `table`,
+    /// `expression`, `role`, `reportMeasure`, `derivedColumn`, `visual`,
+    /// `pageFilter`, `reportFilter`, `relationship`, `level`, `sortBy` or
+    /// `other`.
+    pub kind: String,
+}
+
+impl From<pbi_session::Dependent> for DependentOut {
+    fn from(d: pbi_session::Dependent) -> Self {
+        Self {
+            kind: d.kind().to_owned(),
+            location: d.location,
+            property: d.property,
+        }
+    }
 }
 
 impl MeasureEditOut {
@@ -1377,10 +1394,7 @@ impl Command for ModelMeasureDelete {
             found
                 .dependents
                 .into_iter()
-                .map(|d| DependentOut {
-                    location: d.location,
-                    property: d.property,
-                })
+                .map(DependentOut::from)
                 .collect(),
         );
         out.dry_run = Some(params.dry_run);
@@ -3132,11 +3146,16 @@ pub struct ObjectDeleteOut {
     pub dry_run: bool,
     /// What refers to the object and breaks once it is deleted (DAX,
     /// report fields). A table's own measures, columns and expressions go
-    /// with it and are not listed.
+    /// with it and are not listed, nor is what is in `removed`.
     pub dependents: Vec<DependentOut>,
-    /// `model.table.delete`: what is deleted with the table (relationships
-    /// that join it, role row filters on it).
+    /// What is deleted with the object: for a table, the relationships
+    /// that join it and the role row filters on it; for a column, the
+    /// relationships on it, its hierarchy levels (and a hierarchy left
+    /// without levels) and other columns' sort by it (see `requiresCascade`).
     pub removed: Vec<String>,
+    /// `model.column.delete`: the column can only go with `cascade`, which
+    /// also deletes what `removed` lists.
+    pub requires_cascade: bool,
     /// References that cannot be confirmed (DAX that does not parse,
     /// ambiguous unqualified names, M queries naming a table).
     pub warnings: Vec<String>,
@@ -3171,7 +3190,8 @@ async fn delete_object(
                     .columns
                     .get(column)
                     .ok_or_else(|| OpError::not_found(format!("no column with id {}", id.get())))?;
-                ("column", t.name.clone(), c.name.clone(), Vec::new())
+                let removed = DeleteColumnCascade { column: id }.removed(&document)?;
+                ("column", t.name.clone(), c.name.clone(), removed)
             }
             ObjectPath::Table { table } => {
                 let t = model
@@ -3248,12 +3268,10 @@ async fn delete_object(
         dependents: found
             .dependents
             .into_iter()
-            .map(|d| DependentOut {
-                location: d.location,
-                property: d.property,
-            })
+            .map(DependentOut::from)
             .collect(),
         removed,
+        requires_cascade: false,
         warnings: found.warnings,
     })
 }
@@ -3307,10 +3325,15 @@ pub struct DeleteColumnParams {
     /// The column's name.
     #[serde(default)]
     pub column: Option<String>,
-    /// Only check the delete and list what refers to the column; the
-    /// document is unchanged.
+    /// Only check the delete and list what refers to the column and what
+    /// goes with it; the document is unchanged.
     #[serde(default)]
     pub dry_run: bool,
+    /// Also delete the relationships on the column, its hierarchy levels
+    /// and other columns' sort by it, in the same undo step, as Power BI
+    /// Desktop does; without it such a column is refused.
+    #[serde(default)]
+    pub cascade: bool,
 }
 
 impl Command for ModelColumnDelete {
@@ -3321,7 +3344,7 @@ impl Command for ModelColumnDelete {
         CommandMeta {
             id: "model.column.delete",
             title: "Delete a calculated column",
-            summary: "Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks.",
+            summary: "Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns, and ones relationships, levels or sort orders use unless cascade deletes those too.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[
@@ -3330,6 +3353,10 @@ impl Command for ModelColumnDelete {
                     r#"{"docId": "d1", "table": "Orders", "column": "Line Cost", "dryRun": true}"#,
                 ),
                 ("Delete by id", r#"{"docId": "d1", "columnId": 42}"#),
+                (
+                    "Delete with its relationships, levels and sort orders",
+                    r#"{"docId": "d1", "table": "Orders", "column": "Line Cost", "cascade": true}"#,
+                ),
             ],
             ..BASE
         }
@@ -3353,7 +3380,22 @@ impl Command for ModelColumnDelete {
                 id.get()
             )));
         }
-        delete_object(&entry, ctx, id, DeleteColumn { column: id }, params.dry_run).await
+        // A dry run checks the cascade, so it also answers for a column that
+        // needs one.
+        let mut out = if params.cascade || params.dry_run {
+            delete_object(
+                &entry,
+                ctx,
+                id,
+                DeleteColumnCascade { column: id },
+                params.dry_run,
+            )
+            .await?
+        } else {
+            delete_object(&entry, ctx, id, DeleteColumn { column: id }, false).await?
+        };
+        out.requires_cascade = !params.cascade && !out.removed.is_empty();
+        Ok(out)
     }
 }
 
@@ -3962,7 +4004,7 @@ pub struct DependenciesParams {
     /// The document id from `doc.open` (`d1`, …).
     pub doc_id: String,
     /// The object's id (instead of `table`): also a relationship's id from
-    /// `model.relationships`.
+    /// `model.relationships`, or a hierarchy's or level's id.
     #[serde(default)]
     pub object_id: Option<u64>,
     /// The table, or the table of `column` / `measure`.
@@ -3981,17 +4023,19 @@ pub struct DependenciesParams {
 #[serde(rename_all = "camelCase")]
 pub struct DependenciesOut {
     pub object_id: u64,
-    /// `table`, `column`, `measure` or `relationship`.
+    /// `table`, `column`, `measure`, `hierarchy`, `level` or
+    /// `relationship`.
     pub kind: String,
-    /// The table, or the table of the column or measure (the from table of
-    /// a relationship).
+    /// The table, or the table of the column, measure, hierarchy or level
+    /// (the from table of a relationship).
     pub table: String,
     pub name: String,
     /// The document revision the list was computed on.
     pub revision: u64,
     /// What refers to the object: DAX expressions, relationships, hierarchy
     /// levels, sort-by columns, role permissions, report, page and visual
-    /// fields and filters.
+    /// fields and filters; for a relationship, also the visuals that lose
+    /// their only filter path without it.
     pub dependents: Vec<DependentOut>,
     /// References that cannot be confirmed (DAX that does not parse,
     /// ambiguous unqualified names, M queries naming a table).
@@ -4006,7 +4050,7 @@ impl Command for ModelDependencies {
         CommandMeta {
             id: "model.dependencies",
             title: "Object dependents",
-            summary: "Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields.",
+            summary: "Lists what refers to a table, column, measure, hierarchy, level or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields.",
             category: Category::Inspect,
             examples: &[
                 (
@@ -4063,11 +4107,25 @@ impl Command for ModelDependencies {
                     .relationships
                     .get(relationship)
                     .map(|r| ("relationship", r.from.table.clone(), r.name.clone())),
+                ObjectPath::Hierarchy { table, hierarchy } => {
+                    model.tables.get(table).and_then(|t| {
+                        let h = t.hierarchies.get(hierarchy)?;
+                        Some(("hierarchy", t.name.clone(), h.name.clone()))
+                    })
+                }
+                ObjectPath::Level {
+                    table,
+                    hierarchy,
+                    level,
+                } => model.tables.get(table).and_then(|t| {
+                    let l = t.hierarchies.get(hierarchy)?.levels.get(level)?;
+                    Some(("level", t.name.clone(), l.name.clone()))
+                }),
                 _ => None,
             };
             names.ok_or_else(|| {
                 OpError::invalid_params(format!(
-                    "object {} is not a table, column, measure or relationship",
+                    "object {} is not a table, column, measure, hierarchy, level or relationship",
                     id.get()
                 ))
             })?
@@ -4083,10 +4141,7 @@ impl Command for ModelDependencies {
             dependents: found
                 .dependents
                 .into_iter()
-                .map(|d| DependentOut {
-                    location: d.location,
-                    property: d.property,
-                })
+                .map(DependentOut::from)
                 .collect(),
             warnings: found.warnings,
         })
@@ -4506,7 +4561,7 @@ impl Command for ModelRelationshipDelete {
         CommandMeta {
             id: "model.relationship.delete",
             title: "Delete a relationship",
-            summary: "Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it.",
+            summary: "Deletes a relationship as one undoable edit and lists the DAX that names it and the visuals that lose their only filter path; dryRun only lists them.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[
@@ -4552,10 +4607,7 @@ impl Command for ModelRelationshipDelete {
             found
                 .dependents
                 .into_iter()
-                .map(|d| DependentOut {
-                    location: d.location,
-                    property: d.property,
-                })
+                .map(DependentOut::from)
                 .collect(),
         );
         out.dry_run = Some(params.dry_run);
@@ -4862,6 +4914,8 @@ pub enum EditOperation {
         table: Option<String>,
         #[serde(default)]
         column: Option<String>,
+        #[serde(default)]
+        cascade: bool,
     },
     /// Like `model.table.create`. The columns are inferred against the
     /// document before the group, so the expression cannot use objects
@@ -5255,9 +5309,16 @@ impl Command for DocumentApplyEdits {
                     column_id,
                     table,
                     column,
-                } => group.with(DeleteColumn {
-                    column: column_target(session, column_id, table.as_deref(), column.as_deref())?,
-                }),
+                    cascade,
+                } => {
+                    let column =
+                        column_target(session, column_id, table.as_deref(), column.as_deref())?;
+                    if cascade {
+                        group.with(DeleteColumnCascade { column })
+                    } else {
+                        group.with(DeleteColumn { column })
+                    }
+                }
                 EditOperation::CreateTable {
                     name,
                     expression,

@@ -4,7 +4,7 @@
 
 import type { ColumnDto, TableDto } from './bindings.ts'
 import { COLUMN_FIELD_NAMES, columnPatch, sortByOptions, type ColumnField, type Option } from './modeling.ts'
-import type { DependentOut, EditOperation } from './ops.gen.ts'
+import type { EditOperation } from './ops.gen.ts'
 
 /** The grid column a header menu is for (`GridColumn` of the backend; `derived` = session only). */
 export interface MenuColumn {
@@ -148,18 +148,6 @@ export function columnToolsEdit(column: Pick<ColumnDto, 'id' | 'name'>, field: C
     return { edit: { type: 'updateColumn', columnId: column.id, formatString: value === '' ? null : value }, label: `Change the format string of column '${column.name}'` }
   }
   return { edit: columnPatch(column.id, field, value), label: `Change the ${COLUMN_FIELD_NAMES[field]} of column '${column.name}'` }
-}
-
-/** The text of the Delete column question: what refers to the column and breaks. */
-export function deleteColumnText(table: string, column: string, dependents: DependentOut[], warnings: string[] = [], limit = 8): string[] {
-  const lines = [`Delete the column '${column}' from '${table}'? You can undo it.`]
-  if (dependents.length > 0) {
-    lines.push(`${dependents.length === 1 ? 'This refers to it and will break' : `These ${dependents.length} refer to it and will break`}:`)
-    for (const d of dependents.slice(0, limit)) lines.push(`• ${d.location} (${d.property})`)
-    if (dependents.length > limit) lines.push(`… and ${dependents.length - limit} more`)
-  } else lines.push('Nothing in the model or the reports refers to it.')
-  for (const w of warnings) lines.push(`Note: ${w}`)
-  return lines
 }
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`

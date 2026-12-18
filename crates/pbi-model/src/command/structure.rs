@@ -6,12 +6,14 @@
 //! (`lineageTag`) come with the object: the session draws them before the
 //! command is built (ADR-0014), so undo and redo keep them.
 
-use super::edit::{changed, swap};
+use super::edit::{SetColumnProperties, changed, swap};
 use super::rename::{
     check_measure_name, check_report_measures, query_name_conflict, report_snapshots, validate_name,
 };
 use super::snapshot::{ReplaceObjects, Snapshot};
-use super::{Applied, ChangeEvent, Command, CommandError, expect_kind, model, model_mut};
+use super::{
+    Applied, ChangeEvent, Command, CommandError, CommandGroup, expect_kind, model, model_mut,
+};
 use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
 use crate::names::{dax_column_ref, names_eq};
@@ -669,6 +671,127 @@ fn column_uses(model: &Model, table: &Table, column: &Column) -> Vec<String> {
         }
     }
     uses
+}
+
+/// Removes a calculated column together with what in the model structure
+/// uses it, as Power BI Desktop does: the relationships on it, the hierarchy
+/// levels on it (a hierarchy left without levels goes too) and the sort-by
+/// setting of the columns that sort by it (they sort by their own values
+/// again). One undo step; the column checks are those of [`DeleteColumn`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeleteColumnCascade {
+    pub column: ObjectId,
+}
+
+impl DeleteColumnCascade {
+    /// What deleting the column also removes, e.g. `relationship
+    /// 'Orders'[Store ID] → 'Stores'[Store ID]`, `level
+    /// 'Date'[Calendar].[Month]`, `hierarchy 'Date'[Calendar]`, `sort by
+    /// column of 'Date'[Month Name]`. Empty when [`DeleteColumn`] alone
+    /// would do.
+    ///
+    /// # Errors
+    /// The column is unknown or there is no model.
+    pub fn removed(&self, doc: &Document) -> Result<Vec<String>, CommandError> {
+        Ok(self.plan(doc)?.1)
+    }
+
+    fn plan(&self, doc: &Document) -> Result<(CommandGroup, Vec<String>), CommandError> {
+        let ObjectPath::Column {
+            table: t,
+            column: c,
+        } = expect_kind(doc, self.column, ObjectKind::Column)?
+        else {
+            return Err(CommandError::NotFound(self.column));
+        };
+        let model = model(doc)?;
+        let table = model
+            .tables
+            .get(t)
+            .ok_or(CommandError::NotFound(self.column))?;
+        let column = table
+            .columns
+            .get(c)
+            .ok_or(CommandError::NotFound(self.column))?;
+        let mut group = CommandGroup::new(format!(
+            "Delete column {}",
+            dax_column_ref(&table.name, &column.name)
+        ));
+        let mut removed = Vec::new();
+        for r in model.relationships.iter().filter(|r| {
+            r.from.matches(&table.name, &column.name) || r.to.matches(&table.name, &column.name)
+        }) {
+            removed.push(format!(
+                "relationship '{}'[{}] → '{}'[{}]",
+                r.from.table, r.from.column, r.to.table, r.to.column
+            ));
+            group = group.with(DeleteRelationship { relationship: r.id });
+        }
+        for h in &table.hierarchies {
+            let (gone, kept): (Vec<&Level>, Vec<&Level>) = h
+                .levels
+                .iter()
+                .partition(|l| names_eq(&l.column, &column.name));
+            if gone.is_empty() {
+                continue;
+            }
+            if kept.is_empty() {
+                removed.push(format!("hierarchy '{}'[{}]", table.name, h.name));
+                group = group.with(DeleteHierarchy { hierarchy: h.id });
+                continue;
+            }
+            for l in gone {
+                removed.push(format!("level '{}'[{}].[{}]", table.name, h.name, l.name));
+            }
+            let levels = kept
+                .iter()
+                .map(|l| LevelUpdate {
+                    level: Some(l.id),
+                    ..LevelUpdate::default()
+                })
+                .collect();
+            group = group.with(UpdateHierarchy {
+                hierarchy: h.id,
+                levels: Some(levels),
+                ..UpdateHierarchy::default()
+            });
+        }
+        for other in &table.columns {
+            if other.id != column.id
+                && other
+                    .sort_by_column
+                    .as_deref()
+                    .is_some_and(|s| names_eq(s, &column.name))
+            {
+                removed.push(format!(
+                    "sort by column of '{}'[{}]",
+                    table.name, other.name
+                ));
+                group = group.with(SetColumnProperties {
+                    column: other.id,
+                    sort_by_column: Some(None),
+                    ..SetColumnProperties::default()
+                });
+            }
+        }
+        Ok((
+            group.with(DeleteColumn {
+                column: self.column,
+            }),
+            removed,
+        ))
+    }
+}
+
+impl Command for DeleteColumnCascade {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let (group, _) = self.plan(doc)?;
+        group.apply(doc)
+    }
+
+    fn label(&self) -> String {
+        "Delete column".to_owned()
+    }
 }
 
 /// Inverse of [`DeleteColumn`]: puts the column back as it was, ID

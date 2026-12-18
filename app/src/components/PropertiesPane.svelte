@@ -79,6 +79,7 @@
     loading,
     error,
     explain = null,
+    remove = null,
     edit = null,
     multi = null,
   }: {
@@ -87,6 +88,8 @@
     error: string | null
     /** "Explain with AI" for the selected measure (opt-in AI; disabled with a reason until it is on). */
     explain?: { enabled: boolean; title: string; run: () => void } | null
+    /** "Delete from model" for the selected table, column, measure, hierarchy or relationship (M10.1). */
+    remove?: { id: number; enabled: boolean; title: string; run: () => void } | null
     /** Editable fields of the selected object; read-only without. */
     edit?: PropertyEdit | null
     /** Several fields selected: shown instead of one object's properties. */
@@ -173,6 +176,12 @@
         <button class="explain" disabled={!explain.enabled} onclick={explain.run} title={explain.title}>
           <Icon name="ai" size={14} />
           Explain with AI
+        </button>
+      {/if}
+      {#if remove && remove.id === details.id}
+        <button class="explain remove" disabled={!remove.enabled} onclick={remove.run} title={remove.title}>
+          <Icon name="close" size={14} />
+          Delete from model
         </button>
       {/if}
     </header>
@@ -344,6 +353,10 @@
   .explain:disabled {
     color: var(--color-text-disabled);
     cursor: default;
+  }
+
+  .explain + .remove {
+    margin-left: 6px;
   }
 
   .edit {

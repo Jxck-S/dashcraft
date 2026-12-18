@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import DependentsList from './DependentsList.svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import type { RelationshipDto, TableDto } from '../lib/bindings'
@@ -23,15 +24,17 @@
     type RelationshipDraft,
     type Validation,
   } from '../lib/modeling'
-  import type { EditOperation, RelationshipEditParam } from '../lib/ops.gen'
+  import { dependentsHeading } from '../lib/deletion'
+  import type { DependentOut, EditOperation, RelationshipEditParam } from '../lib/ops.gen'
 
   // Modeling / Home → Manage relationships: every relationship with its columns, cardinality,
   // cross-filter direction and state; New, Edit and Delete open a second dialog (as in Desktop)
   // that checks the change with `model.relationship.validate` as the fields change and again on
   // OK, shows its errors and warnings, and applies it as one undo step. A new relationship gets
   // the cardinality and cross-filter direction its columns' data suggests. Autodetect creates the
-  // relationships `model.relationship.detect` finds, one undo step. The list follows the model
-  // (undo included).
+  // relationships `model.relationship.detect` finds, one undo step. Delete lists what uses the
+  // relationship first (USERELATIONSHIP, visuals losing their only filter path; M10.1). The list
+  // follows the model (undo included).
   // With `initial` (a column dropped on a column in the Model view) only the Create relationship
   // dialog opens, prefilled; closing it closes the whole dialog.
   let {
@@ -43,6 +46,7 @@
     validate,
     apply,
     ondetect,
+    dependents,
     onclose,
     initial = null,
   }: {
@@ -58,6 +62,8 @@
     apply: (edit: EditOperation, label: string) => Promise<string | null>
     /** Autodetect: creates the relationships the data suggests (one undo step); resolves the message to show. */
     ondetect: () => Promise<string>
+    /** `model.relationship.delete` dry run: what uses the relationship, or an error message. */
+    dependents?: (relationshipId: number) => Promise<DependentOut[] | string>
     onclose: () => void
     /** Opens the Create relationship dialog directly, with these ends and options. */
     initial?: RelationshipDraft | null
@@ -75,6 +81,8 @@
     busy: boolean
     /** The column pair whose suggested cardinality and direction were preselected. */
     suggestedFor: string | null
+    /** Delete: what uses the relationship (`null` while it loads), or why it could not be listed. */
+    dependents: DependentOut[] | string | null
   }
 
   // svelte-ignore state_referenced_locally
@@ -83,7 +91,7 @@
   const direct = initial != null && canEdit
   // svelte-ignore state_referenced_locally
   let editor = $state<Editor | null>(
-    direct && initial ? { mode: 'create', target: null, draft: { ...initial }, validation: null, confirmed: null, error: null, busy: false, suggestedFor: null } : null,
+    direct && initial ? { mode: 'create', target: null, draft: { ...initial }, validation: null, confirmed: null, error: null, busy: false, suggestedFor: null, dependents: null } : null,
   )
   let newButton = $state<HTMLButtonElement | null>(null)
   let detecting = $state(false)
@@ -102,7 +110,13 @@
   function open(mode: Mode) {
     const target = mode === 'create' ? null : chosen
     if (!canEdit || (mode !== 'create' && !target)) return
-    editor = { mode, target, draft: target ? draftOf(target) : newDraft(), validation: null, confirmed: null, error: null, busy: false, suggestedFor: null }
+    editor = { mode, target, draft: target ? draftOf(target) : newDraft(), validation: null, confirmed: null, error: null, busy: false, suggestedFor: null, dependents: null }
+    if (mode === 'delete' && target && dependents) {
+      const opened = editor
+      void dependents(target.id).then((found) => {
+        if (editor === opened) editor.dependents = found
+      })
+    }
   }
 
   async function autodetect() {
@@ -266,6 +280,16 @@
     >
       {#if e.mode === 'delete' && e.target}
         <p>Delete the relationship <code>{relationshipLabel(e.target)}</code>? Visuals and measures that use it may show different results. You can undo it.</p>
+        {#if dependents}
+          {#if e.dependents === null}
+            <p class="muted">Looking for what uses it…</p>
+          {:else if typeof e.dependents === 'string'}
+            <p class="muted">{e.dependents}</p>
+          {:else}
+            <p class="dependents-heading">{dependentsHeading({ kind: 'relationship', dependents: e.dependents })}</p>
+            {#if e.dependents.length > 0}<DependentsList dependents={e.dependents} />{/if}
+          {/if}
+        {/if}
       {:else}
         <div class="ends">
           {#each ENDS as end (end.side)}

@@ -4,10 +4,9 @@
 //! unique, non-blank keys on a relationship's one side, and the dates of a
 //! date table.
 
-use std::collections::{HashMap, HashSet, VecDeque};
-
 use pbi_engine::EncodedColumn;
 use pbi_engine::value::{MICROS_PER_DAY, civil_from_days};
+use pbi_model::filter_paths::{FilterEdge, ambiguous_path, filter_edges};
 use pbi_model::names::{dax_column_ref, name_key};
 use pbi_model::{
     Cardinality, ColumnRef, Command, CrossFilter, DataType, Document, Model, ObjectId,
@@ -609,95 +608,6 @@ pub(crate) fn one_sides(r: &Relationship) -> Vec<&ColumnRef> {
     }
 }
 
-/// A filter flowing over relationship `rel` from table `from` to table `to`
-/// (name keys).
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Edge {
-    from: String,
-    to: String,
-    rel: ObjectId,
-}
-
-/// The filter directions of an active relationship: one side → many side,
-/// and back when filters cross both ways (always for one-to-one).
-fn edges(r: &Relationship) -> Vec<Edge> {
-    if !r.is_active {
-        return Vec::new();
-    }
-    let (many, one, one_to_one) = match (&r.from_cardinality, &r.to_cardinality) {
-        (Cardinality::One, Cardinality::Many) => (&r.to, &r.from, false),
-        (Cardinality::One, Cardinality::One) => (&r.from, &r.to, true),
-        _ => (&r.from, &r.to, false),
-    };
-    let edge = |from: &ColumnRef, to: &ColumnRef| Edge {
-        from: name_key(&from.table),
-        to: name_key(&to.table),
-        rel: r.id,
-    };
-    let mut out = vec![edge(one, many)];
-    if one_to_one || r.cross_filtering_behavior == CrossFilter::BothDirections {
-        out.push(edge(many, one));
-    }
-    out
-}
-
-/// The relationships of a shortest filter path from `from` to `to` over
-/// `graph`, or `None`.
-fn path<'a>(graph: &'a [Edge], from: &'a str, to: &str) -> Option<Vec<ObjectId>> {
-    let mut parent: HashMap<&str, (&str, ObjectId)> = HashMap::new();
-    let mut seen: HashSet<&str> = HashSet::from([from]);
-    let mut queue = VecDeque::from([from]);
-    while let Some(table) = queue.pop_front() {
-        if table == to {
-            let mut out = Vec::new();
-            let mut current = to;
-            while let Some(&(previous, rel)) = parent.get(current) {
-                out.push(rel);
-                current = previous;
-            }
-            out.reverse();
-            return Some(out);
-        }
-        for e in graph.iter().filter(|e| e.from == table) {
-            if seen.insert(e.to.as_str()) {
-                parent.insert(e.to.as_str(), (table, e.rel));
-                queue.push_back(e.to.as_str());
-            }
-        }
-    }
-    None
-}
-
-/// The tables with a filter path to `to` over `graph` (`to` included).
-fn reaching<'a>(graph: &'a [Edge], to: &'a str) -> Vec<&'a str> {
-    let mut seen: Vec<&str> = vec![to];
-    let mut queue = VecDeque::from([to]);
-    while let Some(table) = queue.pop_front() {
-        for e in graph.iter().filter(|e| e.to == table) {
-            if !seen.contains(&e.from.as_str()) {
-                seen.push(e.from.as_str());
-                queue.push_back(e.from.as_str());
-            }
-        }
-    }
-    seen
-}
-
-/// The tables `from` filters over `graph` (`from` included).
-fn reached<'a>(graph: &'a [Edge], from: &'a str) -> Vec<&'a str> {
-    let mut seen: Vec<&str> = vec![from];
-    let mut queue = VecDeque::from([from]);
-    while let Some(table) = queue.pop_front() {
-        for e in graph.iter().filter(|e| e.from == table) {
-            if !seen.contains(&e.to.as_str()) {
-                seen.push(e.to.as_str());
-                queue.push_back(e.to.as_str());
-            }
-        }
-    }
-    seen
-}
-
 /// `REL002` when `r`, as it is in `model`, filters a table along a second
 /// active path: a direction it adds (compared to `previous`, its state
 /// before the edit) lets some table filter a table it already filters
@@ -707,12 +617,12 @@ pub(crate) fn ambiguity(
     r: &Relationship,
     previous: Option<&Relationship>,
 ) -> Option<EditIssue> {
-    let had = previous.map(edges).unwrap_or_default();
-    let graph: Vec<Edge> = model
+    let had = previous.map(filter_edges).unwrap_or_default();
+    let graph: Vec<FilterEdge> = model
         .relationships
         .iter()
         .filter(|o| o.id != r.id)
-        .flat_map(edges)
+        .flat_map(filter_edges)
         .collect();
     let display = |key: &str| {
         model
@@ -728,37 +638,21 @@ pub(crate) fn ambiguity(
             .collect::<Vec<_>>()
             .join(" then ")
     };
-    for added in edges(r)
+    let added: Vec<FilterEdge> = filter_edges(r)
         .into_iter()
         .filter(|e| !had.iter().any(|h| h.from == e.from && h.to == e.to))
-    {
-        let sources = reaching(&graph, &added.from);
-        let targets = reached(&graph, &added.to);
-        for source in &sources {
-            for target in &targets {
-                if source == target {
-                    continue;
-                }
-                let Some(existing) = path(&graph, source, target) else {
-                    continue;
-                };
-                let mut through = path(&graph, source, &added.from).unwrap_or_default();
-                through.push(r.id);
-                through.extend(path(&graph, &added.to, target).unwrap_or_default());
-                return Some(EditIssue {
-                    code: "REL002",
-                    message: format!(
-                        "{} cannot be active: '{}' would filter '{}' along two active paths, through {} and through {}; deactivate or delete a relationship on one of them first",
-                        label(r),
-                        display(source),
-                        display(target),
-                        describe(&through),
-                        describe(&existing)
-                    ),
-                    object: Some(r.id),
-                });
-            }
-        }
-    }
-    None
+        .collect();
+    let found = ambiguous_path(&graph, r.id, &added)?;
+    Some(EditIssue {
+        code: "REL002",
+        message: format!(
+            "{} cannot be active: '{}' would filter '{}' along two active paths, through {} and through {}; deactivate or delete a relationship on one of them first",
+            label(r),
+            display(&found.source),
+            display(&found.target),
+            describe(&found.through),
+            describe(&found.existing)
+        ),
+        object: Some(r.id),
+    })
 }
