@@ -37,7 +37,7 @@ publishing). Only behaviour is described here: no text, code, icons or images ar
 
 ## Current baseline
 
-What exists through `v0.4.0` and the work recorded through 2026-12-11, from [GAPS.md](GAPS.md)
+What exists through `v0.6.0` and the work recorded through 2026-12-18, from [GAPS.md](GAPS.md)
 (targeted status refresh; 0 = nothing, 5 = complete and verified) and the
 [CHANGELOG](../CHANGELOG.md). The GAPS averages below match the area scores currently recorded
 there; this table is an orientation, not a claim that every remaining gap has been re-scored.
@@ -52,8 +52,8 @@ there; this table is an orientation, not a claim that every remaining gap has be
 | Interactions | Cross-filter and highlight, drill and drillthrough, report-page tooltips, bookmarks, synced and range slicers, visual menus, and reading-state persistence; known fidelity limits and M20 filter-pane editing remain | 3.4 |
 | Rendering fidelity | Deterministic SVG, PNG and vector PDF with bundled fonts, snapshots of every Acme page, and all 39 expected card values asserted; no Power BI golden images are committed | 3.2 |
 | Performance | `cargo xtask perf` budgets with baseline scenarios and additional edit, refresh, DAX-scale and relationship-validation scenarios; see [perf.md](perf.md) for what is and is not in the baseline | 4.6 |
-| Registry, MCP, AI | `pbi-ops` with 127 core commands plus 9 opt-in AI commands; CLI, RPC, MCP and app adapters; undoable model/report editing and save commands. Broader editing and agent-client verification remain | 3.4 |
-| App UX | Desktop-style shell and interactive Report/Table/Model/DAX/TMDL views; report pages and visuals are editable, and column properties and relationships have editors. Full model, format-pane and Power Query editing remain | 2.0 |
+| Registry, MCP, AI | `pbi-ops` with 149 core commands plus 9 opt-in AI commands; CLI, RPC, MCP and app adapters; undoable model/report editing and save commands. Broader editing and agent-client verification remain | 3.4 |
+| App UX | Desktop-style shell and interactive Report/Table/Model/DAX/TMDL views; report pages and visuals are editable, and the core modeling editors (M10) are complete. Advanced modeling, most of the Format pane and Power Query editing remain | 2.3 |
 | Platform and packaging | CI on macOS, Windows, Linux; dmg, msi, nsis, AppImage, deb; unsigned; no auto-update | 2.7 |
 | Security and fuzzing | No `unsafe`, bounded readers and containers, 21 fuzz targets, `cargo-deny` and hardened CI; the legal review of ADR-0003 and further security gaps remain | 3.3 |
 
@@ -1341,7 +1341,7 @@ drillthrough outside the service (DashCraft extends it to the open workspace).
 
 ## M10: Modeling core
 
-**Status: Complete (2026-12-17).** M10.1–M10.11 are implemented (#115, #150, #161–#174) and
+**Status: Complete (2026-12-17); released in `v0.6.0`.** M10.1–M10.11 are implemented (#115, #150, #161–#174) and
 acceptance criteria 1–6 pass (*Acceptance progress* below). Criterion 7 (accessibility A1–A6)
 is deferred by the owner, and criterion 8 waits on GT-4 recordings and GT-6; the items' Open
 notes stay open.

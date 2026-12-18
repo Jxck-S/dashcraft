@@ -98,7 +98,7 @@ without it.
 | P12 | `dax-complete` | `complete` (the language service behind `dax.complete`) at the end of one of six texts (a measure in brackets, a table argument, a variable in scope, a qualified column, a column argument, a query-defined measure), with the schema built from a model of 20 tables × 20 columns and 2 000 measures, at most 100 items | synthetic | p95 | 20 / 50 |
 | P13 | `tooltip-page-render` | through `Registry::execute`: `canvas.tooltipPage` on the next segment of the Store Performance stacked column chart of the example (refreshed offline from its CSVs): the Store Tooltip page (320 × 240, one card) filtered by the point and the page's slicers, queried and rendered | committed | p95 | 16 / 33 |
 | P18 | `dax-measures-10m` | 5 measures over a 10 000 000-row fact table related to a 1 000-row dimension, each once in an empty filter context (`COUNTROWS`, `SUM`, `CALCULATE` with dimension filter, `CALCULATE` with two fact filters, `SUMX`), exercising shared `Arc<VisibleRows>` memoization; budgets from [DESKTOP-PLAN.md](DESKTOP-PLAN.md) (M17) | synthetic | median | 200 / 1000 |
-| P23 | `relationship-validate-1m` | through `Registry::execute`: `model.relationship.validate` of a new relationship whose one side is a column of a synthetic 1 000 000-row calculated table (`model.bim` under `target/tmp/`), alternately unique (no warning) and repeating (the duplicate-key warning): a dry run of the edit on a copy of the document, the filter-path check and a scan of the one side's encoded column (M10.6) | synthetic | median | 100 / 500 |
+| P23 | `relationship-validate-1m` | through `Registry::execute`: `model.relationship.validate` of a new relationship whose one side is a column of a synthetic 1 000 000-row calculated table (`model.bim` under `target/tmp/`), alternately unique (valid) and repeating (refused with the duplicate-key error `REL003`, as Desktop does since M10.6): a dry run of the edit on a copy of the document, the filter-path check and a scan of the one side's encoded column (M10.6) | synthetic | median | 100 / 500 |
 | P24 | `format-property-rerender` | through `Registry::execute`: `report.visual.setProperty` of `title.fontColor` on the example's clustered column chart on Overview / Executive Summary (refreshed offline from its CSVs; the color alternates, so every step commits a revision and invalidates that visual's render cache), then `canvas.render` of the page (M19) | committed | median | 50 / 150 |
 | P25 | `calc-column-1m` | through `Registry::execute`: `model.column.create` of the calculated column `Derived = Facts[Value] * 2 + Facts[Group]` on the P23 synthetic 1 000 000-row table (`model.bim` under `target/tmp/`, refreshed): the edit, its type inference and the evaluation of the 1M rows into the engine; an untimed `doc.undo` removes it before the next step (M10) | synthetic | median | 500 / 1500 |
 
@@ -163,7 +163,8 @@ compressed columnar storage ([DESKTOP-PLAN.md](DESKTOP-PLAN.md)); it is a known 
 
 P23 (M10.6 relationship validation) has no baseline entry yet; on the same Windows desktop it
 measured 0.53 ms (median; 0.82 ms for the first call) for validating a relationship against a
-1 000 000-row one side, far within its 100 ms target.
+1 000 000-row one side, far within its 100 ms target; with the duplicate key refused
+(`REL003`, v0.6.0) a full run measured 2.13 ms.
 
 P24 (M19 Format pane) has no baseline entry yet; on the same Windows desktop a full run measured
 14.5 ms (median) for a title-color edit plus the page re-render, within its 50 ms target and
