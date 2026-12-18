@@ -41,7 +41,7 @@ regressed, `2` for usage or build errors.
    | `crates/pbi-dax/examples/perf_dax.rs` | P04, P12, P18 |
    | `crates/pbi-m/examples/perf_m.rs` | P05 |
    | `crates/pbi-vertipaq/examples/perf_vertipaq.rs` | P06 |
-| `crates/pbi-ops/examples/perf_ops.rs` | P09, P10, P11, P13, P23, P24 (through `Registry::execute`, like the app) |
+| `crates/pbi-ops/examples/perf_ops.rs` | P09, P10, P11, P13, P23, P24, P25 (through `Registry::execute`, like the app) |
 
 2. **Build.** `xtask` builds all perf examples with one `cargo build --release` (same
    feature unification on every run; the shared `target/release`). `xtask` itself depends on
@@ -100,6 +100,7 @@ without it.
 | P18 | `dax-measures-10m` | 5 measures over a 10 000 000-row fact table related to a 1 000-row dimension, each once in an empty filter context (`COUNTROWS`, `SUM`, `CALCULATE` with dimension filter, `CALCULATE` with two fact filters, `SUMX`), exercising shared `Arc<VisibleRows>` memoization; budgets from [DESKTOP-PLAN.md](DESKTOP-PLAN.md) (M17) | synthetic | median | 200 / 1000 |
 | P23 | `relationship-validate-1m` | through `Registry::execute`: `model.relationship.validate` of a new relationship whose one side is a column of a synthetic 1 000 000-row calculated table (`model.bim` under `target/tmp/`), alternately unique (no warning) and repeating (the duplicate-key warning): a dry run of the edit on a copy of the document, the filter-path check and a scan of the one side's encoded column (M10.6) | synthetic | median | 100 / 500 |
 | P24 | `format-property-rerender` | through `Registry::execute`: `report.visual.setProperty` of `title.fontColor` on the example's clustered column chart on Overview / Executive Summary (refreshed offline from its CSVs; the color alternates, so every step commits a revision and invalidates that visual's render cache), then `canvas.render` of the page (M19) | committed | median | 50 / 150 |
+| P25 | `calc-column-1m` | through `Registry::execute`: `model.column.create` of the calculated column `Derived = Facts[Value] * 2 + Facts[Group]` on the P23 synthetic 1 000 000-row table (`model.bim` under `target/tmp/`, refreshed): the edit, its type inference and the evaluation of the 1M rows into the engine; an untimed `doc.undo` removes it before the next step (M10) | synthetic | median | 500 / 1500 |
 
 Reproduce one scenario by hand (prints its JSON line; progress on stderr):
 
@@ -114,6 +115,7 @@ cargo run --release -p pbi-vertipaq --example perf_vertipaq -- --scenario P06
 cargo run --release -p pbi-ops      --example perf_ops      -- --scenario P09
 cargo run --release -p pbi-ops      --example perf_ops      -- --scenario P23
 cargo run --release -p pbi-ops      --example perf_ops      -- --scenario P24
+cargo run --release -p pbi-ops      --example perf_ops      -- --scenario P25
 ```
 
 `crates/pbi-render/examples/bench_scroll.rs` remains the ad-hoc tool for scrolling any PBIP
@@ -167,6 +169,13 @@ P24 (M19 Format pane) has no baseline entry yet; on the same Windows desktop a f
 14.5 ms (median) for a title-color edit plus the page re-render, within its 50 ms target and
 below P09's, so a format edit stays inside the measure-edit budget; P09 measured 55.3 ms in the
 same run.
+
+P25 (M10 calculated column) has no baseline entry yet; on the same Windows desktop, with other
+builds keeping it busy, a full run measured 258 ms (median; min 219, p95 284) for adding a
+calculated column over 1 000 000 rows, within its 500 ms target. Before, it was 498.6 ms,
+because the new column was evaluated twice: once to infer its data type, then again in the
+recalculation. P09 measured 69.3 ms in the same run (edit 20.8 ms, re-render 48.3 ms), over its
+target under that load.
 
 The per-scenario breakdowns (`info`) are in `target/perf/report.json` after a run.
 

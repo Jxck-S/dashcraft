@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::convert::{
     ConversionError, Conversions, MAX_KEPT_PER_COLUMN, States, Step, convert_array, convert_columns,
 };
+use crate::created::PendingColumn;
 use crate::derived::{Applied, DerivedEntry, synthetic_column};
 use crate::edit::{
     MeasureMovePreview, ModelRenames, MoveMeasureObject, RenameObject, RenamePreview,
@@ -84,6 +85,9 @@ struct State {
     recalculated: (u64, Vec<Recalculated>),
     /// Converted data columns, to undo and redo their conversions exactly.
     conversions: Conversions,
+    /// The values of the calculated column whose type was inferred last,
+    /// for the next edit (see [`Session::infer_column_type`]).
+    pending_column: Option<PendingColumn>,
 }
 
 impl State {
@@ -99,6 +103,7 @@ impl State {
             view: None,
             recalculated: (revision, Vec::new()),
             conversions: Conversions::default(),
+            pending_column: None,
         }
     }
 
@@ -746,6 +751,7 @@ impl Session {
             // arrays of the states undo and redo no longer reach go.
             let mut state = self.write();
             state.conversions.clear_pending();
+            state.pending_column = None;
             state
                 .conversions
                 .retain_states(&history.reachable_states(0));
@@ -799,6 +805,17 @@ impl Session {
         };
         let mut derived = state.derived.clone();
         let mut conversions = (!changes.converted.is_empty()).then(|| state.conversions.clone());
+        // Values computed to infer the type of the one column this edit
+        // creates, on this very data and model.
+        let precomputed = state
+            .pending_column
+            .as_ref()
+            .filter(|p| {
+                step == Step::Do
+                    && p.computed_on(&state.engine.snapshot(), &state.model)
+                    && p.only_created_in(old, new)
+            })
+            .cloned();
         let view = state.view.as_ref().map(|v| v.view.clone());
         let base = state.engine.clone();
         drop(state);
@@ -824,6 +841,7 @@ impl Session {
                 &changes,
                 &mut tables,
                 step.strict(),
+                precomputed.as_ref(),
             )?);
             if let (Step::Do, Some(c)) = (step, changes.converted.first()) {
                 // As a refresh, a new edit does not grow the loaded data past
@@ -1400,6 +1418,12 @@ impl Session {
     pub(crate) fn base_snapshot_and_model(&self) -> (Arc<EngineSnapshot>, Arc<Model>) {
         let state = self.read();
         (state.engine.snapshot(), Arc::clone(&state.model))
+    }
+
+    /// Keeps the values a calculated column's type was inferred from for the
+    /// next edit (replacing the ones kept before).
+    pub(crate) fn keep_pending_column(&self, pending: PendingColumn) {
+        self.write().pending_column = Some(pending);
     }
 
     /// The unrestricted engine and the session model.

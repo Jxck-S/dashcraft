@@ -356,6 +356,7 @@ below are proposals; [perf.md](perf.md) rules apply (targets describe what users
 | P22 | `app-open-first-page` (launch to the first rendered Acme page) | M24 | 2000 / 5000 |
 | P23 | `relationship-validate-1m` (`model.relationship.validate` with a 1M-row one side) | M10 | 100 / 500 |
 | P24 | `format-property-rerender` (`report.visual.setProperty` of a chart title color, re-render the Executive Summary page) | M19 | 50 / 150 |
+| P25 | `calc-column-1m` (`model.column.create` of a calculated column over a 1M-row table) | M10 | 500 / 1500 |
 
 Baselines are recorded on macOS first; Windows and Linux baselines are added in M31.5.
 
@@ -1599,6 +1600,85 @@ tables in saved layouts; see edits immediately in visuals and the grid.
 
 **Tests.** Command apply/undo tests per object kind; rebuild test; TMDL and TMSL writer tests
 for new objects; validation tests; layout writer round-trips and a fuzz target; app tests.
+
+*Acceptance progress* (not ticked yet; M10.4 measure properties and M10.9 auto date/time are
+still open):
+
+1. **Covered by** `acme_model_rebuilds_through_registry_commands` (`crates/pbi-ops/tests/rebuild.rs`).
+   - **Strip.** A copy of Acme under `target/tmp/` loses its 32 measures, 10 calculated columns,
+     2 calculated tables (Date, Products Never Sold), 2 hierarchies and 8 relationships through
+     the delete commands, and is saved.
+   - **Rebuild.** 65 registry commands (`model.table.create`, `model.table.markAsDate`,
+     `model.column.create`/`update`, `model.measure.create`, `model.relationship.create`,
+     `model.hierarchy.create`; properties through the create params and `update` commands)
+     recreate the objects. They are evaluated over the data refreshed from the CSVs, with the
+     committed lineage tags and relationship names injected as the output contract allows.
+   - **Model.** The rebuilt model equals the committed one value for value except for five
+     listed deviations, each asserted to occur:
+     - created tables are appended after the existing ones (the TMDL `ref table` order follows);
+     - calculated-table columns carry `isDataTypeInferred`, the accepted GT-4 deviation
+       (`reference/groundtruth/gt4/deviations.json`);
+     - numeric columns set to summarize by none get `SummarizationSetBy = User`, because the
+       default for a numeric column is sum;
+     - Sales (Scaled)'s dynamic format string and the `PBI_FormatHint` annotations have no
+       command until M10.4.
+   - **Values.** On the rebuilt model, and again after save, reopen and refresh:
+     - every measure without filters and under each report's filters;
+     - all 39 page cards, rendered through `canvas.render`; the calculation group's items are
+       the Time Intelligence cards;
+     - each role's visible rows and measures under `security.viewAs`;
+     - every drill step over the rebuilt Calendar hierarchy;
+     - the row counts (after the reopen).
+
+     Sales (Scaled) keeps its value, but its formatted text differs until M10.4. The bookmark,
+     drillthrough and report-page tooltip cases replay report state over these same measures;
+     `e2e.rs` checks them on the committed example.
+2. **Covered by the same test.** The saved TMDL is byte-identical to the committed files except
+   for the textual form of the criterion 1 deviations, each with an exact occurrence count:
+   - the `ref table` order in `model.tmdl`;
+   - `isDataTypeInferred` (7 columns of Date, 4 of Products Never Sold);
+   - `SummarizationSetBy = User` (4 columns);
+   - the `formatStringDefinition` and 5 `PBI_FormatHint` annotations;
+   - one relationship whose committed file spells out the default `toCardinality: one`, which
+     the writer leaves out for a new object (the same deviation as `pbi-tmdl`'s
+     `canonical_writer_reproduces_the_fixture`).
+
+   Everything else is identical, including lineage tags, relationship names and the placement
+   and property order of every object.
+3. **Covered by** `relationship_validation_through_the_registry` and
+   `column_properties_through_the_registry` (`crates/pbi-ops/tests/e2e.rs`):
+   - activating Ship Date while Order Date is active is refused (REL001, naming
+     `Orders[Order Date] → Date[Date]` and `Orders[Ship Date] → Date[Date]`);
+   - `Date[Month]` sorts by `Month Number`;
+   - sorting it by `Year` is refused.
+4. **Covered by** `data_column_type_changes_convert_the_loaded_values` (`e2e.rs`): the loaded
+   values are converted, Line Cost is recomputed, and a value that does not convert gives a
+   typed error with nothing committed.
+5. **Covered by** `enter_data_tables_save_like_power_bi_desktop_and_reopen`
+   (`crates/pbi-ops/tests/save.rs`; `model.enterData.update`, then save and reopen) and
+   `layouts_are_created_edited_undone_and_saved` (`crates/pbi-ops/tests/model_view.rs`).
+6. **P25 met; P09 over target on a busy machine.** Measured on the 12-core x86-64 Windows
+   desktop while other builds kept it 60–100 % busy (`cargo xtask perf --scenario P25 --scenario
+   P09`, full mode, run twice):
+   - **P25** `calc-column-1m` (`crates/pbi-ops/examples/perf_ops.rs`): median 258 ms (min 219,
+     p95 284; second run 251), within its 500 ms target. Before, it was 498.6 ms, because
+     `model.column.create` without a data type evaluated the new column twice (type inference,
+     then the recalculation). The inferred values are now reused when the edit only adds that
+     column (`pbi-session` `created::PendingColumn`).
+   - **P09**: median 69.3 ms (min 48.2, p95 74.2; edit 20.8, re-render 48.3; second run 69.5),
+     over its 50 ms target and within its 150 ms maximum. Earlier runs on this desktop measured
+     43.6 ms (M6) and 55.3 ms (M19). A measure edit does not reach the changed code, so the miss
+     is not attributed to this change. It stays open until a run on an idle or baseline machine
+     (`cargo xtask perf --update-baseline --scenario P09 --scenario P25`).
+7. **Deferred (Open).** The owner deprioritized accessibility; the M10 surfaces have not been
+   through the A1–A6 checklist.
+8. **Partly covered.** GT-4 session s24 records Desktop's TMDL for a new measure, calculated
+   column, calculated table, hierarchy and relationship; DashCraft matches it except for the
+   accepted `isDataTypeInferred` deviation. Groups and bins (M10.8) follow the MIT *Regional
+   Sales Sample*'s bin column. **Blocked:**
+   - GT-4 recordings for Enter-data tables, list groups, date bins, bins by count (M10.8) and
+     auto date tables (M10.9);
+   - GT-6, Desktop opening the edited projects.
 
 **Depends on.** M7 (formula bar for calculated columns and tables; M6 through it).
 **Blocked by.** GT-4 and GT-6 for criterion 8. **Size.** XL.

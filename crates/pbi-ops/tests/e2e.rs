@@ -3793,6 +3793,24 @@ async fn calculated_column_create_through_the_registry() {
     assert!(fails("SUM(Orders[Unit Count])").await.is_err());
     assert!(fails("[Units Plus Rows]").await.is_err());
 
+    // A column whose type is inferred before the group changes what it uses
+    // is computed again with the change (not stored from the inference).
+    r.run(
+        "doc.applyEdits",
+        json!({"docId": doc, "edits": [
+            {"type": "updateMeasure", "table": "Orders", "measure": "Units Sold",
+             "expression": "SUM(Orders[Quantity]) * 10"},
+            {"type": "createColumn", "table": "Orders", "name": "Ten Units",
+             "expression": "[Units Sold]"}
+        ]}),
+    )
+    .await;
+    assert_eq!(
+        number(scalar(&r, &doc, "SUM(Orders[Ten Units])").await),
+        10.0 * units
+    );
+    r.run("doc.undo", json!({"docId": doc})).await;
+
     // Inferring the type loads a document opened with autoRefresh first.
     let auto = r.open(json!({"path": pbip, "blobMap": map})).await;
     let out = r

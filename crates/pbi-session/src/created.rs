@@ -10,7 +10,14 @@
 //! types as a currency or a double, a currency that it types as a double):
 //! `IF(…, 1, 2.5)` is a double even when every row takes the integer
 //! branch, as Desktop types it.
+//!
+//! The values a new calculated column's type is inferred from are kept
+//! ([`PendingColumn`]) for the edit that creates it, so a column over many
+//! rows is not computed twice.
 
+use std::sync::{Arc, Weak};
+
+use arrow::array::{Array, ArrayRef};
 use pbi_dax::service::{Schema, SourceKind, diagnostics};
 use pbi_engine::{EngineSnapshot, FilterContext};
 use pbi_model::names::{dax_column_ref, names_eq};
@@ -19,12 +26,74 @@ use pbi_model::{Column, ColumnKind, CommandError, DataType, Model, Severity, Tab
 use crate::derived::data_type_of;
 use crate::session::Session;
 
+/// The values of a new calculated column computed over the loaded data to
+/// infer its type ([`Session::infer_column_type`]), kept until the next
+/// edit: the edit that creates the column stores them instead of computing
+/// them again when nothing changed in between.
+#[derive(Debug, Clone)]
+pub(crate) struct PendingColumn {
+    /// The engine snapshot and session model the values were computed on
+    /// (weak, so a refresh or an edit frees them; compared by address).
+    snapshot: Weak<EngineSnapshot>,
+    model: Weak<Model>,
+    table: String,
+    column: String,
+    expression: String,
+    /// Typed from the values, none of them blank.
+    array: ArrayRef,
+}
+
+impl PendingColumn {
+    /// Whether the values were computed on `snapshot` and `model`.
+    pub(crate) fn computed_on(&self, snapshot: &Arc<EngineSnapshot>, model: &Arc<Model>) -> bool {
+        std::ptr::eq(self.snapshot.as_ptr(), Arc::as_ptr(snapshot))
+            && std::ptr::eq(self.model.as_ptr(), Arc::as_ptr(model))
+    }
+
+    /// The kept values when they are those of `column` of `table`: the same
+    /// name and formula, and the array type its data type stores (what
+    /// computing it would give).
+    pub(crate) fn array_for(&self, table: &str, column: &Column) -> Option<ArrayRef> {
+        let same = names_eq(&self.table, table)
+            && names_eq(&self.column, &column.name)
+            && column.expression() == Some(self.expression.as_str());
+        let typed = match &column.data_type {
+            DataType::Automatic | DataType::Variant | DataType::Unknown(_) | DataType::Binary => {
+                true
+            }
+            other => &pbi_engine::arrow_type(other) == self.array.data_type(),
+        };
+        (same && typed).then(|| Arc::clone(&self.array))
+    }
+
+    /// Whether `new` is `old` with this column created and nothing else
+    /// changed (an edit that also changes what the column uses computes
+    /// it again).
+    pub(crate) fn only_created_in(&self, old: &Model, new: &Model) -> bool {
+        let mut without = new.clone();
+        let Some(t) = without.table_mut(&self.table) else {
+            return false;
+        };
+        let Some(i) = t
+            .columns
+            .iter()
+            .position(|c| names_eq(&c.name, &self.column))
+        else {
+            return false;
+        };
+        t.columns.remove(i);
+        &without == old
+    }
+}
+
 impl Session {
     /// The data type a calculated column `name` with DAX `expression` would
     /// have on `table`, from its values over the loaded data, else from the
     /// formula (see the [module](self) documentation). `None` when it cannot
     /// be inferred: the table is unknown, or every value is blank (or no
-    /// rows are loaded) and the formula has no static type.
+    /// rows are loaded) and the formula has no static type. The values are
+    /// kept for the next edit, which stores them if it creates this column
+    /// on the same data and model.
     ///
     /// # Errors
     /// [`CommandError::NameConflict`] when the table has a column or measure
@@ -38,8 +107,8 @@ impl Session {
         name: &str,
         expression: &str,
     ) -> Result<Option<DataType>, CommandError> {
-        let (snapshot, model) = self.base_snapshot_and_model();
-        let mut model = model.as_ref().clone();
+        let (snapshot, base) = self.base_snapshot_and_model();
+        let mut model = base.as_ref().clone();
         let Some(t) = model.table_mut(table) else {
             return Ok(None);
         };
@@ -59,7 +128,18 @@ impl Session {
         let table_name = t.name.clone();
         t.columns
             .push(Column::calculated(name, DataType::Automatic, expression));
-        infer_type(&snapshot, &model, &table_name, name)
+        let (data_type, values) = infer_type(&snapshot, &model, &table_name, name)?;
+        if let Some(array) = values.filter(|a| a.null_count() < a.len()) {
+            self.keep_pending_column(PendingColumn {
+                snapshot: Arc::downgrade(&snapshot),
+                model: Arc::downgrade(&base),
+                table: table_name,
+                column: name.to_owned(),
+                expression: expression.to_owned(),
+                array,
+            });
+        }
+        Ok(data_type)
     }
 
     /// The data type the calculated column `column` of `table` would have
@@ -97,19 +177,19 @@ impl Session {
         expression.clone_into(slot);
         c.data_type = DataType::Automatic;
         let column_name = c.name.clone();
-        infer_type(&snapshot, &model, &table_name, &column_name)
+        infer_type(&snapshot, &model, &table_name, &column_name).map(|(data_type, _)| data_type)
     }
 }
 
 /// The data type of the calculated column `name` of `table` in `model`, from
 /// its values over `snapshot` and its formula (see the [module](self)
-/// documentation).
+/// documentation), with the values when rows are loaded.
 fn infer_type(
     snapshot: &EngineSnapshot,
     model: &Model,
     table: &str,
     name: &str,
-) -> Result<Option<DataType>, CommandError> {
+) -> Result<(Option<DataType>, Option<ArrayRef>), CommandError> {
     let expression = model
         .table(table)
         .and_then(|t| t.column(name))
@@ -122,7 +202,7 @@ fn infer_type(
         if let Some(e) = expression {
             check_formula(model, e, &dax_column_ref(table, name))?;
         }
-        return Ok(from_formula);
+        return Ok((from_formula, None));
     }
     let array = pbi_dax::compute_calculated_column(snapshot, model, table, name).map_err(|e| {
         CommandError::Rejected(format!(
@@ -133,7 +213,7 @@ fn infer_type(
     let from_values = (array.null_count() < array.len())
         .then(|| data_type_of(array.data_type()))
         .filter(|t| *t != DataType::Variant);
-    Ok(prefer(from_values, from_formula))
+    Ok((prefer(from_values, from_formula), Some(array)))
 }
 
 /// The type from the values, else from the formula; the formula's when it

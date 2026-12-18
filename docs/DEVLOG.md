@@ -7,6 +7,37 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-17
 
+### M10 acceptance: rebuild test, P25
+
+- **What**: `crates/pbi-ops/tests/rebuild.rs` (`acme_model_rebuilds_through_registry_commands`)
+  strips a copy of the Acme Outfitters example of its 32 measures, 10 calculated columns, 2
+  calculated tables, 2 hierarchies and 8 relationships through the delete commands, recreates
+  them through 65 registry commands (lineage tags and relationship names injected, as ADR-0014
+  allows) and checks the model value for value, the saved TMDL byte for byte and every
+  `expected.json` value that follows from the model (measures unfiltered and per report, the 39
+  page cards through `canvas.render`, roles through `security.viewAs`, the drill steps, row
+  counts after a reopen), each remaining difference listed with its occurrence count. New perf
+  scenario P25 `calc-column-1m` (`model.column.create` over 1M rows, 500 / 1500 ms). `pbi-session`:
+  `model.column.create` without a data type evaluated the new column twice (type inference, then
+  the recalculation); the inferred values are now kept (`created::PendingColumn`, weak references
+  to the snapshot and model it was computed on) and reused when the edit only adds that column.
+  Regression in `calculated_column_create_through_the_registry` (`e2e.rs`): a batch that changes a
+  measure the new column uses must not reuse the stale values.
+- **Why**: DESKTOP-PLAN M10 acceptance criteria 1–6 and the GAPS §10 modeling row; the plan's
+  acceptance section maps each criterion to its test or status.
+- **Numbers**: P25 median 498.6 → 258 ms (min 219, p95 284; target 500) and P09 69.3 ms (over
+  its 50 ms target, within 150), both on the 12-core Windows desktop while other builds ran.
+  Registry unchanged at 143 commands. The rebuild test runs 65 commands in about 15 s in a debug
+  build.
+- **Deviations** (asserted, with counts): created tables are appended (`ref table` order),
+  `isDataTypeInferred` on calculated-table columns (accepted GT-4 deviation),
+  `SummarizationSetBy = User` on 4 columns, Sales (Scaled)'s `formatStringDefinition` and 5
+  `PBI_FormatHint` annotations (no command until M10.4), one relationship's explicit
+  `toCardinality: one`.
+- **Open**: M10.4 (measure properties) and M10.9 (auto date/time) before M10 is ticked;
+  criterion 7 (accessibility A1–A6) deferred by the owner; GT-4 recordings for Enter data,
+  groups and auto date tables and GT-6 blocked on Desktop.
+
 ### M10.3, M10.4: Measure and column formats, dynamic format strings, KPIs
 
 - **What**: `pbi-ops` gains `number_format` (`model.format.catalog`, `model.format.describe` and
