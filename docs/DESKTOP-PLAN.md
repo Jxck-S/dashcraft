@@ -1489,8 +1489,8 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   `scripts/app-checks/groups.mjs`). The bin shape (expression, property and annotation order,
   `"Size":5.0`) follows the MIT *Regional Sales Sample*'s bin column. Open: GT-4 comparison with
   Desktop-saved list groups, date bins and bins by count (expression layout, `CONVERT` fallback,
-  unit codes, Discretize); renaming a grouped column does not follow into the grouping
-  metadata; bins start at multiples of the size, not at the minimum.
+  unit codes, Discretize); bins start at multiples of the size, not at the minimum. Renaming
+  the grouped column or its table rewrites the grouping metadata in the same undo step.
 - [ ] **M10.9 Auto date/time.** Read and use the hidden local date tables Desktop creates; the
   model option to create or remove them through `model.autoDateTime.set`, matching Desktop's
   shape (GT-4).

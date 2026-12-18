@@ -41,11 +41,20 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   (1), `pbi-core` (8 unit) and `pbi-ops` (7 in `tests/groups.rs`: list groups with and without
   Other, number and date bins by size and count, refusals, update/rename/undo/redo/delete, save
   in place with the other files byte-identical and reopen, journal replay, Acme Products);
-  app unit tests 142 → 152 (`app/tests/groups.test.ts`); `scripts/app-checks/groups.mjs` (port
-  9350) 53/53 checks pass, `new-column.mjs` 24/24, `table-view-edit.mjs` 44/44. Registry 137 → 140 commands.
-  Open: renaming a grouped column does not follow into `GroupingMetadata`, the design state or
-  `groupByColumn` (`model.group.update` then refuses the group); bins start at multiples of the
-  size from 0 rather than at the minimum; GT-4 comparison of the shapes above.
+  app unit tests 151 → 161 (`app/tests/groups.test.ts`); `scripts/app-checks/groups.mjs` (port
+  9350) 53/53 checks pass, `new-column.mjs` 24/24, `table-view-edit.mjs` 44/44. Registry 140 → 143 commands.
+  Open: bins start at multiples of the size from 0 rather than at the minimum; GT-4 comparison
+  of the shapes above.
+- **Review fixes**: renaming a group's source column or its table (`model.object.rename`) now
+  rewrites the `GroupingMetadata` (`Entity`, `Property`), the `GroupingDesignState` annotation
+  and `groupByColumn` in the same undo step (`pbi-model` `Rename::apply_to_column_metadata`,
+  called by `RenameColumn` and `RenameTable` on every table's columns, TMDL and TMSL shapes);
+  `grouping::source_in` falls back to the column the expression names when the metadata's
+  column is missing (files renamed elsewhere). `grouping::validate` checks names and values with
+  hash sets (text by case-insensitive key, `1` and `1.0` the same number): 100,000 values went
+  from minutes (20,000 took 241 s) to well under a second. Tests: `pbi-model` +1, `pbi-core`
+  +2 (100,000 values, the fallback), `pbi-ops` `groups.rs` 7 → 8 (column and table renames of a
+  list group and a bin by count: get, update, values, save, reopen, undo to the original files).
 
 ### M10.1 dependency-aware delete, M10.11 linter after edits
 

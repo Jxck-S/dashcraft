@@ -355,7 +355,7 @@ fn unique_name(table: &Table, base: &str) -> String {
 /// The definition of group column `column` of `table` and its source
 /// column.
 fn definition_of(table: &Table, column: &Column) -> Result<(GroupDefinition, Column), OpError> {
-    let definition = grouping::read(column)
+    let mut definition = grouping::read(column)
         .map_err(|e| OpError::invalid_params(format!("'{}': {}", column.name, e.0)))?
         .ok_or_else(|| {
             OpError::invalid_params(format!(
@@ -363,8 +363,7 @@ fn definition_of(table: &Table, column: &Column) -> Result<(GroupDefinition, Col
                 pbi_model::dax_column_ref(&table.name, &column.name)
             ))
         })?;
-    let source = table
-        .column(&definition.source_column)
+    let source = grouping::source_in(table, column, &definition)
         .cloned()
         .ok_or_else(|| {
             OpError::invalid_params(format!(
@@ -373,6 +372,7 @@ fn definition_of(table: &Table, column: &Column) -> Result<(GroupDefinition, Col
                 column.name
             ))
         })?;
+    definition.source_column.clone_from(&source.name);
     Ok((definition, source))
 }
 

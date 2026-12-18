@@ -36,12 +36,13 @@
 //! groups, date bins and bins by count follow the documented dialog and the
 //! public semantic-query schema (their Desktop comparison, GT-4, is open).
 
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use pbi_dax::{BinaryOp, Expr, ExprKind, Number, UnaryOp, parse_expression};
-use pbi_model::names::{dax_string_literal, is_valid_object_name, names_eq, tmdl_name};
+use pbi_model::names::{dax_string_literal, is_valid_object_name, name_key, names_eq, tmdl_name};
 use pbi_model::{
-    Annotation, Column, DataType, PropValue, RawObject, SummarizeBy, json_extended_property,
+    Annotation, Column, DataType, PropValue, RawObject, SummarizeBy, Table, json_extended_property,
     set_json_extended_property,
 };
 use serde_json::{Value as Json, json};
@@ -247,23 +248,34 @@ impl GroupValue {
         })
     }
 
-    fn same(&self, other: &GroupValue) -> bool {
-        match (self, other) {
-            (GroupValue::Text(a), GroupValue::Text(b)) => names_eq(a, b),
-            (a, b) => match (a.number(), b.number()) {
-                (Some(x), Some(y)) => x == y,
-                _ => a == b,
-            },
-        }
-    }
-
-    fn number(&self) -> Option<f64> {
+    /// Hash key under which equal values meet: text case-insensitively
+    /// ([`name_key`]), numbers by value (`1` and `1.0` are the same).
+    fn key(&self) -> ValueKey {
         match self {
-            GroupValue::Integer(i) => Some(*i as f64),
-            GroupValue::Number(f) => Some(*f),
-            _ => None,
+            GroupValue::Blank => ValueKey::Blank,
+            GroupValue::Text(s) => ValueKey::Text(name_key(s)),
+            GroupValue::Integer(i) => ValueKey::Integer(*i),
+            // Whole numbers in the i64 range meet the equal integers; -0.0
+            // is 0.
+            GroupValue::Number(f) if f.fract() == 0.0 && f.abs() < 9.2e18 => {
+                ValueKey::Integer(*f as i64)
+            }
+            GroupValue::Number(f) => ValueKey::Number(f.to_bits()),
+            GroupValue::Boolean(b) => ValueKey::Boolean(*b),
+            GroupValue::DateTime(parts) => ValueKey::DateTime(*parts),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum ValueKey {
+    Blank,
+    Text(String),
+    Integer(i64),
+    /// Bits of a finite number with a fraction.
+    Number(u64),
+    Boolean(bool),
+    DateTime(DateTimeParts),
 }
 
 /// A named list of values of a list group.
@@ -492,15 +504,14 @@ pub fn validate(data_type: &DataType, grouping: &Grouping) -> Result<(), Groupin
                     "a list group has at most {MAX_GROUP_VALUES} values"
                 ));
             }
-            let mut names: Vec<&str> = Vec::new();
+            let mut names: HashSet<String> = HashSet::with_capacity(groups.len());
             for group in groups {
                 if !is_valid_object_name(&group.name) {
                     return err("group names cannot be blank or hold line breaks");
                 }
-                if names.iter().any(|n| names_eq(n, &group.name)) {
+                if !names.insert(name_key(&group.name)) {
                     return err(format!("two groups are named '{}'", group.name));
                 }
-                names.push(&group.name);
                 if group.values.is_empty() {
                     return err(format!("the group '{}' has no values", group.name));
                 }
@@ -509,11 +520,11 @@ pub fn validate(data_type: &DataType, grouping: &Grouping) -> Result<(), Groupin
                 if !is_valid_object_name(other) {
                     return err("the Other group's name cannot be blank or hold line breaks");
                 }
-                if names.iter().any(|n| names_eq(n, other)) {
+                if names.contains(&name_key(other)) {
                     return err(format!("'{other}' names a group and the Other group"));
                 }
             }
-            let mut seen: Vec<(&GroupValue, &str)> = Vec::new();
+            let mut seen: HashMap<ValueKey, &str> = HashMap::with_capacity(total);
             for group in groups {
                 for value in &group.values {
                     if let GroupValue::Number(f) = value
@@ -540,14 +551,13 @@ pub fn validate(data_type: &DataType, grouping: &Grouping) -> Result<(), Groupin
                             data_type.as_str()
                         ));
                     }
-                    if let Some((_, first)) = seen.iter().find(|(v, _)| v.same(value)) {
+                    if let Some(first) = seen.insert(value.key(), &group.name) {
                         return err(format!(
                             "{} is in two groups: '{first}' and '{}'",
                             value.to_json(),
                             group.name
                         ));
                     }
-                    seen.push((value, &group.name));
                 }
             }
         }
@@ -865,6 +875,37 @@ pub fn read(column: &Column) -> Result<Option<GroupDefinition>, GroupingError> {
         })),
         None => err("the group's expression is not a list of groups DashCraft can edit"),
     }
+}
+
+/// The source column of group column `column` of `table`: the column its
+/// metadata names or, when no column has that name (metadata a rename or a
+/// hand edit did not update), the column of `table` its expression refers
+/// to first.
+pub fn source_in<'a>(
+    table: &'a Table,
+    column: &Column,
+    definition: &GroupDefinition,
+) -> Option<&'a Column> {
+    if let Some(source) = table.column(&definition.source_column) {
+        return Some(source);
+    }
+    let parsed = parse_expression(column.expression()?).ok()?;
+    let mut stack = vec![&parsed];
+    while let Some(expr) = stack.pop() {
+        if let ExprKind::ColumnRef {
+            table: owner,
+            column: name,
+        } = &expr.kind
+            && owner.as_deref().is_none_or(|t| names_eq(t, &table.name))
+            && let Some(source) = table
+                .column(name)
+                .filter(|c| !names_eq(&c.name, &column.name))
+        {
+            return Some(source);
+        }
+        stack.extend(expr.children().into_iter().rev());
+    }
+    None
 }
 
 fn unparen(mut expr: &Expr) -> &Expr {
@@ -1240,6 +1281,58 @@ mod tests {
     }
 
     #[test]
+    fn large_list_groups_validate_quickly() {
+        let groups: Vec<ListGroup> = (0..1_000)
+            .map(|g| ListGroup {
+                name: format!("Group {g}"),
+                values: (0..MAX_GROUP_VALUES / 1_000)
+                    .map(|v| GroupValue::Text(format!("Value {g}-{v}")))
+                    .collect(),
+            })
+            .collect();
+        let mut grouping = Grouping::List {
+            groups,
+            other: Some("Other".into()),
+        };
+        let started = std::time::Instant::now();
+        validate(&DataType::String, &grouping).unwrap();
+        assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+        if let Grouping::List { groups, .. } = &mut grouping {
+            groups[999].values[99] = GroupValue::Text("VALUE 0-0".into());
+        }
+        let e = validate(&DataType::String, &grouping).unwrap_err();
+        assert!(
+            e.0.contains("in two groups: 'Group 0' and 'Group 999'"),
+            "{e}"
+        );
+
+        // Numbers meet by value: 1 and 1.0, 0 and -0.0.
+        let numbers = |a: GroupValue, b: GroupValue| Grouping::List {
+            groups: vec![
+                ListGroup {
+                    name: "A".into(),
+                    values: vec![a],
+                },
+                ListGroup {
+                    name: "B".into(),
+                    values: vec![b],
+                },
+            ],
+            other: None,
+        };
+        let same = [
+            (GroupValue::Integer(1), GroupValue::Number(1.0)),
+            (GroupValue::Integer(0), GroupValue::Number(-0.0)),
+            (GroupValue::Number(2.5), GroupValue::Number(2.5)),
+        ];
+        for (a, b) in same {
+            assert!(validate(&DataType::Double, &numbers(a, b)).is_err());
+        }
+        let different = numbers(GroupValue::Integer(2), GroupValue::Number(2.5));
+        assert!(validate(&DataType::Double, &different).is_ok());
+    }
+
+    #[test]
     fn number_bins_have_desktops_shape() {
         let mut source = Column::data("List Price", DataType::Decimal);
         source.format_string = Some("\\$#,0.00".into());
@@ -1375,6 +1468,40 @@ mod tests {
         };
         assert!(read(&column).is_err());
         assert_eq!(read(&source).unwrap(), None);
+    }
+
+    #[test]
+    fn stale_metadata_falls_back_to_the_expressions_column() {
+        let source = Column::data("Category", DataType::String);
+        let group = group_column("Products", &source, "G", &outdoor(), None).unwrap();
+        let mut table = pbi_model::Table::new("Products");
+        let mut renamed = source.clone();
+        renamed.name = "Product Category".into();
+        table.columns = vec![renamed, group.clone()];
+        let stale = read(&group).unwrap().unwrap();
+        assert_eq!(
+            source_in(&table, &group, &stale).map(|c| c.name.as_str()),
+            None,
+            "the expression still names Category"
+        );
+        let mut edited = group.clone();
+        edited.kind = pbi_model::ColumnKind::Calculated {
+            expression: column_expression(&edited).replace("[Category]", "[Product Category]"),
+        };
+        assert_eq!(
+            source_in(&table, &edited, &stale).map(|c| c.name.as_str()),
+            Some("Product Category")
+        );
+        table.columns[0].name = "Category".into();
+        assert_eq!(
+            source_in(&table, &edited, &stale).map(|c| c.name.as_str()),
+            Some("Category"),
+            "the metadata's column wins when it exists"
+        );
+    }
+
+    fn column_expression(column: &Column) -> String {
+        column.expression().unwrap().to_owned()
     }
 
     #[test]

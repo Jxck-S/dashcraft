@@ -467,6 +467,167 @@ async fn groups_save_reopen_and_undo_to_the_original_files() {
     );
 }
 
+/// The text of the saved TMDL files, to find a table's TMDL after its rename.
+fn saved_tmdl(root: &Path) -> String {
+    files(root)
+        .into_iter()
+        .filter(|(path, _)| path.ends_with(".tmdl"))
+        .map(|(_, bytes)| String::from_utf8_lossy(&bytes).into_owned())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[tokio::test]
+async fn groups_follow_renames_of_their_source_column_and_table() {
+    let dir = tmp_dir("groups-rename-");
+    let pbip = mini_pbip(dir.path());
+    let before = files(dir.path());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip})).await;
+    r.run("data.refresh", json!({"docId": doc})).await;
+    let list = r
+        .run(
+            "model.group.create",
+            json!({"docId": doc, "table": "Sales", "column": "Region",
+                "groups": [{"name": "Coast", "values": ["East", "West"]}], "other": "Other"}),
+        )
+        .await;
+    let bins = r
+        .run(
+            "model.group.create",
+            json!({"docId": doc, "table": "Sales", "column": "Amount",
+                "binSize": 20, "binCount": 3}),
+        )
+        .await;
+    let (list_id, bins_id) = (list["columnId"].clone(), bins["columnId"].clone());
+
+    for (column, new_name) in [("Region", "Sales Region"), ("Amount", "Amount USD")] {
+        r.run(
+            "model.object.rename",
+            json!({"docId": doc, "table": "Sales", "column": column, "newName": new_name}),
+        )
+        .await;
+    }
+    let get = r
+        .run(
+            "model.group.get",
+            json!({"docId": doc, "columnId": list_id}),
+        )
+        .await;
+    assert_eq!(get["definition"]["sourceColumn"], "Sales Region", "{get}");
+    assert_eq!(get["definition"]["groups"], list["definition"]["groups"]);
+    let get = r
+        .run(
+            "model.group.get",
+            json!({"docId": doc, "columnId": bins_id}),
+        )
+        .await;
+    assert_eq!(get["definition"]["sourceColumn"], "Amount USD", "{get}");
+    assert_eq!(get["definition"]["binCount"], json!(3), "{get}");
+
+    r.run(
+        "model.object.rename",
+        json!({"docId": doc, "table": "Sales", "newName": "Order Lines"}),
+    )
+    .await;
+    for id in [&list_id, &bins_id] {
+        let get = r
+            .run("model.group.get", json!({"docId": doc, "columnId": id}))
+            .await;
+        assert_eq!(get["table"], "Order Lines", "{get}");
+    }
+    r.run("doc.save", json!({"docId": doc})).await;
+    let saved = saved_tmdl(dir.path());
+    for expected in [
+        "\t\trelatedColumnDetails\n\t\t\tgroupByColumn: 'Sales Region'\n",
+        "{\"Column\":{\"Expression\":{\"SourceRef\":{\"Entity\":\"Order Lines\"}},\"Property\":\"Sales Region\"}}",
+        "{\"Column\":{\"Expression\":{\"SourceRef\":{\"Entity\":\"Order Lines\"}},\"Property\":\"Amount USD\"}}",
+        "annotation GroupingDesignState = {\"Version\":0,\"Sources\":[{\"Name\":\"s\",\"Entity\":\"Order Lines\"}],\"GroupedColumns\":[{\"Column\":{\"Expression\":{\"SourceRef\":{\"Source\":\"s\"}},\"Property\":\"Amount USD\"}}]",
+    ] {
+        assert!(saved.contains(expected), "{expected} not in {saved}");
+    }
+    for stale in [
+        "groupByColumn: Region",
+        "\"Property\":\"Amount\"",
+        "\"Entity\":\"Sales\"",
+    ] {
+        assert!(!saved.contains(stale), "{stale} in {saved}");
+    }
+    let fresh = Runner::new();
+    let reopened = fresh.open(json!({"path": pbip})).await;
+    for (column, created) in [("Region (groups)", &list), ("Amount (bins)", &bins)] {
+        let get = fresh
+            .run(
+                "model.group.get",
+                json!({"docId": reopened, "table": "Order Lines", "column": column}),
+            )
+            .await;
+        let mut expected = created["definition"].clone();
+        expected["sourceColumn"] = get["definition"]["sourceColumn"].clone();
+        assert_eq!(get["definition"], expected, "{get}");
+    }
+
+    let out = r
+        .run(
+            "model.group.update",
+            json!({"docId": doc, "columnId": list_id,
+                "groups": [{"name": "Coast", "values": ["East", "West", "North"]}], "other": "Other"}),
+        )
+        .await;
+    assert_eq!(
+        out["expression"],
+        "SWITCH(\n\tTRUE,\n\t'Order Lines'[Sales Region] IN {\"East\",\n\t\t\"West\",\n\t\t\"North\"},\n\t\"Coast\",\n\t\"Other\"\n)",
+        "{out}"
+    );
+    let out = r
+        .run(
+            "model.group.update",
+            json!({"docId": doc, "columnId": bins_id, "binSize": 25}),
+        )
+        .await;
+    assert_eq!(out["definition"]["sourceColumn"], "Amount USD", "{out}");
+    assert_eq!(
+        scalar(
+            &r,
+            &doc,
+            "COUNTROWS(FILTER('Order Lines', 'Order Lines'[Region (groups)] = \"Coast\"))"
+        )
+        .await,
+        json!(60)
+    );
+    assert_eq!(
+        scalar(
+            &r,
+            &doc,
+            "COUNTROWS(FILTER('Order Lines', 'Order Lines'[Amount (bins)] = 25))"
+        )
+        .await,
+        json!(25)
+    );
+
+    // Each rename undoes with its metadata: back to the groups as created.
+    for _ in 0..5 {
+        r.run("doc.undo", json!({"docId": doc})).await;
+    }
+    for (id, created) in [(&list_id, &list), (&bins_id, &bins)] {
+        let get = r
+            .run("model.group.get", json!({"docId": doc, "columnId": id}))
+            .await;
+        assert_eq!(
+            (&get["table"], &get["definition"]),
+            (&json!("Sales"), &created["definition"]),
+            "{get}"
+        );
+    }
+    r.run("doc.undo", json!({"docId": doc})).await;
+    r.run("doc.undo", json!({"docId": doc})).await;
+    r.run("doc.save", json!({"docId": doc})).await;
+    assert!(
+        files(dir.path()) == before,
+        "undone edits save the original"
+    );
+}
+
 #[tokio::test]
 async fn bins_by_count_replay_their_size_from_the_journal() {
     let dir = tmp_dir("groups-recovery-");
