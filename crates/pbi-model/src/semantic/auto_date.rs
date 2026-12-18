@@ -336,6 +336,16 @@ impl Column {
         true
     }
 
+    /// Removes the variations that show one of the local date tables
+    /// `tables`, keeping the others verbatim. Returns whether one was
+    /// removed.
+    pub(crate) fn remove_variations_to(&mut self, tables: &[String]) -> bool {
+        self.remove_variations(&|v| {
+            v.table()
+                .is_some_and(|t| tables.iter().any(|n| names_eq(n, t)))
+        })
+    }
+
     /// `true` for a column Power BI shows as a date: a `dateTime` column
     /// whose underlying type is not a time of day.
     fn is_date_like(&self) -> bool {
@@ -614,6 +624,27 @@ impl Model {
             })
         });
         owned
+    }
+
+    /// The local date tables `before`, a column of `table`, loses when an
+    /// edit makes it `after`: its own ones
+    /// ([`Model::owned_local_date_tables`]) when it stops being a date or
+    /// date/time column (a type change to text, a number, a time of day,
+    /// …); auto date/time keeps local date tables for date columns only.
+    /// Empty when it stays a date column (another date type or format) or
+    /// was not one; a column that becomes a date column gets no local date
+    /// table until Auto date/time is turned on again.
+    pub fn local_date_tables_lost(
+        &self,
+        table: &Table,
+        before: &Column,
+        after: &Column,
+    ) -> Vec<String> {
+        if before.is_date_like() && !after.is_date_like() {
+            self.owned_local_date_tables(table, Some(before))
+        } else {
+            Vec::new()
+        }
     }
 }
 

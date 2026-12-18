@@ -1037,3 +1037,79 @@ async fn acme_values_hold_with_auto_date_time_on() {
         assert_eq!(m["formatted"], formatted, "{name}");
     }
 }
+
+/// A date column whose type changes away from date loses its local date
+/// table, the relationship to it and its variation in the same undo step
+/// (no blank-year hierarchy or dangling table is left behind); undo puts
+/// them back with their data.
+#[tokio::test(flavor = "multi_thread")]
+async fn retyping_a_date_column_away_from_date_deletes_its_local_date_table() {
+    let (Some(acme), Some(map)) = (fixture(ACME), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {ACME} missing");
+        return;
+    };
+    let dir = tmp_dir("autodate-retype-");
+    copy_dir(&acme, dir.path());
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": dir.path().join("AcmeOutfitters.pbip"), "blobMap": map}))
+        .await;
+    r.run(
+        "model.autoDateTime.set",
+        json!({"docId": doc, "enabled": true}),
+    )
+    .await;
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    let state = r.run("model.autoDateTime.get", json!({"docId": doc})).await;
+    let (local, _) = local_of(&state, "Join Date");
+    let listed = state["localDateTables"].as_array().unwrap().len();
+    let rows = scalar(&r, &doc, &format!("COUNTROWS('{local}')")).await;
+    let joined = |r: &Runner| {
+        let doc = r.ws.get(&doc).unwrap();
+        let document = doc.session().document();
+        document
+            .model
+            .as_ref()
+            .unwrap()
+            .relationships
+            .iter()
+            .any(|rel| {
+                rel.from.table == "Customers"
+                    && rel.from.column == "Join Date"
+                    && rel.to.table.starts_with("LocalDateTable_")
+            })
+    };
+    assert!(joined(&r));
+
+    let out = r
+        .run(
+            "model.column.update",
+            json!({"docId": doc, "table": "Customers", "column": "Join Date", "dataType": "string"}),
+        )
+        .await;
+    assert_eq!(out["changed"], true, "{out}");
+    let state = r.run("model.autoDateTime.get", json!({"docId": doc})).await;
+    let entries = state["localDateTables"].as_array().unwrap();
+    assert_eq!(entries.len(), listed - 1, "{state}");
+    assert!(
+        !entries.iter().any(|e| e["column"] == "Join Date"),
+        "{state}"
+    );
+    assert!(!model_tables(&r, &doc).contains(&local));
+    assert!(!joined(&r));
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+
+    r.run("doc.undo", json!({"docId": doc})).await;
+    let state = r.run("model.autoDateTime.get", json!({"docId": doc})).await;
+    assert_eq!(local_of(&state, "Join Date").0, local);
+    assert!(joined(&r));
+    assert_eq!(
+        scalar(&r, &doc, &format!("COUNTROWS('{local}')")).await,
+        rows
+    );
+    r.run("doc.redo", json!({"docId": doc})).await;
+    assert!(!model_tables(&r, &doc).contains(&local));
+    assert!(!joined(&r));
+}
