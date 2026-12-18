@@ -256,6 +256,67 @@ async fn describe(r: &Runner, doc: &str, text: &str) {
     .await;
 }
 
+async fn kpi(r: &Runner, doc: &str) -> Value {
+    r.run(
+        "model.measure.kpi.get",
+        json!({"docId": doc, "table": "Sales", "measure": "Total"}),
+    )
+    .await
+}
+
+/// M10.4: format controls, dynamic format strings and KPIs replay from
+/// the journal.
+#[tokio::test]
+async fn measure_formats_and_kpis_replay_from_the_journal() {
+    let dir = tmp_dir("recovery-kpi-");
+    let pbip = mini_pbip(dir.path());
+    let store = dir.path().join("store");
+    let before = {
+        let r = runner(&store);
+        let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+        for (id, params) in [
+            (
+                "model.measure.update",
+                json!({"table": "Sales", "measure": "Total", "format": {"kind": "currency", "currency": "en-GB"}}),
+            ),
+            (
+                "model.measure.create",
+                json!({"table": "Sales", "name": "Goal", "expression": "2000"}),
+            ),
+            (
+                "model.measure.update",
+                json!({"table": "Sales", "measure": "Goal", "formatStringDefinition": "\"0.0\""}),
+            ),
+            (
+                "model.measure.kpi.set",
+                json!({"table": "Sales", "measure": "Total", "target": {"measure": "Goal"}, "status": {"thresholds": [0.8, 1]}}),
+            ),
+        ] {
+            let mut params = params;
+            params["docId"] = json!(doc);
+            r.run(id, params).await;
+        }
+        let measures = r.run("model.measures", json!({"docId": doc})).await;
+        (
+            measures["measures"].clone(),
+            kpi(&r, &doc).await["kpi"].clone(),
+        )
+    };
+    assert_eq!(before.1["targetMeasure"], "Goal", "{}", before.1);
+
+    let r = runner(&store);
+    let list = r.run("doc.recovery.list", json!({})).await;
+    let id = list["journals"][0]["recoveryId"].clone();
+    let restored = r
+        .run("doc.recovery.restore", json!({"recoveryId": id}))
+        .await;
+    assert_eq!(restored["replayed"], 4, "{restored}");
+    let doc = restored["docId"].as_str().unwrap().to_owned();
+    let measures = r.run("model.measures", json!({"docId": doc})).await;
+    assert_eq!(measures["measures"], before.0);
+    assert_eq!(kpi(&r, &doc).await["kpi"], before.1);
+}
+
 #[tokio::test]
 async fn only_journals_that_replay_from_the_saved_document_are_kept() {
     let dir = tmp_dir("recovery-untracked-");

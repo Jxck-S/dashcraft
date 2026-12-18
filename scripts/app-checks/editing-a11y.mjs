@@ -54,11 +54,11 @@ try {
   check('A2 Tab goes Save, Undo and on (Redo disabled, skipped)', qatOrder[0]?.name === 'Save' && qatOrder[1]?.name === 'Undo' && qatOrder[2]?.name !== 'Redo', qatOrder.map((f) => f?.name).join(', '))
   await evaluate(`document.querySelector('#prop-description').focus(), true`)
   const fieldOrder = [await evaluate('__a11y.focused()')]
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     await key('Tab', 'Tab', 9)
     fieldOrder.push(await evaluate('__a11y.focused()'))
   }
-  check('A2 Tab goes Description, Display folder, Format string', fieldOrder.map((f) => f?.name).join(', ') === 'Description, Display folder, Format string', fieldOrder.map((f) => f?.name).join(', '))
+  check('A2 Tab goes Description, Home table, Display folder, Format', fieldOrder.map((f) => f?.name).join(', ') === 'Description, Home table, Display folder, Format', fieldOrder.map((f) => f?.name).join(', '))
   await evaluate(`document.querySelector('.formula-bar textarea').focus(), true`)
   const editor = { name: 'Measure formula', ...(await evaluate(`__a11y.ring(document.querySelector('.formula-bar .editor'))`)) }
   const rings = [...qatOrder.slice(0, 2), ...fieldOrder, editor]

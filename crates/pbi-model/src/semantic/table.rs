@@ -4,6 +4,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use super::calc_group::{CalculationGroup, prop_expression};
+use super::kpi::Kpi;
 use super::types::{DataType, PartitionMode, SummarizeBy};
 use crate::ids::ObjectId;
 use crate::macros::lenient_eq;
@@ -411,6 +412,11 @@ impl Measure {
             .get("formatStringDefinition")
             .and_then(prop_expression)
             .filter(|e| !e.trim().is_empty())
+    }
+
+    /// The measure's KPI (`kpi`, kept in `extra`), if any.
+    pub fn kpi(&self) -> Option<Kpi> {
+        self.extra.get("kpi").and_then(Kpi::from_prop)
     }
 }
 

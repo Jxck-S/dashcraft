@@ -1,5 +1,6 @@
 <script module lang="ts">
   import type { ColumnField, MultiField, Option } from '../lib/modeling'
+  import type { FormatControl, FormatFields } from '../lib/formatString'
 
   /** The editable properties of the selected measure, column, hierarchy or table (`model.*.update`). */
   export interface PropertyEdit {
@@ -15,8 +16,20 @@
     column?: ColumnPropertyEdit
     /** A measure's home table (M10.4); absent for columns and tables. */
     homeTable?: HomeTableEdit
+    /** A measure's or column's Formatting controls (Format, Currency, Decimal places, …). */
+    format?: FormatPropertyEdit
+    /** A measure's dynamic format string expression (`formatString` is then absent). */
+    formatExpression?: { value: string | null; commit: (text: string) => Promise<string | null> }
+    /** A measure's KPI: the KPI dialog. */
+    kpi?: { has: boolean; open: () => void }
     /** A hierarchy's name, hidden flag and levels (M10.5). */
     hierarchy?: HierarchyPropertyEdit
+  }
+
+  /** The Formatting fields of a measure or column: each change is one undo step. */
+  export interface FormatPropertyEdit {
+    fields: FormatFields
+    commit: (control: FormatControl, value: string) => Promise<string | null>
   }
 
   /** The table a measure belongs to: a list of the tables that can hold it, applied on change. */
@@ -32,7 +45,6 @@
     values: Record<ColumnField, string>
     dataTypeOptions: Option[]
     dataTypeDisabledReason: string | null
-    formatPresetOptions: Option[]
     sortByOptions: Option[]
     summarizeByOptions: Option[]
     dataCategoryOptions: Option[]
@@ -98,7 +110,7 @@
 
   // The edited object's fields replace their read-only rows.
   const editing = $derived(edit && details && edit.id === details.id ? edit : null)
-  const EDITED_LABELS = ['Format string', 'Display folder']
+  const EDITED_LABELS = ['Format string', 'Format string expression', 'Display folder']
   const HIERARCHY_LABELS = ['Levels', 'Hidden']
   const edited = $derived(
     editing?.column
@@ -201,11 +213,39 @@
           {#if editing.displayFolder !== undefined}
             <PropertyField id="prop-display-folder" label="Display folder" value={editing.displayFolder} placeholder="None" oncommit={(v) => editing.commit('displayFolder', v)} />
           {/if}
-          {#if editing.formatString !== undefined}
-            {#if editing.column}
-              <PropertyField id="prop-format-preset" label="Format preset" value={editing.formatString} options={editing.column.formatPresetOptions} oncommit={(v) => editing.commit('formatString', v)} />
+          {#if editing.format}
+            {@const f = editing.format}
+            {@const fields = f.fields}
+            <PropertyField id="prop-format-preset" label="Format" value={fields.kind} options={fields.kindOptions} oncommit={(v) => f.commit('kind', v)} />
+            {#if fields.currency !== null}
+              <PropertyField id="prop-format-currency" label="Currency" value={fields.currency} options={fields.currencyOptions} oncommit={(v) => f.commit('currency', v)} />
             {/if}
+            {#if fields.dateTime !== null}
+              <PropertyField id="prop-format-date" label="Date/time format" value={fields.dateTime} options={fields.dateTimeOptions} oncommit={(v) => f.commit('dateTime', v)} />
+            {/if}
+            {#if fields.decimals !== null}
+              <PropertyField id="prop-format-decimals" label="Decimal places" value={fields.decimals} placeholder="Auto" oncommit={(v) => f.commit('decimals', v)} />
+            {/if}
+            {#if fields.thousands !== null}
+              <PropertyField id="prop-format-thousands" label="Thousands separator" value={fields.thousands} checkbox oncommit={(v) => f.commit('thousands', v)} />
+            {/if}
+          {/if}
+          {#if editing.formatString !== undefined}
             <PropertyField id="prop-format-string" label="Format string" value={editing.formatString} mono placeholder="None" oncommit={(v) => editing.commit('formatString', v)} />
+          {/if}
+          {#if editing.formatExpression}
+            {@const fx = editing.formatExpression}
+            <PropertyField id="prop-format-expression" label="Format string expression" value={fx.value} multiline mono placeholder="DAX returning the format string (empty: a static format)" oncommit={(v) => fx.commit(v)} />
+          {/if}
+          {#if editing.kpi}
+            {@const kpi = editing.kpi}
+            <div class="field kpi">
+              <span class="kpi-label">KPI</span>
+              <button id="prop-kpi" class="kpi-button" onclick={kpi.open} title={kpi.has ? 'Edit or remove the KPI: target, status, trend' : 'Add a KPI: a target, a status with thresholds and graphic, a trend'}>
+                <Icon name="kpi" size={14} />
+                {kpi.has ? 'Edit KPI…' : 'Add KPI…'}
+              </button>
+            </div>
           {/if}
           {#if editing.column}
             {@const column = editing.column}

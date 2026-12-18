@@ -1426,9 +1426,14 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   from its formula when the loaded data cannot decide (no rows loaded, or every value blank), as
   Desktop types the formula: `pbi_dax::static_scalar_type` and `static_table_columns` follow
   DAX's operator and function result types over the model, and the formula's type also wins
-  when it is wider than the values' (an integer-valued `IF(…, 1, 2.5)` is `double`). Open:
-  richer format controls (currency selection and configurable decimal places).
-- [ ] **M10.4 Measures.** Every measure property: home table, format presets, display folder,
+  when it is wider than the values' (an integer-valued `IF(…, 1, 2.5)` is `double`). Richer
+  format controls are done (with M10.4): Column tools → **Formatting** and the Properties pane
+  choose a preset (General, Whole number, Decimal number, Currency, Percentage, Scientific; 20
+  date/time formats for date columns), the currency (39 cultures, Desktop's strings such as
+  `\$#,0.00;(\$#,0.00);\$#,0.00` and `#,0 \€;-#,0 \€;#,0 \€`), the thousands separator and 0 to
+  15 decimal places, through `model.column.update` `format` (writes the format string and
+  `PBI_FormatHint`; `model.format.describe` reads one back into the controls, else Custom).
+- [x] **M10.4 Measures.** Every measure property: home table, format presets, display folder,
   description, dynamic format string, KPI settings.
   *Progress:* **New measure** (Home, Modeling, Table tools and the Data pane's table, column and
   measure menus) opens the formula bar on `Measure = ` (`Measure 2`, …, unique across the model)
@@ -1439,8 +1444,23 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   follow; the measure's own unqualified columns of the old table and `COUNTROWS()` are qualified
   with it so its value is unchanged; saved into the target table's file), from the Properties
   pane and Measure tools → **Home table**. Description, display folder and format string were
-  already editable (M6.8). Open: format presets for measures, dynamic format strings, KPI
-  settings.
+  already editable (M6.8). Format presets: Measure tools → **Formatting** (Format list; an icon
+  row of Currency, %, thousands separator, increase and decrease decimals; Decimal places) and
+  the Properties pane's Format section set Desktop's presets, currency, thousands separator and
+  decimals through `model.measure.update` `format` (as for columns, M10.3), one undo step.
+  Dynamic format strings: Format → **Dynamic** (Properties pane) or the formula bar's Measure /
+  Format list edits `formatStringDefinition` (`model.measure.update`; replaces the static format
+  string, which a new definition starts from, quoted; `""` clears it; a definition that does not
+  parse is kept with a warning), evaluated per cell in cards and visuals; lossless in TMDL and
+  TMSL. KPI settings: `model.measure.kpi.get` and `model.measure.kpi.set` (typed `pbi_model::Kpi`
+  over the measure's `kpi` object: a target measure or absolute value, two thresholds of the
+  value-to-target ratio with higher or lower is better, or a status expression, a status
+  graphic, an optional trend expression and graphic, descriptions; `remove`; one undo step,
+  journaled, saved in place, a KPI read from TMDL or TMSL keeps its other members, annotations
+  and layout). Desktop has no KPI editor (it reads KPIs made elsewhere), so the KPI dialog
+  (Measure tools → DashCraft → **KPI** and the Properties pane) follows Visual Studio's
+  (`scripts/app-checks/measure-props.mjs`). Open: a GT-4 comparison of the format strings and
+  hints chosen without Desktop evidence (Scientific, non-`$` currencies, date/time list).
 - [x] **M10.5 Hierarchies and folders.** Create, edit, reorder and delete hierarchies and levels;
   nested display folders; multi-select property edits.
   *Progress:* `model.hierarchy.update` changes a hierarchy's name, description, display folder,

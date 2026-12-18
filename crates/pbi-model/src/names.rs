@@ -97,6 +97,45 @@ pub fn tmdl_unquote(text: &str) -> Cow<'_, str> {
     }
 }
 
+/// Decodes a TMDL scalar property value (`name: value`): trimmed, and a
+/// `"…"` value with `""` escapes unquoted. Anything else is returned as
+/// written.
+pub fn tmdl_text_unquote(raw: &str) -> String {
+    let t = raw.trim();
+    if t.len() >= 2
+        && t.starts_with('"')
+        && t.ends_with('"')
+        && let Some(inner) = t.get(1..t.len() - 1)
+        && every_quote_doubled(inner)
+    {
+        return inner.replace("\"\"", "\"");
+    }
+    t.to_owned()
+}
+
+/// Encodes a TMDL scalar property value so that [`tmdl_text_unquote`]
+/// returns it: as written when it reads back the same, else in double
+/// quotes with `"` doubled. Line feeds cannot be represented and become
+/// spaces.
+pub fn tmdl_text(value: &str) -> String {
+    let v = value.replace('\n', " ");
+    if !v.is_empty() && v.trim() == v && tmdl_text_unquote(&v) == v {
+        v
+    } else {
+        format!("\"{}\"", v.replace('"', "\"\""))
+    }
+}
+
+fn every_quote_doubled(inner: &str) -> bool {
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c == '"' && chars.next() != Some('"') {
+            return false;
+        }
+    }
+    true
+}
+
 /// TMDL `table.column` reference as used by `fromColumn`/`toColumn`:
 /// `Orders.'Store ID'`.
 pub fn tmdl_column_ref(column: &ColumnRef) -> String {

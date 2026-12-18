@@ -8,12 +8,12 @@ use super::{
 use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
 use crate::names::{dax_column_ref, names_eq};
-use crate::props::Annotation;
+use crate::props::{Annotation, PropValue, PropertyBag};
 use crate::query::Condition;
 #[cfg(doc)]
 use crate::report::Page;
 use crate::report::Position;
-use crate::semantic::{ColumnKind, DataType, Model, SummarizeBy, Table, TableKind};
+use crate::semantic::{ColumnKind, DataType, Kpi, Measure, Model, SummarizeBy, Table, TableKind};
 
 pub(super) fn changed(id: ObjectId, differs: bool) -> Vec<ChangeEvent> {
     if differs {
@@ -60,6 +60,11 @@ impl Command for SetMeasureExpression {
 
 /// Patches a measure's properties in one step. `None` leaves a property
 /// unchanged; `Some(None)` clears an optional one.
+///
+/// A measure has a static format string or a dynamic one, not both: setting
+/// `format_string_definition` clears the static format string (unless the
+/// same edit sets it, which is refused), and a static format string can only
+/// be set on a measure with a dynamic one by the edit that removes it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SetMeasureProperties {
     pub measure: ObjectId,
@@ -68,6 +73,13 @@ pub struct SetMeasureProperties {
     pub display_folder: Option<Option<String>>,
     pub description: Option<Option<String>>,
     pub is_hidden: Option<bool>,
+    /// DAX of the dynamic format string (`formatStringDefinition`).
+    pub format_string_definition: Option<Option<String>>,
+    /// The KPI; an existing one is updated in place, keeping the members
+    /// [`Kpi`] does not cover.
+    pub kpi: Option<Option<Kpi>>,
+    /// Replaces all the measure's annotations (e.g. `PBI_FormatHint`).
+    pub annotations: Option<Vec<Annotation>>,
 }
 
 pub(super) fn swap<T: PartialEq + Clone>(
@@ -78,6 +90,112 @@ pub(super) fn swap<T: PartialEq + Clone>(
     let new = new.as_ref()?;
     *differs |= slot != new;
     Some(mem::replace(slot, new.clone()))
+}
+
+const FORMAT_STRING_DEFINITION: &str = "formatStringDefinition";
+const KPI: &str = "kpi";
+
+/// An untyped property to put back: its key and its index and value, or
+/// `None` for absent.
+type ExtraEntry = (String, Option<(usize, PropValue)>);
+
+/// Puts `value` at `key` of `bag` (at its index) or removes the key, and
+/// returns the previous entry.
+fn put_extra(
+    bag: &mut PropertyBag,
+    key: &str,
+    value: Option<(usize, PropValue)>,
+) -> Option<(usize, PropValue)> {
+    let old = bag.shift_remove_full(key).map(|(i, _, v)| (i, v));
+    if let Some((index, v)) = value {
+        bag.shift_insert(index.min(bag.len()), key.to_owned(), v);
+    }
+    old
+}
+
+/// The new value of a dynamic format string: an existing object or TMSL
+/// `{"expression": …}` keeps its other members.
+fn format_string_definition_value(existing: Option<&PropValue>, expression: &str) -> PropValue {
+    match existing {
+        Some(PropValue::Object(o)) if o.expression.is_some() => {
+            let mut o = o.clone();
+            o.expression = Some(expression.to_owned());
+            PropValue::Object(o)
+        }
+        Some(PropValue::Json(serde_json::Value::Object(map))) if map.len() > 1 => {
+            let mut map = map.clone();
+            let text = if expression.contains('\n') {
+                serde_json::Value::Array(
+                    expression
+                        .split('\n')
+                        .map(|l| serde_json::Value::String(l.to_owned()))
+                        .collect(),
+                )
+            } else {
+                serde_json::Value::String(expression.to_owned())
+            };
+            map.insert("expression".into(), text);
+            PropValue::Json(serde_json::Value::Object(map))
+        }
+        _ => PropValue::Expression(expression.to_owned()),
+    }
+}
+
+impl SetMeasureProperties {
+    /// The untyped properties this edit puts, after its checks.
+    fn extra_entries(&self, slot: &Measure) -> Result<Vec<ExtraEntry>, CommandError> {
+        let dynamic = slot.format_string_definition().is_some();
+        match (&self.format_string, &self.format_string_definition) {
+            (Some(Some(_)), Some(Some(_))) => {
+                return Err(CommandError::Rejected(format!(
+                    "measure '{}' cannot have both a static and a dynamic format string",
+                    slot.name
+                )));
+            }
+            (Some(Some(_)), None) if dynamic => {
+                return Err(CommandError::Rejected(format!(
+                    "measure '{}' has a dynamic format string; a static format string cannot be set too",
+                    slot.name
+                )));
+            }
+            _ => {}
+        }
+        let mut entries = Vec::new();
+        let index = |key: &str| slot.extra.get_index_of(key).unwrap_or(slot.extra.len());
+        if let Some(definition) = &self.format_string_definition {
+            let value = match definition {
+                Some(e) if e.trim().is_empty() => {
+                    return Err(CommandError::Rejected(
+                        "a dynamic format string needs a DAX expression".to_owned(),
+                    ));
+                }
+                Some(e) => Some((
+                    index(FORMAT_STRING_DEFINITION),
+                    format_string_definition_value(slot.extra.get(FORMAT_STRING_DEFINITION), e),
+                )),
+                None => None,
+            };
+            entries.push((FORMAT_STRING_DEFINITION.to_owned(), value));
+        }
+        if let Some(kpi) = &self.kpi {
+            let value = match kpi {
+                Some(k)
+                    if k.target_expression.is_none()
+                        && k.status_expression.is_none()
+                        && k.trend_expression.is_none() =>
+                {
+                    return Err(CommandError::Rejected(format!(
+                        "the KPI of measure '{}' needs a target, status or trend expression",
+                        slot.name
+                    )));
+                }
+                Some(k) => Some((index(KPI), k.to_prop(slot.extra.get(KPI)))),
+                None => None,
+            };
+            entries.push((KPI.to_owned(), value));
+        }
+        Ok(entries)
+    }
 }
 
 impl Command for SetMeasureProperties {
@@ -92,23 +210,74 @@ impl Command for SetMeasureProperties {
             .get_mut(table)
             .and_then(|t| t.measures.get_mut(measure))
             .ok_or(CommandError::NotFound(self.measure))?;
-        if matches!(self.format_string, Some(Some(_))) && slot.format_string_definition().is_some()
-        {
-            return Err(CommandError::Rejected(format!(
-                "measure '{}' has a dynamic format string; a static format string cannot be set too",
-                slot.name
-            )));
+        let extra = self.extra_entries(slot)?;
+        let mut props = self.clone();
+        if matches!(self.format_string_definition, Some(Some(_))) && self.format_string.is_none() {
+            props.format_string = Some(None);
         }
+        Ok(RestoreMeasureProperties { props, extra }.patch(slot))
+    }
+
+    fn label(&self) -> String {
+        "Edit measure".to_owned()
+    }
+}
+
+/// Puts back a measure's properties without checks: the inverse of
+/// [`SetMeasureProperties`] (and of itself).
+#[derive(Debug, Clone, PartialEq)]
+struct RestoreMeasureProperties {
+    /// The typed properties (`format_string_definition` and `kpi` unused).
+    props: SetMeasureProperties,
+    extra: Vec<ExtraEntry>,
+}
+
+impl RestoreMeasureProperties {
+    fn patch(&self, slot: &mut Measure) -> Applied {
+        let p = &self.props;
         let mut differs = false;
         let inverse = SetMeasureProperties {
-            measure: self.measure,
-            expression: swap(&mut slot.expression, &self.expression, &mut differs),
-            format_string: swap(&mut slot.format_string, &self.format_string, &mut differs),
-            display_folder: swap(&mut slot.display_folder, &self.display_folder, &mut differs),
-            description: swap(&mut slot.description, &self.description, &mut differs),
-            is_hidden: swap(&mut slot.is_hidden, &self.is_hidden, &mut differs),
+            measure: p.measure,
+            expression: swap(&mut slot.expression, &p.expression, &mut differs),
+            format_string: swap(&mut slot.format_string, &p.format_string, &mut differs),
+            display_folder: swap(&mut slot.display_folder, &p.display_folder, &mut differs),
+            description: swap(&mut slot.description, &p.description, &mut differs),
+            is_hidden: swap(&mut slot.is_hidden, &p.is_hidden, &mut differs),
+            annotations: swap(&mut slot.annotations, &p.annotations, &mut differs),
+            ..SetMeasureProperties::default()
         };
-        Ok(Applied::new(inverse, changed(self.measure, differs)))
+        let extra = self
+            .extra
+            .iter()
+            .map(|(key, value)| {
+                let old = put_extra(&mut slot.extra, key, value.clone());
+                differs |= old.as_ref().map(|(_, v)| v) != value.as_ref().map(|(_, v)| v);
+                (key.clone(), old)
+            })
+            .collect();
+        Applied::new(
+            RestoreMeasureProperties {
+                props: inverse,
+                extra,
+            },
+            changed(p.measure, differs),
+        )
+    }
+}
+
+impl Command for RestoreMeasureProperties {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let ObjectPath::Measure { table, measure } =
+            expect_kind(doc, self.props.measure, ObjectKind::Measure)?
+        else {
+            return Err(CommandError::NotFound(self.props.measure));
+        };
+        let slot = model_mut(doc)?
+            .tables
+            .get_mut(table)
+            .and_then(|t| t.measures.get_mut(measure))
+            .ok_or(CommandError::NotFound(self.props.measure))?;
+        Ok(self.patch(slot))
     }
 
     fn label(&self) -> String {

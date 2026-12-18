@@ -39,27 +39,6 @@ export const DATA_TYPES: Option[] = [
   { value: 'boolean', label: 'True/false' },
 ]
 
-/** Presets write ordinary format strings; custom strings remain editable. */
-export const FORMAT_PRESETS: Option[] = [
-  { value: '', label: 'None' },
-  { value: '0', label: 'Whole number' },
-  { value: '0.00', label: 'Decimal (2 places)' },
-  { value: '#,##0', label: 'Thousands separator' },
-  { value: '#,##0.00', label: 'Thousands separator (2 places)' },
-  { value: '$#,##0.00', label: 'Currency ($)' },
-  { value: '0%', label: 'Percent' },
-  { value: '0.00%', label: 'Percent (2 places)' },
-  { value: 'yyyy-MM-dd', label: 'Date (ISO)' },
-  { value: 'yyyy-MM-dd HH:mm:ss', label: 'Date and time (ISO)' },
-]
-
-export function formatPresetOptions(format: string | null): Option[] {
-  const current = format ?? ''
-  return FORMAT_PRESETS.some((o) => o.value === current)
-    ? FORMAT_PRESETS
-    : [...FORMAT_PRESETS, { value: current, label: 'Custom' }]
-}
-
 /** A committed type change can leave a calculated column or dependent without values. */
 export function conversionWarnings(recalculated: RecalculatedOut[]): string[] {
   return recalculated.filter((r) => r.status.state === 'error').map((r) => {

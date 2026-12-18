@@ -90,8 +90,8 @@ pub use rewrite::{Rename, renames_between};
 pub use semantic::{
     AutoDatePlan, AutoDateStyle, CalculationGroup, CalculationGroupExpression, CalculationItem,
     Cardinality, Column, ColumnKind, ColumnRef, CrossFilter, Culture, DataType, Database,
-    ExpressionKind, FieldKind, Hierarchy, HierarchyRef, Level, Measure, Model, NamedExpression,
-    Partition, PartitionMode, PartitionSource, Perspective, QueryGroup, Relationship, Role,
-    SecurityFilteringBehavior, SummarizeBy, Table, TableKind, TablePermission, Variation,
-    plan_auto_date_time,
+    ExpressionKind, FieldKind, Hierarchy, HierarchyRef, KPI_MEMBERS, Kpi, Level, Measure, Model,
+    NamedExpression, Partition, PartitionMode, PartitionSource, Perspective, QueryGroup,
+    Relationship, Role, SecurityFilteringBehavior, SummarizeBy, Table, TableKind, TablePermission,
+    Variation, plan_auto_date_time,
 };

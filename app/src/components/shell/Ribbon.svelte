@@ -182,9 +182,10 @@
         onclick={(e) => press(b, e)}
       >
         <Icon name={b.icon} size={b.size === 'large' ? 32 : 16} />
-        <span class="label">
+        <span class="label" class:icon-only={b.iconOnly}>
           {b.label}{#if b.menu && !b.split}<span class="caret"><Icon name="chevronDown" size={10} /></span>{/if}
         </span>
+        {#if b.iconOnly && b.menu && !b.split}<span class="caret"><Icon name="chevronDown" size={10} /></span>{/if}
       </button>
       {#if b.split && b.menu}
         <button
@@ -243,7 +244,7 @@
               {#if c.kind === 'button'}
                 {@render ribbonButton(c)}
               {:else if c.kind === 'stack'}
-                <div class="stack">
+                <div class="stack" class:row={c.row}>
                   {#each c.items as b (b.id)}
                     {@render ribbonButton(b)}
                   {/each}
@@ -438,6 +439,27 @@
     display: flex;
     flex-direction: column;
     gap: 1px;
+  }
+
+  .stack.row {
+    flex-direction: row;
+    margin: 2px 4px;
+  }
+
+  .stack.row .btn.small {
+    position: relative;
+    gap: 0;
+    padding: 0 4px;
+  }
+
+  /* Icon-only buttons keep their label for screen readers (and the e2e checks). */
+  .label.icon-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .btn-wrap {

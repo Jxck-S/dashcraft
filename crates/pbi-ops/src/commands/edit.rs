@@ -26,6 +26,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use super::number_format::{self, FormatSpec};
 use super::{BASE, SINCE_0_4_0, SINCE_0_6_0, doc, loaded_doc};
 use crate::command::{Category, Command, CommandMeta};
 use crate::ctx::{Ctx, DocChangedEvent, ObjectChange, ObjectChangeKind};
@@ -923,7 +924,7 @@ impl Command for ReportVisualResize {
 }
 
 /// The measure named by `measureId`, or by `table` and `measure`.
-fn measure_target(
+pub(super) fn measure_target(
     session: &Session,
     measure_id: Option<u64>,
     table: Option<&str>,
@@ -939,7 +940,7 @@ fn measure_target(
 }
 
 /// `(table, name)` of measure `id` in the session's document.
-fn measure_names(session: &Session, id: ObjectId) -> Option<(String, String)> {
+pub(super) fn measure_names(session: &Session, id: ObjectId) -> Option<(String, String)> {
     let document = session.document();
     let ObjectPath::Measure { table, measure } = document.locate(id)? else {
         return None;
@@ -1014,12 +1015,18 @@ fn create_measure(
 struct MeasureChanges {
     expression: Option<String>,
     format_string: Option<String>,
+    /// The format chosen with Desktop's controls (instead of
+    /// `format_string`); also sets the `PBI_FormatHint` annotation.
+    format: Option<FormatSpec>,
+    /// The dynamic format string's DAX; empty clears it.
+    format_string_definition: Option<String>,
     display_folder: Option<String>,
     description: Option<String>,
     is_hidden: Option<bool>,
 }
 
 fn update_measure(
+    session: &Session,
     measure: ObjectId,
     changes: MeasureChanges,
     warnings: &mut Vec<String>,
@@ -1027,13 +1034,52 @@ fn update_measure(
     if let Some(expression) = &changes.expression {
         check_expression(expression, warnings)?;
     }
+    if changes.format.is_some() && changes.format_string.is_some() {
+        return Err(OpError::invalid_params(
+            "give formatString or format, not both",
+        ));
+    }
+    let format_string_definition = clearable(changes.format_string_definition);
+    if changes.format.is_some() && matches!(format_string_definition, Some(Some(_))) {
+        return Err(OpError::invalid_params(
+            "give format (a static format) or formatStringDefinition (a dynamic one), not both",
+        ));
+    }
+    if let Some(Some(definition)) = &format_string_definition
+        && let Some(err) = dax_syntax_error(definition)
+    {
+        warnings.push(format!(
+            "the dynamic format string does not parse ({err}); the measure shows its value unformatted until it is fixed"
+        ));
+    }
+    let (format_string, annotations) = match &changes.format {
+        Some(spec) => {
+            let built = number_format::build(spec)?;
+            let (current, dynamic) = measure_format_state(session, measure).ok_or_else(|| {
+                OpError::not_found(format!("no measure with id {}", measure.get()))
+            })?;
+            if dynamic && format_string_definition.is_none() {
+                return Err(OpError::invalid_params(
+                    "the measure has a dynamic format string; clear it with formatStringDefinition \"\" to choose a format",
+                ));
+            }
+            (
+                Some(built.format_string),
+                Some(number_format::with_hint(&current, built.hint.as_deref())),
+            )
+        }
+        None => (clearable(changes.format_string), None),
+    };
     let command = SetMeasureProperties {
         measure,
         expression: changes.expression,
-        format_string: clearable(changes.format_string),
+        format_string,
         display_folder: clearable(changes.display_folder),
         description: clearable(changes.description),
         is_hidden: changes.is_hidden,
+        format_string_definition,
+        annotations,
+        kpi: None,
     };
     if command
         == (SetMeasureProperties {
@@ -1042,10 +1088,30 @@ fn update_measure(
         })
     {
         return Err(OpError::invalid_params(
-            "give at least one of expression, formatString, displayFolder, description, isHidden",
+            "give at least one of expression, formatString, format, formatStringDefinition, displayFolder, description, isHidden",
         ));
     }
     Ok(command)
+}
+
+/// The annotations of measure `id` and whether it has a dynamic format
+/// string.
+fn measure_format_state(session: &Session, id: ObjectId) -> Option<(Vec<Annotation>, bool)> {
+    let document = session.document();
+    let ObjectPath::Measure { table, measure } = document.locate(id)? else {
+        return None;
+    };
+    let m = document
+        .model
+        .as_ref()?
+        .tables
+        .get(table)?
+        .measures
+        .get(measure)?;
+    Some((
+        m.annotations.clone(),
+        m.format_string_definition().is_some(),
+    ))
 }
 
 /// Result of `model.measure.create`, `model.measure.update` and
@@ -1108,7 +1174,7 @@ impl From<pbi_session::Dependent> for DependentOut {
 }
 
 impl MeasureEditOut {
-    fn new(
+    pub(super) fn new(
         edit: DocumentEditOut,
         measure: ObjectId,
         (table, name): (String, String),
@@ -1232,6 +1298,18 @@ pub struct UpdateMeasureParams {
     /// The static format string; empty clears it.
     #[serde(default)]
     pub format_string: Option<String>,
+    /// The format as Desktop's Formatting controls choose it (preset,
+    /// currency, thousands separator, decimal places), instead of
+    /// `formatString`: writes Desktop's format string and its
+    /// `PBI_FormatHint` annotation. On a measure with a dynamic format
+    /// string, also give `formatStringDefinition: ""`.
+    #[serde(default)]
+    pub format: Option<FormatSpec>,
+    /// The DAX of a dynamic format string (Desktop's Format: Dynamic),
+    /// evaluated for each value; replaces the static format string. Empty
+    /// clears it.
+    #[serde(default)]
+    pub format_string_definition: Option<String>,
     /// The display folder; empty clears it.
     #[serde(default)]
     pub display_folder: Option<String>,
@@ -1247,6 +1325,8 @@ impl UpdateMeasureParams {
         MeasureChanges {
             expression: self.expression.clone(),
             format_string: self.format_string.clone(),
+            format: self.format.clone(),
+            format_string_definition: self.format_string_definition.clone(),
             display_folder: self.display_folder.clone(),
             description: self.description.clone(),
             is_hidden: self.is_hidden,
@@ -1262,13 +1342,21 @@ impl Command for ModelMeasureUpdate {
         CommandMeta {
             id: "model.measure.update",
             title: "Update a measure",
-            summary: "Changes a measure's expression, format string, display folder, description or visibility as one undoable edit.",
+            summary: "Changes a measure's expression, format (a format string, Desktop's format presets and currencies, or a dynamic format string), display folder, description or visibility as one undoable edit.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[
                 (
                     "New expression and format",
                     r#"{"docId": "d1", "table": "Orders", "measure": "Total Sales", "expression": "SUM(Orders[Line Amount])", "formatString": "$#,0"}"#,
+                ),
+                (
+                    "Euro currency, no decimals",
+                    r#"{"docId": "d1", "measureId": 42, "format": {"kind": "currency", "currency": "de-DE", "decimals": 0}}"#,
+                ),
+                (
+                    "Dynamic format string",
+                    r##"{"docId": "d1", "measureId": 42, "formatStringDefinition": "IF(SELECTEDVALUE(Currency[Code]) = \"EUR\", \"#,0.00 \\€\", \"\\$#,0.00\")"}"##,
                 ),
                 (
                     "Hide a measure",
@@ -1290,7 +1378,7 @@ impl Command for ModelMeasureUpdate {
             params.measure.as_deref(),
         )?;
         let mut warnings = Vec::new();
-        let command = update_measure(id, params.changes(), &mut warnings)?;
+        let command = update_measure(session, id, params.changes(), &mut warnings)?;
         let result = session.execute_document_command(command).await?;
         let names = measure_names(session, id).unwrap_or_default();
         Ok(MeasureEditOut::new(
@@ -1845,6 +1933,9 @@ struct ColumnChanges {
     expression: Option<String>,
     data_type: Option<DataTypeParam>,
     format_string: Option<String>,
+    /// The format chosen with Desktop's controls (instead of
+    /// `format_string`); also sets the `PBI_FormatHint` annotation.
+    format: Option<FormatSpec>,
     display_folder: Option<String>,
     description: Option<String>,
     is_hidden: Option<bool>,
@@ -1945,7 +2036,7 @@ fn update_column(
     changes: ColumnChanges,
 ) -> Result<(SetColumnProperties, bool), OpError> {
     let missing = || OpError::not_found(format!("no column with id {}", id.get()));
-    let (table, name, kind, current_type, automatic_summary, annotations) = {
+    let (table, name, kind, current_type, automatic_summary, current_annotations) = {
         let document = session.document();
         let Some(ObjectPath::Column { table, column }) = document.locate(id) else {
             return Err(missing());
@@ -2013,7 +2104,7 @@ fn update_column(
     let (summarize_by, annotations) = match changes.summarize_by {
         // Chosen by the user, as Desktop records it.
         Some(summarize_by) => {
-            let mut annotations = annotations;
+            let mut annotations = current_annotations.clone();
             match annotations
                 .iter_mut()
                 .find(|a| a.name.eq_ignore_ascii_case("SummarizationSetBy"))
@@ -2038,6 +2129,28 @@ fn update_column(
             None,
         ),
     };
+    let (format_string, annotations) = match &changes.format {
+        Some(_) if changes.format_string.is_some() => {
+            return Err(OpError::invalid_params(
+                "give formatString or format, not both",
+            ));
+        }
+        Some(spec) => {
+            let target_type = data_type.as_ref().unwrap_or(&current_type);
+            number_format::check_kind_for(spec.kind, target_type)?;
+            let built = number_format::build(spec)?;
+            // Desktop's General hint is a number's.
+            let hint = built.hint.filter(|_| {
+                spec.kind != number_format::FormatKind::General || target_type.is_numeric()
+            });
+            let base = annotations.unwrap_or(current_annotations);
+            (
+                Some(built.format_string),
+                Some(number_format::with_hint(&base, hint.as_deref())),
+            )
+        }
+        None => (clearable(changes.format_string), annotations),
+    };
     let sort_by_column = match changes.sort_by_column {
         Some(Some(by)) => Some(Some(sort_by_name(session, &table, &name, by)?)),
         Some(None) => Some(None),
@@ -2051,7 +2164,7 @@ fn update_column(
         expression: changes.expression,
         data_type,
         summarize_by,
-        format_string: clearable(changes.format_string),
+        format_string,
         display_folder: clearable(changes.display_folder),
         description: clearable(changes.description),
         is_hidden: changes.is_hidden,
@@ -2067,7 +2180,7 @@ fn update_column(
         })
     {
         return Err(OpError::invalid_params(
-            "give at least one of expression, dataType, formatString, displayFolder, description, isHidden, sortByColumn, summarizeBy, dataCategory, isKey",
+            "give at least one of expression, dataType, formatString, format, displayFolder, description, isHidden, sortByColumn, summarizeBy, dataCategory, isKey",
         ));
     }
     // Last, so no later refusal leaves a checked conversion behind.
@@ -2171,6 +2284,12 @@ pub struct UpdateColumnParams {
     /// The format string; empty clears it.
     #[serde(default)]
     pub format_string: Option<String>,
+    /// The format as Desktop's Formatting controls choose it (preset,
+    /// currency, thousands separator, decimal places; a date/time format for
+    /// a date column), instead of `formatString`: writes Desktop's format
+    /// string and its `PBI_FormatHint` annotation.
+    #[serde(default)]
+    pub format: Option<FormatSpec>,
     /// The display folder; empty clears it.
     #[serde(default)]
     pub display_folder: Option<String>,
@@ -2219,6 +2338,7 @@ impl UpdateColumnParams {
             expression: self.expression.clone(),
             data_type: self.data_type,
             format_string: self.format_string.clone(),
+            format: self.format.clone(),
             display_folder: self.display_folder.clone(),
             description: self.description.clone(),
             is_hidden: self.is_hidden,
@@ -2254,6 +2374,10 @@ impl Command for ModelColumnUpdate {
                 (
                     "Format a column",
                     r##"{"docId": "d1", "columnId": 42, "formatString": "#,0.00"}"##,
+                ),
+                (
+                    "Percentage with one decimal place",
+                    r##"{"docId": "d1", "table": "Orders", "column": "Discount", "format": {"kind": "percentage", "decimals": 1}}"##,
                 ),
                 (
                     "Change a data column's type (converts its loaded values)",
@@ -4815,6 +4939,10 @@ pub enum EditOperation {
         #[serde(default)]
         format_string: Option<String>,
         #[serde(default)]
+        format: Option<FormatSpec>,
+        #[serde(default)]
+        format_string_definition: Option<String>,
+        #[serde(default)]
         display_folder: Option<String>,
         #[serde(default)]
         description: Option<String>,
@@ -4914,6 +5042,8 @@ pub enum EditOperation {
         data_type: Option<DataTypeParam>,
         #[serde(default)]
         format_string: Option<String>,
+        #[serde(default)]
+        format: Option<FormatSpec>,
         #[serde(default)]
         display_folder: Option<String>,
         #[serde(default)]
@@ -5202,6 +5332,8 @@ impl Command for DocumentApplyEdits {
                     measure,
                     expression,
                     format_string,
+                    format,
+                    format_string_definition,
                     display_folder,
                     description,
                     is_hidden,
@@ -5211,11 +5343,13 @@ impl Command for DocumentApplyEdits {
                     let changes = MeasureChanges {
                         expression,
                         format_string,
+                        format,
+                        format_string_definition,
                         display_folder,
                         description,
                         is_hidden,
                     };
-                    group.with(update_measure(id, changes, &mut warnings)?)
+                    group.with(update_measure(session, id, changes, &mut warnings)?)
                 }
                 EditOperation::DeleteMeasure {
                     measure_id,
@@ -5319,6 +5453,7 @@ impl Command for DocumentApplyEdits {
                     expression,
                     data_type,
                     format_string,
+                    format,
                     display_folder,
                     description,
                     is_hidden,
@@ -5333,6 +5468,7 @@ impl Command for DocumentApplyEdits {
                         expression,
                         data_type,
                         format_string,
+                        format,
                         display_folder,
                         description,
                         is_hidden,

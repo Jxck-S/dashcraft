@@ -106,6 +106,9 @@ export const title = `(document.querySelector('.title-bar .title')?.textContent 
 export async function selectTotalSales({ evaluate, waitFor }) {
   await waitFor(`[...document.querySelectorAll('.table-row .label .name')].some((n) => n.textContent === 'Orders')`)
   await evaluate(`(() => { const row = [...document.querySelectorAll('.table-row')].find((r) => r.querySelector('.label .name')?.textContent === 'Orders'); if (row.parentElement.getAttribute('aria-expanded') !== 'true') row.querySelector('.twisty').click(); return true })()`)
+  // Total Sales is in the Sales display folder, closed by default.
+  await waitFor(`!!document.querySelector('button[aria-label="Expand folder Sales"], button[aria-label="Collapse folder Sales"]')`, 5000)
+  await evaluate(`document.querySelector('button[aria-label="Expand folder Sales"]')?.click(), true`)
   await waitFor(`[...document.querySelectorAll('.leaf .name')].some((n) => n.textContent === 'Total Sales')`)
   await evaluate(`[...document.querySelectorAll('.leaf')].find((b) => b.querySelector('.name')?.textContent === 'Total Sales').click(), true`)
   return waitFor(`document.querySelector('.formula-bar textarea')?.value`)

@@ -1891,6 +1891,200 @@ fn set_measure_properties_patches_only_given_fields() {
 }
 
 #[test]
+fn set_measure_properties_switches_between_static_and_dynamic_format_strings() {
+    use crate::props::PropValue;
+    let mut doc = sample_document();
+    let count = measure_id(&doc, "Stores", "Store Count");
+    let measure = |doc: &Document| {
+        doc.model
+            .as_ref()
+            .unwrap()
+            .measure("Stores", "Store Count")
+            .unwrap()
+            .clone()
+    };
+    let before = measure(&doc);
+    assert!(before.format_string.is_some());
+    assert_round_trip(
+        &mut doc,
+        SetMeasureProperties {
+            measure: count,
+            format_string_definition: Some(Some("IF([Store Count] > 1, \"#,0\", \"0.0\")".into())),
+            ..SetMeasureProperties::default()
+        },
+        |doc, events| {
+            let m = measure(doc);
+            assert_eq!(m.format_string, None);
+            assert_eq!(
+                m.format_string_definition().as_deref(),
+                Some("IF([Store Count] > 1, \"#,0\", \"0.0\")")
+            );
+            assert_eq!(events, [ChangeEvent::ObjectChanged { id: count }]);
+        },
+    );
+
+    let both = SetMeasureProperties {
+        measure: count,
+        format_string: Some(Some("0".into())),
+        format_string_definition: Some(Some("\"0\"".into())),
+        ..SetMeasureProperties::default()
+    };
+    let err = both.apply(&mut doc.clone()).unwrap_err();
+    assert!(matches!(err, CommandError::Rejected(m) if m.contains("both")));
+    let blank = SetMeasureProperties {
+        measure: count,
+        format_string_definition: Some(Some("  ".into())),
+        ..SetMeasureProperties::default()
+    };
+    assert!(matches!(
+        blank.apply(&mut doc.clone()),
+        Err(CommandError::Rejected(_))
+    ));
+
+    // An existing definition keeps its place and its other members; the edit
+    // that removes it may set a static format string.
+    let measures = &mut doc.model.as_mut().unwrap().tables[0].measures;
+    let slot = measures.iter_mut().find(|m| m.id == count).unwrap();
+    slot.format_string = None;
+    slot.extra.insert(
+        "formatStringDefinition".into(),
+        PropValue::Json(serde_json::json!({"expression": "\"0\"", "annotations": []})),
+    );
+    slot.extra.insert(
+        "changedProperties".into(),
+        PropValue::Json(serde_json::json!([])),
+    );
+    assert_round_trip(
+        &mut doc,
+        SetMeasureProperties {
+            measure: count,
+            format_string_definition: Some(Some("\"0.0\"".into())),
+            ..SetMeasureProperties::default()
+        },
+        |doc, _| {
+            let m = measure(doc);
+            assert_eq!(
+                m.extra.keys().collect::<Vec<_>>(),
+                ["formatStringDefinition", "changedProperties"]
+            );
+            assert_eq!(
+                m.extra["formatStringDefinition"].to_json(),
+                serde_json::json!({"expression": "\"0.0\"", "annotations": []})
+            );
+        },
+    );
+    assert_round_trip(
+        &mut doc,
+        SetMeasureProperties {
+            measure: count,
+            format_string: Some(Some("#,0".into())),
+            format_string_definition: Some(None),
+            ..SetMeasureProperties::default()
+        },
+        |doc, _| {
+            let m = measure(doc);
+            assert_eq!(m.format_string.as_deref(), Some("#,0"));
+            assert_eq!(m.format_string_definition(), None);
+            assert_eq!(m.extra.keys().collect::<Vec<_>>(), ["changedProperties"]);
+        },
+    );
+    let mut history = History::new();
+    history
+        .execute(
+            &mut doc,
+            SetMeasureProperties {
+                measure: count,
+                format_string_definition: Some(None),
+                ..SetMeasureProperties::default()
+            },
+        )
+        .unwrap();
+    history.undo(&mut doc).unwrap();
+    assert_eq!(
+        measure(&doc).extra.keys().collect::<Vec<_>>(),
+        ["formatStringDefinition", "changedProperties"]
+    );
+}
+
+#[test]
+fn set_measure_properties_sets_and_clears_kpis_and_annotations() {
+    use crate::props::PropValue;
+    use crate::semantic::Kpi;
+    let mut doc = sample_document();
+    let count = measure_id(&doc, "Stores", "Store Count");
+    let kpi = Kpi {
+        target_expression: Some("100".into()),
+        status_graphic: Some("Shapes".into()),
+        status_expression: Some("IF([Store Count] >= 100, 1, -1)".into()),
+        ..Kpi::default()
+    };
+    let hint = Annotation {
+        name: "PBI_FormatHint".into(),
+        value: "{\"currencyCulture\":\"en-US\"}".into(),
+    };
+    assert_round_trip(
+        &mut doc,
+        SetMeasureProperties {
+            measure: count,
+            kpi: Some(Some(kpi.clone())),
+            annotations: Some(vec![hint.clone()]),
+            ..SetMeasureProperties::default()
+        },
+        |doc, _| {
+            let m = doc.model.as_ref().unwrap().measure("Stores", "Store Count");
+            let m = m.unwrap();
+            assert_eq!(m.kpi(), Some(kpi.clone()));
+            assert_eq!(m.annotations, std::slice::from_ref(&hint));
+        },
+    );
+
+    let measures = &mut doc.model.as_mut().unwrap().tables[0].measures;
+    let slot = measures.iter_mut().find(|m| m.id == count).unwrap();
+    slot.extra.insert(
+        "kpi".into(),
+        PropValue::Json(serde_json::json!({"statusGraphic": "Shapes", "extendedProperties": []})),
+    );
+    assert_round_trip(
+        &mut doc,
+        SetMeasureProperties {
+            measure: count,
+            kpi: Some(Some(kpi.clone())),
+            ..SetMeasureProperties::default()
+        },
+        |doc, _| {
+            let m = doc.model.as_ref().unwrap().measure("Stores", "Store Count");
+            let value = m.unwrap().extra["kpi"].to_json();
+            assert_eq!(value["targetExpression"], "100");
+            assert_eq!(value["extendedProperties"], serde_json::json!([]));
+        },
+    );
+    assert_round_trip(
+        &mut doc,
+        SetMeasureProperties {
+            measure: count,
+            kpi: Some(None),
+            ..SetMeasureProperties::default()
+        },
+        |doc, _| {
+            let m = doc.model.as_ref().unwrap().measure("Stores", "Store Count");
+            assert_eq!(m.unwrap().kpi(), None);
+        },
+    );
+    let empty = SetMeasureProperties {
+        measure: count,
+        kpi: Some(Some(Kpi {
+            status_graphic: Some("Shapes".into()),
+            ..Kpi::default()
+        })),
+        ..SetMeasureProperties::default()
+    };
+    assert!(matches!(
+        empty.apply(&mut doc.clone()),
+        Err(CommandError::Rejected(m)) if m.contains("KPI")
+    ));
+}
+
+#[test]
 fn set_column_properties_patches_expressions_of_calculated_columns_only() {
     let mut doc = sample_document();
     let status = column_id(&doc, "Stores", "Sales Status");

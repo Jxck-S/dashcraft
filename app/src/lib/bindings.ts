@@ -195,6 +195,8 @@ export type ColumnDto = {
 	 *  in Desktop: a local date table shows only as its column's hierarchy.
 	 */
 	variation: VariationDto | null,
+	/**  The format string read back into the Formatting controls. */
+	format: FormatControlsDto,
 };
 
 /**  How a column gets its values. */
@@ -408,6 +410,19 @@ export type FormatCardDto = {
 	entries: FormatEntryDto[],
 };
 
+/**  A format string read back into Desktop's Formatting controls (`model.format.describe`). */
+export type FormatControlsDto = {
+	kind: FormatKindDto,
+	/**
+	 *  Decimal places of a number format; `null` for general, date/time, custom and automatic
+	 *  currency decimals.
+	 */
+	decimals: number | null,
+	thousands: boolean,
+	/**  The culture of a currency format (`en-US`). */
+	currency: string | null,
+};
+
 /**  One instance of a formatting object (`objects.title[0]`), with its selector. */
 export type FormatEntryDto = {
 	/**  What the instance applies to (`series: Sum(Sales[Amount])`, `id: default`), if scoped. */
@@ -415,6 +430,9 @@ export type FormatEntryDto = {
 	/**  Property name (display label in `label`, raw name in `tooltip`) → readable value. */
 	properties: PropertyDto[],
 };
+
+/**  A preset of the Format dropdown (`model.format.catalog`). */
+export type FormatKindDto = "general" | "wholeNumber" | "decimalNumber" | "currency" | "percentage" | "scientific" | "dateTime" | "custom";
 
 export type HierarchyDto = {
 	id: number,
@@ -452,6 +470,12 @@ export type MeasureDto = {
 	/**  DAX text, verbatim. */
 	expression: string,
 	formatString: string | null,
+	/**  The DAX of a dynamic format string (`formatStringDefinition`). */
+	formatStringDefinition: string | null,
+	/**  The format string read back into the Formatting controls. */
+	format: FormatControlsDto,
+	/**  The measure has KPI settings. */
+	hasKpi: boolean,
 	displayFolder: string | null,
 	description: string | null,
 	hidden: boolean,

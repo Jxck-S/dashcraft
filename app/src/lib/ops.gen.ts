@@ -1437,6 +1437,19 @@ export interface CsvParams {
   encoding?: string | null
 }
 
+/** A currency of the Currency dropdown. */
+export interface CurrencyOut {
+  /** The culture (`de-DE`), the `currency` of a format. */
+  tag: string
+  /** `€ German (Germany)`. */
+  label: string
+  symbol: string
+  /** How 123 shows (`123 €`). */
+  example: string
+  /** The format string with 2 decimal places and the thousands separator. */
+  formatString: string
+}
+
 export interface CustomVisualOut {
   name?: string | null
   displayName?: string | null
@@ -1630,6 +1643,17 @@ export interface DateTableValidationOut {
   first?: string | null
   /** The column's last date (`yyyy-mm-dd`; absent without dates). */
   last?: string | null
+}
+
+/** A date/time format of the Format dropdown. */
+export interface DateTimeFormatOut {
+  formatString: string
+  /** How 14 March 2001 13:30:55 shows (en-US). */
+  sample: string
+  /** Whether it shows the date. */
+  date: boolean
+  /** Whether it shows the time. */
+  time: boolean
 }
 
 /** Letter case `dax.format` gives keywords or function names. */
@@ -2856,6 +2880,8 @@ export type EditOperation = {
   measure?: string | null
   expression?: string | null
   formatString?: string | null
+  format?: FormatSpec | null
+  formatStringDefinition?: string | null
   displayFolder?: string | null
   description?: string | null
   isHidden?: boolean | null
@@ -2911,6 +2937,7 @@ export type EditOperation = {
   expression?: string | null
   dataType?: DataTypeParam | null
   formatString?: string | null
+  format?: FormatSpec | null
   displayFolder?: string | null
   description?: string | null
   isHidden?: boolean | null
@@ -3490,6 +3517,34 @@ export interface FormatCatalogParams {
   visualType?: string | null
 }
 
+export interface FormatDescribeParams {
+  /** A format string to read back into the controls. */
+  formatString?: string | null
+  /** Its `PBI_FormatHint` annotation (`{"currencyCulture":"de-DE"}`). */
+  formatHint?: string | null
+  /** Controls to build the format string of (instead of `formatString`). */
+  format?: FormatSpec | null
+}
+
+/** A format read back into Desktop's controls. */
+export interface FormatDescription {
+  kind: FormatKind
+  /**
+   * Decimal places of a number format; absent for `general`, `dateTime`
+   * and `custom`, and for a currency with Desktop's automatic decimals
+   * (`#,0.###############`).
+   */
+  decimals?: number | null
+  /** Whether a number format has the thousands separator. */
+  thousands: boolean
+  /** The culture of a currency format. */
+  currency?: string | null
+  /** The format string (absent for no format string). */
+  formatString?: string | null
+  /** The `PBI_FormatHint` annotation's JSON. */
+  formatHint?: string | null
+}
+
 /** Result of `report.visual.setProperty` and `report.visual.resetProperty`. */
 export interface FormatEditOut {
   changed: boolean
@@ -3502,6 +3557,18 @@ export interface FormatEditOut {
   id: string
   /** The value set on the visual now (absent after a reset). */
   value?: JsonValue
+}
+
+/** A preset of Desktop's Format dropdown. */
+export type FormatKind = 'general' | 'wholeNumber' | 'decimalNumber' | 'currency' | 'percentage' | 'scientific' | 'dateTime' | 'custom'
+
+/** A preset of the Format dropdown. */
+export interface FormatKindOut {
+  kind: FormatKind
+  /** Desktop's name (`Whole number`). */
+  label: string
+  /** The column data types it applies to (measures take every kind). */
+  dataTypes: string[]
 }
 
 /** One choice of an enumeration property. */
@@ -3582,6 +3649,28 @@ export interface FormatSeriesOut {
   selector: JsonValue
   /** The value set on the visual, if any (see `FormatPropertyOut.value`). */
   value?: JsonValue
+}
+
+/** A format chosen with Desktop's Formatting controls. */
+export interface FormatSpec {
+  kind: FormatKind
+  /**
+   * Decimal places (0–15) of `decimalNumber`, `currency`, `percentage`
+   * and `scientific`; 2 when absent.
+   */
+  decimals?: number | null
+  /**
+   * The thousands separator of `wholeNumber`, `decimalNumber`, `currency`
+   * and `percentage`; on for `currency` and off otherwise when absent.
+   */
+  thousands?: boolean | null
+  /**
+   * The currency's culture (`en-US`, `de-DE`, …; `model.format.catalog`
+   * lists them); `en-US` when absent.
+   */
+  currency?: string | null
+  /** The format string of `dateTime` and `custom`. */
+  formatString?: string | null
 }
 
 export interface GenerateMeasureOut {
@@ -3831,6 +3920,139 @@ export interface ItemsOut {
 
 /** Where an API key came from. */
 export type KeySource = 'notRequired' | 'keychain' | 'environment' | 'missing'
+
+/** Which side of the thresholds is good. */
+export type KpiDirection = 'higherIsBetter' | 'lowerIsBetter'
+
+/** Result of `model.measure.kpi.get`. */
+export interface KpiGetOut {
+  measureId: number
+  table: string
+  name: string
+  /** The KPI (absent when the measure has none). */
+  kpi?: KpiOut | null
+  /** The known status graphics. */
+  statusGraphics: string[]
+}
+
+/** Parameters naming a measure. */
+export interface KpiGetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The measure's id (instead of `table` and `measure`). */
+  measureId?: number | null
+  /** The measure's table. */
+  table?: string | null
+  /** The measure's name. */
+  measure?: string | null
+}
+
+/** A measure's KPI. */
+export interface KpiOut {
+  description?: string | null
+  /** DAX of the target. */
+  targetExpression?: string | null
+  /** The target's measure when the target is one. */
+  targetMeasure?: string | null
+  /** The target's value when the target is a number. */
+  targetValue?: number | null
+  targetFormatString?: string | null
+  targetDescription?: string | null
+  statusExpression?: string | null
+  /**
+   * The thresholds when the status expression is the one DashCraft
+   * writes for them.
+   */
+  statusThresholds?: KpiThresholdsOut | null
+  statusGraphic?: string | null
+  statusDescription?: string | null
+  trendExpression?: string | null
+  trendGraphic?: string | null
+  trendDescription?: string | null
+}
+
+/** Result of `model.measure.kpi.set`. */
+export interface KpiSetOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  measureId: number
+  table: string
+  name: string
+  /** The KPI after the edit (absent when removed). */
+  kpi?: KpiOut | null
+  /** Problems that do not stop the edit (DAX that does not parse). */
+  warnings: string[]
+}
+
+export interface KpiSetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The measure's id (instead of `table` and `measure`). */
+  measureId?: number | null
+  /** The measure's table. */
+  table?: string | null
+  /** The measure's name. */
+  measure?: string | null
+  /** Remove the KPI (no other parameter). */
+  remove?: boolean
+  target?: KpiTargetParam | null
+  /** The target's format string. */
+  targetFormatString?: string | null
+  status?: KpiStatusParam | null
+  trend?: KpiTrendParam | null
+  description?: string | null
+  targetDescription?: string | null
+  statusDescription?: string | null
+  trendDescription?: string | null
+}
+
+/**
+ * The KPI's status: a DAX `expression` returning -1, 0 or 1, or
+ * `thresholds` that DashCraft writes the expression of.
+ */
+export interface KpiStatusParam {
+  /**
+   * The status graphic (`Three Circles Colored` when absent;
+   * `model.measure.kpi.get` lists the known ones).
+   */
+  graphic?: string | null
+  /** DAX returning -1 (bad), 0 (neutral) or 1 (good). */
+  expression?: string | null
+  /**
+   * `[low, high]`: the value-to-target ratio (the value itself without a
+   * target) below `low` scores one end, from `high` the other.
+   */
+  thresholds?: number[] | null
+  /** Which side of the thresholds is good (`higherIsBetter` when absent). */
+  direction?: KpiDirection | null
+}
+
+/** The KPI's target: exactly one of `measure`, `value` and `expression`. */
+export interface KpiTargetParam {
+  /** A measure of the model. */
+  measure?: string | null
+  /** An absolute value. */
+  value?: number | null
+  /** A DAX expression. */
+  expression?: string | null
+}
+
+/** A KPI's thresholds, read back from a status expression DashCraft wrote. */
+export interface KpiThresholdsOut {
+  low: number
+  high: number
+  direction: KpiDirection
+}
+
+/** The KPI's trend. */
+export interface KpiTrendParam {
+  /** The trend graphic (`Standard Arrow` when absent). */
+  graphic?: string | null
+  /** DAX returning -1, 0 or 1. */
+  expression: string
+}
 
 export interface LevelOut {
   name: string
@@ -4283,6 +4505,10 @@ export interface MeasureDefOut {
   description?: string | null
   displayFolder?: string | null
   isHidden: boolean
+  /** DAX of the dynamic format string (absent when static). */
+  formatStringDefinition?: string | null
+  /** Whether it has a KPI (`model.measure.kpi.get`). */
+  hasKpi?: boolean
 }
 
 /**
@@ -4625,6 +4851,17 @@ export interface MoveVisualParams {
 }
 
 export type NoParams = { [key: string]: never }
+
+/** Result of `model.format.catalog`. */
+export interface NumberFormatCatalogOut {
+  kinds: FormatKindOut[]
+  currencies: CurrencyOut[]
+  dateTimeFormats: DateTimeFormatOut[]
+  /** The most decimal places a format takes. */
+  maxDecimals: number
+}
+
+export type NumberFormatCatalogParams = { [key: string]: never }
 
 /**
  * Result of `model.column.delete`, `model.table.delete` and
@@ -6418,6 +6655,13 @@ export interface UpdateColumnParams {
   dataType?: DataTypeParam | null
   /** The format string; empty clears it. */
   formatString?: string | null
+  /**
+   * The format as Desktop's Formatting controls choose it (preset,
+   * currency, thousands separator, decimal places; a date/time format for
+   * a date column), instead of `formatString`: writes Desktop's format
+   * string and its `PBI_FormatHint` annotation.
+   */
+  format?: FormatSpec | null
   /** The display folder; empty clears it. */
   displayFolder?: string | null
   /** The description; empty clears it. */
@@ -6552,6 +6796,20 @@ export interface UpdateMeasureParams {
   expression?: string | null
   /** The static format string; empty clears it. */
   formatString?: string | null
+  /**
+   * The format as Desktop's Formatting controls choose it (preset,
+   * currency, thousands separator, decimal places), instead of
+   * `formatString`: writes Desktop's format string and its
+   * `PBI_FormatHint` annotation. On a measure with a dynamic format
+   * string, also give `formatStringDefinition: ""`.
+   */
+  format?: FormatSpec | null
+  /**
+   * The DAX of a dynamic format string (Desktop's Format: Dynamic),
+   * evaluated for each value; replaces the static format string. Empty
+   * clears it.
+   */
+  formatStringDefinition?: string | null
   /** The display folder; empty clears it. */
   displayFolder?: string | null
   /** The description; empty clears it. */
@@ -6918,12 +7176,20 @@ export interface OpsCommands {
   'model.object.setDescription': { params: SetObjectDescriptionParams; output: DocumentEditOut }
   /** Adds a DAX measure to a table as one undoable edit and returns its id. */
   'model.measure.create': { params: CreateMeasureParams; output: MeasureEditOut }
-  /** Changes a measure's expression, format string, display folder, description or visibility as one undoable edit. */
+  /** Changes a measure's expression, format (a format string, Desktop's format presets and currencies, or a dynamic format string), display folder, description or visibility as one undoable edit. */
   'model.measure.update': { params: UpdateMeasureParams; output: MeasureEditOut }
   /** Deletes a measure as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
   'model.measure.delete': { params: DeleteMeasureParams; output: MeasureEditOut }
   /** Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it. */
   'model.measure.move': { params: MoveMeasureParams; output: MoveMeasureOut }
+  /** A measure's KPI: target, status (expression, thresholds, graphic) and trend. */
+  'model.measure.kpi.get': { params: KpiGetParams; output: KpiGetOut }
+  /** Sets (replaces) or removes a measure's KPI as one undoable edit: a target (a measure, a value or DAX), a status from thresholds of the value-to-target ratio or from DAX with its graphic, and a trend. */
+  'model.measure.kpi.set': { params: KpiSetParams; output: KpiSetOut }
+  /** Lists the presets, currencies and date/time formats of Desktop's Format controls for measures and columns. */
+  'model.format.catalog': { params: NumberFormatCatalogParams; output: NumberFormatCatalogOut }
+  /** Reads a format string into Desktop's Format controls (preset, currency, thousands separator, decimal places), or builds the format string and PBI_FormatHint of such controls. */
+  'model.format.describe': { params: FormatDescribeParams; output: FormatDescription }
   /** Adds a relationship as one undoable edit; refuses a second active filter path and one-side keys with duplicates or blanks in the loaded data. Filters follow it at once. */
   'model.relationship.create': { params: CreateRelationshipParams; output: RelationshipEditOut }
   /** Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. */
@@ -7207,6 +7473,10 @@ export const OPS_META = {
   'model.measure.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.measure.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.measure.move': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.measure.kpi.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.measure.kpi.set': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.format.catalog': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.format.describe': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.relationship.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.relationship.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.relationship.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -7399,12 +7669,20 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelObjectSetDescription: (params: SetObjectDescriptionParams, options?: O) => run('model.object.setDescription', params, options),
     /** Adds a DAX measure to a table as one undoable edit and returns its id. */
     modelMeasureCreate: (params: CreateMeasureParams, options?: O) => run('model.measure.create', params, options),
-    /** Changes a measure's expression, format string, display folder, description or visibility as one undoable edit. */
+    /** Changes a measure's expression, format (a format string, Desktop's format presets and currencies, or a dynamic format string), display folder, description or visibility as one undoable edit. */
     modelMeasureUpdate: (params: UpdateMeasureParams, options?: O) => run('model.measure.update', params, options),
     /** Deletes a measure as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
     modelMeasureDelete: (params: DeleteMeasureParams, options?: O) => run('model.measure.delete', params, options),
     /** Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it. */
     modelMeasureMove: (params: MoveMeasureParams, options?: O) => run('model.measure.move', params, options),
+    /** A measure's KPI: target, status (expression, thresholds, graphic) and trend. */
+    modelMeasureKpiGet: (params: KpiGetParams, options?: O) => run('model.measure.kpi.get', params, options),
+    /** Sets (replaces) or removes a measure's KPI as one undoable edit: a target (a measure, a value or DAX), a status from thresholds of the value-to-target ratio or from DAX with its graphic, and a trend. */
+    modelMeasureKpiSet: (params: KpiSetParams, options?: O) => run('model.measure.kpi.set', params, options),
+    /** Lists the presets, currencies and date/time formats of Desktop's Format controls for measures and columns. */
+    modelFormatCatalog: (params: NumberFormatCatalogParams = {}, options?: O) => run('model.format.catalog', params, options),
+    /** Reads a format string into Desktop's Format controls (preset, currency, thousands separator, decimal places), or builds the format string and PBI_FormatHint of such controls. */
+    modelFormatDescribe: (params: FormatDescribeParams = {}, options?: O) => run('model.format.describe', params, options),
     /** Adds a relationship as one undoable edit; refuses a second active filter path and one-side keys with duplicates or blanks in the loaded data. Filters follow it at once. */
     modelRelationshipCreate: (params: CreateRelationshipParams, options?: O) => run('model.relationship.create', params, options),
     /** Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. */

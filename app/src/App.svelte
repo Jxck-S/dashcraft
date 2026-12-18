@@ -8,12 +8,13 @@
   import DropOverlay from './components/DropOverlay.svelte'
   import Icon from './components/Icon.svelte'
   import PowerQueryDialog from './components/PowerQueryDialog.svelte'
-  import PropertiesPane, { type MultiPropertyEdit, type PropertyEdit } from './components/PropertiesPane.svelte'
+  import PropertiesPane, { type FormatPropertyEdit, type MultiPropertyEdit, type PropertyEdit } from './components/PropertiesPane.svelte'
   import RefreshPanel from './components/RefreshPanel.svelte'
   import RelationshipsDialog from './components/RelationshipsDialog.svelte'
   import DateTableDialog from './components/DateTableDialog.svelte'
   import EnterDataDialog from './components/EnterDataDialog.svelte'
   import GroupDialog from './components/GroupDialog.svelte'
+  import KpiDialog from './components/KpiDialog.svelte'
   import Toasts, { type Toast } from './components/Toasts.svelte'
   import ViewAsDialog from './components/ViewAsDialog.svelte'
   import DataPane, { fieldKey, type DataTarget } from './components/panes/DataPane.svelte'
@@ -69,10 +70,11 @@
   import * as groups from './lib/groups'
   import { columnDeleteBlocker, relationshipName, type DeleteKind, type DeletionCheck } from './lib/deletion'
   import { debounce, toProblems, type Problem } from './lib/problems'
+  import * as formats from './lib/formatString'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type DiagramOperation, type GroupGetOut, type ModelDiagramOut, type RelationshipEditParam } from './lib/ops'
-  import { buildRibbon, type RibbonSelection } from './lib/ribbon'
+  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type DiagramOperation, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelDiagramOut, type RelationshipEditParam } from './lib/ops'
+  import { buildRibbon, type FormatTarget, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
   // ---------------------------------------------------------------------------------------------
@@ -186,6 +188,12 @@
   /** New group / Edit groups: the Groups dialog for a column (model.group.get) and the table's other names. */
   let groupDialog = $state.raw<{ key: number; info: GroupGetOut; taken: string[] } | null>(null)
   let groupSeq = 0
+  /** The KPI dialog: the measure and its KPI (`model.measure.kpi.get`). */
+  let kpiDialog = $state.raw<{ measureId: number; name: string; current: KpiGetOut; measures: string[] } | null>(null)
+  /** The currencies and date/time formats of the Formatting controls (`model.format.catalog`). */
+  let formatCatalog = $state.raw<formats.FormatCatalog | null>(null)
+  /** The measure whose formula bar shows its format string expression (Measure / Format list). */
+  let formulaFormatOf = $state<number | null>(null)
 
   // Editing: undo / redo and unsaved edits (`doc.history`), a save in progress, and a question
   // waiting for the user (save before closing, a file changed on disk, Save as).
@@ -198,7 +206,7 @@
   let deletion = $state.raw<{ check: DeletionCheck; resolve: (confirmed: boolean) => void } | null>(null)
 
   /** The formula bar's object: a measure, a calculated column or a calculated table, or a new one not created yet. */
-  type Formula = { id: number; target: 'measure' | 'column' | 'table' | 'new'; name: string; expression: string; kind: string }
+  type Formula = { id: number; target: 'measure' | 'column' | 'table' | 'new'; name: string; expression: string; kind: string; formatStringDefinition?: string | null }
   /**
    * New column, New measure or New table: what to create, its home table (not for a table) and its
    * starting name, until the formula bar commits (`model.column.create`, `model.measure.create`,
@@ -307,13 +315,16 @@
     // Negative ids: a new object never shares a model object's formula bar instance.
     if (newObject) return { id: -newObject.key, target: 'new', name: newObject.name, expression: '', kind: NEW_OBJECT_KINDS[newObject.kind] }
     const s = selection
-    if (s?.kind === 'measure') return { id: s.measure.id, target: 'measure', name: s.measure.name, expression: s.measure.expression, kind: 'Measure' }
+    if (s?.kind === 'measure') return { id: s.measure.id, target: 'measure', name: s.measure.name, expression: s.measure.expression, kind: 'Measure', formatStringDefinition: s.measure.formatStringDefinition }
     if (s?.kind === 'column' && s.column.kind === 'calculated' && s.column.expression != null) {
       return { id: s.column.id, target: 'column', name: s.column.name, expression: s.column.expression, kind: 'Calculated column' }
     }
     if (s?.kind === 'table' && s.table.expression != null) return { id: s.table.id, target: 'table', name: s.table.name, expression: s.table.expression, kind: 'Calculated table' }
     return null
   })
+
+  /** The formula bar shows the selected measure's format string expression (Desktop: Format in the list at its left). */
+  const formulaFormat = $derived(formula?.target === 'measure' && formula.formatStringDefinition != null && formulaFormatOf === formula.id)
 
   /** Edits go through the registry's `model.*` / `doc.*` commands: they need a local model. */
   const canEdit = $derived(backend.hasBackend && localModel && doc !== null)
@@ -340,7 +351,13 @@
       const m = s.measure
       const commit = (field: PropertyField, value: string) => applyEdits([{ type: 'updateMeasure', measureId: m.id, ...fieldPatch(field, value) }], `Change the ${FIELD_NAMES[field]} of measure '${m.name}'`)
       const homeTable = { value: s.table.name, options: modeling.homeTableOptions(doc?.tree.tables ?? [], s.table.name), commit: (table: string) => moveMeasure(m, table) }
-      return { id: m.id, description: m.description, displayFolder: m.displayFolder, formatString: m.formatString, commit, homeTable }
+      const dynamic = m.formatStringDefinition != null
+      const format = formatEdit({ kind: 'measure', measure: m }, { owner: { kind: 'measure', dynamic }, controls: m.format, formatString: m.formatString })
+      const formatExpression = dynamic
+        ? { value: m.formatStringDefinition, commit: (text: string) => applyEdits([formats.formatExpressionEdit(m.id, text)], formats.formatLabel('measure', m.name, true)) }
+        : undefined
+      const kpi = { has: m.hasKpi, open: () => void openKpi(m) }
+      return { id: m.id, description: m.description, displayFolder: m.displayFolder, formatString: dynamic ? undefined : m.formatString, commit, homeTable, format, formatExpression, kpi }
     }
     if (s.kind === 'column') {
       const c = s.column
@@ -351,13 +368,13 @@
         values,
         dataTypeOptions: modeling.withCurrent(modeling.DATA_TYPES, values.dataType),
         dataTypeDisabledReason: modeling.dataTypeBlocker(c),
-        formatPresetOptions: modeling.formatPresetOptions(c.formatString),
         sortByOptions: modeling.withCurrent(modeling.sortByOptions(s.table, c), values.sortByColumn),
         summarizeByOptions: modeling.withCurrent(modeling.SUMMARIZE_BY, values.summarizeBy),
         dataCategoryOptions: modeling.withCurrent(modeling.DATA_CATEGORIES, values.dataCategory),
         commit: (field: modeling.ColumnField, value: string) => applyEdits([modeling.columnPatch(c.id, field, value)], `Change the ${modeling.COLUMN_FIELD_NAMES[field]} of column '${c.name}'`),
       }
-      return { id: c.id, description: c.description, displayFolder: c.displayFolder, formatString: c.formatString, commit, column }
+      const format = formatEdit({ kind: 'column', column: c }, { owner: { kind: 'column', dataType: c.dataType }, controls: c.format, formatString: c.formatString })
+      return { id: c.id, description: c.description, displayFolder: c.displayFolder, formatString: c.formatString, commit, column, format }
     }
     const t = s.table
     const commit = (_field: PropertyField, value: string) => applyEdits([{ type: 'updateTable', tableId: t.id, description: value }], `Change the description of table '${t.name}'`)
@@ -476,6 +493,7 @@
         ? { name: tableInfo.column.name, dataType: tableInfo.column.dataType, derived: tableInfo.column.kind === 'derived', formatString: tableInfo.column.formatString }
         : null,
       ai: aiAvailability,
+      formatCatalog,
       security: { roles: security ? security.roles.length : null, active: viewing !== null, label: viewing ? viewAsLabel(viewing) : '' },
       act: {
         refresh: () => void startRefresh(null),
@@ -525,6 +543,11 @@
             if (error) fail(error)
           }),
         dataGroups: (t, c) => void openGroups(t, c),
+        applyFormat: (target, change) =>
+          void applyFormat(target, change).then((error) => {
+            if (error) fail(error)
+          }),
+        openKpi: (m) => void openKpi(m),
       },
     }),
   )
@@ -1246,6 +1269,78 @@
     selected = created.id
     await afterEdit()
     if (newObject?.key === pending.key) newObject = null
+    return null
+  }
+
+  /**
+   * Measure tools / Column tools → Formatting and the Properties pane: a format change as one undo
+   * step. Format → Dynamic gives the measure a format string expression (its static format string
+   * as DAX text) and shows it in the formula bar. Resolves an error message, or `null`.
+   */
+  async function applyFormat(target: FormatTarget, change: formats.FormatChange): Promise<string | null> {
+    if (change === null) return null
+    if ('error' in change) return change.error
+    if (target.kind === 'column') {
+      if (!('spec' in change)) return 'A column format cannot be dynamic'
+      return applyEdits([formats.columnFormatEdit(target.column.id, change.spec)], formats.formatLabel('column', target.column.name))
+    }
+    const m = target.measure
+    if ('dynamic' in change) {
+      const error = await applyEdits([formats.dynamicEdit(m.id, m.formatString)], formats.formatLabel('measure', m.name, true))
+      if (!error) formulaFormatOf = m.id
+      return error
+    }
+    return applyEdits([formats.measureFormatEdit(m.id, change.spec, m.formatStringDefinition != null)], formats.formatLabel('measure', m.name))
+  }
+
+  /** The Formatting controls' currencies and date/time formats (`model.format.catalog`; no document needed). */
+  async function loadFormatCatalog() {
+    if (!backend.hasBackend || formatCatalog) return
+    const result = await ops.modelFormatCatalog({})
+    if (result.ok) formatCatalog = { currencies: result.value.currencies, dateTimeFormats: result.value.dateTimeFormats }
+  }
+
+  /** The Properties pane's Formatting fields of a measure or column. */
+  function formatEdit(target: FormatTarget, state: formats.FormatState): FormatPropertyEdit {
+    return {
+      fields: formats.formatFields(state, formatCatalog),
+      commit: (control, value) => applyFormat(target, formats.formatChange(state, control, value, formatCatalog)),
+    }
+  }
+
+  /** The formula bar's Format mode: the measure's format string expression as one undo step (empty: a static format again). */
+  function commitFormatExpression(text: string): Promise<string | null> {
+    const f = formula
+    if (!f || f.target !== 'measure') return Promise.resolve('Select a measure first.')
+    return applyEdits([formats.formatExpressionEdit(f.id, text)], formats.formatLabel('measure', f.name, true))
+  }
+
+  /** Measure tools → KPI and the Properties pane: the KPI dialog with the measure's KPI. */
+  async function openKpi(measure: MeasureDto) {
+    if (!canEdit || !doc) {
+      fail('This document cannot be edited: it has no local model.')
+      return
+    }
+    const docId = doc.summary.docId
+    const result = await ops.modelMeasureKpiGet({ docId, measureId: measure.id })
+    if (!result.ok) {
+      fail(result.error)
+      return
+    }
+    if (docId !== doc?.summary.docId) return
+    const measures = doc.tree.tables.flatMap((t) => t.measures.map((m) => m.name)).filter((n) => n !== measure.name)
+    kpiDialog = { measureId: measure.id, name: measure.name, current: result.value, measures }
+  }
+
+  /** The KPI dialog's OK or Remove KPI: `model.measure.kpi.set` as one undo step. */
+  async function applyKpi(measureId: number, name: string, params: Omit<KpiSetParams, 'docId' | 'measureId'>): Promise<string | null> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const result = await ops.modelMeasureKpiSet({ ...params, docId: doc.summary.docId, measureId })
+    if (!result.ok) return result.error
+    const label = params.remove ? `Remove the KPI of measure '${name}'` : `Change the KPI of measure '${name}'`
+    status = { message: label, isError: false }
+    if (result.value.warnings.length > 0) toast('warning', `${label}.${result.value.warnings.map((w) => ` Note: ${w}.`).join('')}`)
+    await afterEdit()
     return null
   }
 
@@ -2596,6 +2691,7 @@
         version = await backend.appVersion()
         aiDemo = await ai.demoMode()
         void refreshAi()
+        void loadFormatCatalog()
         const stopOpen = await backend.onOpenFileRequested((path) => void openPath(path))
         if (disposed) stopOpen()
         else unlistenOpen = stopOpen
@@ -2803,10 +2899,13 @@
     {#key formula.id}
       <FormulaBar
         name={formula.name}
-        expression={formula.expression}
+        expression={formulaFormat ? (formula.formatStringDefinition ?? '') : formula.expression}
         kind={formula.kind}
-        explain={formula.kind === 'Measure' ? measureExplain : null}
-        oncommit={canEdit ? commitFormula : null}
+        explain={formula.kind === 'Measure' && !formulaFormat ? measureExplain : null}
+        oncommit={canEdit ? (formulaFormat ? commitFormatExpression : commitFormula) : null}
+        mode={formula.target === 'measure' && formula.formatStringDefinition != null
+          ? { value: formulaFormat ? 'format' : 'measure', onchange: (value) => (formulaFormatOf = value === 'format' ? formula.id : null) }
+          : null}
         service={canEdit ? backend.daxService : null}
         pending={formula.target === 'new'}
         oncancel={() => (newObject = null)}
@@ -3038,6 +3137,11 @@
         onclose={() => (dateTableId = null)}
       />
     {/if}
+  {/if}
+
+  {#if kpiDialog}
+    {@const k = kpiDialog}
+    <KpiDialog name={k.name} current={k.current} measures={k.measures} apply={(params) => applyKpi(k.measureId, k.name, params)} onclose={() => (kpiDialog = null)} />
   {/if}
 
   {#if relationshipDraft && doc}

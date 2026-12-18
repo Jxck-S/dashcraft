@@ -7,6 +7,54 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-17
 
+### M10.3, M10.4: Measure and column formats, dynamic format strings, KPIs
+
+- **What**: `pbi-ops` gains `number_format` (`model.format.catalog`, `model.format.describe` and
+  a `format` parameter of `model.measure.update` and `model.column.update`): Desktop's
+  Formatting presets (General, Whole number, Decimal number, Currency, Percentage, Scientific,
+  date/time for date columns), 39 currencies, the thousands separator and 0 to 15 decimal places
+  turned into the format string Desktop writes plus its `PBI_FormatHint` annotation
+  (`\$#,0.00;(\$#,0.00);\$#,0.00`, de-DE `#,0 \€;-#,0 \€;#,0 \€`, `0.00%`, `0.00E+000`), and any
+  format string (with its hint) read back into those controls, else Custom. Dynamic format
+  strings: `model.measure.update` `formatStringDefinition` sets (replacing the static format
+  string; a definition that does not parse is kept with a warning) or clears (`""`) a
+  measure's `formatStringDefinition`, which the existing per-cell evaluation already applies
+  to cards and visuals; `model.measures` lists it and `hasKpi`. KPIs: `pbi-model` `Kpi` (TOM's members,
+  read from and written back into the measure's untyped `kpi` value, TMDL object or TMSL JSON,
+  keeping annotations, unknown members and layout; `Measure::kpi`), `SetMeasureProperties`
+  gains `format_string_definition`, `kpi` and `annotations` (one undo step, static and dynamic
+  format strings exclusive), `pbi-tmsl` writes KPIs in TOM's member order; the new
+  `model.measure.kpi.get` and `model.measure.kpi.set` (a target measure or value, two
+  thresholds of the value-to-target ratio with a direction or a status expression, the status
+  graphic, an optional trend, descriptions; `remove`; undo labels "Change/Remove the KPI of
+  measure 'X'"; journaled for recovery). App: Measure tools and Column tools → **Formatting**
+  as in Desktop (Format list, an icon row of Currency `$` menu, `%`, `,`, increase and decrease
+  decimals, Decimal places; new ribbon `row()` stacks of icon-only buttons), the Properties
+  pane's Format section with the same controls and **Dynamic** for measures, the formula bar's
+  Measure / Format mode for the format string expression, and `KpiDialog` (Measure tools →
+  DashCraft → **KPI**, Properties pane); `lib/formatString.ts`, `lib/kpi.ts`;
+  `ColumnDto`/`MeasureDto` carry the parsed controls. Five Fluent icons added (unmodified).
+- **Why**: DESKTOP-PLAN M10.4 (format presets, dynamic format strings, KPI settings) and
+  M10.3's open "richer format controls".
+- **Desktop shape**: currency strings, `PBI_FormatHint` and the percent and whole-number forms
+  follow Desktop-saved models; not yet checked against Desktop (GT-4): Scientific as
+  `0.00E+000`, the escaping of non-`$` symbols, the 39 currency cultures and 20 date/time
+  formats chosen, General writing `{"isGeneralNumber":true}`, Whole number keeping the
+  thousands-separator state, and "Auto" decimals (read, never written). A new dynamic format
+  starts from the quoted static string. Desktop has no KPI editor: the dialog follows Visual
+  Studio's (defaults: Three Circles Colored, thresholds 40% and 80%), its description is a
+  TMDL `///` comment on the `kpi` block.
+- **Numbers**: registry 143 → 147 commands; new Rust tests `pbi-model` 3, `pbi-tmdl` 2
+  (`tests/measure_kpi.rs`), `pbi-tmsl` 1, `pbi-ops` 5 (`tests/measure_props.rs` 4: Desktop
+  strings and read-back, undo/redo/save/reopen with the other files byte-identical, dynamic
+  formats on a rendered card, KPI set/remove/undo/save/reopen and PBIT; `recovery.rs` 1); app
+  unit tests +10 (`app/tests/formatString.test.ts`); `scripts/app-checks/measure-props.mjs`
+  (port 9353) 63/63 checks, `new-measure-table.mjs` 37/37. The shared `cdp.mjs`
+  `selectTotalSales` now expands the Sales display folder (collapsed by default since #165), and
+  `editing-a11y.mjs` (21/21) and `modeling-a11y.mjs` (51/51) follow the current Properties pane
+  Tab order (Home table, Key column, editable data column types).
+- **Open**: GT-4 comparison of the choices above; Desktop's KPI visuals of a model KPI.
+
 ### M10.9: Auto date/time
 
 - **What**: `pbi-model` gains `semantic::auto_date` (finding Desktop's `LocalDateTable_`/

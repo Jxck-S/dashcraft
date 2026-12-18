@@ -235,6 +235,8 @@ pub struct ColumnDto {
     /// the template) and their relationships are not listed in the tree, as
     /// in Desktop: a local date table shows only as its column's hierarchy.
     pub variation: Option<VariationDto>,
+    /// The format string read back into the Formatting controls.
+    pub format: FormatControlsDto,
 }
 
 /// A column's variation: the hierarchy of a hidden local date table that the
@@ -257,9 +259,42 @@ pub struct MeasureDto {
     /// DAX text, verbatim.
     pub expression: String,
     pub format_string: Option<String>,
+    /// The DAX of a dynamic format string (`formatStringDefinition`).
+    pub format_string_definition: Option<String>,
+    /// The format string read back into the Formatting controls.
+    pub format: FormatControlsDto,
+    /// The measure has KPI settings.
+    pub has_kpi: bool,
     pub display_folder: Option<String>,
     pub description: Option<String>,
     pub hidden: bool,
+}
+
+/// A preset of the Format dropdown (`model.format.catalog`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FormatKindDto {
+    General,
+    WholeNumber,
+    DecimalNumber,
+    Currency,
+    Percentage,
+    Scientific,
+    DateTime,
+    Custom,
+}
+
+/// A format string read back into Desktop's Formatting controls (`model.format.describe`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FormatControlsDto {
+    pub kind: FormatKindDto,
+    /// Decimal places of a number format; `null` for general, date/time, custom and automatic
+    /// currency decimals.
+    pub decimals: Option<u8>,
+    pub thousands: bool,
+    /// The culture of a currency format (`en-US`).
+    pub currency: Option<String>,
 }
 
 /// Partition source type.
