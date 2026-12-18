@@ -7,7 +7,28 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-18
 
-### Fix: a date column's type change away from date removes its auto date/time table
+### Release v0.6.0
+
+- **What**: version 0.6.0 (`scripts/set-version.sh`: `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`,
+  `app/package.json`, `app/package-lock.json`). CHANGELOG `[Unreleased]` moved under `[0.6.0] —
+  Modeling core` with a summary; new empty `[Unreleased]`. The 19 new commands already say
+  `since 0.6.0`, so `docs/COMMANDS.md` is unchanged and `THIRD_PARTY_NOTICES.md` is up to date.
+  Release status in README, AGENTS.md §1, ROADMAP (v0.6.0 row, an "In v0.6.0" table, M10 marked
+  released), DESKTOP-PLAN (baseline through v0.6.0, registry count, M10 status), the GAPS §9
+  registry row and the MCP example's `serverInfo.version`. Perf scenario P23 expected the
+  pre-M10.6 behaviour (a duplicate one-side key as a warning); since #167 Desktop's `REL003`
+  refuses it, so `perf_ops.rs`, `perf/budgets.toml` and `docs/perf.md` now expect the error.
+- **Why**: 15 first-parent commits since v0.5.0 (#161–#175): DESKTOP-PLAN M10, the modeling core,
+  is complete. A release review of `v0.5.0..dev` found no critical or high issue; its one medium
+  finding (a date column retyped away from date kept its auto date/time table) is fixed by #175
+  before the release.
+- **Numbers**: 149 `pbi-ops` commands (130 in v0.5.0) plus 9 `ai.*` commands; `cargo test --locked
+  --no-fail-fast` 1,977 passed, 0 failed, 2 ignored (Windows); `cargo test -p dashcraft-app` 32
+  passed; `cargo xtask perf --quick`: 14 ok, 2 over target (P05 353 ms, P18 420 ms; known misses),
+  0 over max, P23 an error before the fix (full run after it: 2.13 ms, target 100); P09 42.6 ms
+  and P25 211 ms, both within target.
+
+### Fix: a date column's type change away from date removes its auto date/time table (#175, 49a8dbb)
 
 - **What**: `SetColumnProperties` (`model.column.update`) and `SetTableDefinition`
   (`model.table.update`, `model.enterData.update`) now remove a column's own local date tables,

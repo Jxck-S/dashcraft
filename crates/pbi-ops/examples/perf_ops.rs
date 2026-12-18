@@ -383,13 +383,11 @@ fn p23_model() -> String {
 
 fn relationship_validate_1m(args: &Args) -> Result<Outcome, String> {
     let (_tmp, ops, doc) = p23_document()?;
-    // Even: Facts[Value] is unique (no warning); odd: Facts[Group] repeats (a warning).
+    // Even: Facts[Value] is unique (valid, no issue); odd: Facts[Group] repeats (REL003 refuses
+    // the edit).
     let validate = |i: usize| -> Result<(), String> {
-        let one = if i.is_multiple_of(2) {
-            "Value"
-        } else {
-            "Group"
-        };
+        let unique = i.is_multiple_of(2);
+        let one = if unique { "Value" } else { "Group" };
         let out = ops.run(
             "model.relationship.validate",
             json!({
@@ -401,8 +399,22 @@ fn relationship_validate_1m(args: &Args) -> Result<Outcome, String> {
                 },
             }),
         )?;
-        let warned = out["warnings"].as_array().is_some_and(|w| !w.is_empty());
-        if out["valid"] != true || warned == i.is_multiple_of(2) {
+        let codes = |key: &str| -> Vec<String> {
+            out[key]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|issue| issue["code"].as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let expected = if unique {
+            out["valid"] == true && codes("errors").is_empty()
+        } else {
+            out["valid"] == false && codes("errors") == ["REL003"]
+        };
+        if !expected || !codes("warnings").is_empty() {
             return Err(format!("unexpected result for Facts[{one}]: {out}"));
         }
         Ok(())
