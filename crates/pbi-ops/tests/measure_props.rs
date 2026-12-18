@@ -758,3 +758,60 @@ async fn kpis_set_remove_undo_save_and_reopen() {
         "undoing the KPI edits saves the original project"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn multi_line_kpi_descriptions_save_as_tmdl_and_reopen() {
+    let dir = tmp_dir("kpi-lines-");
+    let pbip = mini_pbip(dir.path());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip})).await;
+    let out = r
+        .run(
+            "model.measure.kpi.set",
+            json!({"docId": doc, "table": "Sales", "measure": "Total",
+                "target": {"value": 2000}, "status": {"thresholds": [0.8, 1]},
+                "trend": {"expression": "[Total] - 1000"},
+                "description": "Sales KPI\nagainst the goal",
+                "targetDescription": "The goal\nfor the year",
+                "statusDescription": "Red below 80%\ngreen from 100%",
+                "trendDescription": "Up or\ndown"}),
+        )
+        .await;
+    let kpi = out["kpi"].clone();
+    let status = kpi["statusExpression"].as_str().unwrap().to_owned();
+    assert!(status.contains('\n'), "a multi-line status: {status}");
+
+    r.run("doc.save", json!({"docId": doc})).await;
+    let text = fs::read_to_string(dir.path().join(SALES_TMDL)).unwrap();
+    assert!(!text.contains("= [\""), "no JSON lines in\n{text}");
+    for line in [
+        "\t\t/// Sales KPI\n\t\t/// against the goal\n\t\tkpi\n",
+        "\t\t\ttargetDescription: The goal for the year\n",
+        "\t\t\tstatusExpression =\n\t\t\t\tVAR _ratio = DIVIDE([Total], 2000)\n",
+    ] {
+        assert!(text.contains(line), "{line:?} in\n{text}");
+    }
+
+    let fresh = Runner::new();
+    let reopened = fresh.open(json!({"path": pbip})).await;
+    let again = fresh
+        .run(
+            "model.measure.kpi.get",
+            json!({"docId": reopened, "table": "Sales", "measure": "Total"}),
+        )
+        .await["kpi"]
+        .clone();
+    assert_eq!(again["statusExpression"], json!(status));
+    assert_eq!(again["statusThresholds"], kpi["statusThresholds"]);
+    assert_eq!(scalar(&fresh, &reopened, &status).await, json!(0));
+    // TMDL text has no line feeds: member descriptions reopen on one line.
+    let mut expected = kpi.clone();
+    for (key, flat) in [
+        ("targetDescription", "The goal for the year"),
+        ("statusDescription", "Red below 80% green from 100%"),
+        ("trendDescription", "Up or down"),
+    ] {
+        expected[key] = json!(flat);
+    }
+    assert_eq!(again, expected);
+}

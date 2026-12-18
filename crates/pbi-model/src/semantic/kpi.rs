@@ -189,10 +189,10 @@ impl Kpi {
     }
 }
 
-/// TOM JSON writes multi-line expressions and descriptions as arrays of
-/// lines.
+/// TOM JSON writes a multi-line `description` or expression as an array of
+/// lines; the target, status and trend descriptions are plain strings.
 fn json_lines(text: &str, key: &str) -> serde_json::Value {
-    let multiline = key.ends_with("Expression") || key.ends_with("escription");
+    let multiline = key == "description" || key.ends_with("Expression");
     if multiline && text.contains('\n') {
         serde_json::Value::Array(
             text.split('\n')
@@ -229,6 +229,17 @@ mod tests {
             })
         );
         assert_eq!(Kpi::from_prop(&value), Some(sample()));
+        // TOM JSON has lines only for the description and expressions.
+        let described = Kpi {
+            description: Some("a\nb".into()),
+            target_description: Some("c\nd".into()),
+            ..sample()
+        };
+        let json = described.to_prop(None).to_json();
+        assert_eq!(
+            (&json["description"], &json["targetDescription"]),
+            (&serde_json::json!(["a", "b"]), &serde_json::json!("c\nd"))
+        );
     }
 
     #[test]

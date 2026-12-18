@@ -43,11 +43,15 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   thousands-separator state, and "Auto" decimals (read, never written). A new dynamic format
   starts from the quoted static string. Desktop has no KPI editor: the dialog follows Visual
   Studio's (defaults: Three Circles Colored, thresholds 40% and 80%), its description is a
-  TMDL `///` comment on the `kpi` block.
-- **Numbers**: registry 143 → 147 commands; new Rust tests `pbi-model` 3, `pbi-tmdl` 2
-  (`tests/measure_kpi.rs`), `pbi-tmsl` 1, `pbi-ops` 5 (`tests/measure_props.rs` 4: Desktop
-  strings and read-back, undo/redo/save/reopen with the other files byte-identical, dynamic
-  formats on a rendered card, KPI set/remove/undo/save/reopen and PBIT; `recovery.rs` 1); app
+  TMDL `///` comment on the `kpi` block. TOM JSON has arrays of lines only for the KPI's
+  description and expressions; a multi-line target, status or trend description is one line in
+  TMDL (TMDL text has no line feeds), and the writer never writes TOM JSON lines as a JSON
+  array.
+- **Numbers**: registry 145 → 149 commands; new Rust tests `pbi-model` 3, `pbi-tmdl` 3
+  (`tests/measure_kpi.rs` 2, writer 1), `pbi-tmsl` 1, `pbi-ops` 6 (`tests/measure_props.rs` 5:
+  Desktop strings and read-back, undo/redo/save/reopen with the other files byte-identical,
+  dynamic formats on a rendered card, KPI set/remove/undo/save/reopen and PBIT, multi-line KPI
+  descriptions saved as TMDL and reopened; `recovery.rs` 1); app
   unit tests +10 (`app/tests/formatString.test.ts`); `scripts/app-checks/measure-props.mjs`
   (port 9353) 63/63 checks, `new-measure-table.mjs` 37/37. The shared `cdp.mjs`
   `selectTotalSales` now expands the Sales display folder (collapsed by default since #165), and
