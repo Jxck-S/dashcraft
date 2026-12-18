@@ -120,6 +120,40 @@ fn rename_table_rewrites_references_and_undoes_exactly() {
 }
 
 #[test]
+fn rename_table_renames_layout_cards_and_layout_edits_undo() {
+    use crate::diagram::{DiagramLayout, DiagramNode};
+
+    let mut doc = sample_document();
+    let id = table_id(&doc, "Stores");
+    let mut layout = DiagramLayout::new();
+    let stores = doc.model.as_ref().unwrap().table("Stores").unwrap().clone();
+    layout.diagrams_mut()[0]
+        .nodes_mut()
+        .push(DiagramNode::new(&stores, 10.0, 20.0));
+    assert_round_trip(
+        &mut doc,
+        SetDiagramLayout::new(Some(layout.clone()), "Move table"),
+        |doc, events| {
+            assert_eq!(doc.diagram_layout.as_ref(), Some(&layout));
+            assert!(events.is_empty());
+        },
+    );
+    doc.diagram_layout = Some(layout);
+    let command = RenameTable {
+        table: id,
+        new_name: "Shops".into(),
+    };
+    assert_round_trip(&mut doc, command, |doc, _| {
+        let layout = doc.diagram_layout.as_ref().unwrap();
+        assert_eq!(layout.diagrams()[0].nodes()[0].table(), Some("Shops"));
+        assert_eq!(
+            doc.model.as_ref().unwrap().table_by_id(id).unwrap().name,
+            "Shops"
+        );
+    });
+}
+
+#[test]
 fn rename_column_updates_model_and_report_references() {
     let mut doc = sample_document();
     let original = doc.clone();

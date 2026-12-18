@@ -756,6 +756,15 @@ fn microsoft_samples_match_expected_json() {
         );
         assert!(doc.source.entries.contains(&"SecurityBindings".to_owned()));
         assert!(has_diag(doc, codes::OPAQUE), "{id}");
+        if let Some(part) = opened.part("diagramLayout") {
+            let layout = doc.diagram_layout.as_ref().expect("Model view layouts");
+            assert!(!layout.diagrams().is_empty(), "{id}");
+            assert_eq!(
+                serde_json::to_value(layout).unwrap(),
+                *part.json.as_ref().unwrap(),
+                "{id}"
+            );
+        }
         assert_ids_unique(doc);
     }
     if reference_root().join("samples/microsoft").is_dir() {
@@ -1315,6 +1324,50 @@ fn legacy_layout_pbix_opens_even_when_the_data_model_is_unreadable() {
     let opened = open_bytes("Legacy.pbix", pbix, &quiet).unwrap();
     assert!(errors(&opened.document).is_empty());
     assert!(has_diag(&opened.document, codes::NO_MODEL));
+}
+
+#[test]
+fn model_view_layouts_round_trip_through_pbit_and_pbip() {
+    let diagram = r#"{"version":"1.1.0","diagrams":[{"ordinal":0,"scrollPosition":{"x":0,"y":0},"nodes":[{"location":{"x":12.345678901234567,"y":40},"nodeIndex":"Orders","size":{"height":128,"width":234},"zIndex":1,"future":true}],"name":"All tables","zoomValue":100,"pinKeyFieldsToTop":false,"showExtraHeaderInfo":false,"hideKeyFieldsWhenCollapsed":false,"tablesLocked":false}],"selectedDiagram":"All tables","defaultDiagram":"All tables"}"#;
+    let pbit = zip_of(&[
+        ("Version", &utf16le("1.28")),
+        ("DataModelSchema", &utf16le(&sample_bim())),
+        ("DiagramLayout", &utf16le(diagram)),
+        ("Report/Layout", &utf16le(&legacy_layout())),
+    ]);
+    let mut opened = open_bytes("Template.pbit", pbit, &OpenOptions::default()).unwrap();
+    let layout = opened.document.diagram_layout.clone().expect("layout");
+    assert_eq!(layout.diagrams()[0].nodes()[0].table(), Some("Orders"));
+    let dir = tmp_dir();
+
+    // Unchanged: the part is copied as it was.
+    let same = dir.path().join("same.pbit");
+    export_pbit(&opened, &same).unwrap();
+    assert_eq!(zip_entries(&same)["DiagramLayout"], utf16le(diagram));
+
+    // Moved: rewritten as compact UTF-16LE, unknown properties kept.
+    let mut moved = layout;
+    moved.diagrams_mut()[0].nodes_mut()[0].set_location(12.345_678_901_234_567, 300.0);
+    opened.document.diagram_layout = Some(moved.clone());
+    let edited = dir.path().join("edited.pbit");
+    export_pbit(&opened, &edited).unwrap();
+    assert_eq!(
+        zip_entries(&edited)["DiagramLayout"],
+        utf16le(&diagram.replace(r#""y":40"#, r#""y":300"#))
+    );
+    assert_eq!(open(&edited).document.diagram_layout, Some(moved.clone()));
+
+    // A PBIP gets a new `diagramLayout.json` in Power BI Desktop's style.
+    let out = dir.path().join("project");
+    save_as_pbip(&opened, &out, &SaveOptions::default()).unwrap();
+    let text =
+        std::fs::read_to_string(out.join("Template.SemanticModel/diagramLayout.json")).unwrap();
+    assert!(
+        text.starts_with("{\r\n  \"version\": \"1.1.0\",\r\n"),
+        "{text}"
+    );
+    assert!(text.ends_with('}'));
+    assert_eq!(open(&out).document.diagram_layout, Some(moved));
 }
 
 #[test]

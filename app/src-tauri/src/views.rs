@@ -1,7 +1,7 @@
 //! Data for the Desktop-style views and panes that are not plain model / report outlines:
-//! the TMDL view (verbatim `.tmdl` files or TMDL generated from the model), the Model view
-//! layout (`diagramLayout.json`), the Format pane of a visual (its formatting objects as
-//! readable property cards) and the report theme (Design ribbon → Themes gallery).
+//! the TMDL view (verbatim `.tmdl` files or TMDL generated from the model), the Format pane of
+//! a visual (its formatting objects as readable property cards) and the report theme (Design
+//! ribbon → Themes gallery). The Model view layout is the registry's `model.diagram`.
 //!
 //! Like [`crate::mapping`], everything here is panic-free and capped: hostile files can
 //! neither blow the stack nor bloat the IPC payload.
@@ -19,9 +19,6 @@ const MAX_TMDL_BYTES: usize = 4 * 1024 * 1024;
 const MAX_THEME_BYTES: u64 = 8 * 1024 * 1024;
 /// Theme colors listed in the Themes gallery.
 const MAX_THEME_COLORS: usize = 16;
-/// Layout tabs / table cards read from `diagramLayout.json`.
-const MAX_DIAGRAMS: usize = 64;
-const MAX_DIAGRAM_NODES: usize = 4096;
 /// Format pane limits: cards, instances per card, properties per instance.
 const MAX_FORMAT_CARDS: usize = 256;
 const MAX_FORMAT_ENTRIES: usize = 64;
@@ -151,78 +148,6 @@ pub(crate) fn tmdl_view(opened: &OpenedDocument, model: &Model, dirty: bool) -> 
     };
     files.sort_by_key(|f| tmdl_rank(&f.path));
     TmdlViewDto { source, files }
-}
-
-// ---------------------------------------------------------------------------
-// Model view layout (diagramLayout.json)
-// ---------------------------------------------------------------------------
-
-fn number(value: Option<&Value>) -> f64 {
-    finite(value.and_then(Value::as_f64).unwrap_or(0.0))
-}
-
-fn diagram_node(node: &Value) -> Option<DiagramNodeDto> {
-    let table = node.get("nodeIndex")?.as_str()?.trim();
-    if table.is_empty() {
-        return None;
-    }
-    let location = node.get("location");
-    let size = node.get("size");
-    let collapsed = ["isCollapsed", "collapsed"]
-        .iter()
-        .any(|k| node.get(k).and_then(Value::as_bool) == Some(true));
-    Some(DiagramNodeDto {
-        table: truncate(table, 512),
-        x: number(location.and_then(|l| l.get("x"))),
-        y: number(location.and_then(|l| l.get("y"))),
-        width: number(size.and_then(|s| s.get("width"))).max(0.0),
-        height: number(size.and_then(|s| s.get("height"))).max(0.0),
-        collapsed,
-    })
-}
-
-/// Model view layouts from a `diagramLayout.json` value (lenient: unknown shapes are skipped).
-pub(crate) fn model_diagram(layout: &Value) -> ModelDiagramDto {
-    let diagrams = layout
-        .get("diagrams")
-        .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .take(MAX_DIAGRAMS)
-                .enumerate()
-                .map(|(i, d)| DiagramDto {
-                    name: d
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .map_or_else(|| format!("Layout {}", i + 1), |n| truncate(n, 256)),
-                    nodes: d
-                        .get("nodes")
-                        .and_then(Value::as_array)
-                        .map(|nodes| {
-                            nodes
-                                .iter()
-                                .take(MAX_DIAGRAM_NODES)
-                                .filter_map(diagram_node)
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                    zoom: d
-                        .get("zoomValue")
-                        .and_then(Value::as_f64)
-                        .filter(|z| z.is_finite() && *z > 0.0)
-                        .unwrap_or(100.0),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    ModelDiagramDto {
-        diagrams,
-        default_diagram: layout
-            .get("defaultDiagram")
-            .or_else(|| layout.get("selectedDiagram"))
-            .and_then(Value::as_str)
-            .map(|s| truncate(s, 256)),
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -624,38 +549,6 @@ mod tests {
         assert_eq!(point.selector.as_deref(), Some("metadata: Sum(Apps.Count)"));
         assert_eq!(point.properties[0].value, "fx Apps[Color]");
         assert!(format_cards(&Value::Null).is_empty());
-    }
-
-    #[test]
-    fn diagram_layouts_are_read_leniently() {
-        let layout = json!({
-            "version": "1.1.0",
-            "diagrams": [{
-                "name": "All tables",
-                "zoomValue": 80,
-                "nodes": [
-                    { "location": { "x": 10, "y": 20.5 }, "nodeIndex": "Orders",
-                      "size": { "height": 300, "width": 234 } },
-                    { "nodeIndex": "" },
-                    { "location": "bad", "nodeIndex": "Web Sessions" }
-                ]
-            }, "not a diagram"],
-            "defaultDiagram": "All tables"
-        });
-        let dto = model_diagram(&layout);
-        assert_eq!(dto.default_diagram.as_deref(), Some("All tables"));
-        assert_eq!(dto.diagrams.len(), 2);
-        let all = &dto.diagrams[0];
-        assert_eq!((all.name.as_str(), all.zoom), ("All tables", 80.0));
-        assert_eq!(all.nodes.len(), 2);
-        assert_eq!((all.nodes[0].x, all.nodes[0].y), (10.0, 20.5));
-        assert_eq!(all.nodes[0].width, 234.0);
-        assert_eq!(
-            (all.nodes[1].table.as_str(), all.nodes[1].x),
-            ("Web Sessions", 0.0)
-        );
-        assert_eq!(dto.diagrams[1].name, "Layout 2");
-        assert!(model_diagram(&json!([])).diagrams.is_empty());
     }
 
     #[test]

@@ -103,6 +103,8 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.tables`](#modeltables) | Every model table with its columns, measure names, partitions, hierarchies and loaded row count. | A |
 | [`model.measures`](#modelmeasures) | Every measure with its table, DAX, format string, description and display folder. | A |
 | [`model.relationships`](#modelrelationships) | Every relationship: id, from/to columns, cardinalities, cross-filter direction, active flag. | A |
+| [`model.diagram`](#modeldiagram) | Lists the Model view layouts of the semantic model (diagramLayout.json): each layout's table cards with their position, size and collapsed state, the default and the selected layout. | A |
+| [`model.explorer`](#modelexplorer) | The model's objects in the Model explorer's sections: calculation groups, cultures, expressions, functions, measures, perspectives, relationships, roles, tables. | A |
 | [`report.list`](#reportlist) | The document's reports: name, dataset reference, theme, page and visual counts, report filters. | A |
 | [`report.pages`](#reportpages) | The pages of a report: names, size, visibility, visual and filter counts. | A |
 | [`report.bookmarks`](#reportbookmarks) | The bookmarks of a report in pane order: group, page shown, Data/Display/Current page options and target visuals. | A |
@@ -135,6 +137,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
 | [`model.hierarchy.update`](#modelhierarchyupdate) | Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. | M A |
 | [`model.dependencies`](#modeldependencies) | Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. | A |
+| [`model.diagram.update`](#modeldiagramupdate) | Moves table cards, adds and removes tables (with their related tables), and creates, renames and deletes Model view layouts, as one undo step; saved in diagramLayout.json. | M A |
 | [`report.visual.move`](#reportvisualmove) | Moves a visual or a visual group (with the visuals in it) on its page as one undoable edit. | M A |
 | [`report.visual.resize`](#reportvisualresize) | Resizes a visual or a visual group (top-left corner fixed unless x or y is given; the visuals in a group scale with it unless it scrolls) as one undoable edit. | M A |
 | [`report.visual.wells`](#reportvisualwells) | Returns the data roles, limits and measure support of a visual type. | A |
@@ -726,6 +729,57 @@ Result:
 Examples:
 
 - Relationships of d1: `{"docId":"d1"}`
+
+### `model.diagram`
+
+**Model view layouts.** Lists the Model view layouts of the semantic model (diagramLayout.json): each layout's table cards with their position, size and collapsed state, the default and the selected layout.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id returned by `doc.open` (`d1`, …). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `exists` | boolean | The model has layouts (`diagramLayout.json`, a PBIX/PBIT `DiagramLayout` part, or layouts created by edits). |
+| `editable` | boolean | Layout edits are possible: the document has a local model and no layout file DashCraft could not read. |
+| `error`? | string \| null | Why an existing layout file could not be read (it is kept as is). |
+| `defaultLayout` | string | The layout that shows every table. |
+| `selectedLayout`? | string \| null | The layout the file selects (absent when it names none). |
+| `layouts` | DiagramOut[] | The layouts in file order. |
+
+Examples:
+
+- Layouts: `{"docId":"d1"}`
+
+### `model.explorer`
+
+**Model explorer.** The model's objects in the Model explorer's sections: calculation groups, cultures, expressions, functions, measures, perspectives, relationships, roles, tables.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id returned by `doc.open` (`d1`, …). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | integer | The model's id and name. |
+| `name` | string |  |
+| `sections` | ExplorerSectionOut[] | The sections in Power BI Desktop's order, empty ones included. |
+
+Examples:
+
+- Model explorer: `{"docId":"d1"}`
 
 ### `report.list`
 
@@ -4117,6 +4171,35 @@ Examples:
 
 - Hide and move to a folder: `{"docId":"d1","table":"Stores","hierarchy":"Geography","isHidden":true,"displayFolder":"Places\\Hierarchies"}`
 - Rename a level and add one below it: `{"docId":"d1","hierarchyId":57,"levels":[{"levelId":58,"name":"Area"},{"levelId":59},{"column":"Store ID","name":"Code"}]}`
+
+### `model.diagram.update`
+
+**Edit Model view layouts.** Moves table cards, adds and removes tables (with their related tables), and creates, renames and deletes Model view layouts, as one undo step; saved in diagramLayout.json.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `operations` | DiagramOperation[] | Applied in order as one undo step. |
+| `label` (optional) | string \| null | Undo label (default "Edit layout"). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `diagram` | ModelDiagramOut | The layouts after the edit. |
+
+Examples:
+
+- Move a table card: `{"docId":"d1","operations":[{"type":"placeTables","tables":[{"table":"Orders","x":320,"y":40}]}]}`
+- New layout with a table and its related tables: `{"docId":"d1","operations":[{"type":"createLayout","name":"Sales","tables":[{"table":"Orders"}],"related":true}]}`
+- Rename a layout: `{"docId":"d1","operations":[{"type":"renameLayout","layout":"Layout 1","newName":"Customers"}]}`
 
 ### `report.visual.move`
 

@@ -72,6 +72,8 @@ Column tools edits the selected column: **Name**, **Data type**, **Format**, **S
 
 A diagram of table cards and relationship lines with cardinality and cross-filter arrows (inactive relationships dashed). Positions come from the project's `diagramLayout.json` when present, else an automatic layout. Drag to pan, Ctrl/⌘+wheel to zoom, Fit to screen. Home → **Manage relationships** lists every relationship.
 
+With a local model you can edit the diagram: drag a table card by its header to move it, and drop a column on a column of another table to open **Create relationship** with that pair filled in. The **+** after the layout tabs creates an empty layout; double-click a tab to rename it, or right-click it to rename or delete it. Right-click a table card in **All tables** for **New layout with related tables**. In a custom layout, **Add a table…** places a table, and a card's menu adds its related tables or removes it from the layout. The **All tables** layout cannot be renamed or deleted. Each change is one undo step and is saved to the project's `diagramLayout.json`. The Data pane's **Model** tab lists the model's tables, relationships, roles, cultures, perspectives, calculation groups, functions and expressions; click an item to select it.
+
 ### DAX query view
 
 Run `EVALUATE` queries (with `DEFINE` and `ORDER BY`) over the loaded data. F5 or Ctrl/⌘+Enter runs the query, or only the selected lines; Ctrl/⌘+/ comments lines; Run turns into Cancel while a query runs. Results show up to 1,000 rows per `EVALUATE` ("Result n of m"), with **Copy** as tab-separated text. The Data pane's **Quick queries** (Show top 100 rows, Evaluate, Define and evaluate, Show data preview) write a query for you. Queries never change the model.

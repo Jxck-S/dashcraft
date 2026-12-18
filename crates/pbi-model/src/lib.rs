@@ -36,6 +36,7 @@ mod macros;
 mod serde_util;
 
 pub mod command;
+pub mod diagram;
 pub mod document;
 pub mod ids;
 pub mod names;
@@ -56,10 +57,11 @@ pub use command::{
     DeleteTable, DeleteVisual, History, HistoryResult, LevelColumn, LevelUpdate, MarkAsDateTable,
     MoveMeasure, MoveVisual, MoveVisualField, RemoveVisualField, RenameColumn, RenameExpression,
     RenameMeasure, RenamePage, RenameTable, ReplaceObjects, SetColumnProperties, SetDescription,
-    SetFilterDefinition, SetMeasureExpression, SetMeasureProperties, SetRelationshipProperties,
-    SetTableDefinition, SetVisualObjects, SetVisualPosition, Snapshot, UpdateHierarchy,
-    is_valid_pbir_name,
+    SetDiagramLayout, SetFilterDefinition, SetMeasureExpression, SetMeasureProperties,
+    SetRelationshipProperties, SetTableDefinition, SetVisualObjects, SetVisualPosition, Snapshot,
+    UpdateHierarchy, is_valid_pbir_name,
 };
+pub use diagram::{Diagram, DiagramLayout, DiagramLayoutError, DiagramNode};
 pub use document::{
     Diagnostic, Document, ModelStatus, ObjectKind, ObjectPath, ObjectRef, PartInfo, Severity,
     SourceFormat, SourceInfo,

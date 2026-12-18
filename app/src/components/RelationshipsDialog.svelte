@@ -32,6 +32,8 @@
   // the cardinality and cross-filter direction its columns' data suggests. Autodetect creates the
   // relationships `model.relationship.detect` finds, one undo step. The list follows the model
   // (undo included).
+  // With `initial` (a column dropped on a column in the Model view) only the Create relationship
+  // dialog opens, prefilled; closing it closes the whole dialog.
   let {
     relationships,
     tables,
@@ -42,6 +44,7 @@
     apply,
     ondetect,
     onclose,
+    initial = null,
   }: {
     relationships: RelationshipDto[]
     tables: TableDto[]
@@ -56,6 +59,8 @@
     /** Autodetect: creates the relationships the data suggests (one undo step); resolves the message to show. */
     ondetect: () => Promise<string>
     onclose: () => void
+    /** Opens the Create relationship dialog directly, with these ends and options. */
+    initial?: RelationshipDraft | null
   } = $props()
 
   type Mode = 'create' | 'edit' | 'delete'
@@ -74,7 +79,12 @@
 
   // svelte-ignore state_referenced_locally
   let current = $state<number | null>(relationships.some((r) => r.id === selected) ? selected : null)
-  let editor = $state<Editor | null>(null)
+  // svelte-ignore state_referenced_locally
+  const direct = initial != null && canEdit
+  // svelte-ignore state_referenced_locally
+  let editor = $state<Editor | null>(
+    direct && initial ? { mode: 'create', target: null, draft: { ...initial }, validation: null, confirmed: null, error: null, busy: false, suggestedFor: null } : null,
+  )
   let newButton = $state<HTMLButtonElement | null>(null)
   let detecting = $state(false)
   let detected = $state('')
@@ -134,6 +144,10 @@
 
   function close(deleted: boolean) {
     editor = null
+    if (direct) {
+      onclose()
+      return
+    }
     if (deleted) {
       current = null
       // The Delete button the dialog came from is disabled now: focus New relationship instead.
@@ -206,7 +220,7 @@
   })
 </script>
 
-<Modal title="Manage relationships" width={900} {onclose}>
+{#if !direct}<Modal title="Manage relationships" width={900} {onclose}>
   {#if relationships.length === 0}
     <p class="muted">The model has no relationships.</p>
   {:else}
@@ -237,7 +251,7 @@
     <span class="spacer"></span>
     <button class="primary" onclick={onclose}>Close</button>
   {/snippet}
-</Modal>
+</Modal>{/if}
 
 {#if editor}
   {@const e = editor}

@@ -4,6 +4,7 @@
 //! also renames it in the model's `PBI_QueryOrder` annotation (Power Query's
 //! query order); DAX and M text are rewritten by `pbi-session`.
 
+use super::layout::SetDiagramLayout;
 use super::snapshot::{ReplaceObjects, Snapshot};
 use super::{
     Applied, ChangeEvent, Command, CommandError, CommandGroup, expect_kind, model, model_mut,
@@ -195,8 +196,9 @@ fn no_op(inverse: impl Command + 'static) -> Applied {
 }
 
 /// Renames a table and updates relationships, role table permissions, the
-/// query order, report field references and report-level measures (the
-/// table they are shown in, their measure references).
+/// query order, report field references, report-level measures (the
+/// table they are shown in, their measure references) and the Model view
+/// layouts' cards.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenameTable {
     pub table: ObjectId,
@@ -260,11 +262,26 @@ impl Command for RenameTable {
         }
         items.extend(query_order(model, &old, &self.new_name));
         items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
-        ReplaceObjects {
+        let mut layout = doc.diagram_layout.clone();
+        let layout_changed = layout
+            .as_mut()
+            .is_some_and(|l| l.rename_table(&old, &self.new_name));
+        let applied = ReplaceObjects {
             label: self.label(),
             items,
         }
-        .apply(doc)
+        .apply(doc)?;
+        if !layout_changed {
+            return Ok(applied);
+        }
+        let layout = SetDiagramLayout::new(layout, self.label()).apply(doc)?;
+        Ok(Applied {
+            inverse: Box::new(CommandGroup {
+                label: self.label(),
+                commands: vec![layout.inverse, applied.inverse],
+            }),
+            events: applied.events,
+        })
     }
 
     fn label(&self) -> String {
