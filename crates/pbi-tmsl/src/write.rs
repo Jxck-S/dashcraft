@@ -4,9 +4,9 @@ use std::borrow::Cow;
 
 use pbi_model::{
     Annotation, CalculationGroup, CalculationGroupExpression, CalculationItem, Cardinality, Column,
-    ColumnKind, CrossFilter, Culture, DataType, ExpressionKind, Hierarchy, Level, Measure, Model,
-    NamedExpression, Partition, PartitionMode, PartitionSource, Perspective, PropValue,
-    PropertyBag, QueryGroup, Relationship, Role, SecurityFilteringBehavior, SummarizeBy,
+    ColumnKind, CrossFilter, Culture, DataType, ExpressionKind, Hierarchy, KPI_MEMBERS, Kpi, Level,
+    Measure, Model, NamedExpression, Partition, PartitionMode, PartitionSource, Perspective,
+    PropValue, PropertyBag, QueryGroup, Relationship, Role, SecurityFilteringBehavior, SummarizeBy,
     TMDL_EXTENDED_PROPERTY, TMSL_EXTENDED_PROPERTIES, Table, TablePermission, Variation,
 };
 use serde_json::Value;
@@ -210,7 +210,7 @@ fn write_column(c: &Column, style: KeyOrder) -> Value {
 }
 
 fn write_measure(m: &Measure, style: KeyOrder) -> Value {
-    let extra = tom_format_string_definition(&m.extra);
+    let extra = tom_kpi(tom_format_string_definition(&m.extra));
     let mut w = ObjWriter::new(&extra);
     w.put("name", &REQ_SINGLE, &m.name);
     w.put("description", &OPT_MULTI, &m.description);
@@ -354,6 +354,32 @@ fn tom_format_string_definition(extra: &PropertyBag) -> Cow<'_, PropertyBag> {
     };
     let mut bag = extra.clone();
     bag.insert("formatStringDefinition".into(), PropValue::Json(value));
+    Cow::Owned(bag)
+}
+
+/// A KPI read from TMDL is a `kpi` object (`statusGraphic: Shapes`,
+/// `targetExpression = …`); TOM JSON writes its members as strings (lines
+/// for multi-line expressions). A KPI with other members (annotations) or
+/// read from TMSL is written as it was.
+fn tom_kpi(extra: Cow<'_, PropertyBag>) -> Cow<'_, PropertyBag> {
+    let Some(value @ PropValue::Object(o)) = extra.get("kpi") else {
+        return extra;
+    };
+    if o.name.is_some()
+        || o.expression.is_some()
+        || !o
+            .properties
+            .keys()
+            .all(|k| KPI_MEMBERS.contains(&k.as_str()))
+    {
+        return extra;
+    }
+    let Some(kpi) = Kpi::from_prop(value) else {
+        return extra;
+    };
+    let json = kpi.to_prop(None);
+    let mut bag = extra.into_owned();
+    bag.insert("kpi".into(), json);
     Cow::Owned(bag)
 }
 

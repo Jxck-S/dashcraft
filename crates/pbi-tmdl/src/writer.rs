@@ -783,6 +783,14 @@ impl Out {
                     for (k, child) in map {
                         self.prop(level + 1, k, &PropValue::Json(child.clone()), depth + 1);
                     }
+                } else if let Some(text) = multiline_text(key, v) {
+                    // TOM JSON's array of lines, never written as a JSON
+                    // array: that would read back as different DAX or text.
+                    if key.ends_with("Expression") || key == "expression" {
+                        self.expr(level, key, &text, false);
+                    } else {
+                        self.raw_text(level, key, &quote_text(&text));
+                    }
                 } else {
                     self.expr(level, key, &v.to_string(), false);
                 }
@@ -1575,7 +1583,7 @@ fn tmdl_definitions<'a>(extra: &'a PropertyBag, keys: &[&str]) -> Cow<'a, Proper
             continue;
         };
         let converted = if *key == KPI {
-            kpi_from_json(map).map(|o| PropValue::Object(Box::new(o)))
+            Some(PropValue::Object(Box::new(kpi_from_json(map))))
         } else if map.len() == 1 {
             map.get("expression")
                 .and_then(json_text)
@@ -1590,22 +1598,31 @@ fn tmdl_definitions<'a>(extra: &'a PropertyBag, keys: &[&str]) -> Cow<'a, Proper
     out
 }
 
-/// A TMSL KPI as the object the TMDL reader makes of a `kpi` block; `None`
-/// when a member is neither text nor an expression.
-fn kpi_from_json(map: &serde_json::Map<String, serde_json::Value>) -> Option<RawObject> {
+/// A TMSL KPI as the object the TMDL reader makes of a `kpi` block. Text
+/// members may be a string or TOM's array of lines; members that are not
+/// text stay JSON.
+fn kpi_from_json(map: &serde_json::Map<String, serde_json::Value>) -> RawObject {
     let mut o = RawObject::default();
     for (k, v) in map {
-        if k == "description" {
-            o.description = Some(json_text(v)?);
-        } else if k.ends_with("Expression") {
-            o.properties
-                .insert(k.clone(), PropValue::Expression(json_text(v)?));
-        } else {
-            o.properties
-                .insert(k.clone(), PropValue::Text(quote_text(v.as_str()?)));
+        let text = match v {
+            serde_json::Value::Array(lines) if lines.is_empty() => None,
+            _ => json_text(v),
+        };
+        match text {
+            Some(text) if k == "description" => o.description = Some(text),
+            Some(text) if k.ends_with("Expression") => {
+                o.properties.insert(k.clone(), PropValue::Expression(text));
+            }
+            Some(text) => {
+                o.properties
+                    .insert(k.clone(), PropValue::Text(quote_text(&text)));
+            }
+            None => {
+                o.properties.insert(k.clone(), PropValue::Json(v.clone()));
+            }
         }
     }
-    Some(o)
+    o
 }
 
 /// A TMSL string, or a list of lines joined with line feeds.
@@ -1617,6 +1634,19 @@ fn json_text(v: &serde_json::Value) -> Option<String> {
             .map(serde_json::Value::as_str)
             .collect::<Option<Vec<_>>>()
             .map(|l| l.join("\n")),
+        _ => None,
+    }
+}
+
+/// The text of a non-empty array of lines under an expression or
+/// description key, where TOM JSON writes multi-line text that way.
+fn multiline_text(key: &str, v: &serde_json::Value) -> Option<String> {
+    let text_key = key == "expression"
+        || key.ends_with("Expression")
+        || key == "description"
+        || key.ends_with("Description");
+    match v {
+        serde_json::Value::Array(lines) if text_key && !lines.is_empty() => json_text(v),
         _ => None,
     }
 }
@@ -1912,6 +1942,68 @@ mod tests {
             })),
         );
         pretty_assertions::assert_eq!(text(&tmsl), DESKTOP);
+    }
+
+    #[test]
+    fn json_lines_are_never_written_as_json_arrays() {
+        let mut model = Model::default();
+        let mut sales = pbi_model::Table {
+            name: "Sales".into(),
+            ..Default::default()
+        };
+        let mut goal = Measure {
+            name: "Goal".into(),
+            expression: "1".into(),
+            ..Default::default()
+        };
+        // TOM JSON lines in descriptions, and a member that is not text.
+        goal.extra.insert(
+            KPI.into(),
+            PropValue::Json(serde_json::json!({
+                "statusDescription": ["Red", "or green"],
+                "statusExpression": ["VAR x = 1", "RETURN x"],
+                "statusGraphic": 3
+            })),
+        );
+        goal.extra.insert(
+            "custom".into(),
+            PropValue::Json(serde_json::json!({"sourceExpression": ["1 +", "2"]})),
+        );
+        sales.measures.push(goal);
+        model.tables.push(sales);
+        let text = write_model(&model, None)
+            .into_iter()
+            .find(|(p, _)| p == "tables/Sales.tmdl")
+            .map(|(_, t)| t)
+            .unwrap_or_default();
+        pretty_assertions::assert_eq!(
+            text,
+            "table Sales\n\n\tmeasure Goal = 1\n\t\tcustom\n\t\t\tsourceExpression =\n\t\t\t\t\t1 +\n\t\t\t\t\t2\n\n\t\tkpi\n\t\t\tstatusGraphic: 3\n\t\t\tstatusDescription: Red or green\n\t\t\tstatusExpression =\n\t\t\t\tVAR x = 1\n\t\t\t\tRETURN x\n"
+        );
+        let files = [
+            (
+                "definition/model.tmdl".to_owned(),
+                "model Model\n".to_owned(),
+            ),
+            ("definition/tables/Sales.tmdl".to_owned(), text),
+        ];
+        let loaded = crate::load_model(&files).unwrap_or_else(|e| panic!("{e}"));
+        let extra = &loaded.model.tables[0].measures[0].extra;
+        let kpi = extra.get(KPI).and_then(pbi_model::Kpi::from_prop);
+        assert_eq!(
+            kpi.as_ref().map(|k| (
+                k.status_description.as_deref(),
+                k.status_expression.as_deref()
+            )),
+            Some((Some("Red or green"), Some("VAR x = 1\nRETURN x")))
+        );
+        let Some(PropValue::Object(custom)) = extra.get("custom") else {
+            panic!("custom is an object: {extra:?}");
+        };
+        assert_eq!(
+            custom.properties.get("sourceExpression"),
+            Some(&PropValue::Expression("1 +\n2".into()))
+        );
     }
 
     #[test]

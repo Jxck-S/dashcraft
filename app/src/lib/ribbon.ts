@@ -15,7 +15,6 @@ import {
   dateTableBlocker,
   dateTableMenu,
   enterDataBlocker,
-  formatPresetOptions,
   homeTableOptions,
   isDateTable,
   newColumnBlocker,
@@ -26,13 +25,35 @@ import {
   withCurrent,
 } from './modeling'
 import { sortByChoices, type ColumnToolsField } from './tableview'
-import { button, field, group, small, stack, type MenuItem, type RibbonGroup, type RibbonTab, type ViewId, type ZoomMode } from './shell'
+import {
+  KIND_LABELS,
+  MAX_DECIMALS,
+  currencyOptions,
+  decimalsApply,
+  decimalsValue,
+  formatChange,
+  formatOptions,
+  formatValue,
+  percentApplies,
+  setCurrency,
+  setThousands,
+  stepDecimals,
+  thousandsApplies,
+  togglePercent,
+  type FormatCatalog,
+  type FormatChange,
+  type FormatState,
+} from './formatString'
+import { button, field, group, row, small, stack, type MenuItem, type RibbonControl, type RibbonGroup, type RibbonTab, type ViewId, type ZoomMode } from './shell'
 
 /** The model object selected in the Data pane, for the contextual tabs. */
 export type RibbonSelection =
   | { kind: 'measure'; measure: MeasureDto; table: TableDto }
   | { kind: 'column'; column: ColumnDto; table: TableDto }
   | { kind: 'table'; table: TableDto }
+
+/** The measure or column a Formatting change applies to. */
+export type FormatTarget = { kind: 'measure'; measure: MeasureDto } | { kind: 'column'; column: ColumnDto }
 
 export interface RibbonActions {
   refresh: () => void
@@ -79,6 +100,10 @@ export interface RibbonActions {
   rename: (objectId: number, name: string, newName: string) => void
   /** New group / Edit groups: the Groups dialog for `column` of `table`. */
   dataGroups: (table: TableDto, column: ColumnDto) => void
+  /** Measure tools / Column tools → Formatting: applies a format change (one undo step; a refusal shows in the status bar). */
+  applyFormat: (target: FormatTarget, change: FormatChange) => void
+  /** Measure tools → KPI: the KPI dialog of `measure`. */
+  openKpi: (measure: MeasureDto) => void
 }
 
 export interface RibbonContext {
@@ -113,6 +138,8 @@ export interface RibbonContext {
   column: { name: string; dataType: string; derived: boolean; formatString: string | null } | null
   /** The opt-in AI features can run (enabled with a provider); else why not (tooltip). */
   ai: { ready: boolean; reason: string | null }
+  /** The currencies and date/time formats of the Formatting controls (`model.format.catalog`; `null` until loaded). */
+  formatCatalog: FormatCatalog | null
   /** Row-level security: the model's role count (`null` until known) and whether "View as" is active. */
   security: { roles: number | null; active: boolean; label: string }
   act: RibbonActions
@@ -560,15 +587,67 @@ function homeTable(ctx: RibbonContext, m: MeasureDto, t: TableDto) {
   })
 }
 
+const DYNAMIC_REASON = 'The format is dynamic: its format string expression decides (formula bar → Format)'
+
+/**
+ * Measure tools / Column tools → Formatting, as in Desktop: the Format list, then Currency, %,
+ * the thousands separator, the decimal buttons and Decimal places (`reason`: why it is read-only).
+ */
+function formatControls(ctx: RibbonContext, target: FormatTarget, state: FormatState, reason: string | undefined): RibbonControl[] {
+  const c = state.controls
+  if (reason !== undefined) return [field('format', 'Format', state.formatString ?? 'General', { width: 140, title: reason })]
+  const apply = (change: FormatChange) => ctx.act.applyFormat(target, change)
+  const spec = (s: ReturnType<typeof setCurrency>) => apply(s ? { spec: s } : null)
+  const dynamic = state.owner.kind === 'measure' && state.owner.dynamic
+  const why = (applies: boolean, what: string) => (dynamic ? DYNAMIC_REASON : applies ? undefined : `${what} applies to number formats (the format is ${KIND_LABELS[c.kind]})`)
+  const numbers = state.owner.kind === 'measure' || ['int64', 'double', 'decimal'].includes(state.owner.dataType)
+  const currencyReason = dynamic ? DYNAMIC_REASON : numbers ? undefined : 'Currency formats apply to number columns'
+  const current = c.kind === 'currency' ? (c.currency ?? 'en-US') : null
+  const currency = small('format-currency', 'Currency', 'currency', {
+    enabled: currencyReason === undefined,
+    title: currencyReason ?? 'Currency format: choose the currency',
+    menu: currencyOptions(ctx.formatCatalog, current).map((o): MenuItem => ({ label: o.label, checked: o.value === current, onclick: () => spec(setCurrency(c, o.value)) })),
+  })
+  const percentReason = why(percentApplies(c), 'Percentage')
+  const percent = small('format-percent', 'Percentage', 'percent', { enabled: percentReason === undefined, pressed: c.kind === 'percentage', title: percentReason ?? 'Percentage format (again: a decimal number)', onclick: () => spec(togglePercent(c)) })
+  const thousandsReason = why(thousandsApplies(c), 'The thousands separator')
+  const thousands = small('format-thousands', 'Thousands separator', 'thousands', { enabled: thousandsReason === undefined, pressed: c.thousands, title: thousandsReason ?? 'Thousands separator on or off', onclick: () => spec(setThousands(c, !c.thousands)) })
+  const decimalsReason = why(decimalsApply(c), 'Decimal places')
+  const more = small('format-decimals-up', 'Increase decimals', 'decimalsUp', { enabled: decimalsReason === undefined, title: decimalsReason ?? `One more decimal place (up to ${MAX_DECIMALS})`, onclick: () => spec(stepDecimals(c, 1)) })
+  const fewer = small('format-decimals-down', 'Decrease decimals', 'decimalsDown', { enabled: decimalsReason === undefined, title: decimalsReason ?? 'One decimal place fewer', onclick: () => spec(stepDecimals(c, -1)) })
+  const shown = decimalsValue(c) || 'Auto'
+  const places =
+    decimalsReason === undefined
+      ? field('decimal-places', 'Decimal places', shown, { width: 50, title: `Decimal places (0 to ${MAX_DECIMALS}): Enter applies`, oncommit: (v) => apply(formatChange(state, 'decimals', v, ctx.formatCatalog)) })
+      : field('decimal-places', 'Decimal places', dynamic ? '' : shown, { width: 50, title: decimalsReason })
+  return [
+    field('format', 'Format', formatValue(state.owner, c), { width: 140, title: 'Format: Desktop\'s presets (a custom format string: Properties pane)', options: formatOptions(state.owner, c), onchange: (v) => apply(formatChange(state, 'kind', v, ctx.formatCatalog)) }),
+    row('format-number', currency, percent, thousands, more, fewer),
+    places,
+  ]
+}
+
 function measureTools(ctx: RibbonContext, m: MeasureDto, t: TableDto): RibbonTab {
+  const state: FormatState = { owner: { kind: 'measure', dynamic: m.formatStringDefinition != null }, controls: m.format, formatString: m.formatString }
+  const reason = !ctx.hasBackend || !ctx.localModel ? READ_ONLY : undefined
   return {
     id: 'measure-tools',
     label: 'Measure tools',
     contextual: true,
     groups: [
       group('structure', 'Structure', field('name', 'Name', m.name, { icon: 'tag', width: 170 }), homeTable(ctx, m, t)),
-      group('formatting', 'Formatting', field('format', 'Format', m.formatString ?? 'General', { width: 150 }), field('display-folder', 'Display folder', m.displayFolder ?? '', { width: 150 })),
+      group('formatting', 'Formatting', ...formatControls(ctx, { kind: 'measure', measure: m }, state, reason), field('display-folder', 'Display folder', m.displayFolder ?? '', { width: 150 })),
       group('calculations', 'Calculations', newMeasure(ctx, t), off('quick-measure', 'Quick measure', 'quickMeasure')),
+      group(
+        'dashcraft-kpi',
+        'DashCraft',
+        button('kpi', 'KPI', 'kpi', {
+          enabled: reason === undefined,
+          pressed: m.hasKpi,
+          title: reason ?? `${m.hasKpi ? 'Edit' : 'Add'} the KPI of ${m.name}: a target, a status with thresholds and graphic, a trend (Desktop has no KPI editor)`,
+          onclick: () => ctx.act.openKpi(m),
+        }),
+      ),
       group(
         'ai',
         'AI',
@@ -619,8 +698,8 @@ function columnTools(ctx: RibbonContext, c: ColumnInfo, model: ColumnDto | null,
       : field('data-type', 'Data type', dataTypeLabel(c.dataType), { width: 160, title: typeBlocker ?? reason })
   const format =
     editable && model
-      ? field('format', 'Format', model.formatString ?? '', { width: 140, title: 'Format string presets (custom strings: Properties pane)', options: formatPresetOptions(model.formatString), onchange: edit('formatString') })
-      : field('format', 'Format', c.formatString ?? 'General', { width: 140, title: reason })
+      ? formatControls(ctx, { kind: 'column', column: model }, { owner: { kind: 'column', dataType: model.dataType }, controls: model.format, formatString: model.formatString }, undefined)
+      : [field('format', 'Format', c.formatString ?? 'General', { width: 140, title: reason })]
   const summarizeBy = summarizeByValue(model?.summarizeBy)
   const summarization =
     editable && model
@@ -641,7 +720,7 @@ function columnTools(ctx: RibbonContext, c: ColumnInfo, model: ColumnDto | null,
       : button('sort-by-column', 'Sort by column', 'sortByColumn', { title: reason ?? 'Not available for this column' })
   const groups: RibbonGroup[] = [
     group('structure', 'Structure', name, dataType),
-    group('formatting', 'Formatting', format),
+    group('formatting', 'Formatting', ...format),
     group('properties', 'Properties', summarization, dataCategory),
     group('sort', 'Sort', sortBy),
     group('groups', 'Groups', dataGroups(ctx, model && table ? { table, column: model } : null)),

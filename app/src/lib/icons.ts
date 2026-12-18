@@ -118,6 +118,13 @@ export const ICONS = {
   sortByColumn: 'arrow_sort',
   dataGroups: 'group',
   tag: 'tag',
+  // Measure tools / Column tools → Formatting, KPI
+  currency: 'currency_dollar_euro',
+  percent: 'data_pie',
+  thousands: 'comma',
+  decimalsUp: 'decimal_arrow_right',
+  decimalsDown: 'decimal_arrow_left',
+  kpi: 'target_arrow',
   // Design
   themeGallery: 'color',
   customizeTheme: 'color_line',

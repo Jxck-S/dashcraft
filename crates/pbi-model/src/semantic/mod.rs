@@ -13,6 +13,7 @@
 mod auto_date;
 mod calc_group;
 mod expression;
+mod kpi;
 mod model;
 mod relationship;
 mod table;
@@ -25,6 +26,7 @@ pub use auto_date::{
 };
 pub use calc_group::{CalculationGroup, CalculationGroupExpression, CalculationItem};
 pub use expression::{NamedExpression, parse_m_record, split_m_meta};
+pub use kpi::{KPI_MEMBERS, Kpi};
 pub use model::{
     Culture, Database, FieldKind, Model, Perspective, QueryGroup, Role, TablePermission,
 };

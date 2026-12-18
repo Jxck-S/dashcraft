@@ -10,7 +10,6 @@ import type { RelationshipDto } from '../src/lib/bindings.ts'
 import {
   DATA_CATEGORIES,
   DATA_TYPES,
-  FORMAT_PRESETS,
   SUMMARIZE_BY,
   addLevelBlocker,
   addLevelChange,
@@ -29,7 +28,6 @@ import {
   detectMessage,
   draftOf,
   draftProblem,
-  formatPresetOptions,
   homeTableOptions,
   isDateTable,
   joinableColumns,
@@ -106,11 +104,8 @@ test('each column field becomes one updateColumn edit; empty clears it', () => {
   assert.deepEqual(columnPatch(2, 'isKey', 'false'), { type: 'updateColumn', columnId: 2, isKey: false })
 })
 
-test('type and format selections preserve unknown and custom values', () => {
+test('type selections preserve unknown values', () => {
   assert.deepEqual(withCurrent(DATA_TYPES, 'variant').at(-1), { value: 'variant', label: 'variant' })
-  assert.equal(formatPresetOptions(null), FORMAT_PRESETS)
-  assert.equal(formatPresetOptions('0.00%'), FORMAT_PRESETS)
-  assert.deepEqual(formatPresetOptions('custom format').at(-1), { value: 'custom format', label: 'Custom' })
 })
 
 test('type conversion reports failed recalculations, including dependants', () => {

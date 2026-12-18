@@ -78,14 +78,14 @@ try {
   // A2: Tab order and focus rings.
   await focus('#prop-format-string')
   const order = []
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) {
     await tab()
     order.push(await focused())
   }
   const names = order.map((f) => f?.name).join(', ')
-  check('A2 Tab skips the source type and reaches Hidden and the other column fields', names === 'Hidden, Sort by column, Summarize by, Data category, Key column', names)
+  check('A2 Tab reaches Data type, Hidden and the other column fields', names === 'Data type, Hidden, Sort by column, Summarize by, Data category, Key column', names)
   const keyRing = { name: 'Key column', ...(await evaluate(`__a11y.ring(document.querySelector('#prop-is-key'))`)) }
-  const rings = [...order.slice(0, 4), keyRing]
+  const rings = [...order.slice(0, 5), keyRing]
   for (const r of rings) console.log(`  focus ring ${r?.name}: ${r?.outline}, ${r?.ratio}:1`)
   check('A2 focus rings at least 2 px and 3:1', rings.every((r) => r?.ok && r.ratio >= 3))
 
@@ -103,7 +103,8 @@ try {
   await press('z', 'KeyZ', 90, '', CTRL)
   check('A1 Ctrl+Z restores visibility', await waitFor(`!${title}.includes('*') && !document.querySelector('#prop-hidden').checked`, 5000))
 
-  check('A3 source column type is disabled with an explanation', await evaluate(`(() => { const e = document.querySelector('#prop-data-type'); return e.disabled && !!document.getElementById(e.getAttribute('aria-describedby'))?.textContent })()`))
+  // A data column's type converts its loaded values (M10.3), so the list is enabled; the explanation stays for read-only types.
+  check('A3 the data column type is an enabled, named list', await evaluate(`(() => { const e = document.querySelector('#prop-data-type'); return e.tagName === 'SELECT' && !e.disabled && __a11y.name(e) === 'Data type' })()`))
 
   // A1: Space toggles Key column; Customers has a key already, so the refusal shows in place.
   await focus('#prop-is-key')

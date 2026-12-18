@@ -12,10 +12,12 @@ pub mod export;
 pub mod format;
 pub mod group;
 pub mod inspect;
+pub mod kpi;
 pub mod lint;
 pub mod m;
 pub mod meta;
 pub mod model_view;
+pub mod number_format;
 pub mod pdf;
 pub mod recovery;
 pub mod render;
@@ -104,6 +106,10 @@ pub fn catalog() -> Registry {
         .with::<edit::ModelMeasureUpdate>()
         .with::<edit::ModelMeasureDelete>()
         .with::<edit::ModelMeasureMove>()
+        .with::<kpi::ModelMeasureKpiGet>()
+        .with::<kpi::ModelMeasureKpiSet>()
+        .with::<number_format::ModelFormatCatalog>()
+        .with::<number_format::ModelFormatDescribe>()
         .with::<edit::ModelRelationshipCreate>()
         .with::<edit::ModelRelationshipUpdate>()
         .with::<edit::ModelRelationshipDelete>()

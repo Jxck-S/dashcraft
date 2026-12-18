@@ -801,6 +801,94 @@ fn calculation_groups_are_typed_and_round_trip() {
     );
 }
 
+#[test]
+fn measure_kpis_and_dynamic_format_strings_are_typed_and_written_in_tom_form() {
+    let text = r#"{
+      "compatibilityLevel": 1601,
+      "model": {
+        "tables": [{
+          "name": "Sales",
+          "measures": [
+            {
+              "name": "Total",
+              "expression": "1",
+              "formatStringDefinition": {"expression": ["IF(1 > 0,", "  \"0.0\")"]},
+              "kpi": {
+                "targetExpression": "1000",
+                "statusGraphic": "Traffic Light - Single",
+                "statusExpression": ["VAR x = 1", "RETURN x"],
+                "annotations": [{"name": "A", "value": "1"}]
+              }
+            },
+            {"name": "Plain", "expression": "2"}
+          ]
+        }]
+      }
+    }"#;
+    let loaded = read_bim(text).unwrap();
+    let total = measure(&loaded.model, "Sales", "Total");
+    let kpi = total.kpi().unwrap();
+    assert_eq!(kpi.target_expression.as_deref(), Some("1000"));
+    assert_eq!(
+        kpi.status_graphic.as_deref(),
+        Some("Traffic Light - Single")
+    );
+    assert_eq!(
+        kpi.status_expression.as_deref(),
+        Some("VAR x = 1\nRETURN x")
+    );
+    assert_eq!(
+        total.format_string_definition().as_deref(),
+        Some("IF(1 > 0,\n  \"0.0\")")
+    );
+    assert_eq!(round_trip_value(text), value(text));
+
+    // A KPI and a dynamic format string as the TMDL reader makes them are
+    // written as TOM objects of strings and lines.
+    let mut model = loaded.model.clone();
+    let plain = model
+        .table_mut("Sales")
+        .unwrap()
+        .measures
+        .iter_mut()
+        .find(|m| m.name == "Plain")
+        .unwrap();
+    let mut o = pbi_model::RawObject::default();
+    o.properties.insert(
+        "targetExpression".into(),
+        PropValue::Expression("[Total]".into()),
+    );
+    o.properties.insert(
+        "statusGraphic".into(),
+        PropValue::Text("\"Three Flags\"".into()),
+    );
+    o.properties.insert(
+        "statusExpression".into(),
+        PropValue::Expression("IF([Plain] > 1,\n  1, -1)".into()),
+    );
+    plain
+        .extra
+        .insert("kpi".into(), PropValue::Object(Box::new(o)));
+    plain.extra.insert(
+        "formatStringDefinition".into(),
+        PropValue::Expression("\"0\"".into()),
+    );
+    let out = to_json(&model, &loaded.write_options());
+    let plain = &out["model"]["tables"][0]["measures"][1];
+    assert_eq!(
+        plain["kpi"],
+        json!({
+            "targetExpression": "[Total]",
+            "statusGraphic": "Three Flags",
+            "statusExpression": ["IF([Plain] > 1,", "  1, -1)"],
+        })
+    );
+    assert_eq!(
+        plain["formatStringDefinition"],
+        json!({"expression": "\"0\""})
+    );
+}
+
 // ---------------------------------------------------------------------------
 // String-vs-array forms, defaults, absent keys
 

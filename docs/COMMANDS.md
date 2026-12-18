@@ -115,9 +115,13 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.object.rename`](#modelobjectrename) | Renames a table, column, measure or M query/parameter as one undoable edit; DAX, M and report references follow and loaded data is kept. dryRun previews it. | M A |
 | [`model.object.setDescription`](#modelobjectsetdescription) | Sets or clears the description of a table, column, measure or other model object as one undoable edit. | M A |
 | [`model.measure.create`](#modelmeasurecreate) | Adds a DAX measure to a table as one undoable edit and returns its id. | M A |
-| [`model.measure.update`](#modelmeasureupdate) | Changes a measure's expression, format string, display folder, description or visibility as one undoable edit. | M A |
+| [`model.measure.update`](#modelmeasureupdate) | Changes a measure's expression, format (a format string, Desktop's format presets and currencies, or a dynamic format string), display folder, description or visibility as one undoable edit. | M A |
 | [`model.measure.delete`](#modelmeasuredelete) | Deletes a measure as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. | M A |
 | [`model.measure.move`](#modelmeasuremove) | Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it. | M A |
+| [`model.measure.kpi.get`](#modelmeasurekpiget) | A measure's KPI: target, status (expression, thresholds, graphic) and trend. | A |
+| [`model.measure.kpi.set`](#modelmeasurekpiset) | Sets (replaces) or removes a measure's KPI as one undoable edit: a target (a measure, a value or DAX), a status from thresholds of the value-to-target ratio or from DAX with its graphic, and a trend. | M A |
+| [`model.format.catalog`](#modelformatcatalog) | Lists the presets, currencies and date/time formats of Desktop's Format controls for measures and columns. | A |
+| [`model.format.describe`](#modelformatdescribe) | Reads a format string into Desktop's Format controls (preset, currency, thousands separator, decimal places), or builds the format string and PBI_FormatHint of such controls. | A |
 | [`model.relationship.create`](#modelrelationshipcreate) | Adds a relationship as one undoable edit; refuses a second active filter path and one-side keys with duplicates or blanks in the loaded data. Filters follow it at once. | M A |
 | [`model.relationship.update`](#modelrelationshipupdate) | Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. | M A |
 | [`model.relationship.delete`](#modelrelationshipdelete) | Deletes a relationship as one undoable edit and lists the DAX that names it and the visuals that lose their only filter path; dryRun only lists them. | M A |
@@ -934,6 +938,88 @@ Result:
 Examples:
 
 - Roles of d1: `{"docId":"d1"}`
+
+### `model.measure.kpi.get`
+
+**Get a measure's KPI.** A measure's KPI: target, status (expression, thresholds, graphic) and trend.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `measureId` (optional) | integer \| null | The measure's id (instead of `table` and `measure`). |
+| `table` (optional) | string \| null | The measure's table. |
+| `measure` (optional) | string \| null | The measure's name. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `measureId` | integer |  |
+| `table` | string |  |
+| `name` | string |  |
+| `kpi`? | KpiOut \| null | The KPI (absent when the measure has none). |
+| `statusGraphics` | string[] | The known status graphics. |
+
+Examples:
+
+- KPI of a measure: `{"docId":"d1","table":"Orders","measure":"Total Sales"}`
+
+### `model.format.catalog`
+
+**List format presets.** Lists the presets, currencies and date/time formats of Desktop's Format controls for measures and columns.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+object
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `kinds` | FormatKindOut[] |  |
+| `currencies` | CurrencyOut[] |  |
+| `dateTimeFormats` | DateTimeFormatOut[] |  |
+| `maxDecimals` | integer | The most decimal places a format takes. |
+
+Examples:
+
+- All presets: `{}`
+
+### `model.format.describe`
+
+**Describe a format string.** Reads a format string into Desktop's Format controls (preset, currency, thousands separator, decimal places), or builds the format string and PBI_FormatHint of such controls.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `formatString` (optional) | string \| null | A format string to read back into the controls. |
+| `formatHint` (optional) | string \| null | Its `PBI_FormatHint` annotation (`{"currencyCulture":"de-DE"}`). |
+| `format` (optional) | FormatSpec \| null | Controls to build the format string of (instead of `formatString`). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `kind` | `"general"` \| `"wholeNumber"` \| `"decimalNumber"` \| `"currency"` \| `"percentage"` \| `"scientific"` \| `"dateTime"` \| `"custom"` | A preset of Desktop's Format dropdown. |
+| `decimals`? | integer \| null | Decimal places of a number format; absent for `general`, `dateTime` and `custom`, and for a currency with Desktop's automatic decimals (`#,0.###############`). |
+| `thousands` | boolean | Whether a number format has the thousands separator. |
+| `currency`? | string \| null | The culture of a currency format. |
+| `formatString`? | string \| null | The format string (absent for no format string). |
+| `formatHint`? | string \| null | The `PBI_FormatHint` annotation's JSON. |
+
+Examples:
+
+- Read a format string: `{"formatString":"\\$#,0.00;(\\$#,0.00);\\$#,0.00"}`
+- Build a euro format: `{"format":{"kind":"currency","currency":"de-DE","decimals":0}}`
 
 ### `model.autoDateTime.get`
 
@@ -3477,7 +3563,7 @@ Examples:
 
 ### `model.measure.update`
 
-**Update a measure.** Changes a measure's expression, format string, display folder, description or visibility as one undoable edit.
+**Update a measure.** Changes a measure's expression, format (a format string, Desktop's format presets and currencies, or a dynamic format string), display folder, description or visibility as one undoable edit.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -3491,6 +3577,8 @@ Parameters:
 | `measure` (optional) | string \| null | The measure's name. |
 | `expression` (optional) | string \| null | The new DAX expression. |
 | `formatString` (optional) | string \| null | The static format string; empty clears it. |
+| `format` (optional) | FormatSpec \| null | The format as Desktop's Formatting controls choose it (preset, currency, thousands separator, decimal places), instead of `formatString`: writes Desktop's format string and its `PBI_FormatHint` annotation. On a measure with a dynamic format string, also give `formatStringDefinition: ""`. |
+| `formatStringDefinition` (optional) | string \| null | The DAX of a dynamic format string (Desktop's Format: Dynamic), evaluated for each value; replaces the static format string. Empty clears it. |
 | `displayFolder` (optional) | string \| null | The display folder; empty clears it. |
 | `description` (optional) | string \| null | The description; empty clears it. |
 | `isHidden` (optional) | boolean \| null |  |
@@ -3514,6 +3602,8 @@ Result:
 Examples:
 
 - New expression and format: `{"docId":"d1","table":"Orders","measure":"Total Sales","expression":"SUM(Orders[Line Amount])","formatString":"$#,0"}`
+- Euro currency, no decimals: `{"docId":"d1","measureId":42,"format":{"kind":"currency","currency":"de-DE","decimals":0}}`
+- Dynamic format string: `{"docId":"d1","measureId":42,"formatStringDefinition":"IF(SELECTEDVALUE(Currency[Code]) = \"EUR\", \"#,0.00 \\€\", \"\\$#,0.00\")"}`
 - Hide a measure: `{"docId":"d1","measureId":42,"isHidden":true}`
 
 ### `model.measure.delete`
@@ -3591,6 +3681,50 @@ Examples:
 
 - Move a measure: `{"docId":"d1","table":"Orders","measure":"Total Sales","homeTable":"Stores"}`
 - Preview a move by id: `{"docId":"d1","measureId":42,"homeTable":"Key Measures","dryRun":true}`
+
+### `model.measure.kpi.set`
+
+**Set a measure's KPI.** Sets (replaces) or removes a measure's KPI as one undoable edit: a target (a measure, a value or DAX), a status from thresholds of the value-to-target ratio or from DAX with its graphic, and a trend.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `measureId` (optional) | integer \| null | The measure's id (instead of `table` and `measure`). |
+| `table` (optional) | string \| null | The measure's table. |
+| `measure` (optional) | string \| null | The measure's name. |
+| `remove` (optional) | boolean | Remove the KPI (no other parameter). |
+| `target` (optional) | KpiTargetParam \| null |  |
+| `targetFormatString` (optional) | string \| null | The target's format string. |
+| `status` (optional) | KpiStatusParam \| null |  |
+| `trend` (optional) | KpiTrendParam \| null |  |
+| `description` (optional) | string \| null |  |
+| `targetDescription` (optional) | string \| null |  |
+| `statusDescription` (optional) | string \| null |  |
+| `trendDescription` (optional) | string \| null |  |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `measureId` | integer |  |
+| `table` | string |  |
+| `name` | string |  |
+| `kpi`? | KpiOut \| null | The KPI after the edit (absent when removed). |
+| `warnings` | string[] | Problems that do not stop the edit (DAX that does not parse). |
+
+Examples:
+
+- Status against a target measure: `{"docId":"d1","table":"Orders","measure":"Total Sales","target":{"measure":"Sales Target"},"status":{"thresholds":[0.8,1]}}`
+- Absolute target: `{"docId":"d1","measureId":42,"target":{"value":1000000},"status":{"thresholds":[0.9,1],"graphic":"Traffic Light"}}`
+- Remove the KPI: `{"docId":"d1","measureId":42,"remove":true}`
 
 ### `model.relationship.create`
 
@@ -3840,6 +3974,7 @@ Parameters:
 | `expression` (optional) | string \| null | A calculated column's new DAX expression. Without `dataType` the data type is inferred again from its values (after the automatic first load), else from the formula when no rows are loaded or every value is blank (kept when neither decides). |
 | `dataType` (optional) | `"string"` \| `"int64"` \| `"double"` \| `"decimal"` \| `"dateTime"` \| `"boolean"` \| null | The data type of a calculated column, or of a data column: its loaded values are converted as the next refresh loads them (numbers rounded half to even to whole numbers, text read as en-US numbers and dates, values written as text as M's `Text.From` writes them, whole numbers with every digit) and, like Desktop, the first value that does not convert refuses the change ("Cannot convert value 'x' of type Text to type Number."). Undo restores the exact values. A calculated table's columns get their type from its expression. |
 | `formatString` (optional) | string \| null | The format string; empty clears it. |
+| `format` (optional) | FormatSpec \| null | The format as Desktop's Formatting controls choose it (preset, currency, thousands separator, decimal places; a date/time format for a date column), instead of `formatString`: writes Desktop's format string and its `PBI_FormatHint` annotation. |
 | `displayFolder` (optional) | string \| null | The display folder; empty clears it. |
 | `description` (optional) | string \| null | The description; empty clears it. |
 | `isHidden` (optional) | boolean \| null |  |
@@ -3867,6 +4002,7 @@ Examples:
 
 - New expression: `{"docId":"d1","table":"Orders","column":"Line Cost","expression":"Orders[Quantity] * RELATED(Products[Unit Cost]) * 1.1"}`
 - Format a column: `{"docId":"d1","columnId":42,"formatString":"#,0.00"}`
+- Percentage with one decimal place: `{"docId":"d1","table":"Orders","column":"Discount","format":{"kind":"percentage","decimals":1}}`
 - Change a data column's type (converts its loaded values): `{"docId":"d1","table":"Orders","column":"Quantity","dataType":"double"}`
 - Sort month names by month number: `{"docId":"d1","table":"Date","column":"Month","sortByColumn":"Month Number"}`
 - Don't summarize, a city, not the key: `{"docId":"d1","table":"Stores","column":"City","summarizeBy":"none","dataCategory":"city","isKey":false}`
