@@ -154,7 +154,8 @@ mod tests {
     use super::*;
     use crate::command::History;
     use crate::semantic::{
-        AutoDateStyle, Column, ColumnRef, DataType, Model, Partition, plan_auto_date_time,
+        AutoDateStyle, Column, ColumnKind, ColumnRef, DataType, Model, Partition, PartitionSource,
+        Relationship, plan_auto_date_time,
     };
 
     fn document() -> Document {
@@ -387,6 +388,124 @@ mod tests {
         );
         assert_eq!(fresh.relationships.len(), 1);
         assert_consistent(&fresh);
+    }
+
+    /// Calculated table `name` = `expression` with one column from it.
+    fn calculated_table(name: &str, expression: &str, column: &str, data_type: DataType) -> Table {
+        let mut table = Table::new(name);
+        table.partitions.push(Partition {
+            name: name.into(),
+            source: PartitionSource::Calculated {
+                expression: expression.into(),
+            },
+            ..Partition::default()
+        });
+        table.columns.push(Column {
+            name: column.into(),
+            data_type,
+            kind: ColumnKind::CalculatedTableColumn {
+                source_column: format!("[{column}]"),
+            },
+            ..Column::default()
+        });
+        table
+    }
+
+    #[test]
+    fn a_table_definition_without_a_date_column_deletes_its_local_date_table() {
+        let mut doc = document();
+        doc.model.as_mut().unwrap().tables.push(calculated_table(
+            "Cal",
+            "CALENDAR(DATE(2020, 1, 1), DATE(2020, 1, 31))",
+            "Date",
+            DataType::DateTime,
+        ));
+        doc.assign_ids();
+        auto_date_on(&doc).apply(&mut doc).unwrap();
+        let model = doc.model.as_ref().unwrap();
+        let local = local_table_of(model, "Cal", "Date").to_owned();
+        let local_id = model.table(&local).unwrap().id;
+        let kept = local_table_of(model, "Orders", "Order Date").to_owned();
+        let mut cal = model.table("Cal").unwrap().clone();
+        let row = calculated_table("Cal", "ROW(\"N\", 1)", "N", DataType::Int64);
+        cal.partitions[0].source = row.partitions[0].source.clone();
+        cal.columns = row.columns;
+        // Undo eviction keeps the local table's data for the undo step.
+        let inverse = crate::command::SetTableDefinition { table: cal.clone() }
+            .apply(&mut doc.clone())
+            .unwrap()
+            .inverse;
+        assert!(inverse.retained_ids().contains(&local_id));
+        let after = execute_round_trip(&mut doc, crate::command::SetTableDefinition { table: cal });
+        let model = after.model.as_ref().unwrap();
+        assert!(model.column("Cal", "Date").is_none());
+        assert!(model.column("Cal", "N").is_some());
+        assert!(model.table(&local).is_none());
+        assert!(model.table(&kept).is_some());
+        assert_eq!(model.relationships.len(), 1);
+        assert_consistent(model);
+    }
+
+    #[test]
+    fn a_users_table_named_like_a_local_date_table_is_not_auto_date_times() {
+        const FISCAL: &str = "LocalDateTable_Fiscal";
+        let mut doc = document();
+        let model = doc.model.as_mut().unwrap();
+        model.tables.push(calculated_table(
+            "Periods",
+            "CALENDAR(DATE(2021, 1, 1), DATE(2021, 1, 31))",
+            "Date",
+            DataType::DateTime,
+        ));
+        let mut fiscal = Table::new(FISCAL);
+        fiscal.partitions.push(Partition {
+            name: FISCAL.into(),
+            ..Partition::default()
+        });
+        fiscal.columns.push(Column::data("Day", DataType::DateTime));
+        fiscal
+            .columns
+            .push(Column::data("Period End", DataType::DateTime));
+        model.tables.push(fiscal);
+        model.relationships.push(Relationship::new(
+            "fiscal",
+            ColumnRef::new(FISCAL, "Day"),
+            ColumnRef::new("Periods", "Date"),
+        ));
+        doc.assign_ids();
+        let model = doc.model.as_ref().unwrap();
+        let fiscal = model.table(FISCAL).unwrap();
+        assert!(fiscal.is_local_date_table());
+        assert!(!model.is_genuine_local_date_table(fiscal));
+        assert!(!model.is_auto_date_relationship(&model.relationships[0]));
+        let periods = model.table("Periods").unwrap();
+        assert!(model.owned_local_date_tables(periods, None).is_empty());
+
+        // On: its date column that is not on a many side gets a local date
+        // table like any other.
+        auto_date_on(&doc).apply(&mut doc).unwrap();
+        let model = doc.model.as_ref().unwrap();
+        let fiscal_local = local_table_of(model, FISCAL, "Period End").to_owned();
+        let periods_local = local_table_of(model, "Periods", "Date").to_owned();
+        assert!(!model.is_genuine_local_date_table(model.table(FISCAL).unwrap()));
+        assert!(model.is_genuine_local_date_table(model.table(&fiscal_local).unwrap()));
+        assert_consistent(model);
+
+        // Deleting the table it is related to deletes that table's local date
+        // table only.
+        let periods = model.table("Periods").unwrap().id;
+        let after = execute_round_trip(&mut doc, crate::command::DeleteTable { table: periods });
+        let model = after.model.as_ref().unwrap();
+        assert!(model.table(&periods_local).is_none());
+        assert!(model.table(FISCAL).is_some());
+        assert!(model.table(&fiscal_local).is_some());
+        assert_consistent(model);
+
+        // Off removes auto date/time's tables, not the user's.
+        let plan = plan_auto_date_time(model, false, AutoDateStyle::Tmdl, &mut guids()).unwrap();
+        let names: Vec<&str> = plan.tables.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["Orders", FISCAL]);
+        assert!(!plan.removed_tables.iter().any(|t| t == FISCAL));
     }
 
     #[test]

@@ -966,6 +966,7 @@ impl Command for DeleteTable {
             .get(t)
             .ok_or(CommandError::NotFound(self.table))?;
         if table.is_local_date_table()
+            && model.is_genuine_local_date_table(table)
             && let Some(owner) = model.local_date_table_owner(&table.name)
         {
             return Err(CommandError::Rejected(format!(
@@ -1103,6 +1104,87 @@ impl Command for RestoreTable {
 
     fn label(&self) -> String {
         format!("Restore table '{}'", self.name())
+    }
+
+    fn retained_ids(&self) -> Vec<ObjectId> {
+        self.tables.iter().map(|(_, t)| t.id).collect()
+    }
+}
+
+/// Removes tables and the relationships that join them, as part of another
+/// edit (the auto date/time tables of the columns a table's new definition
+/// no longer has); the inverse puts them back, IDs included.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RemoveTables {
+    names: Vec<String>,
+}
+
+impl Command for RemoveTables {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let (tables, relationships) = remove_tables(model_mut(doc)?, &self.names);
+        let events = relationships
+            .iter()
+            .map(|(_, r)| r.id)
+            .chain(tables.iter().map(|(_, t)| t.id))
+            .map(|id| ChangeEvent::ObjectRemoved { id })
+            .collect();
+        Ok(Applied::new(
+            RestoreTables {
+                tables,
+                relationships,
+            },
+            events,
+        ))
+    }
+
+    fn label(&self) -> String {
+        "Remove tables".to_owned()
+    }
+}
+
+/// Inverse of [`RemoveTables`].
+#[derive(Debug, Clone, PartialEq)]
+struct RestoreTables {
+    tables: Positioned<Table>,
+    relationships: Positioned<Relationship>,
+}
+
+impl Command for RestoreTables {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let ids: Vec<ObjectId> = self
+            .tables
+            .iter()
+            .map(|(_, t)| t.id)
+            .chain(self.relationships.iter().map(|(_, r)| r.id))
+            .collect();
+        for &used in &ids {
+            if !used.is_assigned() || doc.locate(used).is_some() {
+                return Err(CommandError::Rejected(format!(
+                    "cannot restore the tables: ID {used} is in use"
+                )));
+            }
+        }
+        insert_tables(model_mut(doc)?, &self.tables, &self.relationships);
+        let events = self
+            .tables
+            .iter()
+            .map(|(_, t)| t.id)
+            .chain(self.relationships.iter().map(|(_, r)| r.id))
+            .map(|id| ChangeEvent::ObjectAdded { id })
+            .collect();
+        for used in ids {
+            doc.ids.reserve_through(used);
+        }
+        Ok(Applied::new(
+            RemoveTables {
+                names: self.tables.iter().map(|(_, t)| t.name.clone()).collect(),
+            },
+            events,
+        ))
+    }
+
+    fn label(&self) -> String {
+        "Restore tables".to_owned()
     }
 
     fn retained_ids(&self) -> Vec<ObjectId> {
@@ -1253,8 +1335,10 @@ impl Command for CreateTable {
 /// column left out must come from the expression or query and must not be
 /// used by a relationship, a hierarchy level or another column's sort order
 /// (unless a column of the same name takes its place). Column names must be
-/// valid and unique among the table's columns and measures. The caller
-/// computes the columns from the expression (the session does).
+/// valid and unique among the table's columns and measures. A left-out
+/// column's auto date/time local date table and its relationship are
+/// deleted with it, as in Desktop. The caller computes the columns from the
+/// expression (the session does).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetTableDefinition {
     pub table: Table,
@@ -1307,6 +1391,9 @@ impl Command for SetTableDefinition {
                     .to_owned(),
             );
         }
+        // The auto date/time tables of the columns the new definition no
+        // longer has, deleted with them as in Desktop.
+        let mut local_date_tables: Vec<String> = Vec::new();
         if new.columns != old.columns {
             let query = is_m_import_table(old);
             if old.kind() != TableKind::CalculatedTable && !query {
@@ -1380,7 +1467,13 @@ impl Command for SetTableDefinition {
                 if new.column(&removed.name).is_some() {
                     continue;
                 }
-                let uses = column_uses(model, new, removed, &[]);
+                let owned = model.owned_local_date_tables(old, Some(removed));
+                let uses = column_uses(model, new, removed, &owned);
+                for name in owned {
+                    if !local_date_tables.iter().any(|n| names_eq(n, &name)) {
+                        local_date_tables.push(name);
+                    }
+                }
                 if !uses.is_empty() {
                     return rejected(format!(
                         "the expression no longer returns [{}], which is used by {}; delete or change those first",
@@ -1394,11 +1487,19 @@ impl Command for SetTableDefinition {
         for column in table.columns.iter_mut().filter(|c| !c.id.is_assigned()) {
             column.id = doc.ids.next_id();
         }
-        ReplaceObjects {
+        let replace = ReplaceObjects {
             label: self.label(),
             items: vec![Snapshot::Table(table)],
+        };
+        if local_date_tables.is_empty() {
+            return replace.apply(doc);
         }
-        .apply(doc)
+        CommandGroup::new(self.label())
+            .with(replace)
+            .with(RemoveTables {
+                names: local_date_tables,
+            })
+            .apply(doc)
     }
 
     fn label(&self) -> String {

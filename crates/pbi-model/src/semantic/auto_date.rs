@@ -351,13 +351,18 @@ fn annotation_is_true(annotations: &[Annotation], name: &str) -> bool {
 }
 
 impl Table {
-    /// `true` for an auto date/time local date table (`LocalDateTable_*`).
+    /// `true` for a table named or annotated like an auto date/time local
+    /// date table (`LocalDateTable_*`). A user's table can be named so too:
+    /// [`Model::is_genuine_local_date_table`] tells the ones auto date/time
+    /// made.
     pub fn is_local_date_table(&self) -> bool {
         annotation_is_true(&self.annotations, LOCAL_DATE_TABLE_ANNOTATION)
             || self.name.starts_with(LOCAL_DATE_TABLE_PREFIX)
     }
 
-    /// `true` for the auto date/time template table (`DateTableTemplate_*`).
+    /// `true` for a table named or annotated like the auto date/time
+    /// template table (`DateTableTemplate_*`); see
+    /// [`Model::is_genuine_date_table_template`].
     pub fn is_date_table_template(&self) -> bool {
         annotation_is_true(&self.annotations, DATE_TABLE_TEMPLATE_ANNOTATION)
             || self.name.starts_with(DATE_TABLE_TEMPLATE_PREFIX)
@@ -398,23 +403,73 @@ impl Model {
         matches!(
             table.kind(),
             TableKind::Regular | TableKind::CalculatedTable
-        ) && !table.is_auto_date_table()
-            && !table.is_date_table()
+        ) && !table.is_date_table()
             && column.is_date_like()
+            && !self.is_genuine_auto_date_table(table)
             && !self.relationships.iter().any(|r| {
-                !self.is_auto_date_relationship(r)
-                    && ((r.from_cardinality == Cardinality::Many
-                        && r.from.matches(&table.name, &column.name))
-                        || (r.to_cardinality == Cardinality::Many
-                            && r.to.matches(&table.name, &column.name)))
+                ((r.from_cardinality == Cardinality::Many
+                    && r.from.matches(&table.name, &column.name))
+                    || (r.to_cardinality == Cardinality::Many
+                        && r.to.matches(&table.name, &column.name)))
+                    && !self.is_auto_date_relationship(r)
             })
     }
 
-    /// A relationship to a local date table.
+    /// A relationship to a local date table auto date/time made (see
+    /// [`Model::is_genuine_local_date_table`]).
     pub fn is_auto_date_relationship(&self, r: &Relationship) -> bool {
-        [&r.from.table, &r.to.table]
-            .iter()
-            .any(|t| self.table(t).is_some_and(Table::is_auto_date_table))
+        [&r.from.table, &r.to.table].iter().any(|t| {
+            self.table(t)
+                .is_some_and(|t| t.is_local_date_table() && self.is_genuine_local_date_table(t))
+        })
+    }
+
+    /// `true` for a local date table auto date/time made, not just a table
+    /// named `LocalDateTable_…` (a user's table can be): one named or
+    /// annotated so with at least two of the marks Desktop gives them, the
+    /// `__PBI_LocalDateTable` annotation, a column variation that shows it
+    /// and a `datePartOnly` relationship that joins it (two, so one whose
+    /// relationship was lost is still recognised and replaced). Only these
+    /// are hidden from the model's lists, deleted with their column or
+    /// table and removed when the option is turned off.
+    pub fn is_genuine_local_date_table(&self, table: &Table) -> bool {
+        if !table.is_local_date_table() {
+            return false;
+        }
+        let annotated = annotation_is_true(&table.annotations, LOCAL_DATE_TABLE_ANNOTATION);
+        let joined = self.relationships.iter().any(|r| {
+            r.joins_on_date_part()
+                && (names_eq(&r.from.table, &table.name) || names_eq(&r.to.table, &table.name))
+        });
+        if annotated && joined {
+            return true;
+        }
+        (annotated || joined)
+            && self.tables.iter().any(|t| {
+                !names_eq(&t.name, &table.name)
+                    && t.columns.iter().any(|c| {
+                        c.variations()
+                            .iter()
+                            .any(|v| v.table().is_some_and(|x| names_eq(x, &table.name)))
+                    })
+            })
+    }
+
+    /// `true` for the template auto date/time made, not just a table named
+    /// `DateTableTemplate_…`: two of its name, the `__PBI_TemplateDateTable`
+    /// annotation and its private flag.
+    pub fn is_genuine_date_table_template(&self, table: &Table) -> bool {
+        let marks = [
+            table.name.starts_with(DATE_TABLE_TEMPLATE_PREFIX),
+            annotation_is_true(&table.annotations, DATE_TABLE_TEMPLATE_ANNOTATION),
+            table.is_private,
+        ];
+        marks.iter().filter(|m| **m).count() >= 2
+    }
+
+    /// A local date table or the template auto date/time made.
+    pub fn is_genuine_auto_date_table(&self, table: &Table) -> bool {
+        self.is_genuine_local_date_table(table) || self.is_genuine_date_table_template(table)
     }
 
     /// The local date table a column's default variation shows, with the
@@ -467,7 +522,7 @@ impl Model {
         let Some(local) = variation
             .table()
             .and_then(|t| self.table(t))
-            .filter(|t| t.is_local_date_table())
+            .filter(|t| self.is_genuine_local_date_table(t))
         else {
             return false;
         };
@@ -514,8 +569,9 @@ impl Model {
     }
 
     /// The local date tables that exist only for `column` of `table` (for
-    /// all its columns when `None`): the ones their variations show or a
-    /// relationship joins them to, unless a variation of another column
+    /// all its columns when `None`): the ones auto date/time made
+    /// ([`Model::is_genuine_local_date_table`]) that their variations show
+    /// or a relationship joins them to, unless a variation of another column
     /// shows them too. Deleting the column or the table deletes them (and
     /// their relationships) with it, as Desktop does.
     pub fn owned_local_date_tables(&self, table: &Table, column: Option<&Column>) -> Vec<String> {
@@ -526,7 +582,7 @@ impl Model {
         let mut add = |name: &str| {
             if let Some(local) = self
                 .table(name)
-                .filter(|l| l.is_local_date_table() && !names_eq(&l.name, &table.name))
+                .filter(|l| !names_eq(&l.name, &table.name) && self.is_genuine_local_date_table(l))
                 && !owned.iter().any(|o| names_eq(o, &local.name))
             {
                 owned.push(local.name.clone());
@@ -634,7 +690,7 @@ fn turn_off(model: &Model, plan: &mut AutoDatePlan) {
     let removed: Vec<String> = model
         .tables
         .iter()
-        .filter(|t| t.is_auto_date_table())
+        .filter(|t| t.is_auto_date_table() && model.is_genuine_auto_date_table(t))
         .map(|t| t.name.clone())
         .collect();
     if removed.is_empty() {
@@ -673,7 +729,11 @@ fn turn_on(
     new_guid: &mut dyn FnMut() -> String,
 ) {
     let lineage = model.tables.iter().any(|t| t.lineage_tag.is_some());
-    let template = match model.tables.iter().find(|t| t.is_date_table_template()) {
+    let template = match model
+        .tables
+        .iter()
+        .find(|t| model.is_genuine_date_table_template(t))
+    {
         Some(t) => t.clone(),
         None => {
             let t = build_template(style, lineage, new_guid);
@@ -704,8 +764,11 @@ fn turn_on(
                 v.relationship
                     .as_deref()
                     .is_none_or(|r| !model.relationships.iter().any(|x| names_eq(&x.name, r)))
-                    || v.table()
-                        .is_none_or(|t| model.table(t).is_none_or(Table::is_local_date_table))
+                    || v.table().is_none_or(|t| {
+                        model
+                            .table(t)
+                            .is_none_or(|t| model.is_genuine_local_date_table(t))
+                    })
             };
             let Some(target) = plan
                 .tables

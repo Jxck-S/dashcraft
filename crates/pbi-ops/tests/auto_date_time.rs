@@ -728,6 +728,133 @@ async fn deleting_a_date_column_or_table_deletes_its_local_date_tables() {
     assert_eq!(refresh["ok"], true, "{refresh}");
 }
 
+/// A calculated table's new expression can leave out a date column with a
+/// local date table: the local table and its relationship go with it in the
+/// same undo step. A user's table that is only named `LocalDateTable_…` is
+/// not auto date/time's: it is listed like any other, gets a local date
+/// table of its own and stays when the table it is related to is deleted or
+/// the option is turned off.
+#[tokio::test(flavor = "multi_thread")]
+async fn table_updates_take_local_date_tables_along_and_look_alikes_stay() {
+    const FISCAL: &str = "LocalDateTable_Fiscal";
+    let dir = tmp_dir("autodate-update-");
+    let pbip = shop_pbip(dir.path());
+    let r = Runner::new();
+    sequential(&r);
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    r.run("data.refresh", json!({"docId": doc})).await;
+    for (name, expression) in [
+        ("Cal", "CALENDAR(DATE(2020, 1, 1), DATE(2020, 1, 31))"),
+        (
+            "Periods",
+            "SELECTCOLUMNS(CALENDAR(DATE(2021, 1, 1), DATE(2021, 1, 31)), \"Period\", [Date])",
+        ),
+        (
+            FISCAL,
+            "SELECTCOLUMNS(CALENDAR(DATE(2021, 1, 1), DATE(2021, 1, 31)), \"Day\", [Date], \"Period End\", EOMONTH([Date], 0))",
+        ),
+    ] {
+        r.run(
+            "model.table.create",
+            json!({"docId": doc, "name": name, "expression": expression}),
+        )
+        .await;
+    }
+    r.run(
+        "model.relationship.create",
+        json!({"docId": doc, "from": {"table": FISCAL, "column": "Day"},
+               "to": {"table": "Periods", "column": "Period"}}),
+    )
+    .await;
+    let explorer = |out: &Value, kind: &str| -> Vec<String> {
+        out["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["kind"] == kind)
+            .unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    r.run(
+        "model.autoDateTime.set",
+        json!({"docId": doc, "enabled": true}),
+    )
+    .await;
+    let state = r.run("model.autoDateTime.get", json!({"docId": doc})).await;
+    let (cal_local, _) = local_of(&state, "Date");
+    let (periods_local, _) = local_of(&state, "Period");
+    let (fiscal_local, _) = local_of(&state, "Period End");
+    let listed = r.run("model.explorer", json!({"docId": doc})).await;
+    assert!(
+        explorer(&listed, "tables").contains(&FISCAL.to_owned()),
+        "{listed}"
+    );
+    assert!(
+        explorer(&listed, "relationships")
+            .iter()
+            .any(|n| n.contains(FISCAL)),
+        "{listed}"
+    );
+
+    let out = r
+        .run(
+            "model.table.update",
+            json!({"docId": doc, "table": "Cal", "expression": "ROW(\"N\", 1)"}),
+        )
+        .await;
+    assert_eq!(strings(&out["removedColumns"]), ["Date"], "{out}");
+    assert_recalculated_ok(&out);
+    assert!(!model_tables(&r, &doc).contains(&cal_local));
+    let state = r.run("model.autoDateTime.get", json!({"docId": doc})).await;
+    assert!(!state.to_string().contains(&cal_local), "{state}");
+    r.run("doc.undo", json!({"docId": doc})).await;
+    assert!(model_tables(&r, &doc).contains(&cal_local));
+    assert_eq!(
+        scalar(&r, &doc, &format!("COUNTROWS('{cal_local}')")).await,
+        json!(366)
+    );
+    r.run("doc.redo", json!({"docId": doc})).await;
+    assert!(!model_tables(&r, &doc).contains(&cal_local));
+
+    let out = r
+        .run(
+            "model.table.delete",
+            json!({"docId": doc, "table": "Periods"}),
+        )
+        .await;
+    assert!(
+        strings(&out["removed"]).contains(&format!("auto date/time table '{periods_local}'")),
+        "{out}"
+    );
+    assert!(
+        !strings(&out["removed"]).contains(&format!("auto date/time table '{FISCAL}'")),
+        "{out}"
+    );
+    let tables = model_tables(&r, &doc);
+    assert!(
+        tables.contains(&FISCAL.to_owned()) && tables.contains(&fiscal_local),
+        "{tables:?}"
+    );
+
+    let off = r
+        .run(
+            "model.autoDateTime.set",
+            json!({"docId": doc, "enabled": false}),
+        )
+        .await;
+    assert!(
+        !strings(&off["removedTables"]).contains(&FISCAL.to_owned()),
+        "{off}"
+    );
+    assert_eq!(model_tables(&r, &doc), ["Orders", "Dates", "Cal", FISCAL]);
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn identifiers_are_injectable_and_checked() {
     let dir = tmp_dir("autodate-ids-");

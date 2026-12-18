@@ -831,7 +831,7 @@ fn explorer(model: &Model) -> ModelExplorerOut {
     let tables = model
         .tables
         .iter()
-        .filter(|t| t.calculation_group.is_none() && !t.is_auto_date_table())
+        .filter(|t| t.calculation_group.is_none() && !model.is_genuine_auto_date_table(t))
         .map(|t| {
             let mut it = item(Some(t.id.get()), &t.name, "table");
             it.hidden = t.is_hidden;

@@ -179,7 +179,7 @@ pub(crate) fn model_tree(opened: &OpenedDocument) -> ModelTreeDto {
         tables: model
             .tables
             .iter()
-            .filter(|t| !t.is_auto_date_table())
+            .filter(|t| !model.is_genuine_auto_date_table(t))
             .map(|t| table(model, t))
             .collect(),
         relationships: model

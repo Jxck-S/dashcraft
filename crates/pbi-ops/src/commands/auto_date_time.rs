@@ -6,7 +6,7 @@
 
 use pbi_core::ModelSource;
 use pbi_model::{
-    AutoDateStyle, ColumnRef, Model, ReplaceModelStructure, Table, names_eq, plan_auto_date_time,
+    AutoDateStyle, ColumnRef, Model, ReplaceModelStructure, names_eq, plan_auto_date_time,
 };
 use pbi_session::Session;
 use schemars::JsonSchema;
@@ -84,7 +84,7 @@ fn state(model: &Model) -> AutoDateTimeOut {
         for column in &table.columns {
             if let Some((local, hierarchy)) = model
                 .variation_hierarchy(column)
-                .filter(|(t, _)| t.is_local_date_table())
+                .filter(|(t, _)| model.is_genuine_local_date_table(t))
             {
                 local_date_tables.push(LocalDateTableOut {
                     table: table.name.clone(),
@@ -107,12 +107,17 @@ fn state(model: &Model) -> AutoDateTimeOut {
     }
     let annotation = model.time_intelligence_enabled();
     AutoDateTimeOut {
-        enabled: annotation.unwrap_or_else(|| model.tables.iter().any(Table::is_local_date_table)),
+        enabled: annotation.unwrap_or_else(|| {
+            model
+                .tables
+                .iter()
+                .any(|t| model.is_genuine_local_date_table(t))
+        }),
         annotation,
         template: model
             .tables
             .iter()
-            .find(|t| t.is_date_table_template())
+            .find(|t| model.is_genuine_date_table_template(t))
             .map(|t| t.name.clone()),
         local_date_tables,
         eligible_columns,
