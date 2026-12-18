@@ -395,6 +395,105 @@ async fn updates_rename_undo_redo_and_delete() {
 }
 
 #[tokio::test]
+async fn groups_are_dependents_of_their_source_column() {
+    let (_dir, r, doc) = mini().await;
+    let pairs = |out: &Value| -> Vec<(String, String, String)> {
+        out["dependents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| {
+                let s = |k: &str| d[k].as_str().unwrap().to_owned();
+                (s("location"), s("property"), s("kind"))
+            })
+            .collect()
+    };
+    let dependent = |name: &str| {
+        (
+            format!("column 'Sales'[{name}]"),
+            "expression".to_owned(),
+            "calculatedColumn".to_owned(),
+        )
+    };
+    r.run(
+        "model.group.create",
+        json!({"docId": doc, "table": "Sales", "column": "Region",
+            "groups": [{"name": "Coast", "values": ["East", "West"]}], "other": "Other"}),
+    )
+    .await;
+    let uses = r
+        .run(
+            "model.dependencies",
+            json!({"docId": doc, "table": "Sales", "column": "Region"}),
+        )
+        .await;
+    assert!(
+        pairs(&uses).contains(&dependent("Region (groups)")),
+        "{uses}"
+    );
+
+    // A calculated source column: deleting it lists its group and bins.
+    r.run(
+        "model.column.create",
+        json!({"docId": doc, "table": "Sales", "name": "Net", "expression": "Sales[Amount] * 2"}),
+    )
+    .await;
+    r.run(
+        "model.group.create",
+        json!({"docId": doc, "table": "Sales", "column": "Net", "binSize": 20}),
+    )
+    .await;
+    r.run(
+        "model.group.create",
+        json!({"docId": doc, "table": "Sales", "column": "Net",
+            "groups": [{"name": "Low", "values": [2, 4]}]}),
+    )
+    .await;
+    let before = r.run("doc.history", json!({"docId": doc})).await;
+    let dry = r
+        .run(
+            "model.column.delete",
+            json!({"docId": doc, "table": "Sales", "column": "Net", "dryRun": true}),
+        )
+        .await;
+    let found = pairs(&dry);
+    for name in ["Net (bins)", "Net (groups)"] {
+        assert!(found.contains(&dependent(name)), "{name}: {dry}");
+    }
+    assert_eq!(
+        (&dry["changed"], &dry["requiresCascade"], &dry["removed"]),
+        (&json!(false), &json!(false), &json!([])),
+        "{dry}"
+    );
+    let after = r.run("doc.history", json!({"docId": doc})).await;
+    assert_eq!(after["revision"], before["revision"]);
+
+    let deleted = r
+        .run(
+            "model.column.delete",
+            json!({"docId": doc, "table": "Sales", "column": "Net"}),
+        )
+        .await;
+    assert_eq!(deleted["dependents"], dry["dependents"]);
+    r.run("doc.undo", json!({"docId": doc})).await;
+    let get = r
+        .run(
+            "model.group.get",
+            json!({"docId": doc, "table": "Sales", "column": "Net (bins)"}),
+        )
+        .await;
+    assert_eq!(
+        (
+            &get["definition"]["sourceColumn"],
+            &get["definition"]["binSize"]
+        ),
+        (&json!("Net"), &json!(20.0)),
+        "{get}"
+    );
+    assert_eq!(rows_where(&r, &doc, "Net (bins)", "20").await, json!(10));
+}
+
+#[tokio::test]
 async fn groups_save_reopen_and_undo_to_the_original_files() {
     let dir = tmp_dir("groups-save-");
     let pbip = mini_pbip(dir.path());
@@ -780,4 +879,19 @@ async fn acme_products_group_by_category_price_and_launch_date() {
         .await,
         Value::Null
     );
+
+    // The linter accepts the groups' DAX.
+    let lint = r
+        .run(
+            "doc.lint",
+            json!({"docId": doc, "disable": ["LINT015", "LINT016"]}),
+        )
+        .await;
+    let dax_findings: Vec<&Value> = lint["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| matches!(f["rule"].as_str(), Some("LINT007" | "LINT008")))
+        .collect();
+    assert!(dax_findings.is_empty(), "{dax_findings:?}");
 }

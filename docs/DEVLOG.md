@@ -41,7 +41,7 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   (1), `pbi-core` (8 unit) and `pbi-ops` (7 in `tests/groups.rs`: list groups with and without
   Other, number and date bins by size and count, refusals, update/rename/undo/redo/delete, save
   in place with the other files byte-identical and reopen, journal replay, Acme Products);
-  app unit tests 151 → 161 (`app/tests/groups.test.ts`); `scripts/app-checks/groups.mjs` (port
+  app unit tests 157 → 167 (`app/tests/groups.test.ts`); `scripts/app-checks/groups.mjs` (port
   9350) 53/53 checks pass, `new-column.mjs` 24/24, `table-view-edit.mjs` 44/44. Registry 140 → 143 commands.
   Open: bins start at multiples of the size from 0 rather than at the minimum; GT-4 comparison
   of the shapes above.
@@ -55,6 +55,10 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   from minutes (20,000 took 241 s) to well under a second. Tests: `pbi-model` +1, `pbi-core`
   +2 (100,000 values, the fallback), `pbi-ops` `groups.rs` 7 → 8 (column and table renames of a
   list group and a bin by count: get, update, values, save, reopen, undo to the original files).
+- **With M10.1 delete**: a group column is a dependent of its grouped column (its DAX names it):
+  `model.dependencies` and `model.column.delete` (`dryRun`) list it as a calculated column, the
+  delete needs no cascade, and undo brings the source back with its groups. Tests: `pbi-ops`
+  `groups.rs` 8 → 9, and the Acme groups pass `doc.lint` without DAX findings (LINT007/008).
 
 ### M10.1 dependency-aware delete, M10.11 linter after edits
 
