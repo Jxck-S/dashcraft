@@ -4,26 +4,42 @@
   import Modal from '../Modal.svelte'
   import AiOptionsPage from './AiOptionsPage.svelte'
   import AutoRecoveryOptionsPage from '../AutoRecoveryOptionsPage.svelte'
+  import DataLoadOptionsPage from '../DataLoadOptionsPage.svelte'
   import { NOT_AVAILABLE } from '../../lib/shell'
   import type { AiStatusOut } from '../../lib/ops'
 
   // File → Options and settings → Options, as in Power BI Desktop: a dialog with the pages in a
-  // left column (GLOBAL, CURRENT FILE). DashCraft has two pages, Auto recovery (Global) and AI;
-  // Desktop's other pages are listed disabled. Settings apply as soon as they are changed, so the
+  // left column (GLOBAL, CURRENT FILE). DashCraft has three pages, Auto recovery (Global), AI and the
+  // current file's Data Load (Auto date/time); Desktop's other pages are listed disabled. Settings apply as soon as they are changed, so the
   // dialog has a single Close button.
-  type Page = 'ai' | 'autoRecovery'
+  type Page = 'ai' | 'autoRecovery' | 'dataLoad'
   let {
     status,
     demo,
     page: initial = 'ai',
     onstatus,
     onclose,
-  }: { status: AiStatusOut | null; demo: boolean; page?: Page; onstatus: (s: AiStatusOut) => void; onclose: () => void } = $props()
+    docId = null,
+    editable = false,
+    onfilechanged = async () => {},
+  }: {
+    status: AiStatusOut | null
+    demo: boolean
+    page?: Page
+    onstatus: (s: AiStatusOut) => void
+    onclose: () => void
+    /** The current file (CURRENT FILE pages), 
+ull without one. */
+    docId?: string | null
+    editable?: boolean
+    /** A CURRENT FILE option changed the document. */
+    onfilechanged?: (message: string) => Promise<void>
+  } = $props()
 
   let page = $state<Page>(untrack(() => initial))
 
   const GLOBAL = ['Data Load', 'Power Query Editor', 'DirectQuery', 'Security', 'Privacy', 'Regional settings', 'Diagnostics', 'Preview features']
-  const CURRENT = ['Data Load', 'Regional settings', 'Privacy', 'Auto recovery', 'Report settings']
+  const CURRENT = ['Regional settings', 'Privacy', 'Auto recovery', 'Report settings']
 </script>
 
 <Modal title="Options" width={940} {onclose}>
@@ -51,6 +67,13 @@
         AI
       </button>
       <h3>Current file</h3>
+      <button
+        class="page-item"
+        class:active={page === 'dataLoad'}
+        aria-current={page === 'dataLoad' ? 'page' : undefined}
+        title="The current file's Data Load options: Auto date/time"
+        onclick={() => (page = 'dataLoad')}>Data Load</button
+      >
       {#each CURRENT as name (name)}
         <button class="page-item" disabled title={NOT_AVAILABLE}>{name}</button>
       {/each}
@@ -58,6 +81,10 @@
     <div class="page">
       {#if page === 'ai'}
         <AiOptionsPage {status} {demo} {onstatus} />
+      {:else if page === 'dataLoad'}
+        {#key docId}
+          <DataLoadOptionsPage {docId} {editable} onchanged={onfilechanged} />
+        {/key}
       {:else}
         <AutoRecoveryOptionsPage />
       {/if}

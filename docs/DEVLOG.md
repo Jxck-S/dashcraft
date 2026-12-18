@@ -7,6 +7,65 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-17
 
+### M10.9: Auto date/time
+
+- **What**: `pbi-model` gains `semantic::auto_date` (finding Desktop's `LocalDateTable_`/
+  `DateTableTemplate_` tables and column variations, the eligibility rules and the planner that
+  builds or removes them in Desktop's shape from injected identifiers) and the exactly reversible
+  `ReplaceModelStructure` command (one undo step, journaled for recovery); `pbi-tmdl` and
+  `pbi-tmsl` write variations, `showAsVariationsOnly`, `isPrivate` and `joinOnDateBehavior` as
+  TOM writes them; `pbi-engine` joins `datePartOnly` relationships on the date part;
+  `pbi-session` gains `Session::new_identifier` (GUIDs, sequential in tests); `pbi-render` and the
+  canvas resolve variation hierarchy levels (`HierarchyLevel` with a `variation`) to the local
+  date table's columns. `pbi-ops` gains `model.autoDateTime.get` and `model.autoDateTime.set`
+  (`identifiers` injectable, refused unless GUIDs). App: Options → Current file → **Data Load**
+  (`DataLoadOptionsPage`, `lib/autoDate.ts`) and the Data pane's Date Hierarchy under a date
+  column (`ColumnDto.variation`); the hidden auto tables and their relationships are left out of
+  the model tree, `model.explorer` and the related tables a layout adds, as in Desktop.
+- **Why**: DESKTOP-PLAN M10.9 and the GAPS §10 modeling row: Desktop files with auto date/time
+  showed the hidden tables and could not use date hierarchy levels in visuals, and the option
+  could not be changed.
+- **Numbers**: registry 143 → 145 commands; new Rust tests in `pbi-model` (6), `pbi-engine` (1),
+  `pbi-ops` (1 unit; `crates/pbi-ops/tests/auto_date_time.rs`: 4, incl. Acme's expected values
+  with the option on), `pbi-tmdl` (1), `pbi-tmsl` (1) and `pbi-core` (the COVID-19 template's
+  auto date tables to TMDL and back); app unit tests 151 → 154;
+  `scripts/app-checks/auto-date-time.mjs` 36 of 36 checks pass (6 date hierarchies for Acme,
+  undo/redo, saved files, off restores `model.tmdl`, `relationships.tmdl` and `Customers.tmdl`
+  byte for byte); `date-table.mjs` 40/40, `relationships.mjs` 31/31, `hierarchies.mjs` 54/54,
+  `table-view-edit.mjs` 44/44, `enter-data.mjs` 35/35, `model-view.mjs` 42/42.
+  Open: a GT-4 comparison with a file Desktop saves after toggling the option, date columns
+  created later, marking a table as date table removing its local tables, variation levels from
+  the Data pane into visuals, DAX's `[Column].[Year]` syntax.
+- **Review fixes** (#171, on top of #172's cascade): `DeleteTable` and `DeleteColumn` also
+  delete the table's or calculated date column's local date tables and their relationships in
+  the same undo step (`Model::owned_local_date_tables`), so no calculated table is left naming
+  the deleted table; `DeleteColumnCascade` leaves those to `DeleteColumn`, `model.column.delete`
+  lists them in `removed` without `requiresCascade`, and `delete_dependents` no longer lists
+  their DAX as breaking. The relationship and local date table of a live variation are refused
+  alone (they are hidden), and turning the option on again replaces a local date table whose
+  relationship or table went missing instead of adding a second variation. Tests: `pbi-model` 4
+  and `pbi-ops` `deleting_a_date_column_or_table_deletes_its_local_date_tables` (each fails
+  without the fixes); `pbi-ops` 211, `pbi-model` 131, `pbi-session` 141, `pbi-core` 191,
+  `dashcraft-app` 32, app unit tests 160; `auto-date-time.mjs` 36/36, `delete-lint.mjs` 43/43,
+  `date-table.mjs` 40/40.
+- **Review fixes, second round** (#171): `model.table.update` and `model.enterData.update`
+  (`SetTableDefinition`) delete a removed date column's local date tables in the same undo step
+  instead of refusing the update. Only genuine auto date tables count as auto date/time's
+  (`Model::is_genuine_local_date_table`: named or annotated `LocalDateTable_` with two of the
+  `__PBI_LocalDateTable` annotation, a `datePartOnly` relationship and a variation showing it;
+  the template likewise by two of its name, annotation and private flag): a user's table named
+  `LocalDateTable_…` is listed, gets its own local date table, keeps its relationships and is
+  not deleted with a related table or column nor removed when the option is turned off. The
+  refresh planner (`pbi-dax` dependencies) no longer resolves a bare `[Date]` to the local date
+  tables' `Date` columns, which made `SELECTCOLUMNS(CALENDAR(…), "Day", [Date])` tables circular
+  once auto date/time was on. Tests (each fails without its fix): `pbi-model` 2, `pbi-dax` 1,
+  `pbi-ops` `table_updates_take_local_date_tables_along_and_look_alikes_stay`; `pbi-model` 136,
+  `pbi-dax` 214, `pbi-core` 201, `pbi-session` 141 (groundtruth 13), `pbi-ops` 221,
+  `dashcraft-app` 32, app unit tests 170; `auto-date-time.mjs` 36/36, `delete-lint.mjs` 43/43,
+  `date-table.mjs` 40/40. Open: a date column's type change keeps its local date table; turning
+  off leaves variations whose table is already missing and orphaned local date tables with only
+  the annotation.
+
 ### M10.8: Groups and bins
 
 - **What**: `pbi-core` gains `grouping`: group columns as Power BI Desktop stores them — a

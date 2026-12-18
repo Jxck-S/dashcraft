@@ -207,7 +207,9 @@ impl Command for CreateRelationship {
 }
 
 /// Removes a relationship. DAX that names it through `USERELATIONSHIP` or
-/// `CROSSFILTER` is left as it is; undo puts it back where it was.
+/// `CROSSFILTER` is left as it is; undo puts it back where it was. The
+/// relationship of a column's auto date/time variation is refused: it goes
+/// with its column or table, or with the Auto date/time option.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeleteRelationship {
     pub relationship: ObjectId,
@@ -220,6 +222,18 @@ impl Command for DeleteRelationship {
         else {
             return Err(CommandError::NotFound(self.relationship));
         };
+        let model = model(doc)?;
+        let existing = model
+            .relationships
+            .get(i)
+            .ok_or(CommandError::NotFound(self.relationship))?;
+        if let Some(owner) = model.auto_date_relationship_owner(existing) {
+            return Err(CommandError::Rejected(format!(
+                "relationship {} belongs to the auto date/time table of {}: it is removed with the column or its table, or by turning off Auto date/time",
+                label(existing),
+                dax_column_ref(&owner.table, &owner.column)
+            )));
+        }
         let relationships = &mut model_mut(doc)?.relationships;
         if i >= relationships.len() {
             return Err(CommandError::NotFound(self.relationship));
@@ -565,9 +579,10 @@ impl Command for CreateColumn {
 /// query) and calculated-table columns (they come from the table's
 /// expression) are refused, and so is a column that a relationship, a
 /// hierarchy level or another column's sort order uses: delete or change
-/// those first (in the same group for one undo step). DAX and report fields
-/// that refer to the column are left as they are; undo puts the column back
-/// where it was.
+/// those first (in the same group for one undo step). The column's auto
+/// date/time local date table and its relationship go with it, as in
+/// Desktop. DAX and report fields that refer to the column are left as they
+/// are; undo puts everything back where it was.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeleteColumn {
     pub column: ObjectId,
@@ -605,7 +620,8 @@ impl Command for DeleteColumn {
         if let Some(reason) = refusal {
             return Err(CommandError::Rejected(format!("{what} {reason}")));
         }
-        let uses = column_uses(model, table, column);
+        let owned = model.owned_local_date_tables(table, Some(column));
+        let uses = column_uses(model, table, column, &owned);
         if !uses.is_empty() {
             return Err(CommandError::Rejected(format!(
                 "{what} is used by {}; delete or change those first",
@@ -613,7 +629,8 @@ impl Command for DeleteColumn {
             )));
         }
         let table_id = table.id;
-        let columns = &mut model_mut(doc)?
+        let model = model_mut(doc)?;
+        let columns = &mut model
             .tables
             .get_mut(t)
             .ok_or(CommandError::NotFound(self.column))?
@@ -622,13 +639,21 @@ impl Command for DeleteColumn {
             return Err(CommandError::NotFound(self.column));
         }
         let column = columns.remove(c);
+        let (tables, relationships) = remove_tables(model, &owned);
+        let events = std::iter::once(self.column)
+            .chain(relationships.iter().map(|(_, r)| r.id))
+            .chain(tables.iter().map(|(_, t)| t.id))
+            .map(|id| ChangeEvent::ObjectRemoved { id })
+            .collect();
         Ok(Applied::new(
             RestoreColumn {
                 table: table_id,
                 column,
                 index: c,
+                tables,
+                relationships,
             },
-            vec![ChangeEvent::ObjectRemoved { id: self.column }],
+            events,
         ))
     }
 
@@ -637,14 +662,69 @@ impl Command for DeleteColumn {
     }
 }
 
-/// What in the model structure uses a column: relationships, hierarchy
-/// levels and other columns' sort order.
-fn column_uses(model: &Model, table: &Table, column: &Column) -> Vec<String> {
+/// Objects with their positions, in ascending order.
+type Positioned<T> = Vec<(usize, T)>;
+
+/// Removes the tables named `names` and the relationships that join them.
+/// Returns them with their positions.
+fn remove_tables(
+    model: &mut Model,
+    names: &[String],
+) -> (Positioned<Table>, Positioned<Relationship>) {
+    let removed = |table: &str| names.iter().any(|n| names_eq(n, table));
+    let mut relationships = Vec::new();
+    let mut index = 0;
+    model.relationships.retain(|r| {
+        let joins = removed(&r.from.table) || removed(&r.to.table);
+        if joins {
+            relationships.push((index, r.clone()));
+        }
+        index += 1;
+        !joins
+    });
+    let mut tables = Vec::new();
+    let mut index = 0;
+    model.tables.retain(|t| {
+        let gone = removed(&t.name);
+        if gone {
+            tables.push((index, t.clone()));
+        }
+        index += 1;
+        !gone
+    });
+    (tables, relationships)
+}
+
+/// Inserts tables and relationships removed by [`remove_tables`] back at
+/// their positions.
+fn insert_tables(
+    model: &mut Model,
+    tables: &[(usize, Table)],
+    relationships: &[(usize, Relationship)],
+) {
+    for (i, table) in tables {
+        model
+            .tables
+            .insert((*i).min(model.tables.len()), table.clone());
+    }
+    for (i, r) in relationships {
+        model
+            .relationships
+            .insert((*i).min(model.relationships.len()), r.clone());
+    }
+}
+
+/// What in the model structure uses a column: relationships (except those
+/// to the tables of `owned`, which go with the column), hierarchy levels and
+/// other columns' sort order.
+fn column_uses(model: &Model, table: &Table, column: &Column, owned: &[String]) -> Vec<String> {
+    let is_owned = |t: &str| owned.iter().any(|o| names_eq(o, t));
     let mut uses: Vec<String> = model
         .relationships
         .iter()
         .filter(|r| {
-            r.from.matches(&table.name, &column.name) || r.to.matches(&table.name, &column.name)
+            (r.from.matches(&table.name, &column.name) && !is_owned(&r.to.table))
+                || (r.to.matches(&table.name, &column.name) && !is_owned(&r.from.table))
         })
         .map(|r| format!("relationship {}", label(r)))
         .collect();
@@ -677,7 +757,8 @@ fn column_uses(model: &Model, table: &Table, column: &Column) -> Vec<String> {
 /// uses it, as Power BI Desktop does: the relationships on it, the hierarchy
 /// levels on it (a hierarchy left without levels goes too) and the sort-by
 /// setting of the columns that sort by it (they sort by their own values
-/// again). One undo step; the column checks are those of [`DeleteColumn`].
+/// again). One undo step; the column checks are those of [`DeleteColumn`],
+/// which also deletes the column's auto date/time local date table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeleteColumnCascade {
     pub column: ObjectId,
@@ -688,7 +769,8 @@ impl DeleteColumnCascade {
     /// 'Orders'[Store ID] → 'Stores'[Store ID]`, `level
     /// 'Date'[Calendar].[Month]`, `hierarchy 'Date'[Calendar]`, `sort by
     /// column of 'Date'[Month Name]`. Empty when [`DeleteColumn`] alone
-    /// would do.
+    /// would do: the auto date/time local date table, which goes with the
+    /// column either way, is not listed.
     ///
     /// # Errors
     /// The column is unknown or there is no model.
@@ -718,8 +800,11 @@ impl DeleteColumnCascade {
             dax_column_ref(&table.name, &column.name)
         ));
         let mut removed = Vec::new();
+        let owned = model.owned_local_date_tables(table, Some(column));
+        let is_owned = |t: &str| owned.iter().any(|o| names_eq(o, t));
         for r in model.relationships.iter().filter(|r| {
-            r.from.matches(&table.name, &column.name) || r.to.matches(&table.name, &column.name)
+            (r.from.matches(&table.name, &column.name) && !is_owned(&r.to.table))
+                || (r.to.matches(&table.name, &column.name) && !is_owned(&r.from.table))
         }) {
             removed.push(format!(
                 "relationship '{}'[{}] → '{}'[{}]",
@@ -794,39 +879,56 @@ impl Command for DeleteColumnCascade {
     }
 }
 
-/// Inverse of [`DeleteColumn`]: puts the column back as it was, ID
-/// included, without re-validating it.
+/// Inverse of [`DeleteColumn`]: puts the column, with the auto date/time
+/// tables and relationships deleted with it, back as they were, IDs
+/// included, without re-validating them.
 #[derive(Debug, Clone, PartialEq)]
 struct RestoreColumn {
     table: ObjectId,
     column: Column,
     index: usize,
+    /// Local date tables with their positions, in ascending order.
+    tables: Vec<(usize, Table)>,
+    /// Relationships with their positions, in ascending order.
+    relationships: Vec<(usize, Relationship)>,
 }
 
 impl Command for RestoreColumn {
     fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
         let id = self.column.id;
-        if !id.is_assigned() || doc.locate(id).is_some() {
-            return Err(CommandError::Rejected(format!(
-                "cannot restore column '{}': its ID {id} is in use",
-                self.column.name
-            )));
+        let ids: Vec<ObjectId> = std::iter::once(id)
+            .chain(self.tables.iter().map(|(_, t)| t.id))
+            .chain(self.relationships.iter().map(|(_, r)| r.id))
+            .collect();
+        for &used in &ids {
+            if !used.is_assigned() || doc.locate(used).is_some() {
+                return Err(CommandError::Rejected(format!(
+                    "cannot restore column '{}': ID {used} is in use",
+                    self.column.name
+                )));
+            }
         }
         let ObjectPath::Table { table: t } = expect_kind(doc, self.table, ObjectKind::Table)?
         else {
             return Err(CommandError::NotFound(self.table));
         };
-        let columns = &mut model_mut(doc)?
+        let model = model_mut(doc)?;
+        let columns = &mut model
             .tables
             .get_mut(t)
             .ok_or(CommandError::NotFound(self.table))?
             .columns;
         columns.insert(self.index.min(columns.len()), self.column.clone());
-        doc.ids.reserve_through(id);
-        Ok(Applied::new(
-            DeleteColumn { column: id },
-            vec![ChangeEvent::ObjectAdded { id }],
-        ))
+        insert_tables(model, &self.tables, &self.relationships);
+        let events = std::iter::once(id)
+            .chain(self.relationships.iter().map(|(_, r)| r.id))
+            .chain(self.tables.iter().map(|(_, t)| t.id))
+            .map(|id| ChangeEvent::ObjectAdded { id })
+            .collect();
+        for used in ids {
+            doc.ids.reserve_through(used);
+        }
+        Ok(Applied::new(DeleteColumn { column: id }, events))
     }
 
     fn label(&self) -> String {
@@ -834,14 +936,19 @@ impl Command for RestoreColumn {
     }
 
     fn retained_ids(&self) -> Vec<ObjectId> {
-        vec![self.column.id]
+        std::iter::once(self.column.id)
+            .chain(self.tables.iter().map(|(_, t)| t.id))
+            .collect()
     }
 }
 
-/// Removes a table with its columns, measures and hierarchies, the
-/// relationships that join it and the roles' row filters on it, as Power BI
-/// Desktop does. DAX and report fields that refer to the table are left as
-/// they are; undo puts everything back where it was.
+/// Removes a table with its columns, measures and hierarchies, its columns'
+/// auto date/time local date tables, the relationships that join them and
+/// the roles' row filters on them, as Power BI Desktop does. A local date
+/// table a column's variation shows is refused: it goes with its column or
+/// table, or with the Auto date/time option. DAX and report fields that
+/// refer to the table are left as they are; undo puts everything back where
+/// it was.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeleteTable {
     pub table: ObjectId,
@@ -853,45 +960,53 @@ impl Command for DeleteTable {
         else {
             return Err(CommandError::NotFound(self.table));
         };
-        let model = model_mut(doc)?;
-        if t >= model.tables.len() {
-            return Err(CommandError::NotFound(self.table));
-        }
-        let name = model
+        let model = model(doc)?;
+        let table = model
             .tables
             .get(t)
-            .map(|x| x.name.clone())
-            .unwrap_or_default();
-        let mut events = vec![ChangeEvent::ObjectRemoved { id: self.table }];
-        let mut relationships = Vec::new();
-        let mut index = 0;
-        model.relationships.retain(|r| {
-            let joins = names_eq(&r.from.table, &name) || names_eq(&r.to.table, &name);
-            if joins {
-                relationships.push((index, r.clone()));
-                events.push(ChangeEvent::ObjectRemoved { id: r.id });
-            }
-            index += 1;
-            !joins
-        });
+            .ok_or(CommandError::NotFound(self.table))?;
+        if table.is_local_date_table()
+            && model.is_genuine_local_date_table(table)
+            && let Some(owner) = model.local_date_table_owner(&table.name)
+        {
+            return Err(CommandError::Rejected(format!(
+                "table '{}' is the auto date/time table of {}: it is removed with the column or its table, or by turning off Auto date/time",
+                table.name,
+                dax_column_ref(&owner.table, &owner.column)
+            )));
+        }
+        let names: Vec<String> = std::iter::once(table.name.clone())
+            .chain(model.owned_local_date_tables(table, None))
+            .collect();
+        let model = model_mut(doc)?;
         let mut permissions = Vec::new();
         for role in &mut model.roles {
             let mut index = 0;
             role.table_permissions.retain(|p| {
-                let on_table = names_eq(&p.table, &name);
+                let on_table = names.iter().any(|n| names_eq(n, &p.table));
                 if on_table {
                     permissions.push((role.id, index, p.clone()));
-                    events.push(ChangeEvent::ObjectRemoved { id: p.id });
                 }
                 index += 1;
                 !on_table
             });
         }
-        let table = model.tables.remove(t);
+        let (tables, relationships) = remove_tables(model, &names);
+        let events = std::iter::once(self.table)
+            .chain(relationships.iter().map(|(_, r)| r.id))
+            .chain(permissions.iter().map(|(_, _, p)| p.id))
+            .chain(
+                tables
+                    .iter()
+                    .map(|(_, t)| t.id)
+                    .filter(|&t| t != self.table),
+            )
+            .map(|id| ChangeEvent::ObjectRemoved { id })
+            .collect();
         Ok(Applied::new(
             RestoreTable {
-                table,
-                index: t,
+                table: self.table,
+                tables,
                 relationships,
                 permissions,
             },
@@ -904,22 +1019,38 @@ impl Command for DeleteTable {
     }
 }
 
-/// Inverse of [`DeleteTable`]: puts the table, its relationships and the
-/// roles' row filters on it back as they were, IDs included.
+/// Inverse of [`DeleteTable`]: puts the table, the local date tables
+/// deleted with it, their relationships and the roles' row filters on them
+/// back as they were, IDs included.
 #[derive(Debug, Clone, PartialEq)]
 struct RestoreTable {
-    table: Table,
-    index: usize,
+    /// ID of the deleted table.
+    table: ObjectId,
+    /// The table and its local date tables with their positions, in
+    /// ascending order.
+    tables: Vec<(usize, Table)>,
     /// Relationships with their positions, in ascending order.
     relationships: Vec<(usize, Relationship)>,
     /// Row filters with their role and position, in ascending order per role.
     permissions: Vec<(ObjectId, usize, TablePermission)>,
 }
 
+impl RestoreTable {
+    fn name(&self) -> &str {
+        self.tables
+            .iter()
+            .find(|(_, t)| t.id == self.table)
+            .map_or("", |(_, t)| t.name.as_str())
+    }
+}
+
 impl Command for RestoreTable {
     fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
-        let id = self.table.id;
-        let ids: Vec<ObjectId> = std::iter::once(id)
+        let id = self.table;
+        let ids: Vec<ObjectId> = self
+            .tables
+            .iter()
+            .map(|(_, t)| t.id)
             .chain(self.relationships.iter().map(|(_, r)| r.id))
             .chain(self.permissions.iter().map(|(_, _, p)| p.id))
             .collect();
@@ -927,7 +1058,7 @@ impl Command for RestoreTable {
             if !used.is_assigned() || doc.locate(used).is_some() {
                 return Err(CommandError::Rejected(format!(
                     "cannot restore table '{}': ID {used} is in use",
-                    self.table.name
+                    self.name()
                 )));
             }
         }
@@ -941,15 +1072,11 @@ impl Command for RestoreTable {
             }
         }
         let model = model_mut(doc)?;
-        model
-            .tables
-            .insert(self.index.min(model.tables.len()), self.table.clone());
-        let mut events = vec![ChangeEvent::ObjectAdded { id }];
-        for (i, r) in &self.relationships {
-            let at = (*i).min(model.relationships.len());
-            model.relationships.insert(at, r.clone());
-            events.push(ChangeEvent::ObjectAdded { id: r.id });
-        }
+        insert_tables(model, &self.tables, &self.relationships);
+        let mut events: Vec<ChangeEvent> = std::iter::once(id)
+            .chain(self.relationships.iter().map(|(_, r)| r.id))
+            .map(|id| ChangeEvent::ObjectAdded { id })
+            .collect();
         for (role, i, p) in &self.permissions {
             let Some(r) = roles
                 .iter()
@@ -962,6 +1089,13 @@ impl Command for RestoreTable {
             r.table_permissions.insert(at, p.clone());
             events.push(ChangeEvent::ObjectAdded { id: p.id });
         }
+        events.extend(
+            self.tables
+                .iter()
+                .map(|(_, t)| t.id)
+                .filter(|&t| t != id)
+                .map(|id| ChangeEvent::ObjectAdded { id }),
+        );
         for used in ids {
             doc.ids.reserve_through(used);
         }
@@ -969,11 +1103,92 @@ impl Command for RestoreTable {
     }
 
     fn label(&self) -> String {
-        format!("Restore table '{}'", self.table.name)
+        format!("Restore table '{}'", self.name())
     }
 
     fn retained_ids(&self) -> Vec<ObjectId> {
-        vec![self.table.id]
+        self.tables.iter().map(|(_, t)| t.id).collect()
+    }
+}
+
+/// Removes tables and the relationships that join them, as part of another
+/// edit (the auto date/time tables of the columns a table's new definition
+/// no longer has); the inverse puts them back, IDs included.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RemoveTables {
+    names: Vec<String>,
+}
+
+impl Command for RemoveTables {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let (tables, relationships) = remove_tables(model_mut(doc)?, &self.names);
+        let events = relationships
+            .iter()
+            .map(|(_, r)| r.id)
+            .chain(tables.iter().map(|(_, t)| t.id))
+            .map(|id| ChangeEvent::ObjectRemoved { id })
+            .collect();
+        Ok(Applied::new(
+            RestoreTables {
+                tables,
+                relationships,
+            },
+            events,
+        ))
+    }
+
+    fn label(&self) -> String {
+        "Remove tables".to_owned()
+    }
+}
+
+/// Inverse of [`RemoveTables`].
+#[derive(Debug, Clone, PartialEq)]
+struct RestoreTables {
+    tables: Positioned<Table>,
+    relationships: Positioned<Relationship>,
+}
+
+impl Command for RestoreTables {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let ids: Vec<ObjectId> = self
+            .tables
+            .iter()
+            .map(|(_, t)| t.id)
+            .chain(self.relationships.iter().map(|(_, r)| r.id))
+            .collect();
+        for &used in &ids {
+            if !used.is_assigned() || doc.locate(used).is_some() {
+                return Err(CommandError::Rejected(format!(
+                    "cannot restore the tables: ID {used} is in use"
+                )));
+            }
+        }
+        insert_tables(model_mut(doc)?, &self.tables, &self.relationships);
+        let events = self
+            .tables
+            .iter()
+            .map(|(_, t)| t.id)
+            .chain(self.relationships.iter().map(|(_, r)| r.id))
+            .map(|id| ChangeEvent::ObjectAdded { id })
+            .collect();
+        for used in ids {
+            doc.ids.reserve_through(used);
+        }
+        Ok(Applied::new(
+            RemoveTables {
+                names: self.tables.iter().map(|(_, t)| t.name.clone()).collect(),
+            },
+            events,
+        ))
+    }
+
+    fn label(&self) -> String {
+        "Restore tables".to_owned()
+    }
+
+    fn retained_ids(&self) -> Vec<ObjectId> {
+        self.tables.iter().map(|(_, t)| t.id).collect()
     }
 }
 
@@ -1120,8 +1335,10 @@ impl Command for CreateTable {
 /// column left out must come from the expression or query and must not be
 /// used by a relationship, a hierarchy level or another column's sort order
 /// (unless a column of the same name takes its place). Column names must be
-/// valid and unique among the table's columns and measures. The caller
-/// computes the columns from the expression (the session does).
+/// valid and unique among the table's columns and measures. A left-out
+/// column's auto date/time local date table and its relationship are
+/// deleted with it, as in Desktop. The caller computes the columns from the
+/// expression (the session does).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetTableDefinition {
     pub table: Table,
@@ -1174,6 +1391,9 @@ impl Command for SetTableDefinition {
                     .to_owned(),
             );
         }
+        // The auto date/time tables of the columns the new definition no
+        // longer has, deleted with them as in Desktop.
+        let mut local_date_tables: Vec<String> = Vec::new();
         if new.columns != old.columns {
             let query = is_m_import_table(old);
             if old.kind() != TableKind::CalculatedTable && !query {
@@ -1247,7 +1467,13 @@ impl Command for SetTableDefinition {
                 if new.column(&removed.name).is_some() {
                     continue;
                 }
-                let uses = column_uses(model, new, removed);
+                let owned = model.owned_local_date_tables(old, Some(removed));
+                let uses = column_uses(model, new, removed, &owned);
+                for name in owned {
+                    if !local_date_tables.iter().any(|n| names_eq(n, &name)) {
+                        local_date_tables.push(name);
+                    }
+                }
                 if !uses.is_empty() {
                     return rejected(format!(
                         "the expression no longer returns [{}], which is used by {}; delete or change those first",
@@ -1261,11 +1487,19 @@ impl Command for SetTableDefinition {
         for column in table.columns.iter_mut().filter(|c| !c.id.is_assigned()) {
             column.id = doc.ids.next_id();
         }
-        ReplaceObjects {
+        let replace = ReplaceObjects {
             label: self.label(),
             items: vec![Snapshot::Table(table)],
+        };
+        if local_date_tables.is_empty() {
+            return replace.apply(doc);
         }
-        .apply(doc)
+        CommandGroup::new(self.label())
+            .with(replace)
+            .with(RemoveTables {
+                names: local_date_tables,
+            })
+            .apply(doc)
     }
 
     fn label(&self) -> String {

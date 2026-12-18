@@ -19,6 +19,7 @@
   import Icon, { type IconName } from '../Icon.svelte'
   import Menu from '../shell/Menu.svelte'
   import type { ModelTreeDto, TableStatus } from '../../lib/backend'
+  import { variationTooltip } from '../../lib/autoDate'
   import { compactCount, dataTypeLabel, tableState, tableTooltip } from '../../lib/data'
   import { nameTooltip, rangeIds, toggleId, treeTables, visibleFieldIds, type SelectedId, type TreeNode } from '../../lib/model'
   import type { MenuItem } from '../../lib/shell'
@@ -28,7 +29,8 @@
   // their levels, Desktop field icons (Σ numeric, calculator measure, fx calculated column,
   // calendar date, globe geography, hierarchy), hidden objects greyed (shown with "View hidden"),
   // the fields of the selected visual checked, table data chips, context menus (refresh, CSV,
-  // quick queries, hierarchies), Ctrl/Shift+click multi-selection of fields and inline rename.
+  // quick queries, hierarchies), Ctrl/Shift+click multi-selection of fields and inline rename. A date
+  // column with an auto date/time variation expands to its Date Hierarchy (Year, Quarter, Month, Day).
   let {
     tree,
     selected,
@@ -74,6 +76,8 @@
   let expanded = $state<Record<number, boolean>>({})
   let openFolders = $state<Record<string, boolean>>({})
   let openHierarchies = $state<Record<number, boolean>>({})
+  /** Date columns showing their auto date/time hierarchy. */
+  let openVariations = $state<Record<number, boolean>>({})
   let menu = $state<{ items: MenuItem[]; x: number; y: number } | null>(null)
   /** Where a Shift+click range starts: the field clicked last. */
   let anchor: number | null = null
@@ -106,6 +110,7 @@
     if (!open) {
       openFolders = {}
       openHierarchies = {}
+      openVariations = {}
     }
   }
 
@@ -392,7 +397,59 @@
         </ul>
       {/if}
     </li>
-  {:else}
+  {:else if f.kind === 'column' && f.item.variation}
+    {@const c = f.item}
+    {@const v = f.item.variation}
+    {@const columnOpen = openVariations[c.id] ?? false}
+    {@const levelsOpen = isHierarchyOpen(v.hierarchy)}
+    <li role="treeitem" aria-expanded={columnOpen} aria-selected={isSelected(c.id)}>
+      <div class="row" class:selected={isSelected(c.id)} class:hidden-item={c.hidden} role="presentation" style:padding-left={branchIndent(depth)} oncontextmenu={(e) => openMenu(e, { kind: 'field', table, field: f })}>
+        <button class="twisty" class:open={columnOpen} onclick={() => (openVariations[c.id] = !columnOpen)} aria-label={`${columnOpen ? 'Collapse' : 'Expand'} date hierarchy of ${c.name}`}>
+          <Icon name="chevron" size={12} />
+        </button>
+        <button class="label" title={fieldTooltip(f)} onclick={(e) => clickField(e, c.id)} ondblclick={() => (openVariations[c.id] = !columnOpen)}>
+          {#if used}
+            <span class="box" class:checked={isUsed} aria-hidden="true">{#if isUsed}<Icon name="check" size={10} />{/if}</span>
+          {/if}
+          <span class="ficon">{#if icon}<Icon name={icon} size={16} />{/if}</span>
+          <span class="name">{c.name}</span>
+          {#if c.hidden}<Icon name="hidden" size={12} title="Hidden" />{/if}
+        </button>
+      </div>
+      {#if columnOpen}
+        <ul role="group" class="variation">
+          <li role="treeitem" aria-expanded={levelsOpen} aria-selected={selected === v.hierarchy.id}>
+            <div class="row" class:selected={selected === v.hierarchy.id} role="presentation" style:padding-left={branchIndent(depth + 1)}>
+              <button class="twisty" class:open={levelsOpen} onclick={() => toggleHierarchy(v.hierarchy)} aria-label={`${levelsOpen ? 'Collapse' : 'Expand'} hierarchy ${v.hierarchy.name}`}>
+                <Icon name="chevron" size={12} />
+              </button>
+              <button class="label" title={variationTooltip(c)} onclick={() => onselect(v.hierarchy.id)} ondblclick={() => toggleHierarchy(v.hierarchy)}>
+                <span class="ficon"><Icon name="hierarchy" size={16} /></span>
+                <span class="name">{v.hierarchy.name}</span>
+              </button>
+            </div>
+            {#if levelsOpen}
+              <ul role="group">
+                {#each v.hierarchy.levels as level (level.id)}
+                  <li role="treeitem" aria-selected={selected === level.id}>
+                    <button
+                      class="row label leaf level"
+                      class:selected={selected === level.id}
+                      style:padding-left={indent(depth + 2)}
+                      title={nameTooltip(level.name, null, `Level of the ${v.hierarchy.name} of ${c.name} (auto date/time)`)}
+                      onclick={() => onselect(level.id)}
+                    >
+                      <span class="ficon"></span>
+                      <span class="name">{level.name}</span>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </li>
+        </ul>
+      {/if}
+    </li>  {:else}
     <li role="treeitem" aria-selected={isSelected(f.item.id)}>
       <button
         class="row label leaf"

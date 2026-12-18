@@ -60,7 +60,7 @@ use pbi_model::{
 
 use crate::rowset::RowSet;
 use crate::storage::{EncodedColumn, Storage};
-use crate::value::canonical_type;
+use crate::value::{MICROS_PER_DAY, Value, canonical_type};
 
 /// Sentinel for "no matching one-side row" (the blank row).
 const NO_ROW: u32 = u32::MAX;
@@ -149,6 +149,9 @@ pub struct RelationshipDef {
     pub is_active: bool,
     /// How row-level security filters cross the relationship.
     pub security: SecurityFilteringBehavior,
+    /// `joinOnDateBehavior: datePartOnly` (auto date/time): date/time keys
+    /// join on their date.
+    pub date_part_only: bool,
 }
 
 impl RelationshipDef {
@@ -223,6 +226,7 @@ impl RelationshipDef {
             kind,
             is_active: rel.is_active,
             security: rel.security_filtering_behavior.clone(),
+            date_part_only: rel.joins_on_date_part(),
         }
     }
 
@@ -266,6 +270,13 @@ impl RelationshipIndex {
     /// Joins the many-side key column with the one-side key column. Duplicate
     /// one-side keys are counted (the first row wins).
     pub fn build(many: &EncodedColumn, one: &EncodedColumn) -> Self {
+        Self::build_keyed(many, one, false)
+    }
+
+    /// [`Self::build`]; with `date_part_only` (`joinOnDateBehavior:
+    /// datePartOnly`, auto date/time) a many-side date/time joins the
+    /// one-side row of its date (midnight).
+    pub fn build_keyed(many: &EncodedColumn, one: &EncodedColumn, date_part_only: bool) -> Self {
         let mut first_row = vec![NO_ROW; one.cardinality()];
         let mut duplicate_keys = 0;
         for (row, id) in one.ids().iter().enumerate() {
@@ -281,6 +292,14 @@ impl RelationshipIndex {
             .values()
             .iter()
             .map(|v| {
+                let truncated;
+                let v = match v {
+                    Value::DateTime(us) if date_part_only => {
+                        truncated = Value::DateTime(us.div_euclid(MICROS_PER_DAY) * MICROS_PER_DAY);
+                        &truncated
+                    }
+                    _ => v,
+                };
                 one.id_of(&v.key())
                     .or_else(|| v.cross_type_key().and_then(|k| one.id_of(&k)))
                     .and_then(|id| first_row.get(id as usize).copied())
@@ -1420,7 +1439,7 @@ fn build_state(d: &RelationshipDef, storage: &Storage) -> RelState {
             diagnostics,
         };
     }
-    let index = RelationshipIndex::build(&many_enc, &one_enc);
+    let index = RelationshipIndex::build_keyed(&many_enc, &one_enc, d.date_part_only);
     if index.duplicate_keys() > 0 {
         diagnostics.push(
             Diagnostic::error(
@@ -1506,6 +1525,54 @@ mod tests {
         assert!(g.has_blank_row("o"));
         assert!(!g.has_blank_row("M"));
         assert!(g.diagnostics().is_empty());
+    }
+
+    #[test]
+    fn date_part_only_joins_date_times_on_their_date() {
+        use arrow::array::TimestampMicrosecondArray;
+        let day = MICROS_PER_DAY;
+        let stamps = |v: Vec<Option<i64>>| {
+            RecordBatch::try_from_iter([(
+                "K",
+                Arc::new(TimestampMicrosecondArray::from(v)) as ArrayRef,
+            )])
+            .unwrap()
+        };
+        let mut storage = Storage::new();
+        // Many side: 1970-01-02 09:30, 1970-01-01 00:00, 1969-12-31 23:00, blank.
+        storage
+            .load_table(
+                "M",
+                stamps(vec![Some(day + day / 3), Some(0), Some(-day / 24), None]),
+            )
+            .unwrap();
+        storage
+            .load_table("O", stamps(vec![Some(-day), Some(0), Some(day)]))
+            .unwrap();
+        let mut rel = rel("M", "O");
+        let plain = {
+            let mut diags = Vec::new();
+            let defs = RelationshipGraph::definitions_from_model(&[rel.clone()], &mut diags);
+            RelationshipGraph::build(defs, diags, &storage)
+        };
+        let ix = plain.index(0).unwrap();
+        assert_eq!(
+            (0..4).map(|r| ix.target(r)).collect::<Vec<_>>(),
+            [None, Some(1), None, None]
+        );
+        rel.extra.insert(
+            "joinOnDateBehavior".into(),
+            pbi_model::PropValue::Text("datePartOnly".into()),
+        );
+        let mut diags = Vec::new();
+        let defs = RelationshipGraph::definitions_from_model(&[rel], &mut diags);
+        assert!(defs.first().is_some_and(|d| d.date_part_only));
+        let g = RelationshipGraph::build(defs, diags, &storage);
+        let ix = g.index(0).unwrap();
+        assert_eq!(
+            (0..4).map(|r| ix.target(r)).collect::<Vec<_>>(),
+            [Some(2), Some(1), Some(0), None]
+        );
     }
 
     #[test]

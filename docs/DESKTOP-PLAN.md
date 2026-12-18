@@ -1494,6 +1494,28 @@ tables in saved layouts; see edits immediately in visuals and the grid.
 - [ ] **M10.9 Auto date/time.** Read and use the hidden local date tables Desktop creates; the
   model option to create or remove them through `model.autoDateTime.set`, matching Desktop's
   shape (GT-4).
+  *Progress (M10.9):* `model.autoDateTime.get` reports the option (`__PBI_TimeIntelligenceEnabled`),
+  each local date table with its source column and the columns turning it on would cover;
+  `model.autoDateTime.set` turns it on or off as one undoable `ReplaceModelStructure` edit (also
+  replayed by the recovery journal). On creates Desktop's hidden, private `DateTableTemplate_<guid>`
+  and, per eligible date or date/time column (import tables only; not a table marked as date
+  table, not the many side of a relationship, not the auto tables themselves), a hidden
+  `LocalDateTable_<guid>` (`showAsVariationsOnly`; Date, Year, MonthNo, Month, QuarterNo, Quarter,
+  Day; `'Date Hierarchy'`; a calculated partition `Calendar(Date(Year(MIN(…)), 1, 1),
+  Date(Year(MAX(…)), 12, 31))`; Desktop's annotations), a `joinOnDateBehavior: datePartOnly`
+  relationship and the column's default `variation`, in Desktop's TMDL and TMSL shape (names and
+  lineage tags from the session's identifier source, so tests inject them, ADR-0014); off removes
+  them and writes the annotation `0`. The tables are computed as calculated tables (the engine
+  joins datePartOnly relationships on the date part), so variation levels work in visuals, filters
+  and exports (`crates/pbi-ops/tests/auto_date_time.rs`). In the app, Options → Current file →
+  **Data Load** has the **Auto date/time** checkbox, and the Data pane expands a date column to
+  its Date Hierarchy without listing the hidden tables (`scripts/app-checks/auto-date-time.mjs`).
+  Open: a GT-4 comparison with a file Desktop saves after toggling the option (the shape follows
+  Desktop-saved samples and Microsoft's TMDL reader); local date tables for date columns created
+  later (New column, Enter data, type conversion: turning the option off and on covers them);
+  removing a table's local date tables when it is marked as date table; checking or dragging
+  variation levels from the Data pane into a visual; DAX's `'T'[Column].[Year]` variation syntax;
+  `UnderlyingDateTimeDataType` annotations.
 - [ ] **M10.10 Table view editing.** Column tools and Table tools enabled; column header menu
   (rename, delete, hide, new column, sort by column); statistics of the filtered rows.
   *Progress:* The column header menu (right-click or the header's ▾; Shift+F10) sorts ascending

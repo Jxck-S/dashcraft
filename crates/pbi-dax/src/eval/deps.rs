@@ -41,7 +41,8 @@ impl Dependency {
 
 /// Direct dependencies of a DAX expression, with model spelling. Bare
 /// `[Name]` references resolve to a measure, else to the columns of that
-/// name (all tables that have one). Unknown references are kept as written.
+/// name (all tables that have one, auto date/time's hidden tables aside).
+/// Unknown references are kept as written.
 pub fn dependencies(model: &Model, expr_src: &str) -> Result<Vec<Dependency>> {
     dependencies_in(model, None, expr_src)
 }
@@ -171,7 +172,16 @@ fn collect(model: &Model, home: Option<&str>, expr: &Expr) -> Vec<Dependency> {
                     });
                     continue;
                 }
-                for mt in &model.tables {
+                // Not auto date/time's hidden tables: iterating one names it,
+                // which already is a dependency, and every local date table
+                // has a `Date` column (`SELECTCOLUMNS(CALENDAR(…), "Day",
+                // [Date])` would otherwise depend on them all, a cycle once
+                // its table has one).
+                for mt in model
+                    .tables
+                    .iter()
+                    .filter(|t| !model.is_genuine_auto_date_table(t))
+                {
                     if let Some(c) = mt.column(&name) {
                         push(Dependency::Column {
                             table: mt.name.clone(),

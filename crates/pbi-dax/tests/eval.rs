@@ -751,6 +751,40 @@ fn dependencies_resolve_against_the_model() {
     ));
 }
 
+/// Every local date table has a `Date` column; a bare `[Date]` in another
+/// table's expression does not name it (that would be a cycle once the
+/// table has a local date table of its own).
+#[test]
+fn bare_names_do_not_resolve_to_local_date_tables() {
+    use pbi_model::{AutoDateStyle, Column, DataType, Table, plan_auto_date_time};
+    let mut cal = Table::new("Cal");
+    cal.columns.push(Column::data("Date", DataType::DateTime));
+    let mut model = Model::default();
+    model.tables.push(cal);
+    let mut n = 0u32;
+    let plan = plan_auto_date_time(&model, true, AutoDateStyle::Tmdl, &mut || {
+        n += 1;
+        format!("00000000-0000-0000-0000-{n:012}")
+    })
+    .unwrap();
+    model.tables = plan.tables;
+    model.relationships = plan.relationships;
+    assert!(model.tables.iter().any(|t| t.is_local_date_table()));
+    let deps = dependencies_in(
+        &model,
+        Some("Periods"),
+        "SELECTCOLUMNS(CALENDAR(DATE(2021, 1, 1), DATE(2021, 1, 31)), \"Period\", [Date])",
+    )
+    .unwrap();
+    assert_eq!(
+        deps,
+        vec![Dependency::Column {
+            table: "Cal".into(),
+            column: "Date".into()
+        }]
+    );
+}
+
 #[test]
 fn errors_are_reported_not_panics() {
     let Some(f) = fixture() else { return };

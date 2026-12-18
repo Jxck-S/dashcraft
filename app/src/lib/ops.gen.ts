@@ -170,6 +170,71 @@ export interface ApplyEditsParams {
   label?: string | null
 }
 
+/** A column with its table. */
+export interface AutoDateColumnOut {
+  table: string
+  column: string
+}
+
+export interface AutoDateTimeGetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+}
+
+/** Result of `model.autoDateTime.get`. */
+export interface AutoDateTimeOut {
+  /**
+   * The option for this file: the model annotation
+   * `__PBI_TimeIntelligenceEnabled`, else whether local date tables exist.
+   */
+  enabled: boolean
+  /** The annotation's value (absent when the model has none). */
+  annotation?: boolean | null
+  /** The `DateTableTemplate_<guid>` table, if any. */
+  template?: string | null
+  /** The date columns with a local date table. */
+  localDateTables: LocalDateTableOut[]
+  /**
+   * Date columns turning the option on would give a local date table
+   * (Desktop's rules: import tables not marked as date table, date or
+   * date/time columns not on the many side of a relationship).
+   */
+  eligibleColumns: AutoDateColumnOut[]
+}
+
+/** Result of `model.autoDateTime.set`. */
+export interface AutoDateTimeSetOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /** The local date tables the edit computed, in order (absent when none). */
+  recalculated?: RecalculatedOut[]
+  enabled: boolean
+  /** The tables created (the template first; absent when none). */
+  createdTables?: string[]
+  /** The tables removed (absent when none). */
+  removedTables?: string[]
+  /** The columns given or stripped of a variation (absent when none). */
+  columns?: AutoDateColumnOut[]
+}
+
+export interface AutoDateTimeSetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * On: a local date table, relationship and variation for every
+   * eligible date column without one. Off: removes them all.
+   */
+  enabled: boolean
+  /**
+   * GUIDs for the new tables, partitions, relationships and lineage
+   * tags, used in order (`8-4-4-4-12` hex digits); when absent or used
+   * up, the session generates them.
+   */
+  identifiers?: string[]
+}
+
 /** One step of a batch. */
 export interface BatchStep {
   /** Command id. */
@@ -3805,6 +3870,20 @@ export interface LintSummaryOut {
   notes?: string[]
 }
 
+/** A date column's local date table. */
+export interface LocalDateTableOut {
+  table: string
+  column: string
+  /** The hidden `LocalDateTable_<guid>` table. */
+  localTable: string
+  /** Its hierarchy the column's variation shows (`Date Hierarchy`). */
+  hierarchy: string
+  /** The hierarchy's levels, in order (`Year`, `Quarter`, `Month`, `Day`). */
+  levels: string[]
+  /** The `datePartOnly` relationship from the column to the table. */
+  relationship?: string | null
+}
+
 export interface MCompleteOut {
   /** The document revision whose queries were used (with `docId`). */
   documentRevision?: number | null
@@ -4579,7 +4658,9 @@ export interface ObjectDeleteOut {
    * What is deleted with the object: for a table, the relationships
    * that join it and the role row filters on it; for a column, the
    * relationships on it, its hierarchy levels (and a hierarchy left
-   * without levels) and other columns' sort by it (see `requiresCascade`).
+   * without levels) and other columns' sort by it (see `requiresCascade`);
+   * for both, the auto date/time local date tables of the date columns
+   * (with their relationships), which need no cascade.
    */
   removed: string[]
   /**
@@ -6865,6 +6946,10 @@ export interface OpsCommands {
   'model.table.update': { params: UpdateTableParams; output: TableUpdateOut }
   /** Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step. */
   'model.table.markAsDate': { params: MarkAsDateParams; output: MarkAsDateOut }
+  /** The file's auto date/time option, the hidden local date table of each date column and the date columns turning it on would cover. */
+  'model.autoDateTime.get': { params: AutoDateTimeGetParams; output: AutoDateTimeOut }
+  /** Turns the file's auto date/time option on or off as one undoable edit: on adds a hidden local date table, relationship and variation for every eligible date column; off removes them. */
+  'model.autoDateTime.set': { params: AutoDateTimeSetParams; output: AutoDateTimeSetOut }
   /** Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
   'model.table.delete': { params: DeleteTableParams; output: ObjectDeleteOut }
   /** Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. */
@@ -7133,6 +7218,8 @@ export const OPS_META = {
   'model.table.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.table.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.table.markAsDate': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.autoDateTime.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.autoDateTime.set': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.table.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.enterData': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.enterData.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -7340,6 +7427,10 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelTableUpdate: (params: UpdateTableParams, options?: O) => run('model.table.update', params, options),
     /** Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step. */
     modelTableMarkAsDate: (params: MarkAsDateParams, options?: O) => run('model.table.markAsDate', params, options),
+    /** The file's auto date/time option, the hidden local date table of each date column and the date columns turning it on would cover. */
+    modelAutoDateTimeGet: (params: AutoDateTimeGetParams, options?: O) => run('model.autoDateTime.get', params, options),
+    /** Turns the file's auto date/time option on or off as one undoable edit: on adds a hidden local date table, relationship and variation for every eligible date column; off removes them. */
+    modelAutoDateTimeSet: (params: AutoDateTimeSetParams, options?: O) => run('model.autoDateTime.set', params, options),
     /** Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
     modelTableDelete: (params: DeleteTableParams, options?: O) => run('model.table.delete', params, options),
     /** Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. */
