@@ -22,7 +22,8 @@
   import { nameTooltip, type SelectedId } from '../../lib/model'
   import * as modeling from '../../lib/modeling'
   import type { EditOperation } from '../../lib/ops'
-  import { headerMenu, sortByChoices, toTsv, unhideAllEdits, type HeaderAction, type HeaderMenuContext, type MenuColumn } from '../../lib/tableview'
+  import { headerMenu, sortByChoices, toTsv, unhideAllEdits, withGroupEntry, type HeaderAction, type HeaderMenuContext, type MenuColumn } from '../../lib/tableview'
+  import type { MenuItem } from '../../lib/shell'
 
   // Table view: the selected table's rows in a virtualized grid (paged, sorted and filtered by
   // the backend), column statistics, the column header menu (Desktop's commands: sort, filters,
@@ -52,6 +53,7 @@
     onnewmeasure,
     onrefresh,
     parsePeople = $bindable(null),
+    groupItem = () => null,
   }: {
     tables: TableDto[]
     table: TableDto | null
@@ -83,6 +85,8 @@
     onrefresh: (table: string) => void
     /** Set by the parent (Column tools → Parse people field…) to open the dialog. */
     parsePeople?: string | null
+    /** The column menu's New group / Edit groups item for a model column (`null`: none). */
+    groupItem?: (column: string) => MenuItem | null
   } = $props()
 
   let sort = $state<Sort | null>(null)
@@ -266,6 +270,9 @@
         break
       case 'removeDerived':
         void removeDerived(c.name)
+        break
+      case 'group':
+        groupItem(c.name)?.onclick?.()
         break
     }
     menu = null
@@ -535,7 +542,7 @@
 
 {#if menu && table && menuContext}
   {@const c = menu.column}
-  {@const entries = headerMenu(menuColumn(c), menuContext)}
+  {@const entries = withGroupEntry(headerMenu(menuColumn(c), menuContext), c.kind === 'derived' ? null : groupItem(c.name))}
   <div
     class="column-menu"
     role="menu"

@@ -7,6 +7,59 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-17
 
+### M10.8: Groups and bins
+
+- **What**: `pbi-core` gains `grouping`: group columns as Power BI Desktop stores them — a
+  calculated column whose DAX puts each value of the grouped column in a list group
+  (`SWITCH(TRUE, x IN {…}, "Group", …, "Other")`; without Other the value itself, `CONVERT`ed to
+  text for non-text columns) or a bin (`IF(ISBLANK(x), BLANK(), INT(x / size) * size)`; dates by
+  year and month through `DATE`, by day to second through the date's serial number), plus the
+  `GroupingMetadata` extended property (TOM JSON: the grouped column and, for bins, the size and
+  unit), `relatedColumnDetails` / `groupByColumn` for list groups and the `GroupingDesignState`
+  annotation (Floor or Discretize) for bins, read back from those (`is_group_column`, `read`).
+  `pbi-model` gains JSON extended property helpers; `pbi-tmdl` and `pbi-tmsl` convert extended
+  properties between TMDL's `extendedProperty` and TMSL's `extendedProperties` and write
+  `relatedColumnDetails` as Desktop does (a block after a blank line). `pbi-ops` gains
+  `model.group.create`, `model.group.update` (also renames; delete is `model.column.delete`) and
+  `model.group.get` (the definition, the grouped column's distinct values, range and a suggested
+  bin size of about ten bins): one undo step each, computed over the loaded data like a
+  calculated column, journaled for recovery (bins by count keep the computed size, so a replay
+  gives the same bins), saved in place. App: the Data pane and Table view column menus
+  (**New group** / **Edit groups**) and Column tools → **Data groups** open the new
+  `GroupDialog` (list: Group / Ungroup / rename, Include Other group; bins: size or count, date
+  units, Reset to default; helpers in `lib/groups.ts`); `ColumnDto.isGroup`.
+- **Why**: DESKTOP-PLAN M10.8 and the GAPS §10 modeling row.
+- **Desktop shape (GT-4)**: the bin column of the MIT *Regional Sales Sample* converted to PBIP
+  gave the bin expression, property order (`dataType`, `formatString`, `lineageTag`,
+  `summarizeBy`, `isDataTypeInferred`), `GroupingDesignState` before `SummarizationSetBy` and the
+  Json.NET doubles (`"Size":5.0`), which DashCraft now writes. Not compared with a Desktop-saved
+  file yet (no UI automation of the New group dialog): the list-group expression layout and the
+  `CONVERT` fallback, the date-bin expressions and `GroupingMetadata` unit codes, by-count bins
+  stored as Discretize plus the computed size, `isDataTypeInferred` on list groups, the default
+  names `<column> (groups)` / `(bins)` and the app's "A & B" names for new groups.
+- **Numbers**: new Rust tests in `pbi-model` (2), `pbi-tmdl` (2, `tests/groups.rs`), `pbi-tmsl`
+  (1), `pbi-core` (8 unit) and `pbi-ops` (7 in `tests/groups.rs`: list groups with and without
+  Other, number and date bins by size and count, refusals, update/rename/undo/redo/delete, save
+  in place with the other files byte-identical and reopen, journal replay, Acme Products);
+  app unit tests 157 → 167 (`app/tests/groups.test.ts`); `scripts/app-checks/groups.mjs` (port
+  9350) 53/53 checks pass, `new-column.mjs` 24/24, `table-view-edit.mjs` 44/44. Registry 140 → 143 commands.
+  Open: bins start at multiples of the size from 0 rather than at the minimum; GT-4 comparison
+  of the shapes above.
+- **Review fixes**: renaming a group's source column or its table (`model.object.rename`) now
+  rewrites the `GroupingMetadata` (`Entity`, `Property`), the `GroupingDesignState` annotation
+  and `groupByColumn` in the same undo step (`pbi-model` `Rename::apply_to_column_metadata`,
+  called by `RenameColumn` and `RenameTable` on every table's columns, TMDL and TMSL shapes);
+  `grouping::source_in` falls back to the column the expression names when the metadata's
+  column is missing (files renamed elsewhere). `grouping::validate` checks names and values with
+  hash sets (text by case-insensitive key, `1` and `1.0` the same number): 100,000 values went
+  from minutes (20,000 took 241 s) to well under a second. Tests: `pbi-model` +1, `pbi-core`
+  +2 (100,000 values, the fallback), `pbi-ops` `groups.rs` 7 → 8 (column and table renames of a
+  list group and a bin by count: get, update, values, save, reopen, undo to the original files).
+- **With M10.1 delete**: a group column is a dependent of its grouped column (its DAX names it):
+  `model.dependencies` and `model.column.delete` (`dryRun`) list it as a calculated column, the
+  delete needs no cascade, and undo brings the source back with its groups. Tests: `pbi-ops`
+  `groups.rs` 8 → 9, and the Acme groups pass `doc.lint` without DAX findings (LINT007/008).
+
 ### M10.1 dependency-aware delete, M10.11 linter after edits
 
 - **What**: deletes list what they break and what goes with them. `pbi-session`

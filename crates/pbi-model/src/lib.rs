@@ -72,7 +72,10 @@ pub use names::{
     closest_name, dax_column_ref, dax_measure_ref, dax_table_ref, name_edit_distance,
     name_match_score, names_eq, tmdl_name,
 };
-pub use props::{Annotation, Origin, PropValue, PropertyBag, RawObject};
+pub use props::{
+    Annotation, Origin, PropValue, PropertyBag, RawObject, TMDL_EXTENDED_PROPERTY,
+    TMSL_EXTENDED_PROPERTIES, json_extended_property, set_json_extended_property,
+};
 pub use query::{
     AggregationFunction, ComparisonKind, Condition, FieldExpr, Filter, FilterKind, Literal,
     LiteralError, LiteralValue, PropertyVariation, SortDirection, SortItem,

@@ -7,8 +7,9 @@
 //! semantic-query JSON kept verbatim in `Filter::raw`, visual
 //! `objects`/`visualContainerObjects` and `extra` bags (`SourceRef.Entity`,
 //! `From[].Entity`, `Column`/`Measure` `Property`, `Hierarchy` and
-//! `HierarchyLevel` names, selector `metadata`), and the table and measure
-//! references of report-level measures.
+//! `HierarchyLevel` names, selector `metadata`), the table and measure
+//! references of report-level measures, and the grouping metadata of group
+//! and bin columns ([`Rename::apply_to_column_metadata`]).
 //!
 //! DAX and M text that mention the renamed object are rewritten by
 //! `pbi-session`, which has the `pbi-dax` and `pbi-m` lexers.
@@ -18,11 +19,15 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use crate::ids::ObjectId;
-use crate::names::names_eq;
-use crate::props::{PropValue, PropertyBag};
+use crate::names::{names_eq, tmdl_name, tmdl_unquote};
+use crate::props::{PropValue, PropertyBag, TMDL_EXTENDED_PROPERTY, TMSL_EXTENDED_PROPERTIES};
 use crate::query::{Condition, FieldExpr, Filter};
 use crate::report::{ReportMeasure, Visual};
-use crate::semantic::{ColumnRef, Model, Relationship, Table};
+use crate::semantic::{Column, ColumnRef, Model, Relationship, Table};
+
+/// The annotation holding a bin's semantic-query design state (Power BI
+/// Desktop's New group dialog).
+pub(crate) const GROUPING_DESIGN_STATE: &str = "GroupingDesignState";
 
 /// A rename to propagate to references. Matching is case-insensitive.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -446,6 +451,87 @@ impl Rename {
         from | to
     }
 
+    /// Rewrites the references a column of `table` keeps in its metadata
+    /// (table and column renames): the semantic-query JSON of its JSON
+    /// extended properties (a group's `GroupingMetadata`) and of its
+    /// `GroupingDesignState` annotation, and the columns of its own table
+    /// it is grouped by (`relatedColumnDetails`). Changed JSON is written
+    /// back compact.
+    pub fn apply_to_column_metadata(&self, table: &str, column: &mut Column) -> bool {
+        if !matches!(self, Rename::Table { .. } | Rename::Column { .. }) {
+            return false;
+        }
+        let mut changed = false;
+        for (key, value) in &mut column.extra {
+            if key == TMDL_EXTENDED_PROPERTY {
+                changed |= self.apply_to_tmdl_extended_property(value);
+            } else if key == TMSL_EXTENDED_PROPERTIES {
+                let PropValue::Json(Value::Array(items)) = value else {
+                    continue;
+                };
+                for item in items {
+                    match item.get_mut("value") {
+                        Some(Value::String(text)) => changed |= self.apply_to_json_text(text),
+                        Some(value) => changed |= self.apply_to_metadata_json(value),
+                        None => {}
+                    }
+                }
+            } else if key.eq_ignore_ascii_case("relatedColumnDetails")
+                && let Rename::Column {
+                    table: owner,
+                    old,
+                    new,
+                } = self
+                && names_eq(owner, table)
+            {
+                changed |= rename_group_by(value, old, new);
+            }
+        }
+        for annotation in &mut column.annotations {
+            if names_eq(&annotation.name, GROUPING_DESIGN_STATE) {
+                changed |= self.apply_to_json_text(&mut annotation.value);
+            }
+        }
+        changed
+    }
+
+    fn apply_to_tmdl_extended_property(&self, value: &mut PropValue) -> bool {
+        match value {
+            PropValue::List(items) => items.iter_mut().fold(false, |acc, v| {
+                self.apply_to_tmdl_extended_property(v) | acc
+            }),
+            PropValue::Object(object) => object
+                .expression
+                .as_mut()
+                .is_some_and(|text| self.apply_to_json_text(text)),
+            _ => false,
+        }
+    }
+
+    /// Rewrites JSON text in place; left alone unless it parses and changes.
+    fn apply_to_json_text(&self, text: &mut String) -> bool {
+        let Ok(mut value) = serde_json::from_str::<Value>(text) else {
+            return false;
+        };
+        if !self.apply_to_metadata_json(&mut value) {
+            return false;
+        }
+        match serde_json::to_string(&value) {
+            Ok(rewritten) => set_if_different(text, &rewritten),
+            Err(_) => false,
+        }
+    }
+
+    /// [`apply_to_json`](Self::apply_to_json) that also resolves the
+    /// `Sources: [{Name, Entity}]` aliases of a grouping design state.
+    fn apply_to_metadata_json(&self, value: &mut Value) -> bool {
+        let mut aliases = HashMap::new();
+        if matches!(self, Rename::Column { .. }) {
+            collect_aliases_under(value, &["From", "Sources"], &mut aliases);
+        }
+        self.rewrite_json(value, &aliases)
+    }
+
     /// Rewrites the table of a report-level measure and the measure
     /// references it lists (`references.measures`); its DAX is rewritten by
     /// `pbi-session`.
@@ -714,9 +800,18 @@ impl Rename {
 
 /// Collects `From: [{Name, Entity}]` aliases anywhere in `value`.
 fn collect_aliases(value: &Value, aliases: &mut HashMap<String, String>) {
+    collect_aliases_under(value, &["From"], aliases);
+}
+
+/// Collects `{Name, Entity}` aliases listed under any of `keys` anywhere in
+/// `value`.
+fn collect_aliases_under(value: &Value, keys: &[&str], aliases: &mut HashMap<String, String>) {
     match value {
         Value::Object(map) => {
-            if let Some(Value::Array(sources)) = map.get("From") {
+            for key in keys {
+                let Some(Value::Array(sources)) = map.get(*key) else {
+                    continue;
+                };
                 for s in sources {
                     if let (Some(Value::String(name)), Some(Value::String(entity))) =
                         (s.get("Name"), s.get("Entity"))
@@ -725,10 +820,64 @@ fn collect_aliases(value: &Value, aliases: &mut HashMap<String, String>) {
                     }
                 }
             }
-            map.values().for_each(|v| collect_aliases(v, aliases));
+            map.values()
+                .for_each(|v| collect_aliases_under(v, keys, aliases));
         }
-        Value::Array(items) => items.iter().for_each(|v| collect_aliases(v, aliases)),
+        Value::Array(items) => items
+            .iter()
+            .for_each(|v| collect_aliases_under(v, keys, aliases)),
         _ => {}
+    }
+}
+
+/// Renames `old` to `new` among the columns a `relatedColumnDetails` value
+/// groups by: TMDL `groupByColumn: Name` (written quoted when needed) or
+/// TMSL `{"groupByColumns": [{"groupingColumn": "Name"}]}`.
+fn rename_group_by(value: &mut PropValue, old: &str, new: &str) -> bool {
+    match value {
+        PropValue::Object(object) => {
+            let mut changed = false;
+            for (key, v) in &mut object.properties {
+                if key.eq_ignore_ascii_case("groupByColumn") {
+                    changed |= rename_group_by_name(v, old, new);
+                }
+            }
+            changed
+        }
+        PropValue::Json(Value::Object(map)) => {
+            let Some(Value::Array(items)) = map.get_mut("groupByColumns") else {
+                return false;
+            };
+            let mut changed = false;
+            for item in items {
+                if let Some(Value::String(name)) = item.get_mut("groupingColumn")
+                    && names_eq(name, old)
+                {
+                    changed |= set_if_different(name, new);
+                }
+            }
+            changed
+        }
+        PropValue::List(items) => items
+            .iter_mut()
+            .fold(false, |acc, v| rename_group_by(v, old, new) | acc),
+        _ => false,
+    }
+}
+
+fn rename_group_by_name(value: &mut PropValue, old: &str, new: &str) -> bool {
+    let rename = |name: &mut String| {
+        names_eq(&tmdl_unquote(name.trim()), old) && set_if_different(name, &tmdl_name(new))
+    };
+    match value {
+        PropValue::List(items) => items
+            .iter_mut()
+            .fold(false, |acc, v| rename_group_by_name(v, old, new) | acc),
+        PropValue::Object(object) => object.name.as_mut().is_some_and(rename),
+        PropValue::Text(name)
+        | PropValue::Expression(name)
+        | PropValue::Json(Value::String(name)) => rename(name),
+        _ => false,
     }
 }
 
@@ -1281,6 +1430,44 @@ mod tests {
         assert_eq!(r.to, ColumnRef::new("Stores", "Store ID"));
         assert!(table("Stores", "Shops").apply_to_relationship(&mut r));
         assert_eq!(r.to.table, "Shops");
+    }
+
+    #[test]
+    fn grouping_metadata_of_tmsl_columns_is_rewritten() {
+        use crate::props::Annotation;
+        let mut c = Column::data("G", crate::semantic::DataType::String);
+        let grouped = json!([{"Column": {"Expression": {"SourceRef": {"Entity": "Orders"}},
+            "Property": "Store ID"}}]);
+        c.extra.insert(
+            TMSL_EXTENDED_PROPERTIES.into(),
+            PropValue::Json(json!([{"type": "json", "name": "GroupingMetadata",
+                "value": {"version": 0, "groupedColumns": grouped}}])),
+        );
+        c.extra.insert(
+            "relatedColumnDetails".into(),
+            PropValue::Json(json!({"groupByColumns": [{"groupingColumn": "Store ID"}]})),
+        );
+        c.annotations.push(Annotation::new(
+            GROUPING_DESIGN_STATE,
+            r#"{"Sources":[{"Name":"o","Entity":"Orders"}],"GroupedColumns":[{"Column":{"Expression":{"SourceRef":{"Source":"o"}},"Property":"Store ID"}}]}"#,
+        ));
+        assert!(column("orders", "store id", "Key").apply_to_column_metadata("Orders", &mut c));
+        assert!(table("Orders", "Sales").apply_to_column_metadata("Sales", &mut c));
+        assert_eq!(
+            c.extra[TMSL_EXTENDED_PROPERTIES],
+            PropValue::Json(json!([{"type": "json", "name": "GroupingMetadata",
+                "value": {"version": 0, "groupedColumns": [{"Column": {"Expression":
+                    {"SourceRef": {"Entity": "Sales"}}, "Property": "Key"}}]}}]))
+        );
+        assert_eq!(
+            c.extra["relatedColumnDetails"],
+            PropValue::Json(json!({"groupByColumns": [{"groupingColumn": "Key"}]}))
+        );
+        assert_eq!(
+            c.annotations[0].value,
+            r#"{"Sources":[{"Name":"o","Entity":"Sales"}],"GroupedColumns":[{"Column":{"Expression":{"SourceRef":{"Source":"o"}},"Property":"Key"}}]}"#
+        );
+        assert!(!column("Sales", "Other", "X").apply_to_column_metadata("Sales", &mut c));
     }
 
     fn hierarchy(table: &str, old: &str, new: &str) -> Rename {

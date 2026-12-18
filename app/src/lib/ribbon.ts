@@ -5,6 +5,7 @@
 
 import type { BlobMapDto, ColumnDto, MeasureDto, ReportThemeDto, TableDto } from './bindings'
 import { dataTypeLabel } from './data'
+import { groupBlocker } from './groups'
 import {
   DATA_CATEGORIES,
   DATA_TYPES,
@@ -76,6 +77,8 @@ export interface RibbonActions {
   editColumn: (column: ColumnDto, field: ColumnToolsField, value: string) => void
   /** Column tools / Table tools → Name: renames the object (`model.object.rename`). */
   rename: (objectId: number, name: string, newName: string) => void
+  /** New group / Edit groups: the Groups dialog for `column` of `table`. */
+  dataGroups: (table: TableDto, column: ColumnDto) => void
 }
 
 export interface RibbonContext {
@@ -270,6 +273,36 @@ function markDateTable(ctx: RibbonContext, t: TableDto) {
     enabled: blocker === null,
     title: blocker ?? (isDateTable(t) ? `'${t.name}' is marked as a date table: change its date column or unmark it` : `Mark '${t.name}' as a date table: choose its date column`),
     menu: dateTableMenu(t, editable, ctx.act.markDateTable),
+  })
+}
+
+/** Column tools → Groups → Data groups: New data group, or Edit data groups of a group column. */
+function dataGroups(ctx: RibbonContext, target: { table: TableDto; column: ColumnDto } | null) {
+  const blocker = target ? groupBlocker(target.table, target.column, ctx.hasBackend && ctx.localModel) : 'Select a column of the model first'
+  const isGroup = target?.column.isGroup ?? false
+  const name = target?.column.name ?? ''
+  const open = () => {
+    if (target) ctx.act.dataGroups(target.table, target.column)
+  }
+  return button('data-groups', 'Data groups', 'dataGroups', {
+    enabled: blocker === null,
+    title: blocker ?? (isGroup ? `Edit the groups of '${name}'` : `Group the values of '${name}' into a new column (lists or bins)`),
+    menu: [
+      {
+        label: 'New data group',
+        icon: 'dataGroups',
+        enabled: blocker === null && !isGroup,
+        title: blocker ?? (isGroup ? `'${name}' is a group column: edit its groups` : `Group the values of '${name}' into a new column`),
+        onclick: open,
+      },
+      {
+        label: 'Edit data groups',
+        icon: 'settings',
+        enabled: blocker === null && isGroup,
+        title: blocker ?? (isGroup ? `Edit the groups of '${name}'` : `'${name}' is not a group column`),
+        onclick: open,
+      },
+    ],
   })
 }
 
@@ -562,7 +595,7 @@ interface ColumnInfo {
 /**
  * Column tools: Name, Data type, Format, Summarization, Data category and Sort by column edit
  * `model` (the model column; `null` for a session-only derived column, read-only) as one undo
- * step each. Data groups stays disabled.
+ * step each; Data groups opens the Groups dialog.
  */
 function columnTools(ctx: RibbonContext, c: ColumnInfo, model: ColumnDto | null, table: TableDto | null): RibbonTab {
   const editable = ctx.canEdit && model !== null && model.kind !== 'rowNumber'
@@ -611,7 +644,7 @@ function columnTools(ctx: RibbonContext, c: ColumnInfo, model: ColumnDto | null,
     group('formatting', 'Formatting', format),
     group('properties', 'Properties', summarization, dataCategory),
     group('sort', 'Sort', sortBy),
-    group('groups', 'Groups', button('data-groups', 'Data groups', 'dataGroups', { title: 'Not available in DashCraft (yet): the New group dialog (list groups and bins) is planned' })),
+    group('groups', 'Groups', dataGroups(ctx, model && table ? { table, column: model } : null)),
     group('relationships', 'Relationships', manageRelationships(ctx)),
     group('calculations', 'Calculations', newColumn(ctx)),
   ]

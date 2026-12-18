@@ -13,6 +13,7 @@
   import RelationshipsDialog from './components/RelationshipsDialog.svelte'
   import DateTableDialog from './components/DateTableDialog.svelte'
   import EnterDataDialog from './components/EnterDataDialog.svelte'
+  import GroupDialog from './components/GroupDialog.svelte'
   import Toasts, { type Toast } from './components/Toasts.svelte'
   import ViewAsDialog from './components/ViewAsDialog.svelte'
   import DataPane, { fieldKey, type DataTarget } from './components/panes/DataPane.svelte'
@@ -40,6 +41,7 @@
     BlobMapDto,
     BookmarkOut,
     CanvasAction,
+    ColumnDto,
     CsvLoad,
     DocumentHistory,
     Edit,
@@ -64,11 +66,12 @@
   import * as modeling from './lib/modeling'
   import * as enterData from './lib/enterData'
   import * as tableview from './lib/tableview'
+  import * as groups from './lib/groups'
   import { columnDeleteBlocker, relationshipName, type DeleteKind, type DeletionCheck } from './lib/deletion'
   import { debounce, toProblems, type Problem } from './lib/problems'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type DiagramOperation, type ModelDiagramOut, type RelationshipEditParam } from './lib/ops'
+  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type DiagramOperation, type GroupGetOut, type ModelDiagramOut, type RelationshipEditParam } from './lib/ops'
   import { buildRibbon, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
@@ -180,6 +183,9 @@
   /** Enter data: the Create Table dialog, for a new table or an Enter-data table's content. */
   let enterDataDialog = $state.raw<{ key: number; tableId: number | null; name: string; grid: enterData.EnterDataGrid } | null>(null)
   let enterDataSeq = 0
+  /** New group / Edit groups: the Groups dialog for a column (model.group.get) and the table's other names. */
+  let groupDialog = $state.raw<{ key: number; info: GroupGetOut; taken: string[] } | null>(null)
+  let groupSeq = 0
 
   // Editing: undo / redo and unsaved edits (`doc.history`), a save in progress, and a question
   // waiting for the user (save before closing, a file changed on disk, Save as).
@@ -518,6 +524,7 @@
           void renameObject(id, name, newName).then((error) => {
             if (error) fail(error)
           }),
+        dataGroups: (t, c) => void openGroups(t, c),
       },
     }),
   )
@@ -705,6 +712,7 @@
     relationshipsOpen = false
     dateTableId = null
     enterDataDialog = null
+    groupDialog = null
     viewAsOpen = false
     explainTarget = null
     suggestOpen = false
@@ -1312,6 +1320,55 @@
     newObject = null
     await afterEdit()
     return null
+  }
+
+  /** New group / Edit groups of a column (Data pane, Table view, Column tools): the Groups dialog with `model.group.get`. */
+  async function openGroups(table: TableDto, column: ColumnDto) {
+    if (!doc) return
+    const blocker = groups.groupBlocker(table, column, canEdit)
+    if (blocker) {
+      fail(blocker)
+      return
+    }
+    const docId = doc.summary.docId
+    const result = await ops.modelGroupGet({ docId, columnId: column.id })
+    if (docId !== doc?.summary.docId) return
+    if (!result.ok) {
+      fail(result.error)
+      return
+    }
+    const own = result.value.isGroup ? result.value.name.toLowerCase() : null
+    const taken = [...table.columns.map((c) => c.name), ...table.measures.map((m) => m.name)].filter((n) => n.toLowerCase() !== own)
+    groupDialog = { key: ++groupSeq, info: result.value, taken }
+  }
+
+  /** OK in the Groups dialog: creates the group column (`model.group.create`) or redefines it (`model.group.update`), then selects it. */
+  async function applyGroup(info: GroupGetOut, params: groups.GroupDefinitionParams): Promise<string | null> {
+    if (!doc || !canEdit) return 'This document cannot be edited: it has no local model.'
+    const docId = doc.summary.docId
+    const request = { docId, columnId: info.columnId, ...params }
+    const result = info.isGroup ? await ops.modelGroupUpdate(request) : await ops.modelGroupCreate(request)
+    if (!result.ok) return result.error
+    if (docId !== doc?.summary.docId) return null
+    status = { message: info.isGroup ? `Edit group '${result.value.name}'` : `New group '${result.value.name}'`, isError: false }
+    selected = result.value.columnId
+    newObject = null
+    await afterEdit()
+    return null
+  }
+
+  /** The New group / Edit groups menu item of a column (`null` for columns that cannot be grouped). */
+  function groupItem(table: TableDto, column: ColumnDto): MenuItem | null {
+    if (column.kind === 'rowNumber') return null
+    const blocker = groups.groupBlocker(table, column, canEdit)
+    const label = groups.groupMenuLabel(column)
+    return {
+      label,
+      icon: 'dataGroups',
+      enabled: blocker === null,
+      title: blocker ?? (column.isGroup ? `Edit the groups of '${column.name}'` : `Group the values of '${column.name}' into a new column (lists or bins)`),
+      onclick: () => void openGroups(table, column),
+    }
   }
 
   async function reportEdited(opts?: { selectVisual?: string }) {
@@ -2098,10 +2155,12 @@
     } else if (target.field.kind === 'column') {
       const c = target.field.item
       const table = target.table
+      const group = groupItem(table, c)
       items.push(
         ...properties(c.id),
         newMeasureItem(table),
         newColumnItem(table),
+        ...(group ? [group] : []),
         { label: 'View data', icon: 'data', onclick: () => showTable(table.name) },
         ...deleteItem(c.id),
         { separator: true, label: '' },
@@ -2822,6 +2881,10 @@
               onnewmeasure={startNewMeasure}
               onrefresh={(name) => void startRefresh([name])}
               bind:parsePeople={parsePeopleRequest}
+              groupItem={(name) => {
+                const column = dataTable?.columns.find((c) => c.name === name)
+                return dataTable && column ? groupItem(dataTable, column) : null
+              }}
             />
           {:else if activeView === 'model'}
             <ModelView
@@ -3015,6 +3078,13 @@
         load={(name, content) => loadEnterData(d.tableId, name, content)}
         onclose={() => (enterDataDialog = null)}
       />
+    {/key}
+  {/if}
+
+  {#if groupDialog && doc}
+    {@const g = groupDialog}
+    {#key g.key}
+      <GroupDialog info={g.info} taken={g.taken} apply={(params) => applyGroup(g.info, params)} onclose={() => (groupDialog = null)} />
     {/key}
   {/if}
 

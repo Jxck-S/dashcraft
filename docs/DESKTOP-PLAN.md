@@ -1478,6 +1478,19 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   explorer's context-menu actions (new role, new perspective), drag from the Data pane onto a layout.
 - [ ] **M10.8 Groups and bins.** The New group dialog: list groups with an "Other" group, bins by
   size or count for numbers and dates, written as Desktop writes them (GT-4).
+  *Progress:* `model.group.create`, `model.group.update` and `model.group.get` (`pbi-core`
+  `grouping`) make and redefine list groups (an optional Other group, else ungrouped values keep
+  their own value) and bins by size or count of number and date columns (years to seconds) as a
+  calculated column with Desktop's `GroupingMetadata` extended property, `relatedColumnDetails`
+  (list groups) and `GroupingDesignState` annotation (bins), computed over the loaded data, one
+  undo step, journaled, saved in place to TMDL and `model.bim` and read back; delete is
+  `model.column.delete`. The Data pane and Table view column menus and Column tools → **Data
+  groups** open the Groups dialog (`crates/pbi-ops/tests/groups.rs`, `app/tests/groups.test.ts`,
+  `scripts/app-checks/groups.mjs`). The bin shape (expression, property and annotation order,
+  `"Size":5.0`) follows the MIT *Regional Sales Sample*'s bin column. Open: GT-4 comparison with
+  Desktop-saved list groups, date bins and bins by count (expression layout, `CONVERT` fallback,
+  unit codes, Discretize); bins start at multiples of the size, not at the minimum. Renaming
+  the grouped column or its table rewrites the grouping metadata in the same undo step.
 - [ ] **M10.9 Auto date/time.** Read and use the hidden local date tables Desktop creates; the
   model option to create or remove them through `model.autoDateTime.set`, matching Desktop's
   shape (GT-4).

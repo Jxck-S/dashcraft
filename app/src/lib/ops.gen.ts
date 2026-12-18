@@ -198,6 +198,9 @@ export interface BatchStepResult {
   error?: OpError | null
 }
 
+/** The unit of a bin size. */
+export type BinUnitParam = 'year' | 'month' | 'day' | 'hour' | 'minute' | 'second' | 'number'
+
 /** A bookmark of a report. */
 export interface BookmarkOut {
   /** Internal name (bookmark buttons and `canvas.applyBookmark` use it). */
@@ -1228,6 +1231,44 @@ export interface CreateColumnParams {
   displayFolder?: string | null
   description?: string | null
   isHidden?: boolean
+}
+
+export interface CreateGroupParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The grouped column's id (instead of `table` and `column`). */
+  columnId?: number | null
+  /** The grouped column's table. */
+  table?: string | null
+  /** The grouped column. */
+  column?: string | null
+  /**
+   * The group column's name (default `<column> (groups)` or
+   * `<column> (bins)`, numbered when taken).
+   */
+  name?: string | null
+  /** A list group: the groups of values, in order. */
+  groups?: GroupParam[] | null
+  /**
+   * A list group: puts the values left out of `groups` in a group of
+   * this name (Desktop's "Include Other group"); without it they keep
+   * their own value.
+   */
+  other?: string | null
+  /** Bins of this size (number and date columns), in `unit`. */
+  binSize?: number | null
+  /**
+   * Bins by count: the size (and, for dates, the unit) that splits the
+   * column's loaded values into this many bins (with `binSize`: the size
+   * computed for this count).
+   */
+  binCount?: number | null
+  /**
+   * The unit of `binSize`: `number` for numeric columns (default);
+   * `year`, `month`, `day` (default), `hour`, `minute` or `second` for
+   * date columns.
+   */
+  unit?: BinUnitParam | null
 }
 
 export interface CreateHierarchyParams {
@@ -3528,6 +3569,118 @@ export interface GetEnterDataParams {
   tableId?: number | null
   /** The table's name. */
   table?: string | null
+}
+
+export interface GetGroupParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The column's id (instead of `table` and `column`). */
+  columnId?: number | null
+  /** The column's table. */
+  table?: string | null
+  /** A group column (to edit it) or the column to group. */
+  column?: string | null
+  /** The most distinct values to return (default and maximum 1000). */
+  limit?: number | null
+}
+
+/** A group column's definition. */
+export interface GroupDefinitionOut {
+  /** `list` (groups of values) or `bins`. */
+  kind: string
+  /** The grouped column (same table). */
+  sourceColumn: string
+  /** `list`: the groups in order. */
+  groups?: GroupParam[]
+  /**
+   * `list`: the name of the group of the other values (absent: they keep
+   * their own value).
+   */
+  other?: string | null
+  /** `bins`: the size of a bin, in `unit`. */
+  binSize?: number | null
+  /** `bins`: the unit of the size. */
+  unit?: BinUnitParam | null
+  /**
+   * `bins` by count: the number of bins asked for (the size was computed
+   * from the values when the bins were defined).
+   */
+  binCount?: number | null
+}
+
+/** Result of `model.group.get`. */
+export interface GroupGetOut {
+  columnId: number
+  table: string
+  name: string
+  /**
+   * Whether the column is a group or bin column (then `definition` is
+   * set and the values are its grouped column's).
+   */
+  isGroup: boolean
+  definition?: GroupDefinitionOut | null
+  /** The column grouped: the group's grouped column, else the column. */
+  sourceColumn: string
+  /**
+   * The grouped column's type (`string`, `int64`, `double`, `decimal`,
+   * `dateTime`, `boolean`).
+   */
+  sourceDataType: string
+  /** Whether the grouped column can have bins (numbers and dates). */
+  canBin: boolean
+  /**
+   * Whether the column's data is loaded (`values`, `min`, `max` and
+   * the suggested bin size need it).
+   */
+  loaded: boolean
+  /**
+   * The grouped column's distinct values, sorted (BLANK first, as
+   * `null`).
+   */
+  values: JsonValue[]
+  /** Whether there are more distinct values than `values` holds. */
+  truncated: boolean
+  min: JsonValue
+  max: JsonValue
+  /**
+   * The bin size (in `suggestedUnit`) that splits the values into about
+   * ten bins (bins only, with loaded data).
+   */
+  suggestedBinSize?: number | null
+  suggestedUnit?: BinUnitParam | null
+}
+
+/** Result of `model.group.create` and `model.group.update`. */
+export interface GroupOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The group column and what depends on it, recomputed over the loaded
+   * data (absent when none).
+   */
+  recalculated?: RecalculatedOut[]
+  columnId: number
+  table: string
+  name: string
+  /** `string` (list groups), `int64`, `double` or `dateTime` (bins). */
+  dataType: string
+  /** The DAX expression of the group column. */
+  expression: string
+  definition: GroupDefinitionOut
+}
+
+/** One list group: its name and the values of the grouped column it holds. */
+export interface GroupParam {
+  /** The group's name (a value of the group column). */
+  name: string
+  /**
+   * Values of the grouped column: `null` is BLANK; strings for text
+   * columns, numbers for numeric columns, `YYYY-MM-DD[Thh:mm:ss]` for
+   * dates and true/false for true/false columns.
+   */
+  values: JsonValue[]
 }
 
 /** One header of a preview. */
@@ -6228,6 +6381,35 @@ export interface UpdateEnterDataParams {
   rows?: Array<Array<string | null>>
 }
 
+export interface UpdateGroupParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The group column's id (instead of `table` and `column`). */
+  columnId?: number | null
+  /** The group column's table. */
+  table?: string | null
+  /** The group column. */
+  column?: string | null
+  /**
+   * A new name for the group column (DAX that refers to it is
+   * rewritten).
+   */
+  name?: string | null
+  /** New groups of a list group (replaces the definition, with `other`). */
+  groups?: GroupParam[] | null
+  /**
+   * With `groups`: the name of the group of the other values (absent:
+   * they keep their own value).
+   */
+  other?: string | null
+  /** A new bin size (replaces the definition, with `unit`). */
+  binSize?: number | null
+  /** A new bin count (the size is computed from the loaded values). */
+  binCount?: number | null
+  /** The unit of `binSize` (see `model.group.create`). */
+  unit?: BinUnitParam | null
+}
+
 export interface UpdateHierarchyParams {
   /** The document id from `doc.open` (`d1`, …). */
   docId: string
@@ -6691,6 +6873,12 @@ export interface OpsCommands {
   'model.enterData.update': { params: UpdateEnterDataParams; output: EnterDataOut }
   /** Returns the columns, types and rows stored in the query of a table created with Enter data (to edit them again), or says that the table is not one. */
   'model.enterData.get': { params: GetEnterDataParams; output: EnterDataGetOut }
+  /** Adds a group column: named lists of values (with an optional Other group) or bins by size or count of a number or date column; one undoable edit. */
+  'model.group.create': { params: CreateGroupParams; output: GroupOut }
+  /** Redefines a group or bin column (its groups, Other group, bin size or count) and optionally renames it, as one undoable edit. */
+  'model.group.update': { params: UpdateGroupParams; output: GroupOut }
+  /** Returns a group or bin column's definition, or a column's distinct values, range and suggested bin size for a new group. */
+  'model.group.get': { params: GetGroupParams; output: GroupGetOut }
   /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
   'model.hierarchy.create': { params: CreateHierarchyParams; output: HierarchyCreateOut }
   /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
@@ -6949,6 +7137,9 @@ export const OPS_META = {
   'model.enterData': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.enterData.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.enterData.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.group.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.group.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.group.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -7157,6 +7348,12 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelEnterDataUpdate: (params: UpdateEnterDataParams, options?: O) => run('model.enterData.update', params, options),
     /** Returns the columns, types and rows stored in the query of a table created with Enter data (to edit them again), or says that the table is not one. */
     modelEnterDataGet: (params: GetEnterDataParams, options?: O) => run('model.enterData.get', params, options),
+    /** Adds a group column: named lists of values (with an optional Other group) or bins by size or count of a number or date column; one undoable edit. */
+    modelGroupCreate: (params: CreateGroupParams, options?: O) => run('model.group.create', params, options),
+    /** Redefines a group or bin column (its groups, Other group, bin size or count) and optionally renames it, as one undoable edit. */
+    modelGroupUpdate: (params: UpdateGroupParams, options?: O) => run('model.group.update', params, options),
+    /** Returns a group or bin column's definition, or a column's distinct values, range and suggested bin size for a new group. */
+    modelGroupGet: (params: GetGroupParams, options?: O) => run('model.group.get', params, options),
     /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
     modelHierarchyCreate: (params: CreateHierarchyParams, options?: O) => run('model.hierarchy.create', params, options),
     /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */

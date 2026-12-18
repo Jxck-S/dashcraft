@@ -186,6 +186,8 @@ export type ColumnDto = {
 	sortByColumn: string | null,
 	summarizeBy: string | null,
 	dataCategory: string | null,
+	/**  A group or bin column (Edit groups instead of New group). */
+	isGroup: boolean,
 };
 
 /**  How a column gets its values. */

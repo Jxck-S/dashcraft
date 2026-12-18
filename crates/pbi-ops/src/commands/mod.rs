@@ -9,6 +9,7 @@ pub mod edit;
 pub mod enter_data;
 pub mod export;
 pub mod format;
+pub mod group;
 pub mod inspect;
 pub mod lint;
 pub mod m;
@@ -117,6 +118,9 @@ pub fn catalog() -> Registry {
         .with::<enter_data::ModelEnterData>()
         .with::<enter_data::ModelEnterDataUpdate>()
         .with::<enter_data::ModelEnterDataGet>()
+        .with::<group::ModelGroupCreate>()
+        .with::<group::ModelGroupUpdate>()
+        .with::<group::ModelGroupGet>()
         .with::<edit::ModelHierarchyCreate>()
         .with::<edit::ModelHierarchyDelete>()
         .with::<edit::ModelHierarchyUpdate>()

@@ -251,6 +251,7 @@ fn column(c: &pbi_model::Column) -> ColumnDto {
         sort_by_column: c.sort_by_column.clone(),
         summarize_by: c.summarize_by.as_ref().map(|s| s.as_str().to_owned()),
         data_category: c.data_category.clone(),
+        is_group: pbi_core::grouping::is_group_column(c),
     }
 }
 

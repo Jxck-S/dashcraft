@@ -61,6 +61,7 @@ pub mod detect;
 pub mod diff;
 pub mod enter_data;
 mod error;
+pub mod grouping;
 pub mod lint;
 pub mod reader;
 pub mod redact;

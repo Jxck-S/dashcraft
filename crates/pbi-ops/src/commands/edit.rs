@@ -3277,7 +3277,7 @@ async fn delete_object(
 }
 
 /// A column: `columnId`, or `table` and `column`.
-fn column_target(
+pub(super) fn column_target(
     session: &Session,
     column_id: Option<u64>,
     table: Option<&str>,

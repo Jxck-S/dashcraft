@@ -1031,6 +1031,41 @@ fn tmdl_group_by_columns_are_written_as_tom_json() {
     assert_eq!(column.group_by_columns(), ["Parameter Fields"]);
 }
 
+/// A group column's `GroupingMetadata` read from TMDL (`extendedProperty
+/// Name = <json>`) is written as TOM JSON `extendedProperties`, read back
+/// and written again value-equal.
+#[test]
+fn tmdl_extended_properties_are_written_as_tom_json() {
+    let meta = json!({"version": 0, "groupedColumns": [{"Column": {"Expression": {"SourceRef": {"Entity": "Products"}}, "Property": "Category"}}]});
+    let mut group = Column::calculated("Category (groups)", DataType::String, "1");
+    pbi_model::set_json_extended_property(&mut group.extra, "GroupingMetadata", Some(meta.clone()));
+    let mut t = Table::new("Products");
+    t.columns = vec![Column::data("Category", DataType::String), group];
+    let model = Model {
+        tables: vec![t],
+        ..Model::default()
+    };
+    let text = write_bim(&model, None, None);
+    let out = value(&text);
+    let column = &out["model"]["tables"][0]["columns"][1];
+    assert_eq!(
+        column["extendedProperties"],
+        json!([{"type": "json", "name": "GroupingMetadata", "value": meta}])
+    );
+    assert!(column.get("extendedProperty").is_none(), "{column}");
+    let back = read_bim(&text).unwrap().model;
+    let column = back
+        .table("Products")
+        .unwrap()
+        .column("Category (groups)")
+        .unwrap();
+    assert_eq!(
+        pbi_model::json_extended_property(&column.extra, "GroupingMetadata"),
+        Some(meta)
+    );
+    assert_eq!(value(&write_bim(&back, None, None)), out);
+}
+
 // ---------------------------------------------------------------------------
 // Layout detection, encodings and origins
 

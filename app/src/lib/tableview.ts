@@ -35,9 +35,10 @@ export type HeaderAction =
   | 'filterOn'
   | 'parsePeople'
   | 'removeDerived'
+  | 'group'
 
 /** The icons of the header menu (names of `icons.ts`, which `node --test` cannot load). */
-export type MenuIcon = 'sortAsc' | 'sortDesc' | 'close' | 'filter' | 'copy' | 'newMeasure' | 'newColumn' | 'refresh' | 'tag' | 'hidden' | 'eye' | 'sortByColumn' | 'stats' | 'people'
+export type MenuIcon = 'sortAsc' | 'sortDesc' | 'close' | 'filter' | 'copy' | 'newMeasure' | 'newColumn' | 'refresh' | 'tag' | 'hidden' | 'eye' | 'sortByColumn' | 'stats' | 'people' | 'dataGroups'
 
 export type HeaderMenuEntry =
   | { separator: true }
@@ -126,6 +127,14 @@ export function headerMenu(column: MenuColumn, ctx: HeaderMenuContext): HeaderMe
   if (column.dataType === 'string' && column.kind !== 'derived') entries.push(entry('parsePeople', 'Parse people field…', 'people', null))
   if (column.kind === 'derived') entries.push(entry('removeDerived', 'Remove derived column', 'close', null))
   return entries
+}
+
+/** The menu with New group / Edit groups (`item`, from the app; `null`: none) after Sort by column. */
+export function withGroupEntry(entries: HeaderMenuEntry[], item: { label: string; enabled?: boolean; title?: string } | null): HeaderMenuEntry[] {
+  if (!item) return entries
+  const at = entries.findIndex((e) => !e.separator && e.action === 'sortBy')
+  const entry: HeaderMenuEntry = { action: 'group', label: item.label, icon: 'dataGroups', enabled: item.enabled !== false, title: item.title }
+  return at < 0 ? [...entries, entry] : [...entries.slice(0, at + 1), entry, ...entries.slice(at + 1)]
 }
 
 /** Sort by column's choices for `column`, the current one checked. */

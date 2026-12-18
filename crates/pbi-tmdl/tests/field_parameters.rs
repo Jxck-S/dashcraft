@@ -18,6 +18,7 @@ const TOGGLE: &str = r#"table 'Toggle for breakdown'
 		summarizeBy: none
 		sourceColumn: [Value1]
 		sortByColumn: 'Parameter Order'
+
 		relatedColumnDetails
 			groupByColumn: 'Parameter Fields'
 

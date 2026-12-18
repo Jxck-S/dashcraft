@@ -195,10 +195,34 @@ fn no_op(inverse: impl Command + 'static) -> Applied {
     Applied::new(inverse, Vec::new())
 }
 
+/// Snapshots of the tables other than `skip` with a column whose metadata
+/// (a group's or bin's grouping metadata) refers to what `rename` renames.
+fn column_metadata_snapshots(model: &Model, skip: ObjectId, rename: &Rename) -> Vec<Snapshot> {
+    let has_metadata = |c: &crate::semantic::Column| {
+        !c.extra.is_empty()
+            || c.annotations
+                .iter()
+                .any(|a| names_eq(&a.name, crate::rewrite::GROUPING_DESIGN_STATE))
+    };
+    model
+        .tables
+        .iter()
+        .filter(|t| t.id != skip && t.columns.iter().any(has_metadata))
+        .filter_map(|t| {
+            let mut t = t.clone();
+            let name = t.name.clone();
+            let changed = t.columns.iter_mut().fold(false, |acc, c| {
+                rename.apply_to_column_metadata(&name, c) | acc
+            });
+            changed.then_some(Snapshot::Table(t))
+        })
+        .collect()
+}
+
 /// Renames a table and updates relationships, role table permissions, the
 /// query order, report field references, report-level measures (the
-/// table they are shown in, their measure references) and the Model view
-/// layouts' cards.
+/// table they are shown in, their measure references), the Model view
+/// layouts' cards and the grouping metadata of group and bin columns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenameTable {
     pub table: ObjectId,
@@ -240,7 +264,11 @@ impl Command for RenameTable {
 
         let mut renamed = table.clone();
         renamed.name.clone_from(&self.new_name);
+        for column in &mut renamed.columns {
+            rename.apply_to_column_metadata(&old, column);
+        }
         let mut items = vec![Snapshot::Table(renamed)];
+        items.extend(column_metadata_snapshots(model, table.id, &rename));
         for r in &model.relationships {
             let mut r = r.clone();
             if rename.apply_to_relationship(&mut r) {
@@ -354,7 +382,9 @@ impl Command for RenameExpression {
 }
 
 /// Renames a column and updates sort-by columns, hierarchy levels,
-/// relationships and report field references.
+/// relationships, report field references and the grouping metadata of
+/// group and bin columns (`GroupingMetadata`, `GroupingDesignState`,
+/// `relatedColumnDetails`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenameColumn {
     pub column: ObjectId,
@@ -427,7 +457,11 @@ impl Command for RenameColumn {
                 level.column.clone_from(&self.new_name);
             }
         }
+        for col in &mut new_table.columns {
+            rename.apply_to_column_metadata(&table.name, col);
+        }
         let mut items = vec![Snapshot::Table(new_table)];
+        items.extend(column_metadata_snapshots(model, table.id, &rename));
         for r in &model.relationships {
             let mut r = r.clone();
             if rename.apply_to_relationship(&mut r) {
