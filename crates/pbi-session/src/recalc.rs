@@ -45,6 +45,7 @@ use pbi_model::{
 };
 
 use crate::convert::Converted;
+use crate::created::PendingColumn;
 use crate::derived::{self, DerivedEntry, Failure, data_type_of, synthetic_column};
 use crate::edit::ModelRenames;
 use crate::refresh::mquery::{data_columns, evaluate_table};
@@ -341,6 +342,9 @@ struct Run<'a> {
     tables: &'a mut HashMap<String, TableRefresh>,
     plan: Plan,
     out: Vec<Recalculated>,
+    /// A created column's values computed already (stored instead of
+    /// computing them again when that column is the first node).
+    precomputed: Option<&'a PendingColumn>,
 }
 
 impl Run<'_> {
@@ -466,9 +470,22 @@ impl Run<'_> {
                     .get(i)
                     .and_then(|t| t.columns.get(j).map(|c| (t.name.as_str(), c.name.as_str())))
                     .unwrap_or_default();
-                let array =
-                    pbi_dax::compute_calculated_column(&snapshot, self.eval_model, table, column)
-                        .map_err(|e| dax_status(&e))?;
+                let reused = self
+                    .precomputed
+                    .filter(|_| self.out.is_empty())
+                    .and_then(|p| {
+                        p.array_for(table, self.eval_model.table(table)?.column(column)?)
+                    });
+                let array = match reused {
+                    Some(array) => array,
+                    None => pbi_dax::compute_calculated_column(
+                        &snapshot,
+                        self.eval_model,
+                        table,
+                        column,
+                    )
+                    .map_err(|e| dax_status(&e))?,
+                };
                 self.engine
                     .add_column(table, column, array)
                     .map_err(|e| plain_error(format!("cannot store the column: {e}"), false))
@@ -502,7 +519,9 @@ fn subject(model: &Model, node: Node) -> String {
 /// session's derived columns. Nothing runs on tables that are not loaded
 /// (the next refresh computes them), except that a created calculated
 /// column is added to an empty table so its schema follows the model, and
-/// that "Enter data" queries always run (with `m_limits`).
+/// that "Enter data" queries always run (with `m_limits`). `precomputed`
+/// holds values already computed for a column this edit creates, to store
+/// instead of computing them again.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn recalculate(
     engine: &mut Engine,
@@ -513,6 +532,7 @@ pub(crate) fn recalculate(
     changes: &Changes,
     tables: &mut HashMap<String, TableRefresh>,
     strict: bool,
+    precomputed: Option<&PendingColumn>,
 ) -> Result<Vec<Recalculated>, CommandError> {
     if changes.is_empty() {
         return Ok(Vec::new());
@@ -617,6 +637,7 @@ pub(crate) fn recalculate(
         tables,
         plan,
         out: Vec::new(),
+        precomputed,
     };
     let mut failed = vec![false; run.plan.nodes.len()];
     let is_affected = |n: usize| affected.get(n).copied().unwrap_or(false);

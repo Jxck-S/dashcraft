@@ -29,7 +29,7 @@ plan to close them is in [DESKTOP-PLAN.md](DESKTOP-PLAN.md).
 - Front ends are thin adapters: `dashcraft run` (and `--batch` with `${step.field}` references), `dashcraft serve` (JSON-RPC 2.0 over stdio with progress and `$/cancel`), `dashcraft mcp` and the app.
 - `dashcraft mcp` serves the agent-safe commands as MCP tools (PNG renders as images), with read/write roots, `--allow`/`--deny` filters and protocol revisions 2024-11-05 to 2025-11-25 plus the stateless 2026-07-28 ([docs/MCP.md](MCP.md)).
 - `dashcraft lsp` is a Language Server Protocol server for `.dax`, `.m` and `.tmdl` files in external editors (Neovim, Helix, VS Code through a generic client): diagnostics with quick fixes, completion, hover, signature help, navigation, semantic tokens and formatting from the same language commands as the app's formula bar, TMDL checked across its `definition` folder, names checked against `--model` ([docs/CLI.md](CLI.md#lsp)).
-- Editing preview (M6, registry only, no app UI yet): create, update and delete measures, rename tables, columns, measures and M queries (DAX, M, report fields and report-level measures follow, data is kept), set descriptions, move and resize visuals, grouped edits, undo/redo with document revisions and dirty tracking, `model.dependencies` (what refers to an object), `doc.save` into the opened PBIP project (only changed files, untouched bytes kept, external changes reported as conflicts) and `doc.saveAs` to a new PBIP project from any source — through `run`, `serve` and MCP ([docs/CLI.md](CLI.md#commands-run-serve)).
+- Editing (M6, through the registry): create, update and delete measures, rename tables, columns, measures and M queries (DAX, M, report fields and report-level measures follow, data is kept), set descriptions, move and resize visuals, grouped edits, undo/redo with document revisions and dirty tracking, `model.dependencies` (what refers to an object), `doc.save` into the opened PBIP project (only changed files, untouched bytes kept, external changes reported as conflicts) and `doc.saveAs` to a new PBIP project from any source — through `run`, `serve` and MCP ([docs/CLI.md](CLI.md#commands-run-serve)).
 
 **AI (opt-in)**
 
@@ -39,8 +39,9 @@ plan to close them is in [DESKTOP-PLAN.md](DESKTOP-PLAN.md).
 
 **Desktop app** ([app/README.md](../app/README.md))
 
-- Power BI Desktop's layout: ribbon, view rail (Report, Table, Model, DAX query, TMDL), Filters / Visualizations / Data / Selection / Properties panes, page tabs, status bar, recent files. Editing commands are shown disabled.
+- Power BI Desktop's layout: ribbon, view rail (Report, Table, Model, DAX query, TMDL), Filters / Visualizations / Data / Selection / Properties panes, page tabs, status bar, recent files. Commands DashCraft does not support yet are shown disabled.
 - Interactive report canvas: slicers (single and multi-select, dropdowns, search), cross-filtering per `visualInteractions`, tooltips, table and matrix scrolling, matrix expand/collapse, Back and page-navigation buttons.
+- Modeling (M10): new calculated tables, columns and measures, Enter data tables, column and measure properties (data type with the loaded data converted, format presets and dynamic format strings, KPIs, sort by column, summarize by, display folders), hierarchies, the relationships editor with ambiguity checks, groups and bins, auto date/time, Model view editing (drag to relate, layout tabs) and Table view editing, all undoable and saved to PBIP.
 - DAX query view, read-only Transform data editor, Model view diagram, local data cache banner with Refresh from source, Modeling → View as, File → Export (PBIP or PBIT), Options → AI.
 - Open by dialog, drag and drop, command line or file association (`.pbix`, `.pbit`, `.pbip`, `.bim`, `.vpax`).
 

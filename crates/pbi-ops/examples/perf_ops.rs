@@ -13,6 +13,8 @@
 //!   side is a synthetic 1 000 000-row table (the duplicate-key scan of M10.6).
 //! - P24 `format-property-rerender`: `report.visual.setProperty` of a chart's title color on the
 //!   Executive Summary page (the Format pane's edit), then re-render the page on the canvas.
+//! - P25 `calc-column-1m`: `model.column.create` of a calculated column on the synthetic
+//!   1 000 000-row table of P23 (M10 acceptance 6), evaluated over every row before it returns.
 
 #[path = "../../../perf/harness.rs"]
 mod harness;
@@ -40,6 +42,7 @@ fn main() -> ExitCode {
             ("P13", tooltip_page_render),
             ("P23", relationship_validate_1m),
             ("P24", format_property_rerender),
+            ("P25", calc_column_1m),
         ],
     )
 }
@@ -379,27 +382,7 @@ fn p23_model() -> String {
 }
 
 fn relationship_validate_1m(args: &Args) -> Result<Outcome, String> {
-    let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
-    std::fs::create_dir_all(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
-    let tmp = tempfile::Builder::new()
-        .prefix("perf-p23-")
-        .tempdir_in(&scratch)
-        .map_err(|e| e.to_string())?;
-    let bim = tmp.path().join("model.bim");
-    std::fs::write(&bim, p23_model()).map_err(|e| format!("{}: {e}", bim.display()))?;
-    let ops = Ops::new()?;
-    let doc = ops.open(&bim, None)?;
-    ops.refresh(&doc)?;
-    let rows = ops.run(
-        "dax.query",
-        json!({ "docId": doc, "query": "EVALUATE ROW(\"n\", COUNTROWS(Facts))" }),
-    )?;
-    if rows["tables"][0]["rows"][0][0] != json!(P23_ROWS) {
-        return Err(format!(
-            "Facts has {} rows",
-            rows["tables"][0]["rows"][0][0]
-        ));
-    }
+    let (_tmp, ops, doc) = p23_document()?;
     // Even: Facts[Value] is unique (no warning); odd: Facts[Group] repeats (a warning).
     let validate = |i: usize| -> Result<(), String> {
         let one = if i.is_multiple_of(2) {
@@ -428,6 +411,75 @@ fn relationship_validate_1m(args: &Args) -> Result<Outcome, String> {
     validate(0)?;
     let first_ms = ms_since(t);
     let samples = sample(args.warmup, args.iterations, validate)?;
+    Ok(Outcome::ok(samples)
+        .with("rows", P23_ROWS)
+        .with("first_ms", first_ms))
+}
+
+/// The P23 model written under `target/tmp/` (removed when the directory guard drops), opened
+/// and refreshed; `Facts` checked to hold `P23_ROWS` rows.
+fn p23_document() -> Result<(tempfile::TempDir, Ops, String), String> {
+    let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&scratch).map_err(|e| format!("{}: {e}", scratch.display()))?;
+    let tmp = tempfile::Builder::new()
+        .prefix("perf-p23-")
+        .tempdir_in(&scratch)
+        .map_err(|e| e.to_string())?;
+    let bim = tmp.path().join("model.bim");
+    std::fs::write(&bim, p23_model()).map_err(|e| format!("{}: {e}", bim.display()))?;
+    let ops = Ops::new()?;
+    let doc = ops.open(&bim, None)?;
+    ops.refresh(&doc)?;
+    let rows = ops.run(
+        "dax.query",
+        json!({ "docId": doc, "query": "EVALUATE ROW(\"n\", COUNTROWS(Facts))" }),
+    )?;
+    if rows["tables"][0]["rows"][0][0] != json!(P23_ROWS) {
+        return Err(format!(
+            "Facts has {} rows",
+            rows["tables"][0]["rows"][0][0]
+        ));
+    }
+    Ok((tmp, ops, doc))
+}
+
+/// The calculated column P25 adds: arithmetic over two columns of the row, as a typical
+/// derived column.
+const P25_EXPRESSION: &str = "Facts[Value] * 2 + Facts[Group]";
+
+fn calc_column_1m(args: &Args) -> Result<Outcome, String> {
+    let (_tmp, ops, doc) = p23_document()?;
+    // Adds the column and returns the time it took (the command returns once every row is
+    // evaluated and the document published), then undoes it, untimed, so the next call adds it
+    // again.
+    let add = || -> Result<f64, String> {
+        let t = Instant::now();
+        let out = ops.run(
+            "model.column.create",
+            json!({
+                "docId": doc,
+                "table": "Facts",
+                "name": "Derived",
+                "expression": P25_EXPRESSION,
+            }),
+        )?;
+        let elapsed = ms_since(t);
+        let ok = out["recalculated"]
+            .as_array()
+            .is_some_and(|r| !r.is_empty() && r.iter().all(|c| c["status"]["state"] == "ok"));
+        if out["changed"] != true || !ok {
+            return Err(format!("model.column.create: {out}"));
+        }
+        ops.run("doc.undo", json!({ "docId": doc }))?;
+        Ok(elapsed)
+    };
+    let first_ms = add()?;
+    for _ in 0..args.warmup {
+        add()?;
+    }
+    let samples = (0..args.iterations)
+        .map(|_| add())
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(Outcome::ok(samples)
         .with("rows", P23_ROWS)
         .with("first_ms", first_ms))
