@@ -37,17 +37,21 @@ export interface RibbonButton {
   title?: string
   /** Toggle buttons (Show panes, Page view) show their state. */
   pressed?: boolean
+  /** A small button that shows only its icon (Formatting's $ % , .00): the label is its name and tooltip. */
+  iconOnly?: boolean
   onclick?: () => void
   /** Dropdown items: the button opens a menu (`split`: only the arrow does). */
   menu?: MenuItem[]
   split?: boolean
 }
 
-/** Up to three small buttons stacked vertically (Clipboard: Cut / Copy / Format painter). */
+/** Up to three small buttons stacked vertically (Clipboard: Cut / Copy / Format painter), or side by side (`row`). */
 export interface RibbonStack {
   kind: 'stack'
   id: string
   items: RibbonButton[]
+  /** One row of (icon-only) buttons, as Desktop's Formatting group under the Format list. */
+  row?: boolean
 }
 
 /** Read-only property box of the contextual tabs (Name, Format, Data type, …). */
@@ -59,6 +63,12 @@ export interface RibbonField {
   icon?: IconName
   width?: number
   title?: string
+  /** An editable list (e.g. Measure tools → Home table): the choices; without them the field is read-only. */
+  options?: { value: string; label: string }[]
+  /** Applies a choice of `options`. */
+  onchange?: (value: string) => void
+  /** An editable text (e.g. Column tools → Name): Enter or leaving the field applies it, Esc restores it. */
+  oncommit?: (value: string) => void
 }
 
 /** Design → Themes gallery (read-only: the report's theme is highlighted). */
@@ -101,6 +111,7 @@ export function button(
     enabled,
     title: options.title ?? (enabled ? undefined : NOT_AVAILABLE),
     pressed: options.pressed,
+    iconOnly: options.iconOnly,
     onclick: options.onclick,
     menu: options.menu,
     split: options.split,
@@ -114,6 +125,11 @@ export function small(id: string, label: string, icon: IconName, options: Partia
 
 export function stack(id: string, ...items: RibbonButton[]): RibbonStack {
   return { kind: 'stack', id, items }
+}
+
+/** Small icon-only buttons side by side. */
+export function row(id: string, ...items: RibbonButton[]): RibbonStack {
+  return { kind: 'stack', id, items: items.map((b) => ({ ...b, iconOnly: true })), row: true }
 }
 
 export function field(id: string, label: string, value: string, options: Partial<Omit<RibbonField, 'kind' | 'id' | 'label' | 'value'>> = {}): RibbonField {

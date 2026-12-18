@@ -678,6 +678,39 @@ fn edits_win_over_shadows() {
     assert_eq!(out["model"]["tables"][1]["isHidden"], json!(true));
 }
 
+/// M10.2: unmarking a date table drops the table's `dataCategory` and the
+/// date column's `isKey`; marking it again writes them where Desktop does.
+#[test]
+fn date_table_marking_writes_the_desktop_shape() {
+    let text = data("acme.bim");
+    let loaded = read_bim(&text).unwrap();
+    assert!(table(&loaded.model, "Date").is_date_table());
+    assert!(column(&loaded.model, "Date", "Date").is_key);
+    let mut model = loaded.model.clone();
+    let set = |model: &mut Model, category: Option<&str>, key: bool| {
+        let date = model.table_mut("Date").unwrap();
+        date.data_category = category.map(str::to_owned);
+        date.column_mut("Date").unwrap().is_key = key;
+        to_json(model, &loaded.write_options())
+    };
+    let out = set(&mut model, None, false);
+    let date = out["model"]["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "Date")
+        .unwrap();
+    assert!(date.get("dataCategory").is_none(), "{date}");
+    assert!(
+        date["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c.get("isKey").is_none())
+    );
+    let out = set(&mut model, Some(Table::DATE_CATEGORY), true);
+    assert_eq!(out, value(&text));
+}
 #[test]
 fn calculation_groups_are_typed_and_round_trip() {
     let text = r#"{
@@ -765,6 +798,94 @@ fn calculation_groups_are_typed_and_round_trip() {
     assert_eq!(
         group["calculationItems"][0]["formatStringDefinition"],
         json!({"expression": "\"#,0\""})
+    );
+}
+
+#[test]
+fn measure_kpis_and_dynamic_format_strings_are_typed_and_written_in_tom_form() {
+    let text = r#"{
+      "compatibilityLevel": 1601,
+      "model": {
+        "tables": [{
+          "name": "Sales",
+          "measures": [
+            {
+              "name": "Total",
+              "expression": "1",
+              "formatStringDefinition": {"expression": ["IF(1 > 0,", "  \"0.0\")"]},
+              "kpi": {
+                "targetExpression": "1000",
+                "statusGraphic": "Traffic Light - Single",
+                "statusExpression": ["VAR x = 1", "RETURN x"],
+                "annotations": [{"name": "A", "value": "1"}]
+              }
+            },
+            {"name": "Plain", "expression": "2"}
+          ]
+        }]
+      }
+    }"#;
+    let loaded = read_bim(text).unwrap();
+    let total = measure(&loaded.model, "Sales", "Total");
+    let kpi = total.kpi().unwrap();
+    assert_eq!(kpi.target_expression.as_deref(), Some("1000"));
+    assert_eq!(
+        kpi.status_graphic.as_deref(),
+        Some("Traffic Light - Single")
+    );
+    assert_eq!(
+        kpi.status_expression.as_deref(),
+        Some("VAR x = 1\nRETURN x")
+    );
+    assert_eq!(
+        total.format_string_definition().as_deref(),
+        Some("IF(1 > 0,\n  \"0.0\")")
+    );
+    assert_eq!(round_trip_value(text), value(text));
+
+    // A KPI and a dynamic format string as the TMDL reader makes them are
+    // written as TOM objects of strings and lines.
+    let mut model = loaded.model.clone();
+    let plain = model
+        .table_mut("Sales")
+        .unwrap()
+        .measures
+        .iter_mut()
+        .find(|m| m.name == "Plain")
+        .unwrap();
+    let mut o = pbi_model::RawObject::default();
+    o.properties.insert(
+        "targetExpression".into(),
+        PropValue::Expression("[Total]".into()),
+    );
+    o.properties.insert(
+        "statusGraphic".into(),
+        PropValue::Text("\"Three Flags\"".into()),
+    );
+    o.properties.insert(
+        "statusExpression".into(),
+        PropValue::Expression("IF([Plain] > 1,\n  1, -1)".into()),
+    );
+    plain
+        .extra
+        .insert("kpi".into(), PropValue::Object(Box::new(o)));
+    plain.extra.insert(
+        "formatStringDefinition".into(),
+        PropValue::Expression("\"0\"".into()),
+    );
+    let out = to_json(&model, &loaded.write_options());
+    let plain = &out["model"]["tables"][0]["measures"][1];
+    assert_eq!(
+        plain["kpi"],
+        json!({
+            "targetExpression": "[Total]",
+            "statusGraphic": "Three Flags",
+            "statusExpression": ["IF([Plain] > 1,", "  1, -1)"],
+        })
+    );
+    assert_eq!(
+        plain["formatStringDefinition"],
+        json!({"expression": "\"0\""})
     );
 }
 
@@ -998,6 +1119,41 @@ fn tmdl_group_by_columns_are_written_as_tom_json() {
     assert_eq!(column.group_by_columns(), ["Parameter Fields"]);
 }
 
+/// A group column's `GroupingMetadata` read from TMDL (`extendedProperty
+/// Name = <json>`) is written as TOM JSON `extendedProperties`, read back
+/// and written again value-equal.
+#[test]
+fn tmdl_extended_properties_are_written_as_tom_json() {
+    let meta = json!({"version": 0, "groupedColumns": [{"Column": {"Expression": {"SourceRef": {"Entity": "Products"}}, "Property": "Category"}}]});
+    let mut group = Column::calculated("Category (groups)", DataType::String, "1");
+    pbi_model::set_json_extended_property(&mut group.extra, "GroupingMetadata", Some(meta.clone()));
+    let mut t = Table::new("Products");
+    t.columns = vec![Column::data("Category", DataType::String), group];
+    let model = Model {
+        tables: vec![t],
+        ..Model::default()
+    };
+    let text = write_bim(&model, None, None);
+    let out = value(&text);
+    let column = &out["model"]["tables"][0]["columns"][1];
+    assert_eq!(
+        column["extendedProperties"],
+        json!([{"type": "json", "name": "GroupingMetadata", "value": meta}])
+    );
+    assert!(column.get("extendedProperty").is_none(), "{column}");
+    let back = read_bim(&text).unwrap().model;
+    let column = back
+        .table("Products")
+        .unwrap()
+        .column("Category (groups)")
+        .unwrap();
+    assert_eq!(
+        pbi_model::json_extended_property(&column.extra, "GroupingMetadata"),
+        Some(meta)
+    );
+    assert_eq!(value(&write_bim(&back, None, None)), out);
+}
+
 // ---------------------------------------------------------------------------
 // Layout detection, encodings and origins
 
@@ -1207,3 +1363,55 @@ const EXPECTED_ACME_EXTRAS: &[&str] = &[
     "model.dataAccessOptions",
     "Orders[Sales (Scaled)].formatStringDefinition",
 ];
+
+/// Auto date/time objects made in TMDL form (`variation` objects, the
+/// `showAsVariationsOnly` flag, `joinOnDateBehavior`) are written in the
+/// shape of TOM JSON and read back to the same variations.
+#[test]
+fn auto_date_time_objects_are_written_as_tom_json() {
+    let mut orders = Table::new("Orders");
+    orders
+        .columns
+        .push(Column::data("Order Date", DataType::DateTime));
+    let mut model = Model {
+        tables: vec![orders],
+        ..Model::default()
+    };
+    let mut n = 0;
+    let plan =
+        pbi_model::plan_auto_date_time(&model, true, pbi_model::AutoDateStyle::Tmdl, &mut || {
+            n += 1;
+            format!("00000000-0000-0000-0000-{n:012}")
+        })
+        .unwrap();
+    model.tables = plan.tables;
+    model.relationships = plan.relationships;
+    model.annotations = plan.annotations;
+    let json = to_json(&model, &WriteOptions::default());
+    let tables = json["model"]["tables"].as_array().unwrap();
+    let local = &tables[2];
+    let local_name = local["name"].as_str().unwrap();
+    assert!(local_name.starts_with("LocalDateTable_"), "{local}");
+    assert_eq!(
+        (&local["isHidden"], &local["showAsVariationsOnly"]),
+        (&json!(true), &json!(true))
+    );
+    let relationship = &json["model"]["relationships"][0];
+    assert_eq!(relationship["joinOnDateBehavior"], "datePartOnly");
+    let variations = &tables[1]["columns"][0]["variations"];
+    assert_eq!(
+        variations,
+        &json!([{
+            "name": "Variation",
+            "relationship": relationship["name"],
+            "defaultHierarchy": { "table": local_name, "hierarchy": "Date Hierarchy" },
+            "isDefault": true
+        }])
+    );
+    let text = write_text(&model, &WriteOptions::default());
+    let again = read_text(&text, &ReadOptions::default()).unwrap();
+    assert_eq!(
+        column(&again.model, "Orders", "Order Date").variations(),
+        column(&model, "Orders", "Order Date").variations()
+    );
+}

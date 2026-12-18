@@ -2700,7 +2700,16 @@ fn field_type(model: &Model, field: &FieldExpr) -> Option<DataType> {
             entity,
             hierarchy,
             level,
-            ..
+            variation: Some(v),
+        } => {
+            let (t, l) = model.variation_level(entity, &v.property, &v.name, hierarchy, level)?;
+            return t.column(&l.column).map(|c| c.data_type.clone());
+        }
+        FieldExpr::HierarchyLevel {
+            entity,
+            hierarchy,
+            level,
+            variation: None,
         } => {
             let column = model
                 .table(entity)?

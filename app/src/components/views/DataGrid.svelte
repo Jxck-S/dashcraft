@@ -5,6 +5,8 @@
   export interface GridInfo {
     columns: GridColumn[]
     totalRows: number
+    /** The filter `totalRows` counts with (`''` = none); it lags a new filter until its rows arrive. */
+    filter: string
     loading: boolean
     error: string | null
   }
@@ -29,6 +31,7 @@
     onsort,
     onselectcolumn,
     oncolumnmenu,
+    onrenamecolumn,
     oninfo,
   }: {
     table: string
@@ -41,6 +44,8 @@
     onsort: (column: string) => void
     onselectcolumn: (column: GridColumn) => void
     oncolumnmenu: (column: GridColumn, x: number, y: number) => void
+    /** F2 on a column header (as Desktop's Rename). */
+    onrenamecolumn?: (column: GridColumn) => void
     oninfo: (info: GridInfo) => void
   } = $props()
 
@@ -55,6 +60,7 @@
   let viewportHeight = $state(0)
   let columns = $state.raw<GridColumn[]>([])
   let total = $state(0)
+  let totalFilter = $state('')
   let pages = $state.raw(new Map<number, Cell[][]>())
   let inflight = $state(0)
   let error = $state<string | null>(null)
@@ -104,6 +110,7 @@
       if (table !== lastTable) {
         columns = []
         total = 0
+        totalFilter = ''
       }
       lastTable = table
       lastQuery = q
@@ -130,7 +137,7 @@
   })
 
   $effect(() => {
-    const info: GridInfo = { columns, totalRows: total, loading: inflight > 0, error }
+    const info: GridInfo = { columns, totalRows: total, filter: totalFilter, loading: inflight > 0, error }
     untrack(() => oninfo(info))
   })
 
@@ -147,10 +154,12 @@
         return
       }
       const value = result.value
-      if (value.columns.length !== columns.length || value.columns.some((c, i) => c.name !== columns[i]?.name || c.kind !== columns[i]?.kind)) {
+      // Kept when unchanged (fewer re-renders); an edit (hide, type change, rename) replaces them.
+      if (JSON.stringify(value.columns) !== JSON.stringify(columns)) {
         columns = value.columns
       }
       total = value.totalRows
+      totalFilter = filter.trim()
       error = null
       const next = new Map(pages)
       next.set(page, value.rows)
@@ -198,6 +207,9 @@
       event.preventDefault()
       const r = (event.currentTarget as HTMLElement).getBoundingClientRect()
       oncolumnmenu(c, r.left, r.bottom)
+    } else if (event.key === 'F2' && onrenamecolumn) {
+      event.preventDefault()
+      onrenamecolumn(c)
     }
   }
 </script>
@@ -215,6 +227,7 @@
         class:selected-col={selectedColumn === c.name}
         style:width={`${widthOf(c)}px`}
         role="columnheader"
+        data-column={c.name}
         aria-sort={sorted}
         tabindex="0"
         title={columnTooltip(c)}

@@ -8,12 +8,14 @@ use super::{
 use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
 use crate::names::{dax_column_ref, names_eq};
-use crate::props::Annotation;
+use crate::props::{Annotation, PropValue, PropertyBag};
 use crate::query::Condition;
 #[cfg(doc)]
 use crate::report::Page;
 use crate::report::Position;
-use crate::semantic::{ColumnKind, DataType, Model, SummarizeBy, Table};
+use crate::semantic::{
+    Column, ColumnKind, DataType, Kpi, Measure, Model, SummarizeBy, Table, TableKind,
+};
 
 pub(super) fn changed(id: ObjectId, differs: bool) -> Vec<ChangeEvent> {
     if differs {
@@ -60,6 +62,11 @@ impl Command for SetMeasureExpression {
 
 /// Patches a measure's properties in one step. `None` leaves a property
 /// unchanged; `Some(None)` clears an optional one.
+///
+/// A measure has a static format string or a dynamic one, not both: setting
+/// `format_string_definition` clears the static format string (unless the
+/// same edit sets it, which is refused), and a static format string can only
+/// be set on a measure with a dynamic one by the edit that removes it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SetMeasureProperties {
     pub measure: ObjectId,
@@ -68,6 +75,13 @@ pub struct SetMeasureProperties {
     pub display_folder: Option<Option<String>>,
     pub description: Option<Option<String>>,
     pub is_hidden: Option<bool>,
+    /// DAX of the dynamic format string (`formatStringDefinition`).
+    pub format_string_definition: Option<Option<String>>,
+    /// The KPI; an existing one is updated in place, keeping the members
+    /// [`Kpi`] does not cover.
+    pub kpi: Option<Option<Kpi>>,
+    /// Replaces all the measure's annotations (e.g. `PBI_FormatHint`).
+    pub annotations: Option<Vec<Annotation>>,
 }
 
 pub(super) fn swap<T: PartialEq + Clone>(
@@ -78,6 +92,112 @@ pub(super) fn swap<T: PartialEq + Clone>(
     let new = new.as_ref()?;
     *differs |= slot != new;
     Some(mem::replace(slot, new.clone()))
+}
+
+const FORMAT_STRING_DEFINITION: &str = "formatStringDefinition";
+const KPI: &str = "kpi";
+
+/// An untyped property to put back: its key and its index and value, or
+/// `None` for absent.
+type ExtraEntry = (String, Option<(usize, PropValue)>);
+
+/// Puts `value` at `key` of `bag` (at its index) or removes the key, and
+/// returns the previous entry.
+fn put_extra(
+    bag: &mut PropertyBag,
+    key: &str,
+    value: Option<(usize, PropValue)>,
+) -> Option<(usize, PropValue)> {
+    let old = bag.shift_remove_full(key).map(|(i, _, v)| (i, v));
+    if let Some((index, v)) = value {
+        bag.shift_insert(index.min(bag.len()), key.to_owned(), v);
+    }
+    old
+}
+
+/// The new value of a dynamic format string: an existing object or TMSL
+/// `{"expression": …}` keeps its other members.
+fn format_string_definition_value(existing: Option<&PropValue>, expression: &str) -> PropValue {
+    match existing {
+        Some(PropValue::Object(o)) if o.expression.is_some() => {
+            let mut o = o.clone();
+            o.expression = Some(expression.to_owned());
+            PropValue::Object(o)
+        }
+        Some(PropValue::Json(serde_json::Value::Object(map))) if map.len() > 1 => {
+            let mut map = map.clone();
+            let text = if expression.contains('\n') {
+                serde_json::Value::Array(
+                    expression
+                        .split('\n')
+                        .map(|l| serde_json::Value::String(l.to_owned()))
+                        .collect(),
+                )
+            } else {
+                serde_json::Value::String(expression.to_owned())
+            };
+            map.insert("expression".into(), text);
+            PropValue::Json(serde_json::Value::Object(map))
+        }
+        _ => PropValue::Expression(expression.to_owned()),
+    }
+}
+
+impl SetMeasureProperties {
+    /// The untyped properties this edit puts, after its checks.
+    fn extra_entries(&self, slot: &Measure) -> Result<Vec<ExtraEntry>, CommandError> {
+        let dynamic = slot.format_string_definition().is_some();
+        match (&self.format_string, &self.format_string_definition) {
+            (Some(Some(_)), Some(Some(_))) => {
+                return Err(CommandError::Rejected(format!(
+                    "measure '{}' cannot have both a static and a dynamic format string",
+                    slot.name
+                )));
+            }
+            (Some(Some(_)), None) if dynamic => {
+                return Err(CommandError::Rejected(format!(
+                    "measure '{}' has a dynamic format string; a static format string cannot be set too",
+                    slot.name
+                )));
+            }
+            _ => {}
+        }
+        let mut entries = Vec::new();
+        let index = |key: &str| slot.extra.get_index_of(key).unwrap_or(slot.extra.len());
+        if let Some(definition) = &self.format_string_definition {
+            let value = match definition {
+                Some(e) if e.trim().is_empty() => {
+                    return Err(CommandError::Rejected(
+                        "a dynamic format string needs a DAX expression".to_owned(),
+                    ));
+                }
+                Some(e) => Some((
+                    index(FORMAT_STRING_DEFINITION),
+                    format_string_definition_value(slot.extra.get(FORMAT_STRING_DEFINITION), e),
+                )),
+                None => None,
+            };
+            entries.push((FORMAT_STRING_DEFINITION.to_owned(), value));
+        }
+        if let Some(kpi) = &self.kpi {
+            let value = match kpi {
+                Some(k)
+                    if k.target_expression.is_none()
+                        && k.status_expression.is_none()
+                        && k.trend_expression.is_none() =>
+                {
+                    return Err(CommandError::Rejected(format!(
+                        "the KPI of measure '{}' needs a target, status or trend expression",
+                        slot.name
+                    )));
+                }
+                Some(k) => Some((index(KPI), k.to_prop(slot.extra.get(KPI)))),
+                None => None,
+            };
+            entries.push((KPI.to_owned(), value));
+        }
+        Ok(entries)
+    }
 }
 
 impl Command for SetMeasureProperties {
@@ -92,23 +212,74 @@ impl Command for SetMeasureProperties {
             .get_mut(table)
             .and_then(|t| t.measures.get_mut(measure))
             .ok_or(CommandError::NotFound(self.measure))?;
-        if matches!(self.format_string, Some(Some(_))) && slot.format_string_definition().is_some()
-        {
-            return Err(CommandError::Rejected(format!(
-                "measure '{}' has a dynamic format string; a static format string cannot be set too",
-                slot.name
-            )));
+        let extra = self.extra_entries(slot)?;
+        let mut props = self.clone();
+        if matches!(self.format_string_definition, Some(Some(_))) && self.format_string.is_none() {
+            props.format_string = Some(None);
         }
+        Ok(RestoreMeasureProperties { props, extra }.patch(slot))
+    }
+
+    fn label(&self) -> String {
+        "Edit measure".to_owned()
+    }
+}
+
+/// Puts back a measure's properties without checks: the inverse of
+/// [`SetMeasureProperties`] (and of itself).
+#[derive(Debug, Clone, PartialEq)]
+struct RestoreMeasureProperties {
+    /// The typed properties (`format_string_definition` and `kpi` unused).
+    props: SetMeasureProperties,
+    extra: Vec<ExtraEntry>,
+}
+
+impl RestoreMeasureProperties {
+    fn patch(&self, slot: &mut Measure) -> Applied {
+        let p = &self.props;
         let mut differs = false;
         let inverse = SetMeasureProperties {
-            measure: self.measure,
-            expression: swap(&mut slot.expression, &self.expression, &mut differs),
-            format_string: swap(&mut slot.format_string, &self.format_string, &mut differs),
-            display_folder: swap(&mut slot.display_folder, &self.display_folder, &mut differs),
-            description: swap(&mut slot.description, &self.description, &mut differs),
-            is_hidden: swap(&mut slot.is_hidden, &self.is_hidden, &mut differs),
+            measure: p.measure,
+            expression: swap(&mut slot.expression, &p.expression, &mut differs),
+            format_string: swap(&mut slot.format_string, &p.format_string, &mut differs),
+            display_folder: swap(&mut slot.display_folder, &p.display_folder, &mut differs),
+            description: swap(&mut slot.description, &p.description, &mut differs),
+            is_hidden: swap(&mut slot.is_hidden, &p.is_hidden, &mut differs),
+            annotations: swap(&mut slot.annotations, &p.annotations, &mut differs),
+            ..SetMeasureProperties::default()
         };
-        Ok(Applied::new(inverse, changed(self.measure, differs)))
+        let extra = self
+            .extra
+            .iter()
+            .map(|(key, value)| {
+                let old = put_extra(&mut slot.extra, key, value.clone());
+                differs |= old.as_ref().map(|(_, v)| v) != value.as_ref().map(|(_, v)| v);
+                (key.clone(), old)
+            })
+            .collect();
+        Applied::new(
+            RestoreMeasureProperties {
+                props: inverse,
+                extra,
+            },
+            changed(p.measure, differs),
+        )
+    }
+}
+
+impl Command for RestoreMeasureProperties {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let ObjectPath::Measure { table, measure } =
+            expect_kind(doc, self.props.measure, ObjectKind::Measure)?
+        else {
+            return Err(CommandError::NotFound(self.props.measure));
+        };
+        let slot = model_mut(doc)?
+            .tables
+            .get_mut(table)
+            .and_then(|t| t.measures.get_mut(measure))
+            .ok_or(CommandError::NotFound(self.props.measure))?;
+        Ok(self.patch(slot))
     }
 
     fn label(&self) -> String {
@@ -117,16 +288,22 @@ impl Command for SetMeasureProperties {
 }
 
 /// Patches a column's properties in one step. `None` leaves a property
-/// unchanged; `Some(None)` clears an optional one. `expression` and
-/// `data_type` apply to calculated columns only (a data column's values and
-/// type come from its query).
+/// unchanged; `Some(None)` clears an optional one. `expression` applies to
+/// calculated columns only (a data column's values come from its query);
+/// `data_type` to data and calculated columns (a calculated table's column
+/// gets its type from the table's expression). Converting a data column's
+/// loaded values is the session's job.
 ///
 /// Checks (Desktop's model rules; the data checks, such as a sort-by column
 /// having one value per value of the column, are left to the caller):
 /// `sort_by_column` names another column of the same table and does not
 /// close a circular sort-by chain (LINT019), and `is_key` is set on at most
 /// one column of a table. The stored sort-by name is the column's own
-/// spelling. Undo and redo restore the previous state without checks.
+/// spelling. A type change that makes a date column something else (text, a
+/// number, …) also removes its auto date/time local date tables
+/// ([`Model::local_date_tables_lost`]), their relationships and its
+/// variations to them, in the same step. Undo and redo restore the previous
+/// state without checks.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SetColumnProperties {
     pub column: ObjectId,
@@ -217,12 +394,28 @@ impl SetColumnProperties {
             .get_mut(table)
             .and_then(|t| t.columns.get_mut(column))
             .ok_or(CommandError::NotFound(self.column))?;
-        if check && (self.expression.is_some() || self.data_type.is_some()) && !slot.is_calculated()
-        {
+        if check && self.expression.is_some() && !slot.is_calculated() {
             return Err(CommandError::Rejected(format!(
-                "column [{}] is not a calculated column: its values and data type come from its query",
+                "column [{}] is not a calculated column: its values come from its query",
                 slot.name
             )));
+        }
+        if check && self.data_type.is_some() {
+            match slot.kind {
+                ColumnKind::Data { .. } | ColumnKind::Calculated { .. } => {}
+                ColumnKind::CalculatedTableColumn { .. } => {
+                    return Err(CommandError::Rejected(format!(
+                        "column [{}] is a column of a calculated table: its data type follows the table's expression",
+                        slot.name
+                    )));
+                }
+                ColumnKind::RowNumber => {
+                    return Err(CommandError::Rejected(format!(
+                        "column [{}] is the internal row-number column: its data type cannot change",
+                        slot.name
+                    )));
+                }
+            }
         }
         let mut differs = false;
         let expression = match (&mut slot.kind, &self.expression) {
@@ -255,12 +448,54 @@ impl SetColumnProperties {
 
 impl Command for SetColumnProperties {
     fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
-        self.patch(doc, true)
+        let before = column_of(doc, self.column).map(|(_, c)| c.clone());
+        let applied = self.patch(doc, true)?;
+        let lost = match (&before, doc.model.as_ref(), column_of(doc, self.column)) {
+            (Some(before), Some(model), Some((table, after))) => {
+                model.local_date_tables_lost(table, before, after)
+            }
+            _ => Vec::new(),
+        };
+        if lost.is_empty() {
+            return Ok(applied);
+        }
+        match super::structure::remove_lost_local_date_tables(doc, self.column, lost) {
+            Ok(cleanup) => {
+                let mut events = applied.events;
+                for event in cleanup.events {
+                    if !events.contains(&event) {
+                        events.push(event);
+                    }
+                }
+                Ok(Applied {
+                    inverse: Box::new(CommandGroup {
+                        label: self.label(),
+                        commands: vec![cleanup.inverse, applied.inverse],
+                    }),
+                    events,
+                })
+            }
+            Err(err) => {
+                // The inverse of the patch just applied cannot fail on the
+                // patched document.
+                let _ = applied.inverse.apply(doc);
+                Err(err)
+            }
+        }
     }
 
     fn label(&self) -> String {
         "Edit column".to_owned()
     }
+}
+
+/// The table and column with ID `id`.
+fn column_of(doc: &Document, id: ObjectId) -> Option<(&Table, &Column)> {
+    let ObjectPath::Column { table, column } = doc.locate(id)? else {
+        return None;
+    };
+    let t = doc.model.as_ref()?.tables.get(table)?;
+    Some((t, t.columns.get(column)?))
 }
 
 /// Inverse of [`SetColumnProperties`]: puts back properties that were
@@ -276,6 +511,169 @@ impl Command for RestoreColumnProperties {
 
     fn label(&self) -> String {
         "Edit column".to_owned()
+    }
+}
+
+/// Desktop's "Mark as date table" (`date_column: Some`) and its unmarking
+/// (`None`), in one step.
+///
+/// Marking sets the table's data category to `Time` and makes the date
+/// column the table's only key column (`isKey`), as Desktop saves it; marking
+/// a marked table with another column moves the key. Unmarking clears the
+/// category and the key of the table's date/time columns; it changes nothing
+/// on a table that is not marked. Checks: the date column is a date/time
+/// column of the table, and the table is not a calculation group. Desktop's
+/// checks of the loaded data (no blanks, unique and contiguous dates, one
+/// time of day) are left to the caller. Undo restores the previous category
+/// and key flags exactly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkAsDateTable {
+    pub table: ObjectId,
+    pub date_column: Option<ObjectId>,
+}
+
+impl Command for MarkAsDateTable {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let ObjectPath::Table { table: index } = expect_kind(doc, self.table, ObjectKind::Table)?
+        else {
+            return Err(CommandError::NotFound(self.table));
+        };
+        let t = model(doc)?
+            .tables
+            .get(index)
+            .ok_or(CommandError::NotFound(self.table))?;
+        let target = match self.date_column {
+            Some(column) => {
+                expect_kind(doc, column, ObjectKind::Column)?;
+                let Some(c) = t.columns.iter().find(|c| c.id == column) else {
+                    return Err(CommandError::Rejected(format!(
+                        "the date column of table '{}' must be one of its columns",
+                        t.name
+                    )));
+                };
+                if t.kind() == TableKind::CalculationGroup {
+                    return Err(CommandError::Rejected(format!(
+                        "'{}' is a calculation group; a calculation group cannot be a date table",
+                        t.name
+                    )));
+                }
+                if c.data_type != DataType::DateTime {
+                    return Err(CommandError::Rejected(format!(
+                        "{} is a {} column; the column of a date table must be of type date or date/time",
+                        dax_column_ref(&t.name, &c.name),
+                        c.data_type.as_str()
+                    )));
+                }
+                Some(column)
+            }
+            None => None,
+        };
+        let marked = t.is_date_table();
+        let category = match target {
+            Some(_) if marked => t.data_category.clone(),
+            Some(_) => Some(Table::DATE_CATEGORY.to_owned()),
+            None if marked => None,
+            None => t.data_category.clone(),
+        };
+        let keys: Vec<(ObjectId, bool)> = t
+            .columns
+            .iter()
+            .filter_map(|c| {
+                let key = match target {
+                    Some(id) => c.id == id,
+                    None if marked => c.is_key && c.data_type != DataType::DateTime,
+                    None => c.is_key,
+                };
+                (key != c.is_key).then_some((c.id, key))
+            })
+            .collect();
+        let (inverse, events) = RestoreDateTable {
+            table: self.table,
+            data_category: category,
+            keys,
+        }
+        .swap(doc)?;
+        Ok(Applied::new(inverse, events))
+    }
+
+    fn label(&self) -> String {
+        if self.date_column.is_some() {
+            "Mark as date table".to_owned()
+        } else {
+            "Unmark as date table".to_owned()
+        }
+    }
+}
+
+/// Inverse of [`MarkAsDateTable`]: puts back a table's data category and its
+/// columns' key flags, without checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RestoreDateTable {
+    table: ObjectId,
+    data_category: Option<String>,
+    keys: Vec<(ObjectId, bool)>,
+}
+
+impl RestoreDateTable {
+    /// Writes the stored state and returns the state it replaced plus the
+    /// change events.
+    fn swap(
+        &self,
+        doc: &mut Document,
+    ) -> Result<(RestoreDateTable, Vec<ChangeEvent>), CommandError> {
+        let ObjectPath::Table { table: index } = expect_kind(doc, self.table, ObjectKind::Table)?
+        else {
+            return Err(CommandError::NotFound(self.table));
+        };
+        let t = model(doc)?
+            .tables
+            .get(index)
+            .ok_or(CommandError::NotFound(self.table))?;
+        if let Some((missing, _)) = self
+            .keys
+            .iter()
+            .find(|(id, _)| !t.columns.iter().any(|c| c.id == *id))
+        {
+            return Err(CommandError::NotFound(*missing));
+        }
+        let t = model_mut(doc)?
+            .tables
+            .get_mut(index)
+            .ok_or(CommandError::NotFound(self.table))?;
+        let mut events = Vec::new();
+        let old_category = mem::replace(&mut t.data_category, self.data_category.clone());
+        if old_category != t.data_category {
+            events.push(ChangeEvent::ObjectChanged { id: self.table });
+        }
+        let mut old_keys = Vec::with_capacity(self.keys.len());
+        for (id, key) in &self.keys {
+            if let Some(c) = t.columns.iter_mut().find(|c| c.id == *id) {
+                old_keys.push((*id, c.is_key));
+                if c.is_key != *key {
+                    c.is_key = *key;
+                    events.push(ChangeEvent::ObjectChanged { id: *id });
+                }
+            }
+        }
+        Ok((
+            RestoreDateTable {
+                table: self.table,
+                data_category: old_category,
+                keys: old_keys,
+            },
+            events,
+        ))
+    }
+}
+
+impl Command for RestoreDateTable {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let (inverse, events) = self.swap(doc)?;
+        Ok(Applied::new(inverse, events))
+    }
+
+    fn label(&self) -> String {
+        "Mark as date table".to_owned()
     }
 }
 

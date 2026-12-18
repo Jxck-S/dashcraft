@@ -1,15 +1,37 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import Icon, { type IconName } from '../Icon.svelte'
-  import type { ModelDiagramDto, ModelTreeDto, RelationshipDto, TableDto } from '../../lib/bindings'
+  import Menu from '../shell/Menu.svelte'
+  import type { ModelTreeDto, RelationshipDto, TableDto } from '../../lib/bindings'
+  import {
+    FOOTER_H,
+    HEADER_H,
+    MAX_ROWS,
+    ROW_H,
+    addRelatedOperation,
+    addTablesOperation,
+    columnDraft,
+    currentLayout,
+    layoutCards,
+    layoutNameProblem,
+    layoutTabs,
+    moveOperation,
+    oneSideColumns,
+  } from '../../lib/diagram'
   import { CARDINALITY, CROSS_FILTER, daxColumnRef, nameTooltip, type SelectedId } from '../../lib/model'
-  import { NOT_AVAILABLE } from '../../lib/shell'
+  import type { RelationshipDraft } from '../../lib/modeling'
+  import type { DiagramOperation, ModelDiagramOut } from '../../lib/ops'
+  import type { MenuItem } from '../../lib/shell'
 
   // Model view: the diagram of table cards and relationship lines (cardinality at both ends,
   // cross-filter direction arrows in the middle, inactive dashed). Positions come from the
-  // model's diagramLayout.json when it has one, else from a layered auto-layout (fact tables
-  // left, the tables they look up to the right). Drag the background to pan, Ctrl/⌘ + wheel to
-  // zoom; the layout tabs (All tables + saved layouts) are at the bottom.
+  // model's layouts (diagramLayout.json) when it has them, else from a layered auto-layout (fact
+  // tables left, the tables they look up to the right). Drag the background to pan, Ctrl/⌘ +
+  // wheel to zoom. Editing (M10.7, `model.diagram.update`, each an undo step saved with the
+  // model): drag a card's header to move it, drag a column onto a column of another table to
+  // create a relationship, and the layout tabs at the bottom (+ for a new layout; right-click a
+  // tab to rename or delete it, a card to add its related tables or remove it from a layout).
+  // A card's menu and the Delete key also delete the table from the model (M10.1, in App).
   let {
     tree,
     diagram,
@@ -18,9 +40,13 @@
     zoom,
     onzoom,
     fitToken,
+    canEdit,
+    onupdate,
+    onrelate,
+    deleteItems,
   }: {
     tree: ModelTreeDto | null
-    diagram: ModelDiagramDto | null
+    diagram: ModelDiagramOut | null
     selected: SelectedId
     onselect: (id: number) => void
     /** Percent (100 = 100%). */
@@ -28,25 +54,25 @@
     onzoom: (percent: number) => void
     /** Bumped by the status bar's "Fit to screen". */
     fitToken: number
+    /** The document has a local model: layouts and relationships can be edited. */
+    canEdit: boolean
+    /** `model.diagram.update` as one undo step; resolves the layouts after it, or `null` when it failed. */
+    onupdate: (operations: DiagramOperation[], label: string) => Promise<ModelDiagramOut | null>
+    /** A column dropped on a column of another table: opens the Create relationship form. */
+    onrelate: (draft: RelationshipDraft) => void
+    /** A table card's "Delete from model" (M10.1): asks first, with what refers to the table. */
+    deleteItems?: (id: number) => MenuItem[]
   } = $props()
 
-  const CARD_W = 220
-  const HEADER_H = 34
-  const ROW_H = 22
-  const FOOTER_H = 22
-  const MAX_ROWS = 12
-
-  let layoutName = $state<string | null>(null)
-  let collapsed = $state<Record<number, boolean>>({})
-  let pan = $state({ x: 0, y: 0 })
-  let viewport = $state<HTMLDivElement | null>(null)
-  let vw = $state(0)
-  let vh = $state(0)
-
-  const layouts = $derived(diagram?.diagrams ?? [])
-  const layout = $derived(layouts.find((d) => d.name === layoutName) ?? layouts.find((d) => d.name === diagram?.defaultDiagram) ?? layouts[0] ?? null)
-  const tables = $derived(tree?.tables ?? [])
-  const scale = $derived(zoom / 100)
+  interface Row {
+    id: number
+    name: string
+    icon: IconName | null
+    hidden: boolean
+    /** Used by a relationship. */
+    key: boolean
+    measure: boolean
+  }
 
   interface Card {
     table: TableDto
@@ -54,14 +80,47 @@
     y: number
     w: number
     h: number
-    rows: Array<{ id: number; name: string; icon: IconName | null; hidden: boolean; key: boolean; measure: boolean }>
+    rows: Row[]
     collapsed: boolean
   }
+
+  let layoutName = $state<string | null>(null)
+  let collapsed = $state<Record<number, boolean>>({})
+  let pan = $state({ x: 0, y: 0 })
+  let viewport = $state<HTMLDivElement | null>(null)
+  let tabStrip = $state<HTMLElement | null>(null)
+  let vw = $state(0)
+  let vh = $state(0)
+  let menu = $state<{ items: MenuItem[]; x: number; y: number; label: string } | null>(null)
+  let renaming = $state<string | null>(null)
+  let renameDraft = $state('')
+  let renameError = $state<string | null>(null)
+  let busy = $state(false)
+  /** Cards being dragged or saved: their position until the layouts show it. */
+  let moved = $state<Record<string, { x: number; y: number }>>({})
+  /** The column being dragged onto another one: the line from it to the pointer. */
+  let link = $state<{ x1: number; y1: number; x2: number; y2: number } | null>(null)
+  let dropTarget = $state<string | null>(null)
+
+  const layouts = $derived(diagram?.layouts ?? [])
+  const layout = $derived(currentLayout(diagram, layoutName))
+  const tabs = $derived(layoutTabs(diagram))
+  const defaultName = $derived(diagram?.defaultLayout ?? 'All tables')
+  const activeName = $derived(layout?.name ?? defaultName)
+  const showsAll = $derived(!layout || layout.isDefault)
+  const editable = $derived(canEdit && (diagram?.editable ?? false))
+  const tables = $derived(tree?.tables ?? [])
+  const relationships = $derived(tree?.relationships ?? [])
+  const scale = $derived(zoom / 100)
+  const oneSide = $derived(oneSideColumns(tables, relationships))
+  const editTitle = $derived(
+    !canEdit ? 'This document cannot be edited: it has no local model.' : diagram?.error ? `The layout file could not be read: ${diagram.error}` : '',
+  )
 
   /** Columns used by a relationship, per table (lower-cased). */
   const keys = $derived.by(() => {
     const k = new Map<string, Set<string>>()
-    for (const r of tree?.relationships ?? []) {
+    for (const r of relationships) {
       for (const [t, c] of [[r.fromTable, r.fromColumn], [r.toTable, r.toColumn]]) {
         const set = k.get(t.toLowerCase()) ?? new Set<string>()
         set.add(c.toLowerCase())
@@ -71,7 +130,7 @@
     return k
   })
 
-  function rowsOf(t: TableDto): Card['rows'] {
+  function rowsOf(t: TableDto): Row[] {
     const k = keys.get(t.name.toLowerCase())
     const cols = t.columns
       .filter((c) => c.kind !== 'rowNumber')
@@ -88,80 +147,20 @@
     return [...cols.sort(byName), ...measures.sort(byName)]
   }
 
-  /** Layered auto-layout: rank = longest chain of many → one relationships leading to a table. */
-  function autoLayout(list: TableDto[]): Map<string, { x: number; y: number }> {
-    const rank = new Map<string, number>(list.map((t) => [t.name.toLowerCase(), 0]))
-    const edges = (tree?.relationships ?? []).map((r) =>
-      r.cardinality === 'oneToMany' ? [r.toTable.toLowerCase(), r.fromTable.toLowerCase()] : [r.fromTable.toLowerCase(), r.toTable.toLowerCase()],
-    )
-    for (let i = 0; i < list.length; i++) {
-      let changed = false
-      for (const [from, to] of edges) {
-        const next = (rank.get(from) ?? 0) + 1
-        if (rank.has(to) && next > (rank.get(to) ?? 0) && next < list.length) {
-          rank.set(to, next)
-          changed = true
-        }
-      }
-      if (!changed) break
-    }
-    const linked = new Set(edges.flat())
-    const columns = new Map<number, TableDto[]>()
-    const loose: TableDto[] = []
-    for (const t of list) {
-      if (!linked.has(t.name.toLowerCase())) loose.push(t)
-      else {
-        const r = rank.get(t.name.toLowerCase()) ?? 0
-        columns.set(r, [...(columns.get(r) ?? []), t])
-      }
-    }
-    const pos = new Map<string, { x: number; y: number }>()
-    const height = (t: TableDto) => HEADER_H + Math.min(MAX_ROWS, rowsOf(t).length) * ROW_H + FOOTER_H
-    let maxRank = -1
-    for (const [r, ts] of [...columns.entries()].sort((a, b) => a[0] - b[0])) {
-      let y = 40
-      for (const t of ts) {
-        pos.set(t.name, { x: 40 + r * (CARD_W + 140), y })
-        y += height(t) + 48
-      }
-      maxRank = Math.max(maxRank, r)
-    }
-    const startX = 40 + (maxRank + 1) * (CARD_W + 140)
-    loose.forEach((t, i) => {
-      const col = i % 3
-      const row = Math.floor(i / 3)
-      pos.set(t.name, { x: startX + col * (CARD_W + 48), y: 40 + row * (HEADER_H + MAX_ROWS * ROW_H + FOOTER_H + 48) })
-    })
-    return pos
-  }
+  const rowsByTable = $derived(new Map(tables.map((t) => [t.id, rowsOf(t)])))
+  const boxes = $derived(layoutCards(tables.map((t) => ({ name: t.name, rows: rowsByTable.get(t.id)?.length ?? 0 })), relationships, layout))
 
   const cards = $derived.by((): Card[] => {
-    const fromLayout = new Map((layout?.nodes ?? []).map((n) => [n.table.toLowerCase(), n]))
-    // The main layout ("All tables") shows every table, placing new ones to the right of the
-    // saved ones; other saved layouts show only their tables.
-    const isMain = !layout || layout === layouts[0] || layout.name.toLowerCase() === 'all tables'
-    const placed = tables.filter((t) => fromLayout.has(t.name.toLowerCase()))
-    const unplaced = tables.filter((t) => !fromLayout.has(t.name.toLowerCase()))
-    const list = isMain || placed.length === 0 ? tables : placed
-    const offsetX = placed.length > 0 ? Math.max(...(layout?.nodes ?? []).map((n) => n.x + Math.max(n.width, CARD_W))) + 80 : 0
-    const auto = new Map([...autoLayout(placed.length > 0 ? unplaced : tables)].map(([k, p]) => [k, { x: p.x + offsetX, y: p.y }]))
-    return list.map((t) => {
-      const node = fromLayout.get(t.name.toLowerCase())
-      const rows = rowsOf(t)
-      const isCollapsed = collapsed[t.id] ?? node?.collapsed ?? false
-      const natural = HEADER_H + Math.min(MAX_ROWS, rows.length) * ROW_H + FOOTER_H
-      const p = node ? { x: node.x, y: node.y } : (auto.get(t.name) ?? { x: 40, y: 40 })
-      return {
-        table: t,
-        x: p.x,
-        y: p.y,
-        w: node && node.width > 80 ? node.width : CARD_W,
-        h: isCollapsed ? HEADER_H + FOOTER_H : node && node.height > HEADER_H ? Math.max(node.height, HEADER_H + FOOTER_H) : natural,
-        rows,
-        collapsed: isCollapsed,
-      }
+    const byTable = new Map(tables.map((t) => [t.name, t]))
+    return boxes.flatMap((b) => {
+      const t = byTable.get(b.name)
+      if (!t) return []
+      const isCollapsed = collapsed[t.id] ?? b.collapsed
+      const p = moved[b.name] ?? b
+      return [{ table: t, x: p.x, y: p.y, w: b.w, h: isCollapsed ? HEADER_H + FOOTER_H : b.h, rows: rowsByTable.get(t.id) ?? [], collapsed: isCollapsed }]
     })
   })
+  const missing = $derived(showsAll ? [] : tables.filter((t) => !cards.some((c) => c.table.id === t.id)))
 
   const byName = $derived(new Map(cards.map((c) => [c.table.name.toLowerCase(), c])))
   const extent = $derived({
@@ -189,7 +188,7 @@
 
   const lines = $derived.by((): Line[] => {
     const out: Line[] = []
-    for (const r of tree?.relationships ?? []) {
+    for (const r of relationships) {
       const a = byName.get(r.fromTable.toLowerCase())
       const b = byName.get(r.toTable.toLowerCase())
       if (!a || !b) continue
@@ -227,10 +226,25 @@
     return `${daxColumnRef(r.fromTable, r.fromColumn)} ${CARDINALITY[r.cardinality].short} ${daxColumnRef(r.toTable, r.toColumn)}\n${CARDINALITY[r.cardinality].long} · ${CROSS_FILTER[r.crossFilter]} (${dir})${r.active ? '' : '\nInactive'}`
   }
 
+  /** The point of the diagram (100% zoom) under a pointer. */
+  function worldPoint(event: PointerEvent): { x: number; y: number } {
+    const rect = viewport?.getBoundingClientRect()
+    return { x: (event.clientX - (rect?.left ?? 0) - pan.x) / scale, y: (event.clientY - (rect?.top ?? 0) - pan.y) / scale }
+  }
+
+  async function update(operations: DiagramOperation[], label: string): Promise<ModelDiagramOut | null> {
+    busy = true
+    try {
+      return await onupdate(operations, label)
+    } finally {
+      busy = false
+    }
+  }
+
   // Panning: drag the background.
   let drag = $state<{ x: number; y: number; px: number; py: number } | null>(null)
   function pointerdown(event: PointerEvent) {
-    if ((event.target as Element).closest('.card, .rel-hit') || event.button !== 0) return
+    if ((event.target as Element).closest('.card, .rel-hit, .layout-tools') || event.button !== 0) return
     drag = { x: event.clientX, y: event.clientY, px: pan.x, py: pan.y }
     ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
   }
@@ -240,6 +254,194 @@
   }
   function pointerup() {
     drag = null
+  }
+
+  // Moving a card: drag its header (a click without moving selects the table).
+  const DRAG_THRESHOLD = 4
+  let cardDrag: { table: string; startX: number; startY: number; x: number; y: number; moved: boolean } | null = null
+  let suppressClick = false
+
+  function cardPointerdown(event: PointerEvent, c: Card) {
+    suppressClick = false
+    if (event.button !== 0 || !editable) return
+    cardDrag = { table: c.table.name, startX: event.clientX, startY: event.clientY, x: c.x, y: c.y, moved: false }
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  }
+
+  function cardPointermove(event: PointerEvent) {
+    const d = cardDrag
+    if (!d) return
+    if (!d.moved && Math.hypot(event.clientX - d.startX, event.clientY - d.startY) < DRAG_THRESHOLD) return
+    d.moved = true
+    const x = Math.max(0, d.x + (event.clientX - d.startX) / scale)
+    const y = Math.max(0, d.y + (event.clientY - d.startY) / scale)
+    moved = { ...moved, [d.table]: { x, y } }
+  }
+
+  async function cardPointerup() {
+    const d = cardDrag
+    cardDrag = null
+    if (!d?.moved) return
+    suppressClick = true
+    const at = moved[d.table]
+    if (at) await update([moveOperation(layout, boxes, d.table, at.x, at.y)], `Move table '${d.table}'`)
+    const rest = { ...moved }
+    delete rest[d.table]
+    moved = rest
+  }
+
+  function cardClick(c: Card) {
+    if (suppressClick) {
+      suppressClick = false
+      return
+    }
+    onselect(c.table.id)
+  }
+
+  // Creating a relationship: drag a column onto a column of another table.
+  let linkDrag: { from: { table: string; column: string }; startX: number; startY: number; ax: number; ay: number; moved: boolean } | null = null
+
+  const columnKey = (table: string, column: string) => `${table.toLowerCase()}|${column.toLowerCase()}`
+
+  function columnAt(x: number, y: number): { table: string; column: string } | null {
+    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-column]')
+    const table = el?.dataset.table
+    const column = el?.dataset.column
+    return table && column ? { table, column } : null
+  }
+
+  function rowPointerdown(event: PointerEvent, c: Card, row: Row) {
+    suppressClick = false
+    if (event.button !== 0 || !canEdit || row.measure) return
+    event.stopPropagation()
+    linkDrag = { from: { table: c.table.name, column: row.name }, startX: event.clientX, startY: event.clientY, ax: c.x + c.w, ay: anchorY(c, row.name), moved: false }
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  }
+
+  function rowPointermove(event: PointerEvent) {
+    const d = linkDrag
+    if (!d) return
+    if (!d.moved && Math.hypot(event.clientX - d.startX, event.clientY - d.startY) < DRAG_THRESHOLD) return
+    d.moved = true
+    const p = worldPoint(event)
+    link = { x1: d.ax, y1: d.ay, x2: p.x, y2: p.y }
+    const over = columnAt(event.clientX, event.clientY)
+    dropTarget = over && over.table.toLowerCase() !== d.from.table.toLowerCase() ? columnKey(over.table, over.column) : null
+  }
+
+  function rowPointerup(event: PointerEvent) {
+    const d = linkDrag
+    linkDrag = null
+    link = null
+    dropTarget = null
+    if (!d?.moved) return
+    suppressClick = true
+    const to = columnAt(event.clientX, event.clientY)
+    if (!to) return
+    const isKey = (e: { table: string; column: string }) => oneSide.has(columnKey(e.table, e.column))
+    const draft = columnDraft({ ...d.from, isKey: isKey(d.from) }, { ...to, isKey: isKey(to) })
+    if (draft) onrelate(draft)
+  }
+
+  function rowClick(id: number) {
+    if (suppressClick) {
+      suppressClick = false
+      return
+    }
+    onselect(id)
+  }
+
+  // Layout tabs: select, + (new layout), rename (double-click, F2, context menu), delete.
+  async function newLayout(tables: string[] = [], related = false) {
+    const operation: DiagramOperation = { type: 'createLayout', tables: tables.map((table, i) => (i === 0 ? { table, x: 40, y: 40 } : { table })), related }
+    const out = await update([operation], 'New layout')
+    if (out?.selectedLayout) layoutName = out.selectedLayout
+  }
+
+  function isDefaultTab(name: string): boolean {
+    return name.toLowerCase() === defaultName.toLowerCase()
+  }
+
+  function startRename(name: string) {
+    if (!editable || isDefaultTab(name)) return
+    renaming = name
+    renameDraft = name
+    renameError = null
+  }
+
+  async function focusTab(name: string) {
+    await tick()
+    tabStrip?.querySelector<HTMLElement>(`[data-layout="${CSS.escape(name)}"]`)?.focus()
+  }
+
+  async function commitRename(name: string, keep: boolean) {
+    if (renaming !== name) return
+    const next = renameDraft.trim()
+    if (next === name) {
+      renaming = null
+      return
+    }
+    const problem = layoutNameProblem(next, layouts, name)
+    if (problem) {
+      // Enter keeps the field open with the message; leaving it cancels.
+      if (keep) renameError = problem
+      else renaming = null
+      return
+    }
+    renaming = null
+    renameError = null
+    const out = await update([{ type: 'renameLayout', layout: name, newName: next }], `Rename layout '${name}'`)
+    if (out && activeName.toLowerCase() === name.toLowerCase()) layoutName = next
+    if (keep) void focusTab(next)
+  }
+
+  async function deleteLayout(name: string) {
+    const out = await update([{ type: 'deleteLayout', layout: name }], `Delete layout '${name}'`)
+    if (out && (layoutName ?? '').toLowerCase() === name.toLowerCase()) layoutName = null
+  }
+
+  function tabMenu(event: MouseEvent, name: string) {
+    event.preventDefault()
+    const fixed = isDefaultTab(name)
+    const why = editTitle || (fixed ? `'${name}' shows every table: it cannot be renamed or deleted` : '')
+    menu = {
+      label: `Layout ${name}`,
+      x: event.clientX,
+      y: event.clientY,
+      items: [
+        { label: 'Rename', enabled: editable && !fixed, title: why, onclick: () => startRename(name) },
+        { label: 'Delete', icon: 'close', enabled: editable && !fixed, title: why, onclick: () => void deleteLayout(name) },
+        { separator: true, label: '' },
+        { label: 'New layout', icon: 'add', enabled: editable, title: editTitle, onclick: () => void newLayout() },
+      ],
+    }
+  }
+
+  function cardMenu(event: MouseEvent, c: Card) {
+    event.preventDefault()
+    const name = c.table.name
+    const toggle: MenuItem = { label: c.collapsed ? 'Expand' : 'Collapse', icon: c.collapsed ? 'chevronDown' : 'chevronUp', onclick: () => (collapsed[c.table.id] = !c.collapsed) }
+    const l = layout
+    const items: MenuItem[] =
+      l && !showsAll
+        ? [
+            { label: 'Add related tables', enabled: editable, title: editTitle, onclick: () => void update([addRelatedOperation(l, name)], `Add related tables of '${name}'`) },
+            { label: 'Remove from layout', icon: 'close', enabled: editable, title: editTitle, onclick: () => void update([{ type: 'removeTables', layout: l.name, tables: [name] }], `Remove '${name}' from layout '${l.name}'`) },
+            { separator: true, label: '' },
+            toggle,
+          ]
+        : [{ label: 'New layout with related tables', icon: 'add', enabled: editable, title: editTitle, onclick: () => void newLayout([name], true) }, { separator: true, label: '' }, toggle]
+    const remove = deleteItems?.(c.table.id) ?? []
+    if (remove.length > 0) items.push({ separator: true, label: '' }, ...remove)
+    menu = { label: `Table ${name}`, x: event.clientX, y: event.clientY, items }
+  }
+
+  function addTable(event: Event) {
+    const select = event.currentTarget as HTMLSelectElement
+    const name = select.value
+    select.value = ''
+    const l = layout
+    if (name && l) void update([addTablesOperation(l, [name])], `Add '${name}' to layout '${l.name}'`)
   }
 
   $effect(() => {
@@ -272,11 +474,11 @@
   // Fit on first show, on layout change and on request.
   let fittedFor = ''
   $effect(() => {
-    const key = `${layout?.name ?? ''}|${fitToken}|${tables.length}`
+    const key = `${activeName}|${fitToken}|${tables.length}`
     if (vw > 0 && key !== fittedFor) {
       untrack(() => {
         fittedFor = key
-        if (layout && fitToken === 0) {
+        if (layout && fitToken === 0 && cards.length > 0) {
           onzoom(Math.round(layout.zoom))
           pan = { x: 0, y: 0 }
         } else fit()
@@ -300,6 +502,7 @@
       onpointerup={pointerup}
       role="application"
       aria-label="Model diagram"
+      aria-busy={busy}
     >
       <div class="world" style:transform={`translate(${pan.x}px, ${pan.y}px) scale(${scale})`} style:width={`${extent.w}px`} style:height={`${extent.h}px`}>
         <svg class="lines" width={extent.w} height={extent.h} aria-hidden="false">
@@ -333,8 +536,28 @@
           {/each}
         </svg>
         {#each cards as c (c.table.id)}
-          <div class="card" class:selected={selected === c.table.id} class:hidden-table={c.table.hidden} style:left={`${c.x}px`} style:top={`${c.y}px`} style:width={`${c.w}px`} style:height={`${c.h}px`}>
-            <button class="card-header" onclick={() => onselect(c.table.id)} title={nameTooltip(c.table.name, null, c.table.description)}>
+          <div
+            class="card"
+            class:selected={selected === c.table.id}
+            class:hidden-table={c.table.hidden}
+            class:moving={moved[c.table.name] !== undefined}
+            data-table={c.table.name}
+            style:left={`${c.x}px`}
+            style:top={`${c.y}px`}
+            style:width={`${c.w}px`}
+            style:height={`${c.h}px`}
+          >
+            <button
+              class="card-header"
+              class:draggable={editable}
+              onclick={() => cardClick(c)}
+              onpointerdown={(e) => cardPointerdown(e, c)}
+              onpointermove={cardPointermove}
+              onpointerup={() => void cardPointerup()}
+              onpointercancel={() => void cardPointerup()}
+              oncontextmenu={(e) => cardMenu(e, c)}
+              title={`${nameTooltip(c.table.name, null, c.table.description)}${editable ? '\nDrag to move · right-click for layout options' : ''}`}
+            >
               <Icon name={c.table.kind === 'calculatedTable' ? 'calcTable' : c.table.kind === 'remote' ? 'remote' : 'table'} size={16} />
               <span class="name">{c.table.name}</span>
               {#if c.table.hidden}<Icon name="hidden" size={14} title="Hidden" />{:else}<Icon name="eye" size={14} />{/if}
@@ -343,7 +566,19 @@
               <ul class="fields">
                 {#each c.rows as row (row.id)}
                   <li>
-                    <button class:selected={selected === row.id} class:hidden-row={row.hidden} onclick={() => onselect(row.id)} title={row.name}>
+                    <button
+                      class:selected={selected === row.id}
+                      class:hidden-row={row.hidden}
+                      class:drop-target={!row.measure && dropTarget === columnKey(c.table.name, row.name)}
+                      data-table={row.measure ? undefined : c.table.name}
+                      data-column={row.measure ? undefined : row.name}
+                      onclick={() => rowClick(row.id)}
+                      onpointerdown={(e) => rowPointerdown(e, c, row)}
+                      onpointermove={rowPointermove}
+                      onpointerup={rowPointerup}
+                      onpointercancel={() => ((linkDrag = null), (link = null), (dropTarget = null))}
+                      title={row.measure || !canEdit ? row.name : `${row.name}\nDrag onto a column of another table to create a relationship`}
+                    >
                       <span class="ficon">{#if row.key}<Icon name="key" size={12} />{:else if row.icon}<Icon name={row.icon} size={14} />{/if}</span>
                       <span class="name">{row.name}</span>
                       {#if row.hidden}<Icon name="hidden" size={12} />{/if}
@@ -358,16 +593,78 @@
             </button>
           </div>
         {/each}
+        {#if link}
+          <svg class="link" width={extent.w} height={extent.h} aria-hidden="true">
+            <line x1={link.x1} y1={link.y1} x2={link.x2} y2={link.y2} />
+          </svg>
+        {/if}
       </div>
+      {#if !showsAll}
+        <div class="layout-tools">
+          <select aria-label="Add a table to this layout" disabled={!editable || missing.length === 0} title={editTitle || (missing.length === 0 ? 'Every table is in this layout' : 'Add a table to this layout')} onchange={addTable}>
+            <option value="">Add a table…</option>
+            {#each missing as t (t.id)}<option value={t.name}>{t.name}</option>{/each}
+          </select>
+        </div>
+        {#if cards.length === 0}
+          <p class="layout-hint">This layout is empty. Add tables with “Add a table…”, then right-click one to add its related tables.</p>
+        {/if}
+      {/if}
     </div>
     <nav class="layout-tabs" aria-label="Layouts">
-      {#each layouts as d (d.name)}
-        <button class:active={layout?.name === d.name} onclick={() => (layoutName = d.name)} title={`Saved layout (diagramLayout.json): ${d.nodes.length} tables`}>{d.name}</button>
-      {:else}
-        <button class="active" title="Every table, arranged automatically (the model has no diagramLayout.json)">All tables</button>
-      {/each}
-      <button class="add" disabled title={`New layout — ${NOT_AVAILABLE}`} aria-label="New layout"><Icon name="add" size={16} /></button>
+      <div class="strip" role="tablist" bind:this={tabStrip}>
+        {#each tabs as name (name)}
+          {@const saved = layouts.find((l) => l.name === name)}
+          {#if renaming === name}
+            <span class="rename">
+              <input
+                aria-label={`Rename layout ${name}`}
+                aria-invalid={renameError !== null}
+                aria-describedby={renameError ? 'layout-rename-error' : undefined}
+                bind:value={renameDraft}
+                {@attach (el: HTMLInputElement) => {
+                  el.focus()
+                  el.select()
+                }}
+                onblur={() => void commitRename(name, false)}
+                onkeydown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    void commitRename(name, true)
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault()
+                    renaming = null
+                    void focusTab(name)
+                  }
+                }}
+              />
+              {#if renameError}<span id="layout-rename-error" class="rename-error" role="alert">{renameError}</span>{/if}
+            </span>
+          {:else}
+            <button
+              role="tab"
+              data-layout={name}
+              class:active={activeName === name}
+              aria-selected={activeName === name}
+              onclick={() => (layoutName = name)}
+              ondblclick={() => startRename(name)}
+              oncontextmenu={(e) => tabMenu(e, name)}
+              onkeydown={(e) => {
+                if (e.key === 'F2') {
+                  e.preventDefault()
+                  startRename(name)
+                }
+              }}
+              title={saved ? `${name}: ${saved.nodes.length} table${saved.nodes.length === 1 ? '' : 's'}${editable && !isDefaultTab(name) ? '\nDouble-click or press F2 to rename · right-click for more' : ''}` : 'Every table, arranged automatically until a card is moved'}
+            >{name}</button>
+          {/if}
+        {/each}
+      </div>
+      <button class="add" disabled={!editable || busy} title={editTitle || 'New layout'} aria-label="New layout" onclick={() => void newLayout()}><Icon name="add" size={16} /></button>
     </nav>
+    {#if menu}
+      <Menu items={menu.items} x={menu.x} y={menu.y} label={menu.label} onclose={() => (menu = null)} />
+    {/if}
   {/if}
 </div>
 
@@ -595,10 +892,120 @@
     background: var(--color-brand);
   }
 
+  .layout-tabs .strip {
+    display: flex;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .layout-tabs button:hover:not(:disabled):not(.active) {
+    background: var(--color-hover);
+  }
+
   .layout-tabs .add {
+    flex: none;
     width: 40px;
     padding: 0;
+    color: var(--color-text);
+  }
+
+  .layout-tabs .add:disabled {
     color: var(--color-text-disabled);
     cursor: default;
+  }
+
+  .rename {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .rename input {
+    width: 140px;
+    margin: 3px 4px;
+    padding: 0 8px;
+    border: 1px solid var(--color-brand);
+    border-radius: 3px;
+    background: var(--color-pane);
+    color: var(--color-text);
+    font-size: 13px;
+    outline: none;
+  }
+
+  .rename input[aria-invalid='true'] {
+    border-color: var(--color-danger);
+  }
+
+  .rename-error {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 4px;
+    z-index: 3;
+    padding: 4px 8px;
+    border: 1px solid var(--color-danger);
+    border-radius: 3px;
+    background: var(--color-pane);
+    color: var(--color-danger);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .card-header.draggable {
+    cursor: move;
+  }
+
+  .card.moving {
+    z-index: 2;
+    box-shadow: 0 6px 16px rgb(0 0 0 / 0.2);
+  }
+
+  .fields button.drop-target {
+    background: var(--color-selected);
+    outline: 2px solid var(--color-brand);
+    outline-offset: -2px;
+  }
+
+  .link {
+    position: absolute;
+    top: 0;
+    left: 0;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .link line {
+    stroke: var(--color-brand);
+    stroke-width: 2;
+    stroke-dasharray: 5 3;
+  }
+
+  .layout-tools {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+  }
+
+  .layout-tools select {
+    height: 26px;
+    padding: 0 6px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 3px;
+    background: var(--color-pane);
+    color: var(--color-text);
+    font-size: 12px;
+  }
+
+  .layout-hint {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    max-width: 420px;
+    margin: 0;
+    transform: translate(-50%, -50%);
+    color: var(--color-text-muted);
+    text-align: center;
+    pointer-events: none;
   }
 </style>

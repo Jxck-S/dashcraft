@@ -176,8 +176,18 @@ pub(crate) fn model_tree(opened: &OpenedDocument) -> ModelTreeDto {
             .and_then(|l| u32::try_from(l).ok()),
         source_kind: source.map(|s| s.kind().to_owned()),
         source_folder: source.map(|s| s.folder().to_owned()),
-        tables: model.tables.iter().map(table).collect(),
-        relationships: model.relationships.iter().map(relationship).collect(),
+        tables: model
+            .tables
+            .iter()
+            .filter(|t| !model.is_genuine_auto_date_table(t))
+            .map(|t| table(model, t))
+            .collect(),
+        relationships: model
+            .relationships
+            .iter()
+            .filter(|r| !model.is_auto_date_relationship(r))
+            .map(relationship)
+            .collect(),
         expressions: model.expressions.iter().map(expression).collect(),
     }
 }
@@ -191,7 +201,7 @@ pub(crate) fn table_kind(kind: TableKind) -> TableKindDto {
     }
 }
 
-fn table(t: &pbi_model::Table) -> TableDto {
+fn table(model: &pbi_model::Model, t: &pbi_model::Table) -> TableDto {
     TableDto {
         id: id(t.id),
         name: t.name.clone(),
@@ -200,17 +210,27 @@ fn table(t: &pbi_model::Table) -> TableDto {
         kind: table_kind(t.kind()),
         data_category: t.data_category.clone(),
         expression: t.calculated_expression().map(str::to_owned),
-        columns: t.columns.iter().map(column).collect(),
+        columns: t.columns.iter().map(|c| column(model, c)).collect(),
         measures: t.measures.iter().map(measure).collect(),
         partitions: t.partitions.iter().map(partition).collect(),
-        hierarchies: t
-            .hierarchies
+        hierarchies: t.hierarchies.iter().map(hierarchy).collect(),
+    }
+}
+
+fn hierarchy(h: &pbi_model::Hierarchy) -> HierarchyDto {
+    HierarchyDto {
+        id: id(h.id),
+        name: h.name.clone(),
+        hidden: h.is_hidden,
+        description: non_empty(h.description.as_deref()),
+        display_folder: non_empty(h.display_folder.as_deref()),
+        levels: h
+            .levels
             .iter()
-            .map(|h| HierarchyDto {
-                id: id(h.id),
-                name: h.name.clone(),
-                hidden: h.is_hidden,
-                levels: h.levels.iter().map(|l| l.name.clone()).collect(),
+            .map(|l| LevelDto {
+                id: id(l.id),
+                name: l.name.clone(),
+                column: l.column.clone(),
             })
             .collect(),
     }
@@ -225,7 +245,7 @@ fn column_kind(kind: &ColumnKind) -> ColumnKindDto {
     }
 }
 
-fn column(c: &pbi_model::Column) -> ColumnDto {
+fn column(model: &pbi_model::Model, c: &pbi_model::Column) -> ColumnDto {
     ColumnDto {
         id: id(c.id),
         name: c.name.clone(),
@@ -241,6 +261,40 @@ fn column(c: &pbi_model::Column) -> ColumnDto {
         sort_by_column: c.sort_by_column.clone(),
         summarize_by: c.summarize_by.as_ref().map(|s| s.as_str().to_owned()),
         data_category: c.data_category.clone(),
+        is_group: pbi_core::grouping::is_group_column(c),
+        variation: c.default_variation().and_then(|v| {
+            let (table, h) = model.variation_hierarchy(c)?;
+            Some(VariationDto {
+                name: v.name,
+                table: table.name.clone(),
+                hierarchy: hierarchy(h),
+            })
+        }),
+        format: format_controls(c.format_string.as_deref(), &c.annotations),
+    }
+}
+
+/// `format_string` and the `PBI_FormatHint` of `annotations` as the Formatting controls.
+pub(crate) fn format_controls(
+    format_string: Option<&str>,
+    annotations: &[pbi_model::Annotation],
+) -> FormatControlsDto {
+    use pbi_ops::commands::number_format::{FormatKind, describe_annotated};
+    let d = describe_annotated(format_string, annotations);
+    FormatControlsDto {
+        kind: match d.kind {
+            FormatKind::General => FormatKindDto::General,
+            FormatKind::WholeNumber => FormatKindDto::WholeNumber,
+            FormatKind::DecimalNumber => FormatKindDto::DecimalNumber,
+            FormatKind::Currency => FormatKindDto::Currency,
+            FormatKind::Percentage => FormatKindDto::Percentage,
+            FormatKind::Scientific => FormatKindDto::Scientific,
+            FormatKind::DateTime => FormatKindDto::DateTime,
+            FormatKind::Custom => FormatKindDto::Custom,
+        },
+        decimals: d.decimals,
+        thousands: d.thousands,
+        currency: d.currency,
     }
 }
 
@@ -250,6 +304,9 @@ fn measure(m: &pbi_model::Measure) -> MeasureDto {
         name: m.name.clone(),
         expression: m.expression.clone(),
         format_string: m.format_string.clone(),
+        format_string_definition: m.format_string_definition(),
+        format: format_controls(m.format_string.as_deref(), &m.annotations),
+        has_kpi: m.kpi().is_some(),
         display_folder: m.display_folder.clone(),
         description: non_empty(m.description.as_deref()),
         hidden: m.is_hidden,
@@ -309,6 +366,10 @@ fn relationship(r: &pbi_model::Relationship) -> RelationshipDto {
         cardinality: cardinality(r),
         cross_filter: cross_filter(&r.cross_filtering_behavior),
         active: r.is_active,
+        security_filter_both: matches!(
+            r.security_filtering_behavior,
+            pbi_model::SecurityFilteringBehavior::BothDirections
+        ),
     }
 }
 
@@ -1147,7 +1208,19 @@ pub(crate) fn object_details(
             s.opt("Data category", m.data_category.as_deref());
             s.flag("Hidden", m.is_hidden);
             s.opt_mono("Lineage tag", m.lineage_tag.as_deref());
+            if let Some(kpi) = m.kpi() {
+                s.opt_mono("KPI target", kpi.target_expression.as_deref());
+                s.opt("KPI status graphic", kpi.status_graphic.as_deref());
+                s.opt("KPI trend graphic", kpi.trend_graphic.as_deref());
+            }
             s.code("Expression (DAX)", CodeLanguage::Dax, &m.expression);
+            if let Some(definition) = m.format_string_definition() {
+                s.code(
+                    "Format string expression (DAX)",
+                    CodeLanguage::Dax,
+                    &definition,
+                );
+            }
             (&m.annotations, Some(&m.extra), m.origin.as_ref())
         }
         R::Partition(t, p) => {
@@ -1183,6 +1256,7 @@ pub(crate) fn object_details(
             parent = Some(t.name.clone());
             let levels: Vec<&str> = h.levels.iter().map(|l| l.name.as_str()).collect();
             s.text("Levels", levels.join(" › "));
+            s.opt("Display folder", h.display_folder.as_deref());
             s.flag("Hidden", h.is_hidden);
             s.opt_mono("Lineage tag", h.lineage_tag.as_deref());
             (&h.annotations, Some(&h.extra), h.origin.as_ref())

@@ -4,10 +4,10 @@ use std::borrow::Cow;
 
 use pbi_model::{
     Annotation, CalculationGroup, CalculationGroupExpression, CalculationItem, Cardinality, Column,
-    ColumnKind, CrossFilter, Culture, DataType, ExpressionKind, Hierarchy, Level, Measure, Model,
-    NamedExpression, Partition, PartitionMode, PartitionSource, Perspective, PropValue,
-    PropertyBag, QueryGroup, Relationship, Role, SecurityFilteringBehavior, SummarizeBy, Table,
-    TablePermission,
+    ColumnKind, CrossFilter, Culture, DataType, ExpressionKind, Hierarchy, KPI_MEMBERS, Kpi, Level,
+    Measure, Model, NamedExpression, Partition, PartitionMode, PartitionSource, Perspective,
+    PropValue, PropertyBag, QueryGroup, Relationship, Role, SecurityFilteringBehavior, SummarizeBy,
+    TMDL_EXTENDED_PROPERTY, TMSL_EXTENDED_PROPERTIES, Table, TablePermission, Variation,
 };
 use serde_json::Value;
 
@@ -166,7 +166,7 @@ fn write_selection_expression(e: &CalculationGroupExpression, style: KeyOrder) -
 }
 
 fn write_column(c: &Column, style: KeyOrder) -> Value {
-    let extra = tom_related_column_details(c);
+    let extra = tom_variations(tom_extended_properties(tom_related_column_details(c)));
     let mut w = ObjWriter::new(&extra);
     let column_type = match c.kind {
         ColumnKind::Data { .. } => ColumnType::Data,
@@ -210,7 +210,7 @@ fn write_column(c: &Column, style: KeyOrder) -> Value {
 }
 
 fn write_measure(m: &Measure, style: KeyOrder) -> Value {
-    let extra = tom_format_string_definition(&m.extra);
+    let extra = tom_kpi(tom_format_string_definition(&m.extra));
     let mut w = ObjWriter::new(&extra);
     w.put("name", &REQ_SINGLE, &m.name);
     w.put("description", &OPT_MULTI, &m.description);
@@ -249,6 +249,98 @@ fn tom_related_column_details(c: &Column) -> Cow<'_, PropertyBag> {
     Cow::Owned(bag)
 }
 
+/// TMDL keeps a JSON extended property as `extendedProperty Name = <json>`
+/// (one raw object each); TOM JSON writes them as
+/// `"extendedProperties": [{"type": "json", "name": …, "value": …}]`. Left as
+/// it was unless every entry is a plain named object holding valid JSON.
+fn tom_extended_properties(extra: Cow<'_, PropertyBag>) -> Cow<'_, PropertyBag> {
+    if extra.contains_key(TMSL_EXTENDED_PROPERTIES) {
+        return extra;
+    }
+    let converted: Option<Vec<Value>> = match extra.get(TMDL_EXTENDED_PROPERTY) {
+        None => return extra,
+        Some(value) => {
+            let items: &[PropValue] = match value {
+                PropValue::List(items) => items,
+                single => std::slice::from_ref(single),
+            };
+            items
+                .iter()
+                .map(|item| match item {
+                    PropValue::Object(o) if o.description.is_none() && o.properties.is_empty() => {
+                        let name = o.name.as_deref()?;
+                        let value: Value = serde_json::from_str(o.expression.as_deref()?).ok()?;
+                        Some(serde_json::json!({ "type": "json", "name": name, "value": value }))
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+    };
+    let Some(items) = converted else {
+        return extra;
+    };
+    let mut bag = extra.into_owned();
+    bag.shift_remove(TMDL_EXTENDED_PROPERTY);
+    bag.insert(
+        TMSL_EXTENDED_PROPERTIES.to_owned(),
+        PropValue::Json(Value::Array(items)),
+    );
+    Cow::Owned(bag)
+}
+
+/// A column's variations read from TMDL or VertiPaq metadata are
+/// `variation <name>` objects; TOM JSON writes a `variations` array. Objects
+/// with members the array items don't model are written as they were.
+fn tom_variations(extra: Cow<'_, PropertyBag>) -> Cow<'_, PropertyBag> {
+    const KNOWN: [&str; 4] = [
+        "isDefault",
+        "relationship",
+        "defaultHierarchy",
+        "defaultColumn",
+    ];
+    let Some((key, value)) = extra
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("variation"))
+    else {
+        return extra;
+    };
+    let objects: Vec<&PropValue> = match value {
+        PropValue::List(items) => items.iter().collect(),
+        other => vec![other],
+    };
+    let converted: Option<Vec<Value>> = objects
+        .into_iter()
+        .map(|item| match item {
+            PropValue::Object(o)
+                if o.name.is_some()
+                    && o.description.is_none()
+                    && o.expression.is_none()
+                    && o.properties.keys().all(|k| KNOWN.contains(&k.as_str())) =>
+            {
+                Some(Variation::from_tmdl_object(o).to_tmsl_json())
+            }
+            _ => None,
+        })
+        .collect();
+    let Some(items) = converted.filter(|i| !i.is_empty()) else {
+        return extra;
+    };
+    let key = key.clone();
+    let value = PropValue::Json(Value::Array(items));
+    let bag: PropertyBag = extra
+        .iter()
+        .map(|(k, v)| {
+            if *k == key {
+                ("variations".to_owned(), value.clone())
+            } else {
+                (k.clone(), v.clone())
+            }
+        })
+        .collect();
+    Cow::Owned(bag)
+}
+
 /// A measure's dynamic format string read from TMDL (or set in code) is an
 /// expression in `extra`; TOM JSON wraps it as `{"expression": …}`. JSON
 /// read from TMSL is written as it was.
@@ -262,6 +354,32 @@ fn tom_format_string_definition(extra: &PropertyBag) -> Cow<'_, PropertyBag> {
     };
     let mut bag = extra.clone();
     bag.insert("formatStringDefinition".into(), PropValue::Json(value));
+    Cow::Owned(bag)
+}
+
+/// A KPI read from TMDL is a `kpi` object (`statusGraphic: Shapes`,
+/// `targetExpression = …`); TOM JSON writes its members as strings (lines
+/// for multi-line expressions). A KPI with other members (annotations) or
+/// read from TMSL is written as it was.
+fn tom_kpi(extra: Cow<'_, PropertyBag>) -> Cow<'_, PropertyBag> {
+    let Some(value @ PropValue::Object(o)) = extra.get("kpi") else {
+        return extra;
+    };
+    if o.name.is_some()
+        || o.expression.is_some()
+        || !o
+            .properties
+            .keys()
+            .all(|k| KPI_MEMBERS.contains(&k.as_str()))
+    {
+        return extra;
+    }
+    let Some(kpi) = Kpi::from_prop(value) else {
+        return extra;
+    };
+    let json = kpi.to_prop(None);
+    let mut bag = extra.into_owned();
+    bag.insert("kpi".into(), json);
     Cow::Owned(bag)
 }
 

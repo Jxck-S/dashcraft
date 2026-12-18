@@ -9,7 +9,8 @@
 use std::collections::BTreeMap;
 
 use pbi_model::{
-    ColumnKind, PartitionSource, PropValue, RawObject, Severity, TableKind, names::name_key,
+    AutoDateStyle, ColumnKind, PartitionSource, PropValue, RawObject, Severity, TableKind,
+    names::name_key, plan_auto_date_time,
 };
 use pbi_tmdl::{LoadedModel, clear_origins, load_model, parse_file, write_model};
 use pretty_assertions::assert_eq;
@@ -282,4 +283,167 @@ fn spans_point_at_source_positions() {
     );
     assert_eq!(ytd.leading.len(), 3);
     assert_eq!(name_key(ytd.keyword()), "measure");
+}
+
+/// The text Power BI Desktop (TOM) writes for an auto date/time table:
+/// `first` is the counter of the table's GUID; the lineage tags and the
+/// partition take the next ones.
+fn auto_date_table(name: &str, g: &dyn Fn(u32) -> String, first: u32, flags: &str) -> String {
+    let columns = [
+        ("Year", "YEAR([Date])", "Years", None, "Year"),
+        (
+            "MonthNo",
+            "MONTH([Date])",
+            "MonthOfYear",
+            None,
+            "MonthNumber",
+        ),
+        (
+            "Month",
+            "FORMAT([Date], \"MMMM\")",
+            "Months",
+            Some("MonthNo"),
+            "Month",
+        ),
+        (
+            "QuarterNo",
+            "INT(([MonthNo] + 2) / 3)",
+            "QuarterOfYear",
+            None,
+            "QuarterNumber",
+        ),
+        (
+            "Quarter",
+            "\"Qtr \" & [QuarterNo]",
+            "Quarters",
+            Some("QuarterNo"),
+            "Quarter",
+        ),
+        ("Day", "DAY([Date])", "DayOfMonth", None, "Day"),
+    ];
+    let mut text = format!(
+        "table {name}\n\tisHidden\n{flags}\tlineageTag: {}\n\n\tcolumn Date\n\t\tisHidden\n\t\t\
+         lineageTag: {}\n\t\tdataCategory: PaddedDateTableDates\n\t\tsummarizeBy: none\n\t\t\
+         isNameInferred\n\t\tsourceColumn: [Date]\n\n\t\tannotation SummarizationSetBy = User\n",
+        g(first + 1),
+        g(first + 2)
+    );
+    for ((column, expression, category, sort_by, template), n) in columns.iter().zip(first + 3..) {
+        text += &format!(
+            "\n\tcolumn {column} = {expression}\n\t\tisHidden\n\t\tlineageTag: {}\n\t\t\
+             dataCategory: {category}\n\t\tsummarizeBy: none\n",
+            g(n)
+        );
+        if let Some(sort_by) = sort_by {
+            text += &format!("\t\tsortByColumn: {sort_by}\n");
+        }
+        text += &format!(
+            "\n\t\tannotation SummarizationSetBy = User\n\n\t\tannotation TemplateId = {template}\n"
+        );
+    }
+    text += &format!(
+        "\n\thierarchy 'Date Hierarchy'\n\t\tlineageTag: {}\n",
+        g(first + 9)
+    );
+    for (level, n) in ["Year", "Quarter", "Month", "Day"].iter().zip(first + 10..) {
+        text += &format!(
+            "\n\t\tlevel {level}\n\t\t\tlineageTag: {}\n\t\t\tcolumn: {level}\n",
+            g(n)
+        );
+    }
+    text + &format!(
+        "\n\t\tannotation TemplateId = DateHierarchy\n\n\tpartition {name}-{} = calculated\n\t\t\
+         mode: import\n",
+        g(first + 14)
+    )
+}
+
+/// Turning auto date/time on writes Desktop's shape exactly: the private
+/// template first, a hidden local date table per date column (a `Calendar`
+/// over the whole years of the column), the `datePartOnly` relationship and
+/// the column's `variation`; the files read back and write byte for byte.
+#[test]
+fn auto_date_time_tables_are_written_in_desktop_shape() {
+    let files = [
+        (
+            "model.tmdl".to_owned(),
+            "model Model\n\tculture: en-US\n\nannotation __PBI_TimeIntelligenceEnabled = 0\n\n\
+             ref table Orders\n"
+                .to_owned(),
+        ),
+        (
+            "tables/Orders.tmdl".to_owned(),
+            "table Orders\n\tlineageTag: t1\n\n\tcolumn 'Order Date'\n\t\tdataType: dateTime\n\t\t\
+             lineageTag: c1\n\t\tsummarizeBy: none\n\t\tsourceColumn: Order Date\n\n\t\t\
+             annotation SummarizationSetBy = Automatic\n\n\tpartition Orders = m\n\t\tmode: import\n\t\t\
+             source = #table({\"Order Date\"}, {})\n"
+                .to_owned(),
+        ),
+    ];
+    let mut model = load_model(&files).unwrap().model;
+    let g = |n: u32| format!("00000000-0000-4000-8000-{n:012}");
+    let mut counter = 0;
+    let plan = plan_auto_date_time(&model, true, AutoDateStyle::Tmdl, &mut || {
+        counter += 1;
+        g(counter)
+    })
+    .unwrap();
+    model.tables = plan.tables;
+    model.relationships = plan.relationships;
+    model.annotations = plan.annotations;
+    let written: BTreeMap<String, String> = write_model(&model, None).into_iter().collect();
+
+    let template = format!("DateTableTemplate_{}", g(1));
+    let local = format!("LocalDateTable_{}", g(16));
+    assert_eq!(
+        written["model.tmdl"],
+        format!(
+            "model Model\n\tculture: en-US\n\nannotation __PBI_TimeIntelligenceEnabled = 1\n\n\
+             ref table {template}\nref table Orders\nref table {local}\n"
+        )
+    );
+    assert_eq!(
+        written[&format!("tables/{template}.tmdl")],
+        auto_date_table(&template, &g, 1, "\tisPrivate\n")
+            + "\t\tsource = Calendar(Date(2015,1,1), Date(2015,1,1))\n\n\t\
+               annotation __PBI_TemplateDateTable = true\n\n\tannotation DefaultItem = DateHierarchy\n"
+    );
+    assert_eq!(
+        written[&format!("tables/{local}.tmdl")],
+        auto_date_table(&local, &g, 16, "\tshowAsVariationsOnly\n")
+            + "\t\tsource = Calendar(Date(Year(MIN('Orders'[Order Date])), 1, 1), \
+               Date(Year(MAX('Orders'[Order Date])), 12, 31))\n\n\t\
+               annotation __PBI_LocalDateTable = true\n"
+    );
+    assert_eq!(
+        written["relationships.tmdl"],
+        format!(
+            "relationship {}\n\tjoinOnDateBehavior: datePartOnly\n\tfromColumn: Orders.'Order Date'\n\t\
+             toColumn: {local}.Date\n",
+            g(31)
+        )
+    );
+    assert!(
+        written["tables/Orders.tmdl"].contains(&format!(
+            "\t\tsourceColumn: Order Date\n\n\t\tvariation Variation\n\t\t\tisDefault\n\t\t\t\
+             relationship: {}\n\t\t\tdefaultHierarchy: {local}.'Date Hierarchy'\n\n\t\t\
+             annotation SummarizationSetBy = Automatic\n",
+            g(31)
+        )),
+        "{}",
+        written["tables/Orders.tmdl"]
+    );
+
+    let files: Vec<(String, String)> = written.clone().into_iter().collect();
+    let again = load_model(&files).unwrap();
+    let rewritten: BTreeMap<String, String> = write_model(&again.model, None).into_iter().collect();
+    assert_eq!(rewritten, written);
+    let (table, hierarchy) = again
+        .model
+        .variation_hierarchy(again.model.column("Orders", "Order Date").unwrap())
+        .unwrap();
+    assert_eq!(
+        (table.name.as_str(), hierarchy.name.as_str()),
+        (local.as_str(), "Date Hierarchy")
+    );
 }

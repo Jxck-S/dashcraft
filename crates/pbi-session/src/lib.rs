@@ -126,15 +126,18 @@
 //! queries can refer to.
 
 pub mod cache;
+pub mod convert;
 mod created;
 mod csv_load;
 pub mod dependents;
 pub mod derived;
+mod detect;
 pub mod edit;
 mod error;
 pub mod export;
 mod filters;
 mod identifiers;
+mod lint;
 mod options;
 mod preview;
 mod query;
@@ -149,14 +152,17 @@ mod validate;
 mod xlsx_load;
 
 pub use cache::{CACHE_ENTRY, CacheInfo};
+pub use convert::ConversionError;
 pub use created::InferredColumn;
 pub use dependents::{Dependent, Dependents, delete_dependents, object_dependents};
 pub use derived::{
     DERIVED_ANNOTATION, DERIVED_KIND_ANNOTATION, DerivedColumn, DerivedColumnInfo, DerivedKind,
     is_derived,
 };
+pub use detect::{DetectedRelationship, Detection, SkippedPair};
 pub use edit::{
-    DaxRewrite, RenameKind, RenameObject, RenamePreview, dax_syntax_error, preview_rename,
+    DaxRewrite, MeasureMovePreview, MoveMeasureObject, RenameKind, RenameObject, RenamePreview,
+    dax_syntax_error, preview_move_measure, preview_rename,
 };
 pub use error::SessionError;
 pub use export::{
@@ -194,5 +200,8 @@ pub use security::{VIEW_AS_FAILED, ViewAs};
 pub use session::{
     DocumentHistory, RevisionSnapshot, SaveAsReport, SaveReport, Session, TableInfo,
 };
-pub use validate::{DuplicateKeys, EditIssue, RelationshipCheck, SortByConflict};
+pub use validate::{
+    DateTableCheck, DateTableIssue, DuplicateKeys, EditIssue, KeyProfile, RelationshipCheck,
+    SortByConflict, SuggestedRelationship,
+};
 pub use xlsx_load::inspect_xlsx;

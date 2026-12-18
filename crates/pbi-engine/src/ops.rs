@@ -658,19 +658,50 @@ impl EngineSnapshot {
 
     /// Count, blanks, distinct count, min and max of a column.
     pub fn column_stats(&self, table: &str, column: &str) -> Result<ColumnStats> {
+        self.column_stats_of(table, column, None)
+    }
+
+    /// [`column_stats`](Self::column_stats) over `rows` of the table (all
+    /// rows if `None`), e.g. the rows a grid filter keeps
+    /// ([`filtered_rows`](Self::filtered_rows)).
+    pub fn column_stats_of(
+        &self,
+        table: &str,
+        column: &str,
+        rows: Option<&RowSet>,
+    ) -> Result<ColumnStats> {
         let data = self.data(table)?;
         let enc = data.encoded(column)?;
-        let counts = enc.counts(None);
-        let blanks = enc
-            .blank_id()
-            .and_then(|id| counts.get(id as usize).copied())
-            .unwrap_or(0) as usize;
-        let non_blank: Vec<&Value> = enc.values().iter().filter(|v| !v.is_blank()).collect();
+        let blank_id = enc.blank_id();
+        let (total, blanks, non_blank): (usize, usize, Vec<&Value>) = match rows {
+            None => {
+                let counts = enc.counts(None);
+                let blanks = blank_id
+                    .and_then(|id| counts.get(id as usize).copied())
+                    .unwrap_or(0) as usize;
+                let values = enc.values().iter().filter(|v| !v.is_blank()).collect();
+                (data.row_count(), blanks, values)
+            }
+            Some(rows) => {
+                let rows = rows.resized(data.row_count());
+                let present = present_ids(&enc, &rows);
+                let blanks = present
+                    .iter()
+                    .find(|(id, _)| Some(*id) == blank_id)
+                    .map_or(0, |(_, c)| *c) as usize;
+                let values = present
+                    .iter()
+                    .filter_map(|(id, _)| enc.values().get(*id as usize))
+                    .filter(|v| !v.is_blank())
+                    .collect();
+                (rows.count(), blanks, values)
+            }
+        };
         let min = non_blank.iter().copied().min_by(|a, b| a.total_cmp(b));
         let max = non_blank.iter().copied().max_by(|a, b| a.total_cmp(b));
         Ok(ColumnStats {
-            rows: data.row_count(),
-            count: data.row_count().saturating_sub(blanks),
+            rows: total,
+            count: total.saturating_sub(blanks),
             blanks,
             distinct: non_blank.len(),
             min: min.cloned().unwrap_or_default(),

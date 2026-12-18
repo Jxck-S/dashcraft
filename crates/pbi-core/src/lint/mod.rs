@@ -86,6 +86,16 @@ pub mod rules {
     pub const CIRCULAR_SORT_BY: &str = "LINT019";
     /// Multiple active relationships exist between the same pair of tables.
     pub const MULTIPLE_ACTIVE_RELATIONSHIPS: &str = "LINT020";
+    /// An active relationship lets a table filter another along a second
+    /// active path (an ambiguous model).
+    pub const AMBIGUOUS_PATHS: &str = "LINT021";
+    /// A column's `sortByColumn` has more than one value for a value of the
+    /// column in the loaded data (checked by `pbi-session`, which has the
+    /// data).
+    pub const SORT_BY_NOT_UNIQUE: &str = "LINT022";
+    /// A visible measure lives in a hidden table, so the field list does not
+    /// show it.
+    pub const MEASURE_IN_HIDDEN_TABLE: &str = "LINT023";
 }
 
 /// A lint rule: stable id, default severity and a one-line title.
@@ -199,6 +209,21 @@ pub const RULES: &[Rule] = &[
         id: rules::MULTIPLE_ACTIVE_RELATIONSHIPS,
         severity: Severity::Error,
         title: "multiple active relationships between the same pair of tables",
+    },
+    Rule {
+        id: rules::AMBIGUOUS_PATHS,
+        severity: Severity::Error,
+        title: "active relationship makes a second filter path between two tables",
+    },
+    Rule {
+        id: rules::SORT_BY_NOT_UNIQUE,
+        severity: Severity::Error,
+        title: "sortByColumn has several values for one value of the column",
+    },
+    Rule {
+        id: rules::MEASURE_IN_HIDDEN_TABLE,
+        severity: Severity::Info,
+        title: "visible measure in a hidden table",
     },
 ];
 
@@ -390,6 +415,19 @@ impl LintReport {
             }
         }
         out
+    }
+
+    /// Adds findings of checks that run outside this crate (e.g. LINT022,
+    /// which needs the loaded data), applying `opts` like [`lint`] does, and
+    /// keeps the findings sorted and the summary up to date.
+    pub fn merge(&mut self, findings: impl IntoIterator<Item = Finding>, opts: &LintOptions) {
+        let mut sink = Sink::new(opts);
+        sink.findings = std::mem::take(&mut self.findings);
+        sink.notes = std::mem::take(&mut self.summary.notes);
+        for f in findings {
+            sink.push(f);
+        }
+        *self = sink.finish();
     }
 
     /// Every finding as a [`Diagnostic`].
@@ -798,6 +836,6 @@ mod tests {
             None
         );
         assert!(rule("lint001").is_some());
-        assert_eq!(RULES.len(), 20);
+        assert_eq!(RULES.len(), 23);
     }
 }

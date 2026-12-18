@@ -64,7 +64,7 @@ app/
     src/events.rs      typed events (`ops://progress`, `open-file-requested`)
     src/dto.rs         DTOs of the app-only views (`#[derive(Serialize, specta::Type)]`)
     src/mapping.rs     pbi-core / pbi-model → DTO mapping (pure, panic-free)
-    src/views.rs       TMDL view, diagramLayout.json, Format pane cards, report theme (pure, capped)
+    src/views.rs       TMDL view, Format pane cards, report theme (pure, capped)
     src/recent.rs      File → Recent (newest first, persisted in the app config folder)
     src/blob.rs        swappable offline blob map (`blob-map.json`, `DASHCRAFT_BLOB_MAP`)
     src/state.rs       AppState: the registry (`pbi_ai::catalog()`), the workspace, blob map, recent
@@ -125,6 +125,10 @@ Desktop location (sources: Microsoft Learn) and what DashCraft does with it. In 
 - **Model view**: diagram of table cards (positions from `diagramLayout.json`, else a layered
   auto-layout) and relationship lines with cardinality and cross-filter arrows (inactive dashed);
   drag to pan, Ctrl+wheel / status bar zoom, Fit to screen, layout tabs; Properties and Data panes.
+  With a local model (`model.diagram`, `model.diagram.update`): drag cards, create, rename and
+  delete layouts, new layout with related tables, add and remove tables, drop a column on a column
+  to open Create relationship prefilled; saved to `diagramLayout.json`. The Data pane's **Model**
+  tab is the model explorer (`model.explorer`).
 - **DAX query view**: editor (F5 / Ctrl+Enter runs the query or the selected lines, Ctrl+/
   comments), Run ↔ Cancel, results grid (Result n of m, Copy as TSV), query tabs with status;
   Data pane **Quick queries** (Show top 100 rows, Evaluate, Define and evaluate, Show data
@@ -150,7 +154,10 @@ results and DTOs. Locations below refer to the Desktop shell above.
   covers the panes and failures show as error toasts. After a webview reload the backend's
   document is shown again without reparsing (`doc.list` + `document_views`).
 - **Data pane**: model tree. Tables (icons for regular / calculated / remote tables) expand to
-  measures, columns and hierarchies sorted by name, as in Power BI Desktop. Hidden objects are
+  measures, columns and hierarchies sorted by name in their display folders (`A\B` nests folder
+  `B` in `A`; `;` lists a field in several folders), hierarchies expand to their levels, as
+  in Power BI Desktop. Ctrl+click and Shift+click select several fields of any tables; the
+  Properties pane then edits their shared properties together. Hidden objects are
   greyed with an eye icon ("View hidden" in the ⋯ menu), and the search box matches table, field
   and source-column names. Tooltips show the **source column when it differs from the display
   name**, the data type, the description and, for measures, the current value.
@@ -534,8 +541,7 @@ Svelte components ──► lib/backend.ts ──► lib/ops.ts  ops.dataPage({�
   address reports and pages by name (the outline's ids are mapped).
 - **App-only commands** (tauri-specta, below) are what the registry does not model: UI
   projections of an open document with session object ids for selection, the Properties and
-  Format panes (`document_views`, `object_details`, `visual_format`, `tmdl_view`,
-  `model_diagram`), the app-wide blob map (installed into every `doc.open` through the
+  Format panes (`document_views`, `object_details`, `visual_format`, `tmdl_view`), the app-wide blob map (installed into every `doc.open` through the
   workspace's open hook, so it can change without reopening), File → Recent, and window plumbing.
 
 | Registry command | Used for |
@@ -549,6 +555,7 @@ Svelte components ──► lib/backend.ts ──► lib/ops.ts  ops.dataPage({�
 | `doc.applyEdits`, `doc.undo`, `doc.redo`, `doc.history` | formula bar and Properties edits, Undo / Redo and their tooltips, the `*` marker |
 | `doc.save`, `doc.saveAs` | File → Save, Save as (Ctrl+S, Ctrl+Shift+S), the unsaved-changes prompt |
 | `report.state.persist` | Before Save and Save as: keeps the reading state in the report |
+| `model.diagram`, `model.diagram.update`, `model.explorer` | Model view layouts and their edits (drag, layout tabs, add / remove tables), the Data pane's Model tab |
 | `convert.pbip`, `convert.pbit` | File → Export |
 | `ai.status`, `ai.settings.set`, `ai.apiKey.set`, `ai.apiKey.clear`, `ai.consent.revoke` | Options → AI (opt-in; see [AI features](#ai-features-opt-in)) |
 | `ai.preview`, `ai.consent.grant` | the consent dialog (the only place a consent is granted) |
@@ -577,7 +584,6 @@ Run it after changing any command signature or IPC type, and commit the regenera
 | `document_views(docId)` | `DocumentViewsDto` | `{ summary, tree, reports, diagnostics, detection }` of an open document: `summary` (`docId`, path, file name, entry kind, size, format, model status, counts, diagnostics by severity, `cache { entry, sizeBytes, modified }` of a PBIP local data cache); `tree` (tables → columns / measures / partitions / hierarchies, relationships, named expressions; empty with `status.availability = remote \| missing`); `reports` (pages → visuals with type, position, title, fields, filters with a DAX-like summary, `theme`); reader `diagnostics`; `detection` (format, confidence, signals, items, parts) |
 | `object_details(docId, id)` | `ObjectDetailsDto` | property sheet + code blocks + annotations + `extra` + origin for any object ID |
 | `tmdl_view(docId)` | `TmdlViewDto` | `source: files` (the opened `.tmdl` files verbatim, paths relative to `definition/`) or `generated` (`pbi_tmdl::write_model` for TMSL / PBIX models); `files[{path, text, table}]` in Desktop folder order; `unsupported` without a local model |
-| `model_diagram(docId)` | `ModelDiagramDto \| null` | Model view layouts from `diagramLayout.json`, read leniently; `null` without the file |
 | `visual_format(docId, id)` | `VisualFormatDto` | Format pane: `visual` / `general` cards with readable values, plus `layout`; `unknownObject` for non-visual IDs |
 | `blob_map()` | `BlobMapDto` | active `blob-map.json` (`path`, `fromEnvironment`, `environmentVariable` (`DASHCRAFT_BLOB_MAP`), `error`) |
 | `set_blob_map(path \| null)` | `BlobMapDto` | reads and activates a map (local files only) or goes offline; keeps loaded data; `busy` while a `data.refresh` runs |
@@ -633,7 +639,7 @@ app commands, request tracking and cancellation, the Acme Outfitters example
 (`reference/examples/acme-outfitters/AcmeOutfitters.pbip`) through `doc.open` + `document_views`
 (tables, measures and relationships, the reports whose page names are the ones `report.pages`
 returns, a measure's DAX and origin in `object_details`, the report theme and its colours, Format
-pane cards and layout, the TMDL view's verbatim table files, `diagramLayout.json` handling, File →
+pane cards and layout, the TMDL view's verbatim table files, `model.diagram` through the adapter, File →
 Recent, reopening and `doc.close`), a live-connected (`byConnection`) report (remote model, no
 TMDL view, no measures), and the adapter end to end: a blob map chosen after opening applies to
 the next `data.refresh`, whose progress arrives as `ops://progress` events of the request, then
@@ -645,7 +651,7 @@ Back button, reset; `e2e.rs`), the PBIP local data cache, the offline refresh wi
 (`e2e.rs`), "Parse people field" on a synthetic model (`canvas.rs`), and the canvas's "newest
 completed render wins" ordering (`src/canvas.rs` unit tests).
 
-Unit tests cover the Format pane value formatting, lenient `diagramLayout.json` reading, TMDL
+Unit tests cover the Format pane value formatting, TMDL
 paths and order (`views.rs`) and the recent-files store (`recent.rs`, persisted to a scratch file).
 
 Fixtures come from `$DASHCRAFT_REFERENCE` or `<workspace>/reference` (the Acme Outfitters example and the Microsoft samples); missing optional ones print `SKIP`.
@@ -759,8 +765,9 @@ on Windows 10 and 11.
   local files picked in the dialog only.
 - Only the grid's rows are virtualized; very wide tables (hundreds of columns) render every column
   of the visible rows.
-- The Model view reads `diagramLayout.json` positions but not table colours or the "pin key
-  fields" options; dragging cards does not save a layout.
+- The Model view does not use the table colours or the "pin key fields" options of
+  `diagramLayout.json`, and tables are added to a layout with a picker, not by dragging from the
+  Data pane.
 - The DAX query view has no IntelliSense, formatter, find / replace or command palette; results
   are capped at 1000 rows per `EVALUATE` and use the model's format strings for model columns.
 - Report canvas: highlights are drawn on bar, column, combo, pie, donut, treemap and funnel
@@ -781,6 +788,7 @@ on Windows 10 and 11.
   intercept them yet ([tauri-apps/tauri#9198](https://github.com/tauri-apps/tauri/issues/9198)).
   Closing the window asks first.
 - Ctrl+S while a formula or Properties field holds an uncommitted draft saves without the draft.
-- Editing covers existing objects only: creating or deleting tables, columns, measures,
-  hierarchies and relationships, and moving visuals, are registry commands without a UI yet
-  (M10, M18).
+- Creating tables and measures, deleting tables, columns and measures, and moving visuals are
+  registry commands without a UI yet (M10, M18); new calculated columns, hierarchies and
+  relationships have one. Hierarchy levels are added through the column menu or the Properties
+  pane, not by drag and drop.

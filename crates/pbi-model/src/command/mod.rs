@@ -15,6 +15,8 @@
 
 mod edit;
 mod history;
+mod layout;
+mod model_structure;
 mod rename;
 mod report;
 mod snapshot;
@@ -29,11 +31,13 @@ use crate::ids::ObjectId;
 use crate::semantic::Model;
 
 pub use edit::{
-    MoveVisual, SetColumnProperties, SetDescription, SetFilterDefinition, SetMeasureExpression,
-    SetMeasureProperties, SetVisualObjects, SetVisualPosition,
+    MarkAsDateTable, MoveVisual, SetColumnProperties, SetDescription, SetFilterDefinition,
+    SetMeasureExpression, SetMeasureProperties, SetVisualObjects, SetVisualPosition,
 };
 pub use history::{History, HistoryResult};
-pub use rename::{RenameColumn, RenameExpression, RenameMeasure, RenameTable};
+pub use layout::SetDiagramLayout;
+pub use model_structure::ReplaceModelStructure;
+pub use rename::{MoveMeasure, RenameColumn, RenameExpression, RenameMeasure, RenameTable};
 pub use report::{
     AddPage, AddVisual, AddVisualField, ChangeVisualType, DeletePage, DeleteVisual,
     MoveVisualField, RemoveVisualField, RenamePage, is_valid_pbir_name,
@@ -41,8 +45,8 @@ pub use report::{
 pub use snapshot::{ReplaceObjects, Snapshot};
 pub use structure::{
     CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship, CreateTable, DeleteColumn,
-    DeleteHierarchy, DeleteMeasure, DeleteRelationship, DeleteTable, SetRelationshipProperties,
-    SetTableDefinition,
+    DeleteColumnCascade, DeleteHierarchy, DeleteMeasure, DeleteRelationship, DeleteTable,
+    LevelColumn, LevelUpdate, SetRelationshipProperties, SetTableDefinition, UpdateHierarchy,
 };
 
 /// A reversible edit.

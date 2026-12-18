@@ -56,11 +56,6 @@ export const commands = {
 	 */
 	tmdlView: (docId: string) => typedError<TmdlViewDto, AppError>(__TAURI_INVOKE("tmdl_view", { docId })),
 	/**
-	 *  Model view layouts from the semantic model's `diagramLayout.json`, if the document has one
-	 *  (`null` otherwise: the UI lays the tables out itself).
-	 */
-	modelDiagram: (docId: string) => typedError<ModelDiagramDto | null, AppError>(__TAURI_INVOKE("model_diagram", { docId })),
-	/**
 	 *  Format pane of a visual (read-only): its formatting objects (`visual.objects` →
 	 *  `visual`, `visualContainerObjects` → `general`) as cards of readable properties, plus its
 	 *  position, size and layer.
@@ -191,6 +186,17 @@ export type ColumnDto = {
 	sortByColumn: string | null,
 	summarizeBy: string | null,
 	dataCategory: string | null,
+	/**  A group or bin column (Edit groups instead of New group). */
+	isGroup: boolean,
+	/**
+	 *  The auto date/time hierarchy the column shows (its default variation).
+	 *  Power BI Desktop's hidden auto date/time tables (local date tables and
+	 *  the template) and their relationships are not listed in the tree, as
+	 *  in Desktop: a local date table shows only as its column's hierarchy.
+	 */
+	variation: VariationDto | null,
+	/**  The format string read back into the Formatting controls. */
+	format: FormatControlsDto,
 };
 
 /**  How a column gets its values. */
@@ -273,26 +279,6 @@ export type DiagnosticDto = {
 	origin: string | null,
 	/**  Object the message is about (for navigation). */
 	objectId: number | null,
-};
-
-/**  One Model view layout tab (`All tables`, custom layouts). */
-export type DiagramDto = {
-	name: string,
-	nodes: DiagramNodeDto[],
-	/**  Zoom in percent (100 = 100%). */
-	zoom: number,
-};
-
-/**  A table card position in a Model view layout (`diagramLayout.json` units = pixels at 100%). */
-export type DiagramNodeDto = {
-	/**  Table name (`nodeIndex`). */
-	table: string,
-	x: number,
-	y: number,
-	width: number,
-	height: number,
-	/**  The card is collapsed to its header. */
-	collapsed: boolean,
 };
 
 /**  Object counts for the status bar. */
@@ -424,6 +410,19 @@ export type FormatCardDto = {
 	entries: FormatEntryDto[],
 };
 
+/**  A format string read back into Desktop's Formatting controls (`model.format.describe`). */
+export type FormatControlsDto = {
+	kind: FormatKindDto,
+	/**
+	 *  Decimal places of a number format; `null` for general, date/time, custom and automatic
+	 *  currency decimals.
+	 */
+	decimals: number | null,
+	thousands: boolean,
+	/**  The culture of a currency format (`en-US`). */
+	currency: string | null,
+};
+
 /**  One instance of a formatting object (`objects.title[0]`), with its selector. */
 export type FormatEntryDto = {
 	/**  What the instance applies to (`series: Sum(Sales[Amount])`, `id: default`), if scoped. */
@@ -432,12 +431,18 @@ export type FormatEntryDto = {
 	properties: PropertyDto[],
 };
 
+/**  A preset of the Format dropdown (`model.format.catalog`). */
+export type FormatKindDto = "general" | "wholeNumber" | "decimalNumber" | "currency" | "percentage" | "scientific" | "dateTime" | "custom";
+
 export type HierarchyDto = {
 	id: number,
 	name: string,
 	hidden: boolean,
-	/**  Level names, top to bottom. */
-	levels: string[],
+	description: string | null,
+	/**  `A\B` nests folder `B` in folder `A`. */
+	displayFolder: string | null,
+	/**  Top to bottom. */
+	levels: LevelDto[],
 };
 
 /**
@@ -452,12 +457,25 @@ export type Json = JsonValue;
  */
 export type JsonValue = null | boolean | number | null | string | JsonValue[] | { [key in string]: JsonValue };
 
+export type LevelDto = {
+	id: number,
+	name: string,
+	/**  The column of the hierarchy's table the level shows. */
+	column: string,
+};
+
 export type MeasureDto = {
 	id: number,
 	name: string,
 	/**  DAX text, verbatim. */
 	expression: string,
 	formatString: string | null,
+	/**  The DAX of a dynamic format string (`formatStringDefinition`). */
+	formatStringDefinition: string | null,
+	/**  The format string read back into the Formatting controls. */
+	format: FormatControlsDto,
+	/**  The measure has KPI settings. */
+	hasKpi: boolean,
 	displayFolder: string | null,
 	description: string | null,
 	hidden: boolean,
@@ -471,13 +489,6 @@ export type ModelAvailability =
 "remote" | 
 /**  No model found (or its schema could not be read). */
 "missing";
-
-/**  `diagramLayout.json` of the semantic model, if the document has one. */
-export type ModelDiagramDto = {
-	diagrams: DiagramDto[],
-	/**  Name of the layout shown first. */
-	defaultDiagram: string | null,
-};
 
 /**  [`ModelAvailability`] plus the reader's explanation. */
 export type ModelStatusDto = {
@@ -693,6 +704,11 @@ export type RelationshipDto = {
 	cardinality: RelationshipCardinality,
 	crossFilter: CrossFilterDirection,
 	active: boolean,
+	/**
+	 *  "Apply security filter in both directions" (TOM
+	 *  `securityFilteringBehavior: bothDirections`).
+	 */
+	securityFilterBoth: boolean,
 };
 
 export type ReportDto = {
@@ -777,6 +793,18 @@ export type TmdlSourceDto =
 export type TmdlViewDto = {
 	source: TmdlSourceDto,
 	files: TmdlFileDto[],
+};
+
+/**
+ *  A column's variation: the hierarchy of a hidden local date table that the
+ *  Data pane shows under the column (auto date/time).
+ */
+export type VariationDto = {
+	name: string,
+	/**  The local date table. */
+	table: string,
+	/**  Its hierarchy (Date Hierarchy: Year, Quarter, Month, Day). */
+	hierarchy: HierarchyDto,
 };
 
 export type VisualDto = {

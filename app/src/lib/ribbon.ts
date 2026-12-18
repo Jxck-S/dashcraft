@@ -5,13 +5,55 @@
 
 import type { BlobMapDto, ColumnDto, MeasureDto, ReportThemeDto, TableDto } from './bindings'
 import { dataTypeLabel } from './data'
-import { button, field, group, small, stack, type MenuItem, type RibbonGroup, type RibbonTab, type ViewId, type ZoomMode } from './shell'
+import { groupBlocker } from './groups'
+import {
+  DATA_CATEGORIES,
+  DATA_TYPES,
+  SUMMARIZE_BY,
+  dataCategoryValue,
+  dataTypeBlocker,
+  dateTableBlocker,
+  dateTableMenu,
+  enterDataBlocker,
+  homeTableOptions,
+  isDateTable,
+  newColumnBlocker,
+  newMeasureBlocker,
+  newMeasureTable,
+  newTableBlocker,
+  summarizeByValue,
+  withCurrent,
+} from './modeling'
+import { sortByChoices, type ColumnToolsField } from './tableview'
+import {
+  KIND_LABELS,
+  MAX_DECIMALS,
+  currencyOptions,
+  decimalsApply,
+  decimalsValue,
+  formatChange,
+  formatOptions,
+  formatValue,
+  percentApplies,
+  setCurrency,
+  setThousands,
+  stepDecimals,
+  thousandsApplies,
+  togglePercent,
+  type FormatCatalog,
+  type FormatChange,
+  type FormatState,
+} from './formatString'
+import { button, field, group, row, small, stack, type MenuItem, type RibbonControl, type RibbonGroup, type RibbonTab, type ViewId, type ZoomMode } from './shell'
 
 /** The model object selected in the Data pane, for the contextual tabs. */
 export type RibbonSelection =
   | { kind: 'measure'; measure: MeasureDto; table: TableDto }
   | { kind: 'column'; column: ColumnDto; table: TableDto }
   | { kind: 'table'; table: TableDto }
+
+/** The measure or column a Formatting change applies to. */
+export type FormatTarget = { kind: 'measure'; measure: MeasureDto } | { kind: 'column'; column: ColumnDto }
 
 export interface RibbonActions {
   refresh: () => void
@@ -40,6 +82,28 @@ export interface RibbonActions {
   aiOptions: () => void
   /** Modeling → View as: the "View as roles" dialog. */
   viewAs: () => void
+  /** New column: a calculated column of `table`, written in the formula bar. */
+  newColumn: (table: TableDto) => void
+  /** New measure: a measure whose home table is `table`, written in the formula bar. */
+  newMeasure: (table: TableDto) => void
+  /** New table: a calculated table, written in the formula bar. */
+  newTable: () => void
+  /** Enter data: the Create Table dialog (a static table typed or pasted in). */
+  enterData: () => void
+  /** Measure tools → Home table: moves `measure` to the table named `table`. */
+  moveMeasure: (measure: MeasureDto, table: string) => void
+  /** Mark as date table / Date table settings: the dialog for `table`. */
+  markDateTable: (table: TableDto) => void
+  /** Column tools: changes one property of `column` (one undo step; a refusal shows in the status bar). */
+  editColumn: (column: ColumnDto, field: ColumnToolsField, value: string) => void
+  /** Column tools / Table tools → Name: renames the object (`model.object.rename`). */
+  rename: (objectId: number, name: string, newName: string) => void
+  /** New group / Edit groups: the Groups dialog for `column` of `table`. */
+  dataGroups: (table: TableDto, column: ColumnDto) => void
+  /** Measure tools / Column tools → Formatting: applies a format change (one undo step; a refusal shows in the status bar). */
+  applyFormat: (target: FormatTarget, change: FormatChange) => void
+  /** Measure tools → KPI: the KPI dialog of `measure`. */
+  openKpi: (measure: MeasureDto) => void
 }
 
 export interface RibbonContext {
@@ -48,6 +112,8 @@ export interface RibbonContext {
   hasBackend: boolean
   /** A local semantic model is loaded. */
   localModel: boolean
+  /** The document's model can be edited (local, not read-only). */
+  canEdit: boolean
   canRefresh: boolean
   refreshing: boolean
   blobMap: BlobMapDto | null
@@ -63,6 +129,8 @@ export interface RibbonContext {
   canReset: boolean
   /** Data pane selection (contextual tabs in the Report view). */
   selection: RibbonSelection | null
+  /** The model's tables (New measure's default home table, Home table choices). */
+  tables: TableDto[]
   /** Table view: the table shown, its grid mode and the selected grid column. */
   table: TableDto | null
   tableCanLoadCsv: boolean
@@ -70,6 +138,8 @@ export interface RibbonContext {
   column: { name: string; dataType: string; derived: boolean; formatString: string | null } | null
   /** The opt-in AI features can run (enabled with a provider); else why not (tooltip). */
   ai: { ready: boolean; reason: string | null }
+  /** The currencies and date/time formats of the Formatting controls (`model.format.catalog`; `null` until loaded). */
+  formatCatalog: FormatCatalog | null
   /** Row-level security: the model's role count (`null` until known) and whether "View as" is active. */
   security: { roles: number | null; active: boolean; label: string }
   act: RibbonActions
@@ -87,7 +157,7 @@ function clipboard(): RibbonGroup {
   )
 }
 
-function data(): RibbonGroup {
+function data(ctx: RibbonContext): RibbonGroup {
   return group(
     'data',
     'Data',
@@ -95,7 +165,7 @@ function data(): RibbonGroup {
     off('excel', 'Excel workbook', 'excel'),
     off('onelake', 'OneLake catalog', 'onelake'),
     off('sql-server', 'SQL Server', 'sqlServer'),
-    off('enter-data', 'Enter data', 'enterData'),
+    enterData(ctx),
     off('dataverse', 'Dataverse', 'dataverse'),
     off('recent-sources', 'Recent sources', 'recentSources'),
   )
@@ -132,14 +202,9 @@ function queries(ctx: RibbonContext): RibbonGroup {
   )
 }
 
-function calculations(full: boolean): RibbonGroup {
-  return group(
-    'calculations',
-    'Calculations',
-    off('new-measure', 'New measure', 'newMeasure'),
-    off('quick-measure', 'Quick measure', 'quickMeasure'),
-    ...(full ? [off('new-column', 'New column', 'newColumn'), off('new-table', 'New table', 'newTable')] : []),
-  )
+/** Home → Calculations: New measure and Quick measure (not available). */
+function calculations(ctx: RibbonContext): RibbonGroup {
+  return group('calculations', 'Calculations', newMeasure(ctx), off('quick-measure', 'Quick measure', 'quickMeasure'))
 }
 
 /**
@@ -189,6 +254,95 @@ function manageRelationships(ctx: RibbonContext) {
   })
 }
 
+/** New column: a calculated column of `table` (Table view: the table shown; else the Data pane selection's). */
+function newColumn(ctx: RibbonContext, table: TableDto | null = ctx.view === 'table' ? ctx.table : (ctx.selection?.table ?? null)) {
+  const blocker = newColumnBlocker(table, ctx.hasBackend && ctx.localModel)
+  return button('new-column', 'New column', 'newColumn', {
+    enabled: blocker === null,
+    title: blocker ?? `Add a calculated column to '${table?.name}': write its DAX formula in the formula bar`,
+    onclick: () => {
+      if (table) ctx.act.newColumn(table)
+    },
+  })
+}
+
+/**
+ * New measure: a measure of `preferred` (Table view: the table shown; else the Data pane
+ * selection's), else of the first visible table that can hold measures.
+ */
+function newMeasure(ctx: RibbonContext, preferred: TableDto | null = ctx.view === 'table' ? ctx.table : (ctx.selection?.table ?? null)) {
+  const table = newMeasureTable(ctx.tables, preferred)
+  const blocker = newMeasureBlocker(table, ctx.hasBackend && ctx.localModel)
+  return button('new-measure', 'New measure', 'newMeasure', {
+    enabled: blocker === null,
+    title: blocker ?? `Add a measure to '${table?.name}': write its DAX formula in the formula bar`,
+    onclick: () => {
+      if (table) ctx.act.newMeasure(table)
+    },
+  })
+}
+
+/** New table: a calculated table written in the formula bar. */
+function newTable(ctx: RibbonContext) {
+  const blocker = newTableBlocker(ctx.hasBackend && ctx.localModel)
+  return button('new-table', 'New table', 'newTable', {
+    enabled: blocker === null,
+    title: blocker ?? 'Add a calculated table: write its DAX table expression in the formula bar',
+    onclick: ctx.act.newTable,
+  })
+}
+
+/** Table tools → Calendars → Mark as date table: a dropdown with Mark as date table and Date table settings. */
+function markDateTable(ctx: RibbonContext, t: TableDto) {
+  const editable = ctx.hasBackend && ctx.localModel
+  const blocker = dateTableBlocker(t, editable)
+  return button('mark-date-table', 'Mark as date table', 'markDateTable', {
+    enabled: blocker === null,
+    title: blocker ?? (isDateTable(t) ? `'${t.name}' is marked as a date table: change its date column or unmark it` : `Mark '${t.name}' as a date table: choose its date column`),
+    menu: dateTableMenu(t, editable, ctx.act.markDateTable),
+  })
+}
+
+/** Column tools → Groups → Data groups: New data group, or Edit data groups of a group column. */
+function dataGroups(ctx: RibbonContext, target: { table: TableDto; column: ColumnDto } | null) {
+  const blocker = target ? groupBlocker(target.table, target.column, ctx.hasBackend && ctx.localModel) : 'Select a column of the model first'
+  const isGroup = target?.column.isGroup ?? false
+  const name = target?.column.name ?? ''
+  const open = () => {
+    if (target) ctx.act.dataGroups(target.table, target.column)
+  }
+  return button('data-groups', 'Data groups', 'dataGroups', {
+    enabled: blocker === null,
+    title: blocker ?? (isGroup ? `Edit the groups of '${name}'` : `Group the values of '${name}' into a new column (lists or bins)`),
+    menu: [
+      {
+        label: 'New data group',
+        icon: 'dataGroups',
+        enabled: blocker === null && !isGroup,
+        title: blocker ?? (isGroup ? `'${name}' is a group column: edit its groups` : `Group the values of '${name}' into a new column`),
+        onclick: open,
+      },
+      {
+        label: 'Edit data groups',
+        icon: 'settings',
+        enabled: blocker === null && isGroup,
+        title: blocker ?? (isGroup ? `Edit the groups of '${name}'` : `'${name}' is not a group column`),
+        onclick: open,
+      },
+    ],
+  })
+}
+
+/** Enter data: a static table typed or pasted into the Create Table dialog. */
+function enterData(ctx: RibbonContext) {
+  const blocker = enterDataBlocker(ctx.hasBackend && ctx.localModel)
+  return button('enter-data', 'Enter data', 'enterData', {
+    enabled: blocker === null,
+    title: blocker ?? 'Enter data: type or paste a small table and load it into the model',
+    onclick: ctx.act.enterData,
+  })
+}
+
 /** Security: Manage roles (not available) and View as (row-level security, `security.viewAs`). */
 function security(ctx: RibbonContext): RibbonGroup {
   const { roles, active, label } = ctx.security
@@ -221,23 +375,23 @@ function homeTab(ctx: RibbonContext): RibbonTab {
   switch (ctx.view) {
     case 'report':
       groups.push(
-        data(),
+        data(ctx),
         queries(ctx),
         group('insert', 'Insert', off('new-visual', 'New visual', 'newVisual'), off('text-box', 'Text box', 'textBox'), off('more-visuals', 'More visuals', 'moreVisuals')),
-        calculations(false),
+        calculations(ctx),
         aiGroup(ctx, selectedMeasure(ctx)),
         ...share(),
       )
       break
     case 'table':
-      groups.push(data(), queries(ctx), calculations(false), aiGroup(ctx, selectedMeasure(ctx)), ...share())
+      groups.push(data(ctx), queries(ctx), calculations(ctx), aiGroup(ctx, selectedMeasure(ctx)), ...share())
       break
     case 'model':
       groups.push(
-        data(),
+        data(ctx),
         queries(ctx),
         group('relationships', 'Relationships', manageRelationships(ctx)),
-        calculations(false),
+        calculations(ctx),
         aiGroup(ctx, selectedMeasure(ctx)),
         security(ctx),
         ...share(),
@@ -295,10 +449,10 @@ function modelingTab(ctx: RibbonContext): RibbonTab {
       group(
         'calculations',
         'Calculations',
-        off('new-measure', 'New measure', 'newMeasure'),
+        newMeasure(ctx),
         off('quick-measure', 'Quick measure', 'quickMeasure'),
-        off('new-column', 'New column', 'newColumn'),
-        off('new-table', 'New table', 'newTable'),
+        newColumn(ctx),
+        newTable(ctx),
         off('calculation-group', 'Calculation group', 'calcGroup'),
       ),
       aiGroup(ctx, selectedMeasure(ctx)),
@@ -419,15 +573,81 @@ function helpTab(ctx: RibbonContext): RibbonTab {
   }
 }
 
+/** Measure tools → Home table: a list of the tables that can hold the measure (read-only without a local model). */
+function homeTable(ctx: RibbonContext, m: MeasureDto, t: TableDto) {
+  if (!ctx.hasBackend || !ctx.localModel) return field('home-table', 'Home table', t.name, { icon: 'table', width: 170 })
+  return field('home-table', 'Home table', t.name, {
+    icon: 'table',
+    width: 170,
+    title: `Home table of ${m.name}: the table it is listed under`,
+    options: homeTableOptions(ctx.tables, t.name),
+    onchange: (table) => {
+      if (table !== t.name) ctx.act.moveMeasure(m, table)
+    },
+  })
+}
+
+const DYNAMIC_REASON = 'The format is dynamic: its format string expression decides (formula bar → Format)'
+
+/**
+ * Measure tools / Column tools → Formatting, as in Desktop: the Format list, then Currency, %,
+ * the thousands separator, the decimal buttons and Decimal places (`reason`: why it is read-only).
+ */
+function formatControls(ctx: RibbonContext, target: FormatTarget, state: FormatState, reason: string | undefined): RibbonControl[] {
+  const c = state.controls
+  if (reason !== undefined) return [field('format', 'Format', state.formatString ?? 'General', { width: 140, title: reason })]
+  const apply = (change: FormatChange) => ctx.act.applyFormat(target, change)
+  const spec = (s: ReturnType<typeof setCurrency>) => apply(s ? { spec: s } : null)
+  const dynamic = state.owner.kind === 'measure' && state.owner.dynamic
+  const why = (applies: boolean, what: string) => (dynamic ? DYNAMIC_REASON : applies ? undefined : `${what} applies to number formats (the format is ${KIND_LABELS[c.kind]})`)
+  const numbers = state.owner.kind === 'measure' || ['int64', 'double', 'decimal'].includes(state.owner.dataType)
+  const currencyReason = dynamic ? DYNAMIC_REASON : numbers ? undefined : 'Currency formats apply to number columns'
+  const current = c.kind === 'currency' ? (c.currency ?? 'en-US') : null
+  const currency = small('format-currency', 'Currency', 'currency', {
+    enabled: currencyReason === undefined,
+    title: currencyReason ?? 'Currency format: choose the currency',
+    menu: currencyOptions(ctx.formatCatalog, current).map((o): MenuItem => ({ label: o.label, checked: o.value === current, onclick: () => spec(setCurrency(c, o.value)) })),
+  })
+  const percentReason = why(percentApplies(c), 'Percentage')
+  const percent = small('format-percent', 'Percentage', 'percent', { enabled: percentReason === undefined, pressed: c.kind === 'percentage', title: percentReason ?? 'Percentage format (again: a decimal number)', onclick: () => spec(togglePercent(c)) })
+  const thousandsReason = why(thousandsApplies(c), 'The thousands separator')
+  const thousands = small('format-thousands', 'Thousands separator', 'thousands', { enabled: thousandsReason === undefined, pressed: c.thousands, title: thousandsReason ?? 'Thousands separator on or off', onclick: () => spec(setThousands(c, !c.thousands)) })
+  const decimalsReason = why(decimalsApply(c), 'Decimal places')
+  const more = small('format-decimals-up', 'Increase decimals', 'decimalsUp', { enabled: decimalsReason === undefined, title: decimalsReason ?? `One more decimal place (up to ${MAX_DECIMALS})`, onclick: () => spec(stepDecimals(c, 1)) })
+  const fewer = small('format-decimals-down', 'Decrease decimals', 'decimalsDown', { enabled: decimalsReason === undefined, title: decimalsReason ?? 'One decimal place fewer', onclick: () => spec(stepDecimals(c, -1)) })
+  const shown = decimalsValue(c) || 'Auto'
+  const places =
+    decimalsReason === undefined
+      ? field('decimal-places', 'Decimal places', shown, { width: 50, title: `Decimal places (0 to ${MAX_DECIMALS}): Enter applies`, oncommit: (v) => apply(formatChange(state, 'decimals', v, ctx.formatCatalog)) })
+      : field('decimal-places', 'Decimal places', dynamic ? '' : shown, { width: 50, title: decimalsReason })
+  return [
+    field('format', 'Format', formatValue(state.owner, c), { width: 140, title: 'Format: Desktop\'s presets (a custom format string: Properties pane)', options: formatOptions(state.owner, c), onchange: (v) => apply(formatChange(state, 'kind', v, ctx.formatCatalog)) }),
+    row('format-number', currency, percent, thousands, more, fewer),
+    places,
+  ]
+}
+
 function measureTools(ctx: RibbonContext, m: MeasureDto, t: TableDto): RibbonTab {
+  const state: FormatState = { owner: { kind: 'measure', dynamic: m.formatStringDefinition != null }, controls: m.format, formatString: m.formatString }
+  const reason = !ctx.hasBackend || !ctx.localModel ? READ_ONLY : undefined
   return {
     id: 'measure-tools',
     label: 'Measure tools',
     contextual: true,
     groups: [
-      group('structure', 'Structure', field('name', 'Name', m.name, { icon: 'tag', width: 170 }), field('home-table', 'Home table', t.name, { icon: 'table', width: 170 })),
-      group('formatting', 'Formatting', field('format', 'Format', m.formatString ?? 'General', { width: 150 }), field('display-folder', 'Display folder', m.displayFolder ?? '', { width: 150 })),
-      group('calculations', 'Calculations', off('new-measure', 'New measure', 'newMeasure'), off('quick-measure', 'Quick measure', 'quickMeasure')),
+      group('structure', 'Structure', field('name', 'Name', m.name, { icon: 'tag', width: 170 }), homeTable(ctx, m, t)),
+      group('formatting', 'Formatting', ...formatControls(ctx, { kind: 'measure', measure: m }, state, reason), field('display-folder', 'Display folder', m.displayFolder ?? '', { width: 150 })),
+      group('calculations', 'Calculations', newMeasure(ctx, t), off('quick-measure', 'Quick measure', 'quickMeasure')),
+      group(
+        'dashcraft-kpi',
+        'DashCraft',
+        button('kpi', 'KPI', 'kpi', {
+          enabled: reason === undefined,
+          pressed: m.hasKpi,
+          title: reason ?? `${m.hasKpi ? 'Edit' : 'Add'} the KPI of ${m.name}: a target, a status with thresholds and graphic, a trend (Desktop has no KPI editor)`,
+          onclick: () => ctx.act.openKpi(m),
+        }),
+      ),
       group(
         'ai',
         'AI',
@@ -441,15 +661,71 @@ function measureTools(ctx: RibbonContext, m: MeasureDto, t: TableDto): RibbonTab
   }
 }
 
-function columnTools(ctx: RibbonContext, c: { name: string; dataType: string; formatString: string | null; summarizeBy?: string | null; dataCategory?: string | null; sortByColumn?: string | null; derived?: boolean }): RibbonTab {
+const READ_ONLY = 'This document cannot be edited: it has no local model.'
+
+/** The grid column of the Table view, or the Data pane's column, for Column tools. */
+interface ColumnInfo {
+  name: string
+  dataType: string
+  formatString: string | null
+  derived?: boolean
+}
+
+/**
+ * Column tools: Name, Data type, Format, Summarization, Data category and Sort by column edit
+ * `model` (the model column; `null` for a session-only derived column, read-only) as one undo
+ * step each; Data groups opens the Groups dialog.
+ */
+function columnTools(ctx: RibbonContext, c: ColumnInfo, model: ColumnDto | null, table: TableDto | null): RibbonTab {
+  const editable = ctx.canEdit && model !== null && model.kind !== 'rowNumber'
+  const reason = model === null ? (dataTypeBlocker({ kind: 'derived' }) ?? undefined) : !ctx.canEdit ? READ_ONLY : undefined
+  const edit = (f: ColumnToolsField) => (value: string) => {
+    if (model) ctx.act.editColumn(model, f, value)
+  }
+  const typeBlocker = model ? dataTypeBlocker(model) : dataTypeBlocker({ kind: 'derived' })
+  const name =
+    editable && model
+      ? field('name', 'Name', model.name, { icon: 'tag', width: 160, title: 'Name: Enter applies a new name (DAX and report fields follow), Esc restores it', oncommit: (v) => ctx.act.rename(model.id, model.name, v) })
+      : field('name', 'Name', c.name, { icon: 'tag', width: 160, title: reason })
+  const dataType =
+    editable && model && typeBlocker === null
+      ? field('data-type', 'Data type', model.dataType, {
+          width: 160,
+          title: model.kind === 'data' ? "Data type: the loaded values are converted; a value that does not convert refuses the change" : 'Data type: the column is computed again',
+          options: withCurrent(DATA_TYPES, model.dataType),
+          onchange: edit('dataType'),
+        })
+      : field('data-type', 'Data type', dataTypeLabel(c.dataType), { width: 160, title: typeBlocker ?? reason })
+  const format =
+    editable && model
+      ? formatControls(ctx, { kind: 'column', column: model }, { owner: { kind: 'column', dataType: model.dataType }, controls: model.format, formatString: model.formatString }, undefined)
+      : [field('format', 'Format', c.formatString ?? 'General', { width: 140, title: reason })]
+  const summarizeBy = summarizeByValue(model?.summarizeBy)
+  const summarization =
+    editable && model
+      ? field('summarization', 'Summarization', summarizeBy, { width: 120, options: withCurrent(SUMMARIZE_BY, summarizeBy), onchange: edit('summarizeBy') })
+      : field('summarization', 'Summarization', model?.summarizeBy ?? 'Default', { width: 120, title: reason })
+  const category = dataCategoryValue(model?.dataCategory)
+  const dataCategory =
+    editable && model
+      ? field('data-category', 'Data category', category, { width: 120, options: withCurrent(DATA_CATEGORIES, category), onchange: edit('dataCategory') })
+      : field('data-category', 'Data category', model?.dataCategory ?? 'Uncategorized', { width: 120, title: reason })
+  const sortBy =
+    editable && model && table
+      ? button('sort-by-column', 'Sort by column', 'sortByColumn', {
+          enabled: true,
+          title: model.sortByColumn ? `Sorted by ${model.sortByColumn}: choose the column whose values order this one` : 'Choose the column whose values order this one',
+          menu: sortByChoices(table, model).map((o): MenuItem => ({ label: o.label, checked: o.checked, onclick: () => edit('sortByColumn')(o.value) })),
+        })
+      : button('sort-by-column', 'Sort by column', 'sortByColumn', { title: reason ?? 'Not available for this column' })
   const groups: RibbonGroup[] = [
-    group('structure', 'Structure', field('name', 'Name', c.name, { icon: 'tag', width: 160 }), field('data-type', 'Data type', dataTypeLabel(c.dataType), { width: 160 })),
-    group('formatting', 'Formatting', field('format', 'Format', c.formatString ?? 'General', { width: 140 })),
-    group('properties', 'Properties', field('summarization', 'Summarization', c.summarizeBy ?? 'Default', { width: 120 }), field('data-category', 'Data category', c.dataCategory ?? 'Uncategorized', { width: 120 })),
-    group('sort', 'Sort', off('sort-by-column', 'Sort by column', 'sortByColumn')),
-    group('groups', 'Groups', off('data-groups', 'Data groups', 'dataGroups')),
+    group('structure', 'Structure', name, dataType),
+    group('formatting', 'Formatting', ...format),
+    group('properties', 'Properties', summarization, dataCategory),
+    group('sort', 'Sort', sortBy),
+    group('groups', 'Groups', dataGroups(ctx, model && table ? { table, column: model } : null)),
     group('relationships', 'Relationships', manageRelationships(ctx)),
-    group('calculations', 'Calculations', off('new-column', 'New column', 'newColumn')),
+    group('calculations', 'Calculations', newColumn(ctx)),
   ]
   if (ctx.view === 'table') {
     const text = c.dataType === 'string' && !c.derived
@@ -471,10 +747,16 @@ function columnTools(ctx: RibbonContext, c: { name: string; dataType: string; fo
 
 function tableTools(ctx: RibbonContext, t: TableDto): RibbonTab {
   const groups: RibbonGroup[] = [
-    group('structure', 'Structure', field('name', 'Name', t.name, { icon: 'tag', width: 170 })),
-    group('calendars', 'Calendars', off('mark-date-table', 'Mark as date table', 'markDateTable')),
+    group(
+      'structure',
+      'Structure',
+      ctx.canEdit && t.kind !== 'remote'
+        ? field('name', 'Name', t.name, { icon: 'tag', width: 170, title: 'Name: Enter applies a new name (DAX, M and report fields follow), Esc restores it', oncommit: (v) => ctx.act.rename(t.id, t.name, v) })
+        : field('name', 'Name', t.name, { icon: 'tag', width: 170, title: ctx.canEdit ? 'A remote table cannot be renamed offline' : READ_ONLY }),
+    ),
+    group('calendars', 'Calendars', markDateTable(ctx, t)),
     group('relationships', 'Relationships', manageRelationships(ctx)),
-    group('calculations', 'Calculations', off('new-measure', 'New measure', 'newMeasure'), off('quick-measure', 'Quick measure', 'quickMeasure'), off('new-column', 'New column', 'newColumn'), off('new-table', 'New table', 'newTable')),
+    group('calculations', 'Calculations', newMeasure(ctx, t), off('quick-measure', 'Quick measure', 'quickMeasure'), newColumn(ctx, t), newTable(ctx)),
   ]
   if (ctx.view === 'table') {
     const remote = t.kind === 'remote'
@@ -511,23 +793,14 @@ export function buildRibbon(ctx: RibbonContext): RibbonTab[] {
   const sel = ctx.selection
   if (ctx.view === 'report' && sel) {
     if (sel.kind === 'measure') tabs.push(measureTools(ctx, sel.measure, sel.table))
-    else if (sel.kind === 'column') tabs.push(columnTools(ctx, sel.column))
+    else if (sel.kind === 'column') tabs.push(columnTools(ctx, sel.column, sel.column, sel.table))
     else tabs.push(tableTools(ctx, sel.table))
   }
   if (ctx.view === 'table' && ctx.table) {
     tabs.push(tableTools(ctx, ctx.table))
     if (ctx.column) {
-      const model = ctx.table.columns.find((c) => c.name === ctx.column?.name)
-      tabs.push(
-        columnTools(ctx, {
-          name: ctx.column.name,
-          dataType: ctx.column.dataType,
-          formatString: ctx.column.formatString,
-          summarizeBy: model?.summarizeBy,
-          dataCategory: model?.dataCategory,
-          derived: ctx.column.derived,
-        }),
-      )
+      const model = ctx.column.derived ? null : (ctx.table.columns.find((c) => c.name === ctx.column?.name) ?? null)
+      tabs.push(columnTools(ctx, ctx.column, model, ctx.table))
     }
   }
   return tabs

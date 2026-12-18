@@ -12,8 +12,8 @@ use pbi_core::{
 };
 use pbi_model::{
     AddPage, AddVisual, AddVisualField, ChangeVisualType, Command, Condition, DeletePage,
-    DeleteVisual, Document, FieldExpr, Literal, Page, Position, RemoveVisualField, Rename,
-    RenamePage, SourceFormat, Visual,
+    DeleteVisual, DiagramLayout, DiagramNode, Document, FieldExpr, Literal, Page, Position,
+    RemoveVisualField, Rename, RenamePage, SourceFormat, Visual,
 };
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
@@ -141,7 +141,23 @@ fn rename(doc: &mut Document, rename: &Rename) {
                 .unwrap()
                 .name,
         ),
-        Rename::Column { .. } => unreachable!("not used"),
+        Rename::Column { .. } | Rename::MeasureTable { .. } => unreachable!("not used"),
+        Rename::Hierarchy { table, old, new } => {
+            let table = model.table_mut(table).unwrap();
+            let h = table.hierarchies.iter_mut().find(|h| &h.name == old);
+            new.clone_into(&mut h.unwrap().name);
+        }
+        Rename::Level {
+            table,
+            hierarchy,
+            old,
+            new,
+        } => {
+            let table = model.table_mut(table).unwrap();
+            let h = table.hierarchies.iter_mut().find(|h| &h.name == hierarchy);
+            let level = h.unwrap().levels.iter_mut().find(|l| &l.name == old);
+            new.clone_into(&mut level.unwrap().name);
+        }
     }
     for relationship in &mut model.relationships {
         rename.apply_to_relationship(relationship);
@@ -364,6 +380,72 @@ fn renames_move_the_table_file_and_follow_into_the_report() {
 }
 
 #[test]
+fn hierarchy_and_level_renames_follow_into_the_report() {
+    const MATRIX: &str = "Acme Outfitters - Overview.Report/definition/pages/59126dbf5023ae95f4dc/visuals/919615d40ce0dca8a7ba/visual.json";
+    const PRODUCTS_TMDL: &str = "AcmeOutfitters.SemanticModel/definition/tables/Products.tmdl";
+    let (_dir, root) = project();
+    let original = files(&root);
+    let opened = open(&root);
+    let mut fingerprint = ProjectFingerprint::scan(&opened).unwrap();
+    let mut edited = opened.document.clone();
+    rename(
+        &mut edited,
+        &Rename::Level {
+            table: "Products".into(),
+            hierarchy: "Product Hierarchy".into(),
+            old: "Category".into(),
+            new: "Group".into(),
+        },
+    );
+    rename(
+        &mut edited,
+        &Rename::Hierarchy {
+            table: "Products".into(),
+            old: "Product Hierarchy".into(),
+            new: "Catalog".into(),
+        },
+    );
+
+    let outcome = save_in_place(&opened, &mut fingerprint, &edited, false).unwrap();
+    let saved = files(&root);
+    let matrix = String::from_utf8(saved[MATRIX].clone()).unwrap();
+    assert!(matrix.contains("\"Hierarchy\": \"Catalog\""), "{matrix}");
+    assert!(matrix.contains("\"Level\": \"Group\""), "{matrix}");
+    assert!(
+        matrix.contains("\"queryRef\": \"Products.Catalog.Group\""),
+        "{matrix}"
+    );
+    assert!(matrix.contains("\"nativeQueryRef\": \"Group\""), "{matrix}");
+    assert!(!matrix.contains("Product Hierarchy"), "{matrix}");
+    let products = String::from_utf8(saved[PRODUCTS_TMDL].clone()).unwrap();
+    assert!(products.contains("hierarchy Catalog"), "{products}");
+    assert!(products.contains("level Group"), "{products}");
+
+    let reopened = open(&root);
+    let table = reopened
+        .document
+        .model
+        .as_ref()
+        .unwrap()
+        .table("Products")
+        .unwrap();
+    assert!(
+        table
+            .hierarchies
+            .iter()
+            .any(|h| h.name == "Catalog" && h.levels.first().is_some_and(|l| l.name == "Group"))
+    );
+    assert_eq!(
+        normalized(&reopened.document.reports),
+        normalized(&edited.reports)
+    );
+
+    // Renaming back restores the original files.
+    save_in_place(&outcome.saved, &mut fingerprint, &opened.document, false).unwrap();
+    assert_eq!(changed(&original, &files(&root)), Vec::<String>::new());
+}
+
+#[test]
 fn renamed_then_deleted_objects_keep_their_new_names_in_the_report() {
     // A rename rewrites the report and a delete leaves it pointing at the
     // new name, as in Power BI Desktop: the save writes those references.
@@ -579,6 +661,94 @@ fn moving_a_visual_patches_only_its_position() {
         normalized(&reopened.document.reports),
         normalized(&edited.reports)
     );
+}
+
+#[test]
+fn model_view_layouts_are_created_edited_in_place_and_removed_on_undo() {
+    const LAYOUT: &str = "AcmeOutfitters.SemanticModel/diagramLayout.json";
+    let (_dir, root) = project();
+    let original = files(&root);
+    let opened = open(&root);
+    assert!(opened.document.diagram_layout.is_none());
+    let mut fingerprint = ProjectFingerprint::scan(&opened).unwrap();
+
+    // A new layout file, in Power BI Desktop's style.
+    let mut edited = opened.document.clone();
+    let orders = edited.model.as_ref().unwrap().table("Orders").unwrap();
+    let mut layout = DiagramLayout::new();
+    layout.diagrams_mut()[0]
+        .nodes_mut()
+        .push(DiagramNode::new(orders, 10.0, 20.5));
+    edited.diagram_layout = Some(layout.clone());
+    let outcome = save_in_place(&opened, &mut fingerprint, &edited, false).unwrap();
+    assert_eq!(outcome.written, [LAYOUT]);
+    let saved = files(&root);
+    assert_eq!(changed(&original, &saved), [LAYOUT]);
+    let text = String::from_utf8(saved[LAYOUT].clone()).unwrap();
+    assert!(text.starts_with("{\r\n  \"version\": \"1.1.0\",\r\n  \"diagrams\": [\r\n"));
+    assert!(text.contains("\"nodeIndex\": \"Orders\",\r\n"), "{text}");
+    assert!(
+        text.ends_with("\"defaultDiagram\": \"All tables\"\r\n}"),
+        "{text}"
+    );
+    let reopened = open(&root);
+    assert_eq!(reopened.document.diagram_layout.as_ref(), Some(&layout));
+    let mut again = ProjectFingerprint::scan(&reopened).unwrap();
+    let outcome2 = save_in_place(&reopened, &mut again, &reopened.document, false).unwrap();
+    assert!(outcome2.written.is_empty(), "{:?}", outcome2.written);
+
+    // Undo: the file the edit created is removed again.
+    let outcome = save_in_place(&outcome.saved, &mut fingerprint, &opened.document, false).unwrap();
+    assert_eq!(outcome.deleted, [LAYOUT]);
+    assert_eq!(changed(&original, &files(&root)), Vec::<String>::new());
+}
+
+#[test]
+fn moving_a_table_card_rewrites_only_its_location() {
+    const LAYOUT: &str = "AcmeOutfitters.SemanticModel/diagramLayout.json";
+    // Synthetic layout in the shape Power BI Desktop writes, with LF line
+    // breaks, a final line break and a property DashCraft does not model.
+    let source = concat!(
+        "{\n  \"version\": \"1.1.0\",\n  \"diagrams\": [\n    {\n      \"ordinal\": 0,\n",
+        "      \"scrollPosition\": {\n        \"x\": 0,\n        \"y\": 0\n      },\n",
+        "      \"nodes\": [\n        {\n          \"location\": {\n",
+        "            \"x\": 751.67378180665571,\n            \"y\": 0\n          },\n",
+        "          \"nodeIndex\": \"Orders\",\n          \"size\": {\n",
+        "            \"height\": 300,\n            \"width\": 234\n          },\n",
+        "          \"zIndex\": 0,\n          \"future\": 1.50\n        },\n",
+        "        {\n          \"location\": {\n            \"x\": 1050.5,\n            \"y\": 0\n          },\n",
+        "          \"nodeIndex\": \"Stores\",\n          \"size\": {\n",
+        "            \"height\": 200,\n            \"width\": 234\n          },\n",
+        "          \"zIndex\": 0\n        }\n      ],\n",
+        "      \"name\": \"All tables\",\n      \"zoomValue\": 72.888888888888886,\n",
+        "      \"pinKeyFieldsToTop\": false,\n      \"showExtraHeaderInfo\": false,\n",
+        "      \"hideKeyFieldsWhenCollapsed\": false,\n      \"tablesLocked\": false\n    }\n  ],\n",
+        "  \"selectedDiagram\": \"All tables\",\n  \"defaultDiagram\": \"All tables\"\n}\n"
+    );
+    let (_dir, root) = project();
+    std::fs::write(root.join(LAYOUT), source).unwrap();
+    let original = files(&root);
+    let opened = open(&root);
+    let mut fingerprint = ProjectFingerprint::scan(&opened).unwrap();
+    let outcome = save_in_place(&opened, &mut fingerprint, &opened.document, false).unwrap();
+    assert!(outcome.written.is_empty(), "{:?}", outcome.written);
+
+    let mut edited = opened.document.clone();
+    let layout = edited.diagram_layout.as_mut().unwrap();
+    layout.diagrams_mut()[0].nodes_mut()[0].set_location(751.673_781_806_655_7, 96.0);
+    let outcome = save_in_place(&opened, &mut fingerprint, &edited, false).unwrap();
+    assert_eq!(outcome.written, [LAYOUT]);
+    let saved = files(&root);
+    assert_eq!(changed(&original, &saved), [LAYOUT]);
+    assert_eq!(
+        String::from_utf8(saved[LAYOUT].clone()).unwrap(),
+        source.replacen(
+            "\"y\": 0\n          },\n          \"nodeIndex\": \"Orders\"",
+            "\"y\": 96\n          },\n          \"nodeIndex\": \"Orders\"",
+            1
+        )
+    );
+    assert_eq!(open(&root).document.diagram_layout, edited.diagram_layout);
 }
 
 #[test]

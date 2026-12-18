@@ -36,7 +36,9 @@ mod macros;
 mod serde_util;
 
 pub mod command;
+pub mod diagram;
 pub mod document;
+pub mod filter_paths;
 pub mod ids;
 pub mod names;
 pub mod props;
@@ -52,13 +54,15 @@ pub(crate) mod test_support;
 pub use command::{
     AddPage, AddVisual, AddVisualField, Applied, ChangeEvent, ChangeVisualType, Command,
     CommandError, CommandGroup, CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship,
-    CreateTable, DeleteColumn, DeleteHierarchy, DeleteMeasure, DeletePage, DeleteRelationship,
-    DeleteTable, DeleteVisual, History, HistoryResult, MoveVisual, MoveVisualField,
-    RemoveVisualField, RenameColumn, RenameExpression, RenameMeasure, RenamePage, RenameTable,
-    ReplaceObjects, SetColumnProperties, SetDescription, SetFilterDefinition, SetMeasureExpression,
-    SetMeasureProperties, SetRelationshipProperties, SetTableDefinition, SetVisualObjects,
-    SetVisualPosition, Snapshot, is_valid_pbir_name,
+    CreateTable, DeleteColumn, DeleteColumnCascade, DeleteHierarchy, DeleteMeasure, DeletePage,
+    DeleteRelationship, DeleteTable, DeleteVisual, History, HistoryResult, LevelColumn,
+    LevelUpdate, MarkAsDateTable, MoveMeasure, MoveVisual, MoveVisualField, RemoveVisualField,
+    RenameColumn, RenameExpression, RenameMeasure, RenamePage, RenameTable, ReplaceModelStructure,
+    ReplaceObjects, SetColumnProperties, SetDescription, SetDiagramLayout, SetFilterDefinition,
+    SetMeasureExpression, SetMeasureProperties, SetRelationshipProperties, SetTableDefinition,
+    SetVisualObjects, SetVisualPosition, Snapshot, UpdateHierarchy, is_valid_pbir_name,
 };
+pub use diagram::{Diagram, DiagramLayout, DiagramLayoutError, DiagramNode};
 pub use document::{
     Diagnostic, Document, ModelStatus, ObjectKind, ObjectPath, ObjectRef, PartInfo, Severity,
     SourceFormat, SourceInfo,
@@ -68,7 +72,10 @@ pub use names::{
     closest_name, dax_column_ref, dax_measure_ref, dax_table_ref, name_edit_distance,
     name_match_score, names_eq, tmdl_name,
 };
-pub use props::{Annotation, Origin, PropValue, PropertyBag, RawObject};
+pub use props::{
+    Annotation, Origin, PropValue, PropertyBag, RawObject, TMDL_EXTENDED_PROPERTY,
+    TMSL_EXTENDED_PROPERTIES, json_extended_property, set_json_extended_property,
+};
 pub use query::{
     AggregationFunction, ComparisonKind, Condition, FieldExpr, Filter, FilterKind, Literal,
     LiteralError, LiteralValue, PropertyVariation, SortDirection, SortItem,
@@ -81,9 +88,10 @@ pub use report::{
 pub use report_wells::{WellSpec, has_series_y_exclusion, well_spec, wells_for_visual_type};
 pub use rewrite::{Rename, renames_between};
 pub use semantic::{
-    CalculationGroup, CalculationGroupExpression, CalculationItem, Cardinality, Column, ColumnKind,
-    ColumnRef, CrossFilter, Culture, DataType, Database, ExpressionKind, FieldKind, Hierarchy,
-    Level, Measure, Model, NamedExpression, Partition, PartitionMode, PartitionSource, Perspective,
-    QueryGroup, Relationship, Role, SecurityFilteringBehavior, SummarizeBy, Table, TableKind,
-    TablePermission,
+    AutoDatePlan, AutoDateStyle, CalculationGroup, CalculationGroupExpression, CalculationItem,
+    Cardinality, Column, ColumnKind, ColumnRef, CrossFilter, Culture, DataType, Database,
+    ExpressionKind, FieldKind, Hierarchy, HierarchyRef, KPI_MEMBERS, Kpi, Level, Measure, Model,
+    NamedExpression, Partition, PartitionMode, PartitionSource, Perspective, QueryGroup,
+    Relationship, Role, SecurityFilteringBehavior, SummarizeBy, Table, TableKind, TablePermission,
+    Variation, plan_auto_date_time,
 };

@@ -93,7 +93,7 @@ impl Drop for CancelBridge {
 }
 
 /// Status of a failed M evaluation.
-fn m_status(e: &MError) -> TableStatus {
+pub(crate) fn m_status(e: &MError) -> TableStatus {
     let (unsupported, hint) = match e {
         MError::Unsupported { hint, .. } => (
             true,

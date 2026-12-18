@@ -139,7 +139,7 @@ flag in [docs/CLI.md](docs/CLI.md).
 - **Built to edit:** lossless TMDL, TMSL and PBIR readers and writers and undoable document
   commands, the groundwork for Power BI Desktop-style editing.
 - **Untrusted input:** parsers never panic, `unsafe` is denied, archives are capped and guarded
-  against zip-slip, 20 fuzz targets run nightly, and embedded scripts and custom visuals are never
+  against zip-slip, 21 fuzz targets run nightly, and embedded scripts and custom visuals are never
   executed ([docs/SECURITY.md](docs/SECURITY.md)).
 - **Deterministic and fast:** bundled fonts only, the same bytes on every OS; performance budgets
   checked by `cargo xtask perf` ([docs/perf.md](docs/perf.md)).
@@ -176,21 +176,26 @@ Installers for macOS, Windows and Linux are built by the release workflow
 
 > [!IMPORTANT]
 > DashCraft is mainly a **viewer** today. It opens, refreshes, queries and renders Power BI
-> files, and makes a growing set of undoable edits that it saves back to PBIP projects: tables,
-> columns and their properties, measures, relationships, renames and descriptions, and report
-> pages and visuals with their field wells and a first set of formatting properties. The full
-> modeling editors, most of the Format pane and Power Query editing are not there yet. The goal
-> is a full Rust reimplementation of Power BI Desktop.
+> files, and makes a growing set of undoable edits that it saves back to PBIP projects: the core
+> modeling editors (calculated tables, columns and measures, Enter data, properties and formats,
+> hierarchies, relationships, groups and bins, auto date/time, Model and Table view editing),
+> renames and descriptions, and report pages and visuals with their field wells and a first set
+> of formatting properties. Advanced modeling (calculation groups, parameters, roles), most of
+> the Format pane and Power Query editing are not there yet. The goal is a full Rust
+> reimplementation of Power BI Desktop.
 
 - **Released:** v0.1.0 (Data Explorer), v0.2.0 (Report Renderer, remaining formats,
   installers), v0.3.0 (editing and save, language services and the formula bar, recovery
   and external changes, reading-view parity), v0.4.0 (Excel data and the Applied Steps
   preview, report authoring and field wells, column and relationship editors, PDF export, maps
-  and ribbon charts, cultures) and v0.5.0 (the first Format pane slice and the column editor's
-  data types, format presets and hidden toggle); later work is in `dev` under `[Unreleased]`
-  in the [CHANGELOG](CHANGELOG.md).
+  and ribbon charts, cultures), v0.5.0 (the first Format pane slice and the column editor's
+  data types, format presets and hidden toggle) and v0.6.0 (the modeling core: new columns,
+  measures and tables, Enter data, formats and KPIs, hierarchies, relationships, groups and
+  bins, auto date/time, Model and Table view editing); later work is in `dev` under
+  `[Unreleased]` in the [CHANGELOG](CHANGELOG.md).
 - **Where it stands:** each area is scored 0–5 against Power BI Desktop in
-  [docs/GAPS.md](docs/GAPS.md). The viewer scores 3–5; editing, modeling and Power Query, 0–1.
+  [docs/GAPS.md](docs/GAPS.md). The viewer scores 3–5 and the core modeling editors 4; report
+  editing and the Power Query editor, 2–3.
 - **Where it is going:** milestones M6 to M31, from editable documents to 1.0, in
   [docs/DESKTOP-PLAN.md](docs/DESKTOP-PLAN.md); releases, acceptance criteria and the next items in
   [docs/ROADMAP.md](docs/ROADMAP.md).

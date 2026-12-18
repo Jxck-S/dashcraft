@@ -14,8 +14,8 @@ use pbi_model::{
     Annotation, CalculationGroup, CalculationGroupExpression, CalculationItem, Cardinality, Column,
     ColumnKind, CrossFilter, Culture, Database, ExpressionKind, Hierarchy, Level, Measure, Model,
     NamedExpression, Partition, PartitionMode, PartitionSource, Perspective, PropValue,
-    PropertyBag, QueryGroup, RawObject, Relationship, Role, SecurityFilteringBehavior, Table,
-    TableKind, TablePermission,
+    PropertyBag, QueryGroup, RawObject, Relationship, Role, SecurityFilteringBehavior,
+    TMDL_EXTENDED_PROPERTY, TMSL_EXTENDED_PROPERTIES, Table, TableKind, TablePermission, Variation,
 };
 
 use crate::cst::{MAX_DEPTH, Node, TmdlFile, parse_file};
@@ -24,6 +24,7 @@ use crate::lexer::{IndentStyle, Line, LineEnding, is_keyword};
 use crate::load::{COLON_VALUE_KEY, Fragment, fragment};
 
 const JOIN_ON_DATE: &str = "joinOnDateBehavior";
+const SHOW_AS_VARIATIONS_ONLY: &str = "showAsVariationsOnly";
 const FORMAT_STRING_DEFINITION: &str = "formatStringDefinition";
 const DETAIL_ROWS_DEFINITION: &str = "detailRowsDefinition";
 const DEFAULT_DETAIL_ROWS_DEFINITION: &str = "defaultDetailRowsDefinition";
@@ -782,6 +783,14 @@ impl Out {
                     for (k, child) in map {
                         self.prop(level + 1, k, &PropValue::Json(child.clone()), depth + 1);
                     }
+                } else if let Some(text) = multiline_text(key, v) {
+                    // TOM JSON's array of lines, never written as a JSON
+                    // array: that would read back as different DAX or text.
+                    if key.ends_with("Expression") || key == "expression" {
+                        self.expr(level, key, &text, false);
+                    } else {
+                        self.raw_text(level, key, &quote_text(&text));
+                    }
                 } else {
                     self.expr(level, key, &v.to_string(), false);
                 }
@@ -1052,6 +1061,14 @@ impl Out {
         self.line(0, &format!("table {}", quote_name(&t.name)));
         self.flag(1, "isHidden", t.is_hidden);
         self.flag(1, "isPrivate", t.is_private);
+        // Desktop writes `showAsVariationsOnly` before the lineage tag.
+        let variations_only = t
+            .extra
+            .get_key_value(SHOW_AS_VARIATIONS_ONLY)
+            .filter(|(_, v)| !is_child_object(v));
+        if let Some((k, v)) = variations_only {
+            self.prop(1, k, v, 0);
+        }
         self.text(1, "lineageTag", t.lineage_tag.as_deref());
         self.text(1, "sourceLineageTag", t.source_lineage_tag.as_deref());
         self.text(1, "dataCategory", t.data_category.as_deref());
@@ -1068,6 +1085,9 @@ impl Out {
         let mut skip: Vec<&str> = groups.iter().map(|(k, _)| *k).collect();
         if detail_rows.is_some() {
             skip.push(DEFAULT_DETAIL_ROWS_DEFINITION);
+        }
+        if variations_only.is_some() {
+            skip.push(SHOW_AS_VARIATIONS_ONLY);
         }
         self.extras_scalars(1, &extra, &skip);
         // Desktop writes the default detail rows as a child object, after a
@@ -1239,9 +1259,24 @@ impl Out {
         if let Some(t) = explicit_type {
             self.raw_text(2, "type", t);
         }
-        let extra = tmdl_related_column_details(c);
-        self.extras_scalars(2, &extra, &[]);
-        self.extras_objects(2, &extra, &[]);
+        let extra = tmdl_variations(tmdl_extended_properties(tmdl_related_column_details(c)));
+        // TOM writes `relatedColumnDetails` as a child block after a blank line.
+        let details: Vec<&str> = extra
+            .iter()
+            .filter(|(k, v)| {
+                k.eq_ignore_ascii_case("relatedColumnDetails")
+                    && matches!(v, PropValue::Object(o) if o.name.is_none())
+            })
+            .map(|(k, _)| k.as_str())
+            .collect();
+        self.extras_scalars(2, &extra, &details);
+        for key in &details {
+            if let Some(value) = extra.get(*key) {
+                self.blank();
+                self.prop(2, key, value, 0);
+            }
+        }
+        self.extras_objects(2, &extra, &details);
         self.annotations(2, &c.annotations);
     }
 
@@ -1432,6 +1467,98 @@ fn tmdl_related_column_details(c: &Column) -> Cow<'_, PropertyBag> {
     Cow::Owned(bag)
 }
 
+/// TOM JSON (TMSL) keeps JSON extended properties as
+/// `"extendedProperties": [{"type": "json", "name": …, "value": …}]`; TMDL
+/// writes one `extendedProperty Name = <compact json>` per property. Left as
+/// it was unless every entry is a named JSON property.
+fn tmdl_extended_properties(extra: Cow<'_, PropertyBag>) -> Cow<'_, PropertyBag> {
+    if extra.contains_key(TMDL_EXTENDED_PROPERTY) {
+        return extra;
+    }
+    let converted: Option<Vec<PropValue>> = match extra.get(TMSL_EXTENDED_PROPERTIES) {
+        Some(PropValue::Json(serde_json::Value::Array(items))) if !items.is_empty() => items
+            .iter()
+            .map(|item| {
+                if item.get("type").and_then(serde_json::Value::as_str) != Some("json") {
+                    return None;
+                }
+                let name = item.get("name")?.as_str()?;
+                let value = serde_json::to_string(item.get("value")?).ok()?;
+                Some(PropValue::Object(Box::new(RawObject {
+                    name: Some(name.to_owned()),
+                    expression: Some(value),
+                    ..RawObject::default()
+                })))
+            })
+            .collect(),
+        _ => return extra,
+    };
+    let Some(mut items) = converted else {
+        return extra;
+    };
+    let value = if items.len() == 1 {
+        items.remove(0)
+    } else {
+        PropValue::List(items)
+    };
+    let mut bag = extra.into_owned();
+    if let Some((index, _, _)) = bag.shift_remove_full(TMSL_EXTENDED_PROPERTIES) {
+        bag.shift_insert(index, TMDL_EXTENDED_PROPERTY.to_owned(), value);
+    }
+    Cow::Owned(bag)
+}
+
+/// TOM JSON (TMSL) keeps a column's variations as a `variations` array; TMDL
+/// writes one `variation <name>` object per item. Items with members TMDL
+/// objects don't model are written as they were.
+fn tmdl_variations(extra: Cow<'_, PropertyBag>) -> Cow<'_, PropertyBag> {
+    const KNOWN: [&str; 5] = [
+        "name",
+        "relationship",
+        "defaultHierarchy",
+        "defaultColumn",
+        "isDefault",
+    ];
+    let Some((key, PropValue::Json(serde_json::Value::Array(items)))) = extra
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("variations"))
+    else {
+        return extra;
+    };
+    let converted: Option<Vec<PropValue>> = items
+        .iter()
+        .map(|item| {
+            let known = item
+                .as_object()
+                .is_some_and(|o| o.keys().all(|k| KNOWN.contains(&k.as_str())));
+            known
+                .then(|| Variation::from_tmsl_json(item))
+                .flatten()
+                .map(|v| PropValue::Object(Box::new(v.to_tmdl_object())))
+        })
+        .collect();
+    let Some(mut objects) = converted.filter(|o| !o.is_empty()) else {
+        return extra;
+    };
+    let value = if objects.len() == 1 {
+        objects.remove(0)
+    } else {
+        PropValue::List(objects)
+    };
+    let key = key.clone();
+    let bag: PropertyBag = extra
+        .iter()
+        .map(|(k, v)| {
+            if *k == key {
+                ("variation".to_owned(), value.clone())
+            } else {
+                (k.clone(), v.clone())
+            }
+        })
+        .collect();
+    Cow::Owned(bag)
+}
+
 /// The definition object `key` of a bag, written after a blank line: an
 /// expression or an unnamed object.
 fn definition<'a>(bag: &'a PropertyBag, key: &str) -> Option<&'a PropValue> {
@@ -1456,7 +1583,7 @@ fn tmdl_definitions<'a>(extra: &'a PropertyBag, keys: &[&str]) -> Cow<'a, Proper
             continue;
         };
         let converted = if *key == KPI {
-            kpi_from_json(map).map(|o| PropValue::Object(Box::new(o)))
+            Some(PropValue::Object(Box::new(kpi_from_json(map))))
         } else if map.len() == 1 {
             map.get("expression")
                 .and_then(json_text)
@@ -1471,22 +1598,31 @@ fn tmdl_definitions<'a>(extra: &'a PropertyBag, keys: &[&str]) -> Cow<'a, Proper
     out
 }
 
-/// A TMSL KPI as the object the TMDL reader makes of a `kpi` block; `None`
-/// when a member is neither text nor an expression.
-fn kpi_from_json(map: &serde_json::Map<String, serde_json::Value>) -> Option<RawObject> {
+/// A TMSL KPI as the object the TMDL reader makes of a `kpi` block. Text
+/// members may be a string or TOM's array of lines; members that are not
+/// text stay JSON.
+fn kpi_from_json(map: &serde_json::Map<String, serde_json::Value>) -> RawObject {
     let mut o = RawObject::default();
     for (k, v) in map {
-        if k == "description" {
-            o.description = Some(json_text(v)?);
-        } else if k.ends_with("Expression") {
-            o.properties
-                .insert(k.clone(), PropValue::Expression(json_text(v)?));
-        } else {
-            o.properties
-                .insert(k.clone(), PropValue::Text(quote_text(v.as_str()?)));
+        let text = match v {
+            serde_json::Value::Array(lines) if lines.is_empty() => None,
+            _ => json_text(v),
+        };
+        match text {
+            Some(text) if k == "description" => o.description = Some(text),
+            Some(text) if k.ends_with("Expression") => {
+                o.properties.insert(k.clone(), PropValue::Expression(text));
+            }
+            Some(text) => {
+                o.properties
+                    .insert(k.clone(), PropValue::Text(quote_text(&text)));
+            }
+            None => {
+                o.properties.insert(k.clone(), PropValue::Json(v.clone()));
+            }
         }
     }
-    Some(o)
+    o
 }
 
 /// A TMSL string, or a list of lines joined with line feeds.
@@ -1498,6 +1634,19 @@ fn json_text(v: &serde_json::Value) -> Option<String> {
             .map(serde_json::Value::as_str)
             .collect::<Option<Vec<_>>>()
             .map(|l| l.join("\n")),
+        _ => None,
+    }
+}
+
+/// The text of a non-empty array of lines under an expression or
+/// description key, where TOM JSON writes multi-line text that way.
+fn multiline_text(key: &str, v: &serde_json::Value) -> Option<String> {
+    let text_key = key == "expression"
+        || key.ends_with("Expression")
+        || key == "description"
+        || key.ends_with("Description");
+    match v {
+        serde_json::Value::Array(lines) if text_key && !lines.is_empty() => json_text(v),
         _ => None,
     }
 }
@@ -1793,6 +1942,68 @@ mod tests {
             })),
         );
         pretty_assertions::assert_eq!(text(&tmsl), DESKTOP);
+    }
+
+    #[test]
+    fn json_lines_are_never_written_as_json_arrays() {
+        let mut model = Model::default();
+        let mut sales = pbi_model::Table {
+            name: "Sales".into(),
+            ..Default::default()
+        };
+        let mut goal = Measure {
+            name: "Goal".into(),
+            expression: "1".into(),
+            ..Default::default()
+        };
+        // TOM JSON lines in descriptions, and a member that is not text.
+        goal.extra.insert(
+            KPI.into(),
+            PropValue::Json(serde_json::json!({
+                "statusDescription": ["Red", "or green"],
+                "statusExpression": ["VAR x = 1", "RETURN x"],
+                "statusGraphic": 3
+            })),
+        );
+        goal.extra.insert(
+            "custom".into(),
+            PropValue::Json(serde_json::json!({"sourceExpression": ["1 +", "2"]})),
+        );
+        sales.measures.push(goal);
+        model.tables.push(sales);
+        let text = write_model(&model, None)
+            .into_iter()
+            .find(|(p, _)| p == "tables/Sales.tmdl")
+            .map(|(_, t)| t)
+            .unwrap_or_default();
+        pretty_assertions::assert_eq!(
+            text,
+            "table Sales\n\n\tmeasure Goal = 1\n\t\tcustom\n\t\t\tsourceExpression =\n\t\t\t\t\t1 +\n\t\t\t\t\t2\n\n\t\tkpi\n\t\t\tstatusGraphic: 3\n\t\t\tstatusDescription: Red or green\n\t\t\tstatusExpression =\n\t\t\t\tVAR x = 1\n\t\t\t\tRETURN x\n"
+        );
+        let files = [
+            (
+                "definition/model.tmdl".to_owned(),
+                "model Model\n".to_owned(),
+            ),
+            ("definition/tables/Sales.tmdl".to_owned(), text),
+        ];
+        let loaded = crate::load_model(&files).unwrap_or_else(|e| panic!("{e}"));
+        let extra = &loaded.model.tables[0].measures[0].extra;
+        let kpi = extra.get(KPI).and_then(pbi_model::Kpi::from_prop);
+        assert_eq!(
+            kpi.as_ref().map(|k| (
+                k.status_description.as_deref(),
+                k.status_expression.as_deref()
+            )),
+            Some((Some("Red or green"), Some("VAR x = 1\nRETURN x")))
+        );
+        let Some(PropValue::Object(custom)) = extra.get("custom") else {
+            panic!("custom is an object: {extra:?}");
+        };
+        assert_eq!(
+            custom.properties.get("sourceExpression"),
+            Some(&PropValue::Expression("1 +\n2".into()))
+        );
     }
 
     #[test]

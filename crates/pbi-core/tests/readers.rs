@@ -756,6 +756,15 @@ fn microsoft_samples_match_expected_json() {
         );
         assert!(doc.source.entries.contains(&"SecurityBindings".to_owned()));
         assert!(has_diag(doc, codes::OPAQUE), "{id}");
+        if let Some(part) = opened.part("diagramLayout") {
+            let layout = doc.diagram_layout.as_ref().expect("Model view layouts");
+            assert!(!layout.diagrams().is_empty(), "{id}");
+            assert_eq!(
+                serde_json::to_value(layout).unwrap(),
+                *part.json.as_ref().unwrap(),
+                "{id}"
+            );
+        }
         assert_ids_unique(doc);
     }
     if reference_root().join("samples/microsoft").is_dir() {
@@ -903,6 +912,75 @@ fn pbix_schema_options_and_save_as_pbip() {
     );
 }
 
+/// The tables made with Power BI Desktop's Create Table dialog (Enter data) in the samples: 7 in
+/// Revenue Opportunities and 3 in the COVID-19 template. A partition that is only the dialog's
+/// steps reads as Enter data with its columns, types and rows, and its M evaluates to those rows;
+/// one with later steps (merges, removed columns) is not editable as Enter data.
+#[test]
+fn enter_data_tables_of_the_samples_read_and_evaluate() {
+    use pbi_core::enter_data::EnterData;
+    for (id, count, editable) in [
+        ("revenue-opportunities", 7, 7),
+        ("covid-19-us-tracking", 3, 1),
+    ] {
+        let Some((path, _)) = microsoft_sample(id) else {
+            continue;
+        };
+        let opened = open(&path);
+        let (mut found, mut parsed) = (0, 0);
+        for table in &model(&opened).tables {
+            for partition in &table.partitions {
+                let pbi_model::PartitionSource::M { expression } = &partition.source else {
+                    continue;
+                };
+                if !expression.contains("Binary.Decompress(Binary.FromText(") {
+                    continue;
+                }
+                found += 1;
+                let Some(data) = EnterData::parse(expression) else {
+                    eprintln!("{id}: {} has steps after Enter data", table.name);
+                    continue;
+                };
+                parsed += 1;
+                let names: Vec<&str> = table
+                    .columns
+                    .iter()
+                    .filter_map(|c| c.source_column())
+                    .collect();
+                for c in &data.columns {
+                    assert!(
+                        names.contains(&c.name.as_str()),
+                        "{id}: {}[{}]",
+                        table.name,
+                        c.name
+                    );
+                }
+                data.check_values()
+                    .unwrap_or_else(|e| panic!("{id}: {}: {e}", table.name));
+                let value = pbi_m::Engine::default()
+                    .evaluate(expression)
+                    .unwrap_or_else(|e| panic!("{id}: {}: {e}", table.name));
+                let batch = pbi_m::table_to_record_batch(value.as_table().unwrap(), None)
+                    .unwrap_or_else(|e| panic!("{id}: {}: {e}", table.name));
+                assert_eq!(batch.num_rows(), data.rows.len(), "{id}: {}", table.name);
+                assert_eq!(
+                    batch.num_columns(),
+                    data.columns.len(),
+                    "{id}: {}",
+                    table.name
+                );
+                // Written back, the content reads the same.
+                assert_eq!(EnterData::parse(&data.to_m().unwrap()), Some(data));
+            }
+        }
+        assert_eq!(
+            (found, parsed),
+            (count, editable),
+            "{id}: Enter data tables"
+        );
+    }
+}
+
 /// The COVID-19 template's `DataModelSchema` is UTF-16LE TMSL (CRLF, no
 /// BOM): it reads with the expected facts and writes back in the same
 /// encoding and layout, JSON-identical (TMSL keys are written in canonical
@@ -948,6 +1026,108 @@ fn pbit_data_model_schema_is_utf16_tmsl_and_round_trips() {
     let again = pbi_tmsl::read_data_model_schema(&written).unwrap();
     assert_eq!(again.model, loaded.model);
     assert_eq!(again.format, loaded.format);
+}
+
+/// The COVID-19 template has auto date/time on: Desktop's private
+/// `DateTableTemplate_*` and a hidden `LocalDateTable_*` that `COVID[Date]`
+/// shows through its `variations`. Saved as PBIP they are written in the
+/// shape TOM writes (`showAsVariationsOnly` before the lineage tag, the
+/// `variations` array as a `variation` object), and written back to TOM JSON
+/// the variation and the table flags are the template's again.
+#[test]
+fn pbit_auto_date_tables_convert_to_tmdl_in_desktop_shape_and_back() {
+    const LOCAL: &str = "LocalDateTable_d10bc129-7e77-4c5a-b3dd-b8487b54dfe3";
+    let Some((path, _)) = microsoft_sample("covid-19-us-tracking") else {
+        return;
+    };
+    let opened = open(&path);
+    let m = model(&opened);
+    assert_eq!(m.time_intelligence_enabled(), Some(true));
+    assert!(m.tables[0].is_date_table_template());
+    let date = m.table("COVID").unwrap().column("Date").unwrap();
+    let (local, hierarchy) = m.variation_hierarchy(date).unwrap();
+    assert_eq!(
+        (local.name.as_str(), hierarchy.name.as_str()),
+        (LOCAL, "Date Hierarchy")
+    );
+    assert!(local.is_local_date_table() && local.is_hidden);
+    let relationship = date.default_variation().unwrap().relationship.unwrap();
+    let joined = m
+        .relationships
+        .iter()
+        .find(|r| r.name == relationship)
+        .unwrap();
+    assert!(joined.joins_on_date_part());
+    assert!(m.is_auto_date_relationship(joined));
+
+    let dir = tmp_dir();
+    let out = dir.path().join("covid");
+    save_as_pbip(&opened, &out, &SaveOptions::default()).unwrap();
+    let definition = out.join("COVID-19 US Tracking Sample.SemanticModel/definition");
+    let read = |rel: &str| {
+        std::fs::read_to_string(definition.join(rel))
+            .unwrap()
+            .replace("\r\n", "\n")
+    };
+    let local_tmdl = read(&format!("tables/{LOCAL}.tmdl"));
+    assert!(
+        local_tmdl.starts_with(&format!(
+            "table {LOCAL}\n\tisHidden\n\tshowAsVariationsOnly\n\tlineageTag: \
+             f5385248-abde-45c0-8746-aefa5bb1a0eb\n"
+        )),
+        "{local_tmdl}"
+    );
+    let covid_tmdl = read("tables/COVID.tmdl");
+    let variation = format!(
+        "\n\n\t\tvariation Variation\n\t\t\tisDefault\n\t\t\trelationship: {relationship}\n\t\t\t\
+         defaultHierarchy: {LOCAL}.'Date Hierarchy'\n\n"
+    );
+    assert!(covid_tmdl.contains(&variation), "{covid_tmdl}");
+    assert!(!covid_tmdl.contains("variations"), "{covid_tmdl}");
+
+    let project = open(&out);
+    let reopened = model(&project);
+    assert_eq!(
+        reopened
+            .table("COVID")
+            .unwrap()
+            .column("Date")
+            .unwrap()
+            .variations(),
+        date.variations()
+    );
+    let tom = |model: &Model| pbi_tmsl::to_json(model, &pbi_tmsl::WriteOptions::default());
+    let column = |json: &Value, table: &str, column: &str| -> Value {
+        let tables = json["model"]["tables"].as_array().unwrap();
+        let table = tables.iter().find(|t| t["name"] == table).unwrap();
+        let columns = table["columns"].as_array().unwrap();
+        columns
+            .iter()
+            .find(|c| c["name"] == column)
+            .unwrap()
+            .clone()
+    };
+    let (before, after) = (tom(m), tom(reopened));
+    assert_eq!(
+        column(&after, "COVID", "Date")["variations"],
+        column(&before, "COVID", "Date")["variations"]
+    );
+    let flags = |json: &Value| -> Vec<Value> {
+        json["model"]["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                json!([
+                    t["name"],
+                    t["isHidden"],
+                    t["isPrivate"],
+                    t["showAsVariationsOnly"]
+                ])
+            })
+            .collect()
+    };
+    assert_eq!(flags(&after), flags(&before));
 }
 
 // ---------------------------------------------------------------------------
@@ -1246,6 +1426,50 @@ fn legacy_layout_pbix_opens_even_when_the_data_model_is_unreadable() {
     let opened = open_bytes("Legacy.pbix", pbix, &quiet).unwrap();
     assert!(errors(&opened.document).is_empty());
     assert!(has_diag(&opened.document, codes::NO_MODEL));
+}
+
+#[test]
+fn model_view_layouts_round_trip_through_pbit_and_pbip() {
+    let diagram = r#"{"version":"1.1.0","diagrams":[{"ordinal":0,"scrollPosition":{"x":0,"y":0},"nodes":[{"location":{"x":12.345678901234567,"y":40},"nodeIndex":"Orders","size":{"height":128,"width":234},"zIndex":1,"future":true}],"name":"All tables","zoomValue":100,"pinKeyFieldsToTop":false,"showExtraHeaderInfo":false,"hideKeyFieldsWhenCollapsed":false,"tablesLocked":false}],"selectedDiagram":"All tables","defaultDiagram":"All tables"}"#;
+    let pbit = zip_of(&[
+        ("Version", &utf16le("1.28")),
+        ("DataModelSchema", &utf16le(&sample_bim())),
+        ("DiagramLayout", &utf16le(diagram)),
+        ("Report/Layout", &utf16le(&legacy_layout())),
+    ]);
+    let mut opened = open_bytes("Template.pbit", pbit, &OpenOptions::default()).unwrap();
+    let layout = opened.document.diagram_layout.clone().expect("layout");
+    assert_eq!(layout.diagrams()[0].nodes()[0].table(), Some("Orders"));
+    let dir = tmp_dir();
+
+    // Unchanged: the part is copied as it was.
+    let same = dir.path().join("same.pbit");
+    export_pbit(&opened, &same).unwrap();
+    assert_eq!(zip_entries(&same)["DiagramLayout"], utf16le(diagram));
+
+    // Moved: rewritten as compact UTF-16LE, unknown properties kept.
+    let mut moved = layout;
+    moved.diagrams_mut()[0].nodes_mut()[0].set_location(12.345_678_901_234_567, 300.0);
+    opened.document.diagram_layout = Some(moved.clone());
+    let edited = dir.path().join("edited.pbit");
+    export_pbit(&opened, &edited).unwrap();
+    assert_eq!(
+        zip_entries(&edited)["DiagramLayout"],
+        utf16le(&diagram.replace(r#""y":40"#, r#""y":300"#))
+    );
+    assert_eq!(open(&edited).document.diagram_layout, Some(moved.clone()));
+
+    // A PBIP gets a new `diagramLayout.json` in Power BI Desktop's style.
+    let out = dir.path().join("project");
+    save_as_pbip(&opened, &out, &SaveOptions::default()).unwrap();
+    let text =
+        std::fs::read_to_string(out.join("Template.SemanticModel/diagramLayout.json")).unwrap();
+    assert!(
+        text.starts_with("{\r\n  \"version\": \"1.1.0\",\r\n"),
+        "{text}"
+    );
+    assert!(text.ends_with('}'));
+    assert_eq!(open(&out).document.diagram_layout, Some(moved));
 }
 
 #[test]

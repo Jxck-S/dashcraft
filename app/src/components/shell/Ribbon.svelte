@@ -89,7 +89,10 @@
     for (const c of g.controls) {
       if (c.kind === 'button') add(c)
       else if (c.kind === 'stack') c.items.forEach(add)
-      else if (c.kind === 'field') items.push({ label: `${c.label}: ${c.value}`, icon: c.icon, enabled: false, title: 'Read-only' })
+      else if (c.kind === 'field' && c.options && c.onchange) {
+        const change = c.onchange
+        items.push({ header: true, label: c.label }, ...c.options.map((o): MenuItem => ({ label: o.label, checked: o.value === c.value, onclick: () => change(o.value) })))
+      } else if (c.kind === 'field') items.push({ label: `${c.label}: ${c.value}`, icon: c.icon, enabled: false, title: c.oncommit ? 'Widen the window to edit it' : 'Read-only' })
       else items.push({ label: `Theme: ${c.theme?.customTheme ?? c.theme?.name ?? c.theme?.baseTheme ?? 'Default'}`, icon: 'themeGallery', enabled: false })
     }
     return items
@@ -179,9 +182,10 @@
         onclick={(e) => press(b, e)}
       >
         <Icon name={b.icon} size={b.size === 'large' ? 32 : 16} />
-        <span class="label">
+        <span class="label" class:icon-only={b.iconOnly}>
           {b.label}{#if b.menu && !b.split}<span class="caret"><Icon name="chevronDown" size={10} /></span>{/if}
         </span>
+        {#if b.iconOnly && b.menu && !b.split}<span class="caret"><Icon name="chevronDown" size={10} /></span>{/if}
       </button>
       {#if b.split && b.menu}
         <button
@@ -240,11 +244,61 @@
               {#if c.kind === 'button'}
                 {@render ribbonButton(c)}
               {:else if c.kind === 'stack'}
-                <div class="stack">
+                <div class="stack" class:row={c.row}>
                   {#each c.items as b (b.id)}
                     {@render ribbonButton(b)}
                   {/each}
                 </div>
+              {:else if c.kind === 'field' && c.options && c.onchange}
+                {@const change = c.onchange}
+                <label class="field" title={c.title ?? `${c.label}: ${c.value}`}>
+                  {#if c.icon}<Icon name={c.icon} size={16} />{/if}
+                  <span class="field-label">{c.label}</span>
+                  <!-- The list shows the model's value: a change shows once it is applied, a refused one never. -->
+                  <select
+                    value={c.value}
+                    style:width={`${c.width ?? 150}px`}
+                    aria-label={c.label}
+                    onchange={(e) => {
+                      const next = e.currentTarget.value
+                      e.currentTarget.value = c.value
+                      change(next)
+                    }}
+                  >
+                    {#each c.options as o (o.value)}
+                      <option value={o.value}>{o.label}</option>
+                    {/each}
+                  </select>
+                </label>
+              {:else if c.kind === 'field' && c.oncommit}
+                {@const commit = c.oncommit}
+                <label class="field" title={c.title ?? c.label}>
+                  {#if c.icon}<Icon name={c.icon} size={16} />{/if}
+                  <span class="field-label">{c.label}</span>
+                  <!-- Shows the model's value again after a commit: a change shows once it is applied, a refused one never. -->
+                  <input
+                    value={c.value}
+                    spellcheck="false"
+                    autocomplete="off"
+                    style:width={`${c.width ?? 150}px`}
+                    aria-label={c.label}
+                    onkeydown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        e.currentTarget.blur()
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault()
+                        e.currentTarget.value = c.value
+                        e.currentTarget.blur()
+                      }
+                    }}
+                    onblur={(e) => {
+                      const next = e.currentTarget.value.trim()
+                      e.currentTarget.value = c.value
+                      if (next !== '' && next !== c.value) commit(next)
+                    }}
+                  />
+                </label>
               {:else if c.kind === 'field'}
                 <label class="field" title={c.title ?? `${c.label}: ${c.value} (read-only)`}>
                   {#if c.icon}<Icon name={c.icon} size={16} />{/if}
@@ -385,6 +439,27 @@
     display: flex;
     flex-direction: column;
     gap: 1px;
+  }
+
+  .stack.row {
+    flex-direction: row;
+    margin: 2px 4px;
+  }
+
+  .stack.row .btn.small {
+    position: relative;
+    gap: 0;
+    padding: 0 4px;
+  }
+
+  /* Icon-only buttons keep their label for screen readers (and the e2e checks). */
+  .label.icon-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .btn-wrap {
@@ -530,7 +605,9 @@
     white-space: nowrap;
   }
 
-  .field input {
+  .field input,
+  .field select {
+
     height: 22px;
     padding: 0 6px;
     border: 1px solid var(--color-border-strong);

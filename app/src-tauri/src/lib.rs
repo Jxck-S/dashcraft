@@ -104,7 +104,6 @@ pub fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
             commands::document_views,
             commands::object_details,
             commands::tmdl_view,
-            commands::model_diagram,
             commands::visual_format,
             commands::blob_map,
             commands::set_blob_map,
@@ -242,7 +241,6 @@ mod tests {
             "ObjectDetailsDto",
             "AppError",
             "tmdlView",
-            "modelDiagram",
             "visualFormat",
             "recentFiles",
             "addRecentFile",
@@ -845,11 +843,12 @@ mod tests {
                 .iter()
                 .any(|f| f["path"] == "roles/Store Manager.tmdl")
         );
-        // No diagramLayout.json in this project: the Model view lays the tables out itself.
-        assert_eq!(
-            invoke(&webview, "model_diagram", json!({ "docId": "d1" })),
-            Ok(Value::Null)
-        );
+        // No diagramLayout.json in this project: the Model view lays the tables out itself
+        // (`model.diagram`, through `ops_execute`).
+        let diagram = run(&webview, "model.diagram", json!({ "docId": "d1" }));
+        assert_eq!(diagram["exists"], false, "{diagram}");
+        assert_eq!(diagram["editable"], true, "{diagram}");
+        assert_eq!(diagram["defaultLayout"], "All tables", "{diagram}");
 
         let detection = &views["detection"];
         assert_eq!(detection["format"], "pbip");
@@ -1181,7 +1180,8 @@ mod tests {
             (&email["hidden"], &email["formatString"])
         );
 
-        // A calculated column accepts a type edit; a source column refuses it.
+        // A calculated column accepts a type edit; so does a data column (with no data loaded,
+        // only its type changes; loaded values are converted, see pbi-ops e2e).
         let calculated = column_of(&views, "Customers", "Lifetime Sales");
         run(
             &webview,
@@ -1199,15 +1199,22 @@ mod tests {
             column_of(&views_of(&doc), "Customers", "Lifetime Sales")["dataType"],
             calculated["dataType"]
         );
-        let refused = ops(
+        run(
             &webview,
             "doc.applyEdits",
             json!({ "docId": doc, "edits": [
                 { "type": "updateColumn", "columnId": email["id"], "dataType": "int64" }
             ]}),
-        )
-        .unwrap_err();
-        assert_eq!(refused["code"], "invalidParams", "{refused}");
+        );
+        assert_eq!(
+            column_of(&views_of(&doc), "Customers", "Email")["dataType"],
+            "int64"
+        );
+        run(&webview, "doc.undo", json!({ "docId": doc }));
+        assert_eq!(
+            column_of(&views_of(&doc), "Customers", "Email")["dataType"],
+            email["dataType"]
+        );
 
         // Sort by column: Month sorts by Month Number, so the reverse is a cycle and refused.
         let month_number = column_of(&views, "Date", "Month Number");

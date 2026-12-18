@@ -21,7 +21,6 @@ import {
   type BlobMapDto,
   type ColumnDto,
   type DocumentViewsDto,
-  type ModelDiagramDto,
   type ModelTreeDto,
   type ObjectDetailsDto,
   type RecentFileDto,
@@ -326,12 +325,6 @@ export function tmdlView(): Promise<Outcome<TmdlViewDto>> {
   return doc ? call(() => commands.tmdlView(doc)) : Promise.resolve(NO_DOCUMENT)
 }
 
-/** Model view layouts from `diagramLayout.json` (`null` without one). */
-export function modelDiagram(): Promise<Outcome<ModelDiagramDto | null>> {
-  const doc = current?.docId
-  return doc ? call(() => commands.modelDiagram(doc)) : Promise.resolve(NO_DOCUMENT)
-}
-
 /** Format pane: a visual's formatting objects as readable cards. */
 export function visualFormat(id: number): Promise<Outcome<VisualFormatDto>> {
   const doc = current?.docId
@@ -560,10 +553,11 @@ export interface ColumnStats {
   max: Cell
 }
 
-export async function columnStats(table: string, column: string): Promise<Outcome<ColumnStats>> {
+/** Statistics of a column (`data.columnStats`), of the rows `filter` (a SQL WHERE expression) keeps when given. */
+export async function columnStats(table: string, column: string, filter: string | null = null): Promise<Outcome<ColumnStats>> {
   const doc = current?.docId
   if (!doc) return NO_DOCUMENT
-  const result = await ops.dataColumnStats({ docId: doc, table, column })
+  const result = await ops.dataColumnStats({ docId: doc, table, column, filter: filter || null })
   return map(result, (s) => ({
     table: s.table,
     column: s.column,

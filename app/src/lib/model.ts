@@ -10,12 +10,13 @@ import type {
   DocumentSummary,
   FieldDto,
   HierarchyDto,
+  LevelDto,
   MeasureDto,
   ModelTreeDto,
   RelationshipCardinality,
   ReportDto,
   TableDto,
-} from './bindings'
+} from './bindings.ts'
 
 /** A loaded document: the summary from `open_document` plus every pane's data. */
 export interface LoadedDocument {
@@ -35,19 +36,110 @@ export type TreeField =
   | { kind: 'measure'; item: MeasureDto }
   | { kind: 'hierarchy'; item: HierarchyDto }
 
+/** A Data pane row under a table: a display folder with its rows, or a field. */
+export type TreeNode = { kind: 'folder'; name: string; path: string; nodes: TreeNode[] } | { kind: 'field'; field: TreeField }
+
 export interface TreeTable {
   table: TableDto
   fields: TreeField[]
+  /** `fields` in their display folders: folders first (sorted by name), then the other fields. */
+  nodes: TreeNode[]
   /** The table itself matches the search (all its fields are shown). */
   tableMatches: boolean
 }
 
-const byName = (a: TreeField, b: TreeField) =>
-  a.item.name.localeCompare(b.item.name, undefined, { sensitivity: 'base', numeric: true })
+const compareNames = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })
+const byName = (a: TreeField, b: TreeField) => compareNames(a.item.name, b.item.name)
+
+/**
+ * The folders of a display folder, each as its path of names: `;` separates folders (the field
+ * shows in each), `\` nests them (`Sales\Margins`). Blank names are skipped; a folder listed
+ * twice (ignoring case) counts once.
+ */
+export function folderPaths(displayFolder: string | null | undefined): string[][] {
+  if (!displayFolder) return []
+  const seen = new Set<string>()
+  const paths: string[][] = []
+  for (const folder of displayFolder.split(';')) {
+    const parts = folder
+      .split('\\')
+      .map((p) => p.trim())
+      .filter((p) => p !== '')
+    const key = parts.join('\\').toLowerCase()
+    if (parts.length === 0 || seen.has(key)) continue
+    seen.add(key)
+    paths.push(parts)
+  }
+  return paths
+}
+
+/**
+ * `fields` (sorted) arranged in their display folders, as the Data pane shows them: at each level
+ * the folders first, sorted by name, then the fields in their order. Folder names match ignoring
+ * case; the first spelling is shown. A folder's `path` is its names joined with `\`.
+ */
+export function folderTree(fields: TreeField[]): TreeNode[] {
+  interface Folder {
+    name: string
+    path: string
+    folders: Map<string, Folder>
+    fields: TreeField[]
+  }
+  const root: Folder = { name: '', path: '', folders: new Map(), fields: [] }
+  for (const field of fields) {
+    const paths = folderPaths(field.item.displayFolder)
+    if (paths.length === 0) root.fields.push(field)
+    for (const parts of paths) {
+      let at = root
+      for (const part of parts) {
+        const key = part.toLowerCase()
+        let next = at.folders.get(key)
+        if (!next) {
+          next = { name: part, path: at.path ? `${at.path}\\${part}` : part, folders: new Map(), fields: [] }
+          at.folders.set(key, next)
+        }
+        at = next
+      }
+      at.fields.push(field)
+    }
+  }
+  const nodes = (folder: Folder): TreeNode[] => [
+    ...[...folder.folders.values()].sort((a, b) => compareNames(a.name, b.name)).map((f): TreeNode => ({ kind: 'folder', name: f.name, path: f.path, nodes: nodes(f) })),
+    ...folder.fields.map((field): TreeNode => ({ kind: 'field', field })),
+  ]
+  return nodes(root)
+}
+
+/** The object ids of the fields in `nodes` in display order, skipping folders `isOpen` rejects. */
+export function visibleFieldIds(nodes: TreeNode[], isOpen: (path: string) => boolean): number[] {
+  const ids: number[] = []
+  for (const node of nodes) {
+    if (node.kind === 'field') ids.push(node.field.item.id)
+    else if (isOpen(node.path)) ids.push(...visibleFieldIds(node.nodes, isOpen))
+  }
+  return ids
+}
+
+/** Ctrl+click in the Data pane: `id` joins the multi-selection `ids`, or leaves it. */
+export function toggleId(ids: readonly number[], id: number): number[] {
+  return ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]
+}
+
+/**
+ * Shift+click in the Data pane: the fields from `anchor` to `id` in display `order` (either way);
+ * just `id` when the anchor is not shown.
+ */
+export function rangeIds(order: readonly number[], anchor: number, id: number): number[] {
+  const from = order.indexOf(anchor)
+  const to = order.indexOf(id)
+  if (from < 0 || to < 0) return [id]
+  return order.slice(Math.min(from, to), Math.max(from, to) + 1)
+}
 
 /**
  * Data-pane rows: tables with their measures, columns and hierarchies sorted by name (as Power
- * BI Desktop does), filtered by `query` (table, field or source-column names, case-insensitive).
+ * BI Desktop does) in their display folders, filtered by `query` (table, field or source-column
+ * names, case-insensitive).
  */
 export function treeTables(tree: ModelTreeDto, query: string, showHidden: boolean): TreeTable[] {
   const q = query.trim().toLowerCase()
@@ -64,7 +156,7 @@ export function treeTables(tree: ModelTreeDto, query: string, showHidden: boolea
         .filter((f) => showHidden || !f.item.hidden)
         .filter((f) => tableMatches || hit(f.item.name, f.kind === 'column' ? f.item.sourceColumn : null))
         .sort(byName)
-      return { table, fields, tableMatches }
+      return { table, fields, nodes: folderTree(fields), tableMatches }
     })
     .filter((t) => t.tableMatches || t.fields.length > 0)
 }
@@ -84,7 +176,7 @@ export function fieldTooltip(f: FieldDto): string {
     .join('\n')
 }
 
-/** Table that owns an object (table itself, column, measure, partition or hierarchy). */
+/** Table that owns an object (table itself, column, measure, partition, hierarchy or level). */
 export function ownerTables(tree: ModelTreeDto): Map<number, TableDto> {
   const owners = new Map<number, TableDto>()
   for (const t of tree.tables) {
@@ -92,9 +184,24 @@ export function ownerTables(tree: ModelTreeDto): Map<number, TableDto> {
     for (const c of t.columns) owners.set(c.id, t)
     for (const m of t.measures) owners.set(m.id, t)
     for (const p of t.partitions) owners.set(p.id, t)
-    for (const h of t.hierarchies) owners.set(h.id, t)
+    for (const h of t.hierarchies) {
+      owners.set(h.id, t)
+      for (const l of h.levels) owners.set(l.id, t)
+    }
   }
   return owners
+}
+
+/** The hierarchy `id` is, or whose level it is, with its table; `level` is set for a level. */
+export function findHierarchy(tree: ModelTreeDto, id: number): { table: TableDto; hierarchy: HierarchyDto; level: LevelDto | null } | null {
+  for (const table of tree.tables) {
+    for (const hierarchy of table.hierarchies) {
+      if (hierarchy.id === id) return { table, hierarchy, level: null }
+      const level = hierarchy.levels.find((l) => l.id === id)
+      if (level) return { table, hierarchy, level }
+    }
+  }
+  return null
 }
 
 export const CARDINALITY: Record<RelationshipCardinality, { short: string; long: string }> = {

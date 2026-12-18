@@ -1023,6 +1023,525 @@ async fn measure_create_update_delete_through_the_registry() {
     assert_eq!(scalar(&r, &doc, "[Total]").await, sum);
 }
 
+/// M10.4: `model.measure.move` changes a measure's home table as one undo
+/// step; report fields and `'Old'[Measure]` DAX references follow, and the
+/// save writes the measure into the new table's file.
+#[tokio::test(flavor = "multi_thread")]
+async fn measure_move_through_the_registry() {
+    let dir = tmp_dir("measure-move");
+    let pbip = common::mini_pbip(dir.path());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    let sum: i64 = (1..=60).sum();
+    let created = r
+        .run(
+            "model.table.create",
+            json!({"docId": doc, "name": "Metrics", "expression": "ROW(\"Share\", 1)"}),
+        )
+        .await;
+    assert_eq!(created["revision"], 1, "{created}");
+    let share = r
+        .run(
+            "model.measure.create",
+            json!({"docId": doc, "table": "Sales", "name": "Share", "expression": "DIVIDE([Total], 'Sales'[Total])"}),
+        )
+        .await;
+    assert_eq!(share["revision"], 2, "{share}");
+    let total = measure(
+        &r.run("model.measures", json!({"docId": doc})).await,
+        "Total",
+    )["id"]
+        .as_u64()
+        .unwrap();
+    let mv = |params: Value| r.try_run("model.measure.move", params);
+
+    // A dry run lists the DAX rewrite and changes nothing.
+    let preview = r
+        .run(
+            "model.measure.move",
+            json!({"docId": doc, "table": "Sales", "measure": "Total", "homeTable": "Metrics", "dryRun": true}),
+        )
+        .await;
+    assert_eq!(
+        (
+            &preview["changed"],
+            &preview["revision"],
+            &preview["dryRun"],
+            &preview["previousTable"],
+            &preview["table"],
+            &preview["name"]
+        ),
+        (
+            &json!(false),
+            &json!(2),
+            &json!(true),
+            &json!("Sales"),
+            &json!("Metrics"),
+            &json!("Total")
+        )
+    );
+    assert_eq!(
+        preview["rewrites"],
+        json!([{"location": "measure 'Sales'[Share]", "property": "expression",
+            "before": "DIVIDE([Total], 'Sales'[Total])", "after": "DIVIDE([Total], 'Metrics'[Total])"}])
+    );
+    let measures = r.run("model.measures", json!({"docId": doc})).await;
+    assert_eq!(measure(&measures, "Total")["table"], "Sales");
+
+    // The move: one undo step, the measure evaluates and the card follows.
+    let moved = r
+        .run(
+            "model.measure.move",
+            json!({"docId": doc, "measureId": total, "homeTable": "metrics"}),
+        )
+        .await;
+    assert_eq!(
+        (
+            &moved["changed"],
+            &moved["revision"],
+            &moved["dirty"],
+            &moved["table"],
+            &moved["dryRun"]
+        ),
+        (
+            &json!(true),
+            &json!(3),
+            &json!(true),
+            &json!("Metrics"),
+            &json!(false)
+        )
+    );
+    assert_eq!(moved["rewrites"], preview["rewrites"]);
+    let measures = r.run("model.measures", json!({"docId": doc})).await;
+    assert_eq!(
+        (
+            &measure(&measures, "Total")["table"],
+            &measure(&measures, "Share")["expression"]
+        ),
+        (
+            &json!("Metrics"),
+            &json!("DIVIDE([Total], 'Metrics'[Total])")
+        )
+    );
+    assert_eq!(scalar(&r, &doc, "[Total]").await, sum);
+    assert_eq!(scalar(&r, &doc, "'Metrics'[Total]").await, sum);
+    assert_eq!(scalar(&r, &doc, "[Share]").await, 1.0);
+    let overview = r
+        .run("report.visuals", json!({"docId": doc, "page": "Overview"}))
+        .await;
+    assert!(overview.to_string().contains("Metrics.Total"), "{overview}");
+    let history = r.run("doc.history", json!({"docId": doc})).await;
+    assert_eq!(history["undoLabel"], "Change home table");
+
+    // Saved: the measure is in the new table's file and the card names it.
+    r.run("doc.save", json!({"docId": doc})).await;
+    let metrics = saved_table(dir.path(), "Metrics");
+    let sales = saved_table(dir.path(), "Sales");
+    assert!(
+        metrics.contains("measure Total = SUM(Sales[Amount])"),
+        "{metrics}"
+    );
+    assert!(!sales.contains("measure Total"), "{sales}");
+    assert!(
+        sales.contains("measure Share = DIVIDE([Total], 'Metrics'[Total])"),
+        "{sales}"
+    );
+    let card = std::fs::read_to_string(
+        dir.path()
+            .join("Mini.Report/definition/pages/overview/visuals/total/visual.json"),
+    )
+    .unwrap();
+    let card: Value = serde_json::from_str(&card).unwrap();
+    let field = &card["visual"]["query"]["queryState"]["Data"]["projections"][0];
+    assert_eq!(
+        (
+            &field["field"]["Measure"]["Expression"]["SourceRef"]["Entity"],
+            &field["queryRef"]
+        ),
+        (&json!("Metrics"), &json!("Metrics.Total"))
+    );
+
+    // Undo and redo.
+    r.run("doc.undo", json!({"docId": doc})).await;
+    let measures = r.run("model.measures", json!({"docId": doc})).await;
+    assert_eq!(
+        (
+            &measure(&measures, "Total")["table"],
+            &measure(&measures, "Share")["expression"]
+        ),
+        (&json!("Sales"), &json!("DIVIDE([Total], 'Sales'[Total])"))
+    );
+    assert_eq!(scalar(&r, &doc, "[Share]").await, 1.0);
+    let overview = r
+        .run("report.visuals", json!({"docId": doc, "page": "Overview"}))
+        .await;
+    assert!(overview.to_string().contains("Sales.Total"), "{overview}");
+    r.run("doc.redo", json!({"docId": doc})).await;
+    let measures = r.run("model.measures", json!({"docId": doc})).await;
+    assert_eq!(measure(&measures, "Total")["table"], "Metrics");
+
+    // Back through doc.applyEdits; the same table changes nothing.
+    let back = r
+        .run(
+            "doc.applyEdits",
+            json!({"docId": doc, "edits": [{"type": "moveMeasure", "measureId": total, "homeTable": "Sales"}]}),
+        )
+        .await;
+    assert_eq!(back["changed"], true, "{back}");
+    let measures = r.run("model.measures", json!({"docId": doc})).await;
+    assert_eq!(measure(&measures, "Total")["table"], "Sales");
+    let revision = r.run("doc.history", json!({"docId": doc})).await["revision"].clone();
+    let same = r
+        .run(
+            "model.measure.move",
+            json!({"docId": doc, "measureId": total, "homeTable": "Sales"}),
+        )
+        .await;
+    assert_eq!(
+        (&same["changed"], &same["revision"]),
+        (&json!(false), &revision)
+    );
+
+    // Refused: an unknown table, a column of the same name, not a measure.
+    for (params, code) in [
+        (
+            json!({"docId": doc, "measureId": total, "homeTable": "Nope"}),
+            OpErrorCode::NotFound,
+        ),
+        (
+            json!({"docId": doc, "table": "Sales", "measure": "Share", "homeTable": "Metrics"}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"docId": doc, "table": "Sales", "measure": "Nope", "homeTable": "Metrics"}),
+            OpErrorCode::NotFound,
+        ),
+        (
+            json!({"docId": doc, "homeTable": "Metrics"}),
+            OpErrorCode::InvalidParams,
+        ),
+    ] {
+        assert_eq!(error_code(mv(params.clone()).await), code, "{params}");
+    }
+    let tables = r.run("model.tables", json!({"docId": doc})).await;
+    let region = table(&tables["tables"], "Sales")["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "Region")
+        .unwrap()["id"]
+        .clone();
+    let column = json!({"docId": doc, "measureId": region, "homeTable": "Metrics"});
+    assert_eq!(error_code(mv(column).await), OpErrorCode::InvalidParams);
+    assert_eq!(
+        r.run("doc.history", json!({"docId": doc})).await["revision"],
+        revision
+    );
+}
+
+/// A calculation group cannot be a measure's home table.
+#[tokio::test(flavor = "multi_thread")]
+async fn measure_move_refuses_a_calculation_group() {
+    let Some(pbip) = fixture(PBIP) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let measures = r.run("model.measures", json!({"docId": doc})).await;
+    let first = &measures["measures"][0];
+    let refused = r
+        .try_run(
+            "model.measure.move",
+            json!({"docId": doc, "measureId": first["id"], "homeTable": "Time Calc"}),
+        )
+        .await;
+    let Err(err) = refused else {
+        panic!("moved into a calculation group: {refused:?}");
+    };
+    assert_eq!(err.code, OpErrorCode::InvalidParams);
+    assert!(err.message.contains("calculation group"), "{}", err.message);
+    assert_eq!(
+        r.run("doc.history", json!({"docId": doc})).await["revision"],
+        0
+    );
+}
+
+/// The `Entity` of every `kind` field (`Column`, `Measure`) named `property`
+/// in a report JSON value.
+fn field_entities(value: &Value, kind: &str, property: &str, out: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            if let Some(field) = map.get(kind)
+                && field["Property"] == property
+                && let Some(entity) = field["Expression"]["SourceRef"]["Entity"].as_str()
+            {
+                out.push(entity.to_owned());
+            }
+            for v in map.values() {
+                field_entities(v, kind, property, out);
+            }
+        }
+        Value::Array(items) => {
+            for v in items {
+                field_entities(v, kind, property, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The text of every file under `dir`.
+fn tree_text(dir: &Path) -> String {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .map(|p| {
+            if p.is_dir() {
+                tree_text(&p)
+            } else {
+                std::fs::read_to_string(&p).unwrap_or_default()
+            }
+        })
+        .collect()
+}
+
+/// Tables deleted after a measure moved out of them (and the measure deleted
+/// too), renamed first, or with their name taken by another table: the save
+/// goes through, the deleted table's other fields (the Overview's
+/// report-level `Orders[Status]` filter) follow only its own renames, never
+/// the table a measure moved to, and the moved `Sales YTD` names the table
+/// it went to.
+#[tokio::test(flavor = "multi_thread")]
+async fn deleted_tables_keep_their_fields_through_moves_and_renames() {
+    let Some(pbip) = fixture(PBIP) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let mv = |from: &str, to: &str| {
+        let params = json!({"table": from, "measure": "Sales YTD", "homeTable": to});
+        ("model.measure.move", params)
+    };
+    let delete_ytd = |table: &str| {
+        let params = json!({"table": table, "measure": "Sales YTD"});
+        ("model.measure.delete", params)
+    };
+    let delete = |table: &str| ("model.table.delete", json!({"table": table}));
+    let rename = |table: &str, new_name: &str| {
+        let params = json!({"table": table, "newName": new_name});
+        ("model.object.rename", params)
+    };
+    let create = |name: &str| {
+        let params = json!({"name": name, "expression": "ROW(\"x\", 1)"});
+        ("model.table.create", params)
+    };
+    // (steps, the `Status` filter's table, `Sales YTD`'s table, a table no
+    // field names any more and the one its fields name now)
+    let cases = [
+        (
+            vec![mv("Orders", "Date"), delete("Orders")],
+            "Orders",
+            "Date",
+            None,
+        ),
+        (
+            vec![mv("Orders", "Date"), delete_ytd("Date"), delete("Orders")],
+            "Orders",
+            "Date",
+            None,
+        ),
+        (
+            vec![
+                rename("Orders", "Orders Old"),
+                create("Orders"),
+                mv("Orders Old", "Orders"),
+                delete("Orders Old"),
+            ],
+            "Orders Old",
+            "Orders",
+            None,
+        ),
+        (
+            vec![
+                mv("Orders", "Date"),
+                rename("Orders", "Swap"),
+                rename("Date", "Orders"),
+                rename("Swap", "Date"),
+                delete("Date"),
+            ],
+            "Date",
+            "Orders",
+            None,
+        ),
+        (
+            vec![
+                mv("Orders", "Date"),
+                delete_ytd("Date"),
+                delete("Orders"),
+                rename("Stores", "Orders"),
+            ],
+            "Orders",
+            "Date",
+            Some(("Stores", "Orders")),
+        ),
+        (
+            vec![
+                mv("Orders", "Date"),
+                rename("Orders", "Orders 2"),
+                delete("Orders 2"),
+            ],
+            "Orders 2",
+            "Date",
+            None,
+        ),
+        (
+            vec![rename("Orders", "Orders Old"), delete("Orders Old")],
+            "Orders Old",
+            "Orders Old",
+            None,
+        ),
+        (
+            vec![delete("Orders"), create("Orders")],
+            "Orders",
+            "Orders",
+            None,
+        ),
+        (
+            vec![mv("Orders", "Date"), delete("Orders"), create("Orders")],
+            "Orders",
+            "Date",
+            None,
+        ),
+        // Only measures of `Targets` are on the reports.
+        (
+            vec![rename("Targets", "Targets Old"), delete("Targets Old")],
+            "Orders",
+            "Orders",
+            Some(("Targets", "Targets Old")),
+        ),
+    ];
+    for (i, (steps, status_table, ytd_table, renamed)) in cases.into_iter().enumerate() {
+        let r = Runner::new();
+        let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+        for (command, mut params) in steps {
+            params["docId"] = json!(doc);
+            r.run(command, params).await;
+        }
+        let dir = tmp_dir("pbi-ops-deleted-table-");
+        let out = r
+            .run("doc.saveAs", json!({"docId": doc, "outDir": dir.path()}))
+            .await;
+        assert_eq!(out["warnings"], json!([]), "case {i}: {out}");
+        let overview = dir
+            .path()
+            .join("Acme Outfitters - Overview.Report/definition");
+        let report: Value =
+            serde_json::from_str(&std::fs::read_to_string(overview.join("report.json")).unwrap())
+                .unwrap();
+        let mut status = Vec::new();
+        field_entities(&report, "Column", "Status", &mut status);
+        status.dedup();
+        assert_eq!(status, [status_table], "case {i}");
+        let visual = std::fs::read_to_string(
+            overview.join("pages/de11804d145ce7e78111/visuals/24f8ad03f5a0230faab0/visual.json"),
+        )
+        .unwrap();
+        assert!(
+            visual.contains(&format!("\"queryRef\": \"{ytd_table}.Sales YTD\"")),
+            "case {i}: {visual}"
+        );
+        if let Some((was, now)) = renamed {
+            let text = tree_text(dir.path());
+            assert!(
+                !text.contains(&format!("\"Entity\": \"{was}\"")),
+                "case {i}"
+            );
+            assert!(text.contains(&format!("\"Entity\": \"{now}\"")), "case {i}");
+        }
+    }
+}
+
+/// A moved measure keeps its value: what its DAX resolved against its old
+/// home table (unqualified columns, `COUNTROWS()`) names that table.
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_a_measure_keeps_its_value() {
+    let dir = tmp_dir("measure-move-value");
+    let pbip = common::mini_pbip(dir.path());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    // The new home table has an [Amount] column of its own and one row.
+    r.run(
+        "model.table.create",
+        json!({"docId": doc, "name": "Targets", "expression": "ROW(\"Amount\", 1000)"}),
+    )
+    .await;
+    let measures = [
+        ("Top", "MAX([Amount])", "MAX(Sales[Amount])", 60.0),
+        ("Rows", "COUNTROWS()", "COUNTROWS(Sales)", 60.0),
+        (
+            "Big",
+            "SUMX(FILTER(Sales, [Amount] > 30), [Amount])",
+            "SUMX(FILTER(Sales, Sales[Amount] > 30), Sales[Amount])",
+            1365.0,
+        ),
+    ];
+    for (name, expression, _, _) in measures {
+        r.run(
+            "model.measure.create",
+            json!({"docId": doc, "table": "Sales", "name": name, "expression": expression}),
+        )
+        .await;
+    }
+    let check = async |table: &str, qualified: bool| {
+        let all = r.run("model.measures", json!({"docId": doc})).await;
+        for (name, before, after, value) in measures {
+            let m = measure(&all, name);
+            let expression = if qualified { after } else { before };
+            assert_eq!(
+                (&m["table"], &m["expression"]),
+                (&json!(table), &json!(expression))
+            );
+            let got = scalar(&r, &doc, &format!("[{name}]")).await;
+            assert_eq!(got.as_f64(), Some(value), "[{name}] in {table}: {got}");
+        }
+    };
+    check("Sales", false).await;
+
+    let preview = r
+        .run(
+            "model.measure.move",
+            json!({"docId": doc, "table": "Sales", "measure": "Top", "homeTable": "Targets", "dryRun": true}),
+        )
+        .await;
+    assert_eq!(
+        (&preview["rewrites"], &preview["warnings"]),
+        (
+            &json!([{"location": "measure 'Targets'[Top]", "property": "expression",
+                "before": "MAX([Amount])", "after": "MAX(Sales[Amount])"}]),
+            &json!([])
+        )
+    );
+    for (name, ..) in measures {
+        r.run(
+            "model.measure.move",
+            json!({"docId": doc, "table": "Sales", "measure": name, "homeTable": "Targets"}),
+        )
+        .await;
+    }
+    check("Targets", true).await;
+    for _ in measures {
+        r.run("doc.undo", json!({"docId": doc})).await;
+    }
+    check("Sales", false).await;
+    r.run("doc.redo", json!({"docId": doc})).await;
+    let all = r.run("model.measures", json!({"docId": doc})).await;
+    assert_eq!(measure(&all, "Top")["expression"], "MAX(Sales[Amount])");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn renaming_line_amount_keeps_the_expected_values() {
     let (Some(pbip), Some(map), Some(exp)) = (fixture(PBIP), fixture(BLOB_MAP), expected()) else {
@@ -1155,7 +1674,7 @@ async fn relationship_create_and_delete_through_the_registry() {
     );
     assert_eq!(
         dry["dependents"],
-        json!([{"location": "measure 'Orders'[Shipped Sales]", "property": "expression"}])
+        json!([{"location": "measure 'Orders'[Shipped Sales]", "property": "expression", "kind": "measure"}])
     );
     let uses = r
         .run(
@@ -1167,6 +1686,30 @@ async fn relationship_create_and_delete_through_the_registry() {
         (&uses["kind"], &uses["table"], &uses["dependents"]),
         (&json!("relationship"), &json!("Orders"), &dry["dependents"])
     );
+
+    // Orders → Products is the only path between them: the visuals with
+    // fields on both sides lose their filter, so they are its dependents.
+    let products = relationship(&all, ("Orders", "Product ID"), ("Products", "Product ID"));
+    let dry = r
+        .run(
+            "model.relationship.delete",
+            json!({"docId": doc, "relationshipId": products["relationshipId"], "dryRun": true}),
+        )
+        .await;
+    let visuals = dry["dependents"].as_array().unwrap();
+    assert!(!visuals.is_empty(), "{dry}");
+    for v in visuals {
+        assert_eq!(
+            (&v["kind"], &v["property"]),
+            (&json!("visual"), &json!("filterPath")),
+            "{dry}"
+        );
+        let location = v["location"].as_str().unwrap();
+        assert!(
+            location.starts_with("visual '") && location.contains(" on page '"),
+            "{v}"
+        );
+    }
 
     // Delete by name: Stores no longer filters Orders; undo restores it.
     let deleted = r
@@ -1319,17 +1862,22 @@ async fn relationship_create_and_delete_through_the_registry() {
         4
     );
 
-    // Several stores share a state: the engine reports duplicate keys on
-    // the one side as a warning, and the relationship is still created.
-    let states = r
-        .run(
-            "model.relationship.create",
-            json!({"docId": doc, "from": end("Customers", "State"), "to": end("Stores", "State"), "isActive": false}),
-        )
-        .await;
-    assert_eq!(states["changed"], true);
-    let warnings = states["warnings"].to_string();
-    assert!(warnings.contains("ENG002"), "{states}");
+    // Two online stores have no state: Desktop refuses blanks on the one
+    // side (the value named); many-to-many is created.
+    let states = json!({"docId": doc, "from": end("Customers", "State"), "to": end("Stores", "State"), "isActive": false});
+    let err = create(states.clone()).await.unwrap_err();
+    assert_eq!(err.code, OpErrorCode::InvalidParams);
+    assert!(
+        err.message
+            .contains("Stores[State] has 2 blank value(s), and the one side of Customers[State] → Stores[State] cannot have blanks"),
+        "{}",
+        err.message
+    );
+    let mut many = states;
+    many["toCardinality"] = json!("many");
+    let states = r.run("model.relationship.create", many).await;
+    assert_eq!(states["changed"], true, "{states}");
+    assert_eq!(states["toCardinality"], "many");
 
     // In a group: one undo step; a failing edit applies nothing.
     let failing = json!({"docId": doc, "edits": [
@@ -1897,6 +2445,17 @@ async fn expected_values_through_the_registry() {
         )
         .await;
     assert_eq!(stats["rows"], exp.rows("Orders"));
+    // The statistics of a filtered grid: the West stores' regions.
+    let filtered = r
+        .run(
+            "data.columnStats",
+            json!({"docId": doc, "table": "Stores", "column": "Region", "filter": "\"Region\" = 'West'"}),
+        )
+        .await;
+    assert_eq!(
+        (&filtered["rows"], &filtered["distinct"], &filtered["min"]),
+        (&west, &json!(1), &json!("West"))
+    );
 
     let render = r
         .run("render.page", json!({"docId": doc, "report": "Stores"}))
@@ -2884,6 +3443,195 @@ async fn column_and_table_delete_through_the_registry() {
     assert_eq!(restored["relationships"], relationships["relationships"]);
 }
 
+/// M10.1: a calculated column that hierarchies and a sort order use goes
+/// only with `cascade`, which removes those uses in the same undo step (as
+/// Power BI Desktop does); the dry run lists them and says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn column_delete_cascade_through_the_registry() {
+    let Some(pbip) = fixture(PBIP) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let with_doc = |params: Value| {
+        let mut params = params;
+        params["docId"] = json!(doc);
+        params
+    };
+    let tables = || r.run("model.tables", with_doc(json!({})));
+    let date = |tables: &Value| {
+        tables["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "Date")
+            .unwrap()
+            .clone()
+    };
+    let before = tables().await;
+    r.run(
+        "model.column.create",
+        with_doc(
+            json!({"table": "Date", "name": "Month Index", "expression": "MONTH('Date'[Date])"}),
+        ),
+    )
+    .await;
+    r.run(
+        "model.column.update",
+        with_doc(json!({"table": "Date", "column": "Month", "sortByColumn": "Month Index"})),
+    )
+    .await;
+    let fiscal = r
+        .run(
+            "model.hierarchy.create",
+            with_doc(json!({"table": "Date", "name": "Fiscal",
+                "levels": [{"column": "Year"}, {"column": "Month Index", "name": "Period"}]})),
+        )
+        .await;
+    r.run(
+        "model.hierarchy.create",
+        with_doc(json!({"table": "Date", "name": "Months", "levels": [{"column": "Month Index"}]})),
+    )
+    .await;
+    let built = tables().await;
+
+    // A level is an object of its own for `model.dependencies`.
+    let level = r
+        .run(
+            "model.dependencies",
+            with_doc(json!({"objectId": fiscal["levelIds"][1]})),
+        )
+        .await;
+    assert_eq!(
+        (
+            &level["kind"],
+            &level["table"],
+            &level["name"],
+            &level["dependents"]
+        ),
+        (
+            &json!("level"),
+            &json!("Date"),
+            &json!("Period"),
+            &json!([])
+        ),
+        "{level}"
+    );
+
+    let column = json!({"table": "Date", "column": "Month Index"});
+    let removed = json!([
+        "level 'Date'[Fiscal].[Period]",
+        "hierarchy 'Date'[Months]",
+        "sort by column of 'Date'[Month]"
+    ]);
+    let mut params = column.clone();
+    params["dryRun"] = json!(true);
+    let dry = r.run("model.column.delete", with_doc(params)).await;
+    assert_eq!(
+        (
+            &dry["changed"],
+            &dry["revision"],
+            &dry["requiresCascade"],
+            &dry["removed"],
+            &dry["dependents"]
+        ),
+        (&json!(false), &json!(4), &json!(true), &removed, &json!([])),
+        "{dry}"
+    );
+
+    // Without cascade the structural uses block it, as before.
+    let err = r
+        .try_run("model.column.delete", with_doc(column.clone()))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, OpErrorCode::InvalidParams);
+    assert!(err.message.contains("is used by"), "{}", err.message);
+
+    let mut params = column.clone();
+    params["cascade"] = json!(true);
+    let out = r.run("model.column.delete", with_doc(params)).await;
+    assert_eq!(
+        (
+            &out["changed"],
+            &out["revision"],
+            &out["requiresCascade"],
+            &out["removed"]
+        ),
+        (&json!(true), &json!(5), &json!(false), &removed),
+        "{out}"
+    );
+    let after = date(&tables().await);
+    assert_eq!(
+        after["hierarchies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| {
+                let levels: Vec<&str> = h["levels"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|l| l["name"].as_str().unwrap())
+                    .collect();
+                (h["name"].as_str().unwrap(), levels)
+            })
+            .collect::<Vec<_>>(),
+        [
+            ("Calendar", vec!["Year", "Quarter", "Month", "Date"]),
+            ("Fiscal", vec!["Year"])
+        ]
+    );
+    let month = column_of(&after, "Month");
+    assert!(month.get("sortByColumn").is_none(), "{month}");
+    assert!(
+        after["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["name"] != "Month Index"),
+        "{after}"
+    );
+
+    // One undo step brings all of it back, ids included.
+    r.run("doc.undo", with_doc(json!({}))).await;
+    assert_eq!(tables().await, built);
+
+    // `doc.applyEdits` takes the same flag.
+    let edits = |cascade: bool| {
+        let mut edit = column.clone();
+        edit["type"] = json!("deleteColumn");
+        edit["cascade"] = json!(cascade);
+        with_doc(json!({"edits": [edit]}))
+    };
+    assert_eq!(
+        error_code(r.try_run("doc.applyEdits", edits(false)).await),
+        OpErrorCode::InvalidParams
+    );
+    let applied = r.run("doc.applyEdits", edits(true)).await;
+    assert_eq!(applied["changed"], true, "{applied}");
+    assert_eq!(
+        date(&tables().await)["hierarchies"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    for _ in 0..5 {
+        r.run("doc.undo", with_doc(json!({}))).await;
+    }
+    assert_eq!(tables().await, before);
+}
+
+fn column_of<'a>(table: &'a Value, name: &str) -> &'a Value {
+    table["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap_or_else(|| panic!("no column {name}: {table}"))
+}
+
 #[tokio::test]
 async fn calculated_column_create_through_the_registry() {
     let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
@@ -2905,17 +3653,26 @@ async fn calculated_column_create_through_the_registry() {
         r.try_run("model.column.create", params)
     };
 
-    // Before a refresh nothing is loaded: the data type must be given, and
-    // the refresh computes the column.
+    // Before a refresh nothing is loaded: the data type comes from the
+    // formula, and the refresh computes the column. A formula with an
+    // unknown name or without a static type is refused.
     let margin = json!({"table": "Orders", "name": "Margin",
         "expression": "Orders[Line Amount] - Orders[Line Cost]"});
-    assert_eq!(
-        error_code(create(margin.clone()).await),
-        OpErrorCode::InvalidParams
-    );
-    let mut typed = margin.clone();
-    typed["dataType"] = json!("double");
-    let out = create(typed).await.unwrap();
+    for (name, expression) in [
+        ("Bad", "Orders[Nope] + 1"),
+        ("Bad", "IF(Orders[Nope] > 1, 1, 2)"),
+        ("Bad", "SUM(Orders[Quantity], 1)"),
+        ("Bad", "BLANK()"),
+        ("Bad", "IF(Orders[Quantity] > 1, 1, \"x\")"),
+    ] {
+        let params = json!({"table": "Orders", "name": name, "expression": expression});
+        assert_eq!(
+            error_code(create(params).await),
+            OpErrorCode::InvalidParams,
+            "{name} = {expression}"
+        );
+    }
+    let out = create(margin).await.unwrap();
     assert_eq!(
         (
             &out["changed"],
@@ -2932,7 +3689,7 @@ async fn calculated_column_create_through_the_registry() {
             &json!("Orders"),
             &json!("Margin"),
             &json!("double"),
-            &json!(false),
+            &json!(true),
             &json!([out["columnId"]])
         )
     );
@@ -3035,6 +3792,24 @@ async fn calculated_column_create_through_the_registry() {
     r.run("doc.undo", json!({"docId": doc})).await;
     assert!(fails("SUM(Orders[Unit Count])").await.is_err());
     assert!(fails("[Units Plus Rows]").await.is_err());
+
+    // A column whose type is inferred before the group changes what it uses
+    // is computed again with the change (not stored from the inference).
+    r.run(
+        "doc.applyEdits",
+        json!({"docId": doc, "edits": [
+            {"type": "updateMeasure", "table": "Orders", "measure": "Units Sold",
+             "expression": "SUM(Orders[Quantity]) * 10"},
+            {"type": "createColumn", "table": "Orders", "name": "Ten Units",
+             "expression": "[Units Sold]"}
+        ]}),
+    )
+    .await;
+    assert_eq!(
+        number(scalar(&r, &doc, "SUM(Orders[Ten Units])").await),
+        10.0 * units
+    );
+    r.run("doc.undo", json!({"docId": doc})).await;
 
     // Inferring the type loads a document opened with autoRefresh first.
     let auto = r.open(json!({"path": pbip, "blobMap": map})).await;
@@ -3171,8 +3946,8 @@ async fn edits_recalculate_dependants_without_a_refresh() {
     assert_eq!(scalar(&r, &doc, high).await, high_before);
 
     // Refused: a circular dependency (also on itself), DAX that fails, an
-    // expression or type on a data column, nothing to change. Nothing is
-    // committed.
+    // expression on a data column, a type on a calculated table's column,
+    // nothing to change. Nothing is committed.
     let revision = r.run("doc.history", json!({"docId": doc})).await["revision"].clone();
     for params in [
         json!({"table": "Customers", "column": "Lifetime Sales", "expression": "LEN(Customers[Value Tier])"}),
@@ -3181,7 +3956,7 @@ async fn edits_recalculate_dependants_without_a_refresh() {
         json!({"table": "Customers", "column": "Lifetime Sales", "expression": "1 +"}),
         json!({"table": "Customers", "column": "Lifetime Sales", "expression": " "}),
         json!({"table": "Customers", "column": "Customer ID", "expression": "1"}),
-        json!({"table": "Customers", "column": "Customer ID", "dataType": "string"}),
+        json!({"table": "Products Never Sold", "column": "Product ID", "dataType": "int64"}),
         json!({"table": "Customers", "column": "Lifetime Sales"}),
     ] {
         let mut params = params;
@@ -3439,6 +4214,18 @@ async fn hierarchy_create_and_delete_through_the_registry() {
         location.contains("(pivotTable) on page 'Product Detail'"),
         "{location}"
     );
+    assert_eq!(dependents[0]["kind"], "visual", "{out}");
+    let uses = r
+        .run(
+            "model.dependencies",
+            with_doc(json!({"objectId": out["objectId"]})),
+        )
+        .await;
+    assert_eq!(
+        (&uses["kind"], &uses["table"], &uses["dependents"]),
+        (&json!("hierarchy"), &json!("Products"), &out["dependents"]),
+        "{uses}"
+    );
 
     let out = delete(json!({"hierarchyId": id})).await.unwrap();
     assert_eq!(
@@ -3489,6 +4276,308 @@ async fn hierarchy_create_and_delete_through_the_registry() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn hierarchy_update_through_the_registry() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query", "autoRefresh": false}))
+        .await;
+    let with_doc = |params: Value| {
+        let mut params = params;
+        params["docId"] = json!(doc);
+        params
+    };
+    let update = |params: Value| r.try_run("model.hierarchy.update", with_doc(params));
+    let hierarchies = |table: &'static str| {
+        let tables = r.run("model.tables", with_doc(json!({})));
+        async move {
+            let tables = tables.await;
+            tables["tables"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["name"] == table)
+                .unwrap()["hierarchies"]
+                .clone()
+        }
+    };
+    let revision = || async { r.run("doc.history", with_doc(json!({}))).await["revision"].clone() };
+
+    // Without changes: the ids, and nothing changes.
+    let out = update(json!({"table": "products", "hierarchy": "product hierarchy"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (&out["changed"], &out["table"], &out["name"]),
+        (
+            &json!(false),
+            &json!("Products"),
+            &json!("Product Hierarchy")
+        ),
+        "{out}"
+    );
+    let id = out["hierarchyId"].as_u64().unwrap();
+    let levels: Vec<u64> = out["levelIds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l.as_u64().unwrap())
+        .collect();
+    assert_eq!(levels.len(), 3, "{out}");
+    let original = hierarchies("Products").await;
+    let price = r
+        .run(
+            "model.column.update",
+            with_doc(json!({"table": "Products", "column": "List Price", "isHidden": false})),
+        )
+        .await["columnId"]
+        .as_u64()
+        .unwrap();
+    let region = r
+        .run(
+            "model.column.update",
+            with_doc(json!({"table": "Stores", "column": "Region", "isHidden": false})),
+        )
+        .await["columnId"]
+        .as_u64()
+        .unwrap();
+
+    // One edit: name, description, folder, hidden; a renamed level, a
+    // swap, a removed level and a new one by column id.
+    let out = update(json!({"hierarchyId": id, "name": "Catalog",
+    "description": "Browse the catalog", "displayFolder": "Browse\\Products", "isHidden": true,
+    "levels": [
+        {"levelId": levels[1]},
+        {"levelId": levels[0], "name": "Group"},
+        {"columnId": price}
+    ]}))
+    .await
+    .unwrap();
+    assert_eq!(
+        (&out["changed"], &out["revision"], &out["name"]),
+        (&json!(true), &json!(1), &json!("Catalog")),
+        "{out}"
+    );
+    let ids = out["levelIds"].as_array().unwrap();
+    assert_eq!((&ids[0], &ids[1]), (&json!(levels[1]), &json!(levels[0])));
+    assert!(!levels.contains(&ids[2].as_u64().unwrap()), "{out}");
+    assert_eq!(
+        hierarchies("Products").await,
+        json!([{"name": "Catalog", "isHidden": true, "description": "Browse the catalog",
+        "displayFolder": "Browse\\Products", "levels": [
+            {"name": "Subcategory", "column": "Subcategory"},
+            {"name": "Group", "column": "Category"},
+            {"name": "List Price", "column": "List Price"}
+        ]}])
+    );
+
+    // The matrix on the hierarchy follows the renames and still renders.
+    let visuals = r
+        .run(
+            "report.visuals",
+            with_doc(json!({"report": "Overview", "page": "Product Detail"})),
+        )
+        .await
+        .to_string();
+    assert!(
+        visuals.contains("Products.Catalog.Group") && !visuals.contains("Product Hierarchy"),
+        "{visuals}"
+    );
+    let page = r
+        .run(
+            "render.page",
+            with_doc(json!({"report": "Overview", "page": "Product Detail"})),
+        )
+        .await;
+    assert_eq!(page["ok"], true, "{}", page["visuals"]);
+
+    // Typed refusals change nothing.
+    for (bad, code) in [
+        (
+            json!({"hierarchyId": id, "levels": []}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"column": "Nope"}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"columnId": region}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"column": "Category", "columnId": price}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"levelId": levels[1]}, {"column": "Subcategory"}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"levelId": levels[1]}, {"column": "Category", "name": "Subcategory"}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"levelId": levels[2]}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"levelId": levels[1]}, {"levelId": levels[1]}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "levels": [{"name": "Level"}]}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "name": "Category"}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"hierarchyId": id, "name": ""}),
+            OpErrorCode::InvalidParams,
+        ),
+        (json!({"hierarchyId": price}), OpErrorCode::InvalidParams),
+        (
+            json!({"table": "Products", "hierarchy": "Product Hierarchy"}),
+            OpErrorCode::NotFound,
+        ),
+    ] {
+        assert_eq!(error_code(update(bad.clone()).await), code, "{bad}");
+    }
+    assert_eq!(revision().await, json!(1));
+
+    // One undo step restores everything, the report fields included.
+    r.run("doc.undo", with_doc(json!({}))).await;
+    assert_eq!(hierarchies("Products").await, original);
+    let visuals = r
+        .run(
+            "report.visuals",
+            with_doc(json!({"report": "Overview", "page": "Product Detail"})),
+        )
+        .await
+        .to_string();
+    assert!(
+        visuals.contains("Products.Product Hierarchy.Category"),
+        "{visuals}"
+    );
+
+    // In a group with other edits, one undo step too: a hierarchy and the
+    // properties of columns and measures of several tables at once.
+    let out = r
+        .run(
+            "doc.applyEdits",
+            with_doc(json!({"edits": [
+                {"type": "updateHierarchy", "table": "Stores", "hierarchy": "Geography",
+                    "displayFolder": "Places", "levels": [{"column": "Region"}]},
+                {"type": "updateColumn", "table": "Stores", "column": "City", "displayFolder": "Places", "isHidden": true},
+                {"type": "updateColumn", "table": "Products", "column": "Category", "displayFolder": "Places", "isHidden": true},
+                {"type": "updateMeasure", "table": "Orders", "measure": "Total Sales", "displayFolder": "Places", "isHidden": true}
+            ]})),
+        )
+        .await;
+    assert_eq!(out["revision"], json!(3), "{out}");
+    let stores = hierarchies("Stores").await;
+    assert_eq!(
+        (&stores[0]["displayFolder"], &stores[0]["levels"]),
+        (
+            &json!("Places"),
+            &json!([{"name": "Region", "column": "Region"}])
+        )
+    );
+    r.run("doc.undo", with_doc(json!({}))).await;
+    let stores = hierarchies("Stores").await;
+    assert_eq!(stores[0]["levels"].as_array().unwrap().len(), 2);
+    assert!(stores[0].get("displayFolder").is_none(), "{stores}");
+    let tables = r.run("model.tables", with_doc(json!({}))).await.to_string();
+    assert!(!tables.contains("\"Places\""), "{tables}");
+
+    // In a group, each hierarchy edit applies to the hierarchy as the
+    // earlier edits left it: none of them is lost.
+    let batch = |edits: Value| r.try_run("doc.applyEdits", with_doc(json!({ "edits": edits })));
+    let product_detail = || async {
+        r.run(
+            "report.visuals",
+            with_doc(json!({"report": "Overview", "page": "Product Detail"})),
+        )
+        .await
+        .to_string()
+    };
+    batch(json!([
+        {"type": "setDescription", "objectId": id, "text": "Browse the catalog"},
+        {"type": "updateHierarchy", "hierarchyId": id, "isHidden": true}
+    ]))
+    .await
+    .unwrap();
+    let products = hierarchies("Products").await;
+    assert_eq!(
+        (&products[0]["description"], &products[0]["isHidden"]),
+        (&json!("Browse the catalog"), &json!(true)),
+        "{products}"
+    );
+    r.run("doc.undo", with_doc(json!({}))).await;
+    assert_eq!(hierarchies("Products").await, original);
+
+    batch(json!([
+        {"type": "updateHierarchy", "hierarchyId": id, "name": "Catalog"},
+        {"type": "updateHierarchy", "hierarchyId": id, "isHidden": true}
+    ]))
+    .await
+    .unwrap();
+    let products = hierarchies("Products").await;
+    assert_eq!(
+        (&products[0]["name"], &products[0]["isHidden"]),
+        (&json!("Catalog"), &json!(true)),
+        "{products}"
+    );
+    let visuals = product_detail().await;
+    assert!(
+        visuals.contains("Products.Catalog.Category") && !visuals.contains("Product Hierarchy"),
+        "{visuals}"
+    );
+    r.run("doc.undo", with_doc(json!({}))).await;
+    assert_eq!(hierarchies("Products").await, original);
+
+    batch(json!([
+        {"type": "updateHierarchy", "hierarchyId": id,
+            "levels": [{"levelId": levels[0], "name": "Group"}, {"levelId": levels[1]}]},
+        {"type": "updateHierarchy", "hierarchyId": id,
+            "levels": [{"levelId": levels[1], "name": "Sub"}, {"levelId": levels[0]}]}
+    ]))
+    .await
+    .unwrap();
+    assert_eq!(
+        hierarchies("Products").await[0]["levels"],
+        json!([
+            {"name": "Sub", "column": "Subcategory"},
+            {"name": "Group", "column": "Category"}
+        ])
+    );
+    let visuals = product_detail().await;
+    assert!(
+        visuals.contains("Products.Product Hierarchy.Group"),
+        "{visuals}"
+    );
+    r.run("doc.undo", with_doc(json!({}))).await;
+    assert_eq!(hierarchies("Products").await, original);
+
+    // A level an earlier edit of the group removed is refused, and the
+    // group changes nothing.
+    let before = revision().await;
+    let refused = batch(json!([
+        {"type": "updateHierarchy", "hierarchyId": id, "levels": [{"levelId": levels[0]}]},
+        {"type": "updateHierarchy", "hierarchyId": id, "levels": [{"levelId": levels[1]}]}
+    ]))
+    .await;
+    assert_eq!(error_code(refused), OpErrorCode::InvalidParams);
+    assert_eq!(revision().await, before);
+    assert_eq!(hierarchies("Products").await, original);
+}
+
 #[tokio::test]
 async fn calculated_table_create_through_the_registry() {
     let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
@@ -3508,8 +4597,7 @@ async fn calculated_table_create_through_the_registry() {
     let number = |v: Value| v.as_f64().unwrap_or_else(|| panic!("not a number: {v}"));
 
     // Without data the types come from the columns the result's columns
-    // stem from, and a refresh computes the table; a computed column needs
-    // the data.
+    // stem from and from the formula, and a refresh computes the table.
     let out = create(json!({"name": "Regions", "expression": "VALUES(Stores[Region])"}))
         .await
         .unwrap();
@@ -3530,12 +4618,47 @@ async fn calculated_table_create_through_the_registry() {
             "sourceColumn": "Stores[Region]"}]),
         "{out}"
     );
-    let device_pages = json!({"name": "Device Pages",
-        "expression": "ADDCOLUMNS(VALUES('Web Sessions'[Device]), \"Pages\", CALCULATE(SUM('Web Sessions'[Pages Viewed])), \"Share\", DIVIDE(CALCULATE([Sessions]), [Sessions (All Devices)]))"});
-    assert_eq!(
-        error_code(create(device_pages.clone()).await),
-        OpErrorCode::InvalidParams
-    );
+    let device_pages = |name: &str| {
+        json!({"name": name,
+        "expression": "ADDCOLUMNS(VALUES('Web Sessions'[Device]), \"Pages\", CALCULATE(SUM('Web Sessions'[Pages Viewed])), \"Share\", DIVIDE(CALCULATE([Sessions]), [Sessions (All Devices)]))"})
+    };
+    let device_columns = [
+        (
+            json!("Device"),
+            json!("string"),
+            json!("Web Sessions[Device]"),
+        ),
+        (json!("Pages"), json!("int64"), json!("[Pages]")),
+        (json!("Share"), json!("double"), json!("[Share]")),
+    ];
+    let columns_of = |out: &Value| -> Vec<_> {
+        out["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                (
+                    c["name"].clone(),
+                    c["dataType"].clone(),
+                    c["sourceColumn"].clone(),
+                )
+            })
+            .collect()
+    };
+    let out = create(device_pages("Device Pages")).await.unwrap();
+    assert_eq!(columns_of(&out), device_columns, "{out}");
+    for bad in [
+        json!({"name": "T",
+            "expression": "ADDCOLUMNS(VALUES(Stores[Region]), \"X\", Stores[Nope])"}),
+        json!({"name": "T",
+            "expression": "ADDCOLUMNS(VALUES(Stores[Region]), \"X\", BLANK())"}),
+    ] {
+        assert_eq!(
+            error_code(create(bad.clone()).await),
+            OpErrorCode::InvalidParams,
+            "{bad}"
+        );
+    }
     let refresh = r.run("data.refresh", with_doc(json!({}))).await;
     assert_eq!(refresh["ok"], true, "{refresh}");
     let regions = number(scalar(&r, &doc, "COUNTROWS(Regions)").await);
@@ -3544,39 +4667,17 @@ async fn calculated_table_create_through_the_registry() {
         regions,
         number(scalar(&r, &doc, "COUNTROWS(VALUES(Stores[Region]))").await)
     );
-
-    // Over loaded data the types come from the values and the table is
-    // computed at once.
-    let out = create(device_pages).await.unwrap();
-    let columns: Vec<_> = out["columns"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| {
-            (
-                c["name"].clone(),
-                c["dataType"].clone(),
-                c["sourceColumn"].clone(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        columns,
-        [
-            (
-                json!("Device"),
-                json!("string"),
-                json!("Web Sessions[Device]")
-            ),
-            (json!("Pages"), json!("int64"), json!("[Pages]")),
-            (json!("Share"), json!("double"), json!("[Share]")),
-        ],
-        "{out}"
-    );
     let pages = number(scalar(&r, &doc, "SUM('Device Pages'[Pages])").await);
     let all = number(scalar(&r, &doc, "SUM('Web Sessions'[Pages Viewed])").await);
     assert_eq!(pages, all);
-    let share = number(scalar(&r, &doc, "SUM('Device Pages'[Share])").await);
+
+    // Over loaded data the types come from the values and the table is
+    // computed at once.
+    let out = create(device_pages("Device Share")).await.unwrap();
+    assert_eq!(columns_of(&out), device_columns, "{out}");
+    let pages = number(scalar(&r, &doc, "SUM('Device Share'[Pages])").await);
+    assert_eq!(pages, all);
+    let share = number(scalar(&r, &doc, "SUM('Device Share'[Share])").await);
     assert!((share - 1.0).abs() < 1e-9, "{share}");
 
     // A calculated column on the new table is computed too.
@@ -3618,11 +4719,11 @@ async fn calculated_table_create_through_the_registry() {
         );
     }
 
-    // Undo removes the column, the second table and the first; redo brings
-    // the first back with the same id and computes it again.
-    r.run("doc.undo", with_doc(json!({}))).await;
-    r.run("doc.undo", with_doc(json!({}))).await;
-    r.run("doc.undo", with_doc(json!({}))).await;
+    // Undo removes the column, the three tables in turn; redo brings the
+    // first back with the same id and computes it again.
+    for _ in 0..4 {
+        r.run("doc.undo", with_doc(json!({}))).await;
+    }
     let gone = r
         .try_run(
             "dax.query",
@@ -3669,6 +4770,201 @@ async fn calculated_table_create_through_the_registry() {
         number(scalar(&r, &doc, "SUM('Device Pages'[Pages])").await),
         all
     );
+}
+
+#[tokio::test]
+async fn enter_data_tables_through_the_registry() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query", "autoRefresh": false}))
+        .await;
+    let with_doc = |params: Value| {
+        let mut params = params;
+        params["docId"] = json!(doc);
+        params
+    };
+    let number = |v: Value| v.as_f64().unwrap_or_else(|| panic!("not a number: {v}"));
+    let rows = json!([
+        ["North", "1200", "10%"],
+        ["South", null, "25%"],
+        ["Ünïcode \"q\" , [x]", "-3", null]
+    ]);
+
+    // Created on a document without data: the table is loaded at once.
+    let out = r
+        .run(
+            "model.enterData",
+            with_doc(json!({"name": "Goals", "columns": [
+                {"name": "Region"}, {"name": "Goal"},
+                {"name": "Share", "dataType": "percentage"}
+            ], "rows": rows})),
+        )
+        .await;
+    let id = out["tableId"].as_u64().unwrap();
+    assert_eq!(
+        (
+            &out["changed"],
+            &out["revision"],
+            &out["name"],
+            &out["rows"]
+        ),
+        (&json!(true), &json!(1), &json!("Goals"), &json!(3)),
+        "{out}"
+    );
+    assert_eq!(
+        out["columns"],
+        json!([
+            {"columnId": id + 1, "name": "Region", "dataType": "text"},
+            {"columnId": id + 2, "name": "Goal", "dataType": "wholeNumber"},
+            {"columnId": id + 3, "name": "Share", "dataType": "percentage"}
+        ]),
+        "{out}"
+    );
+    assert_eq!(
+        scalar(&r, &doc, "COUNTROWS(Goals)").await,
+        json!(3),
+        "the new table is loaded"
+    );
+    assert_eq!(number(scalar(&r, &doc, "SUM(Goals[Goal])").await), 1197.0);
+    let share = number(scalar(&r, &doc, "SUM(Goals[Share])").await);
+    assert!((share - 0.35).abs() < 1e-9, "{share}");
+    let got = r
+        .run("model.enterData.get", with_doc(json!({"table": "goals"})))
+        .await;
+    assert_eq!(
+        (&got["tableId"], &got["enterData"], &got["rows"]),
+        (&json!(id), &json!(true), &rows),
+        "{got}"
+    );
+    let model = r.run("model.tables", with_doc(json!({}))).await;
+    let goals = table(&model["tables"], "Goals");
+    assert_eq!(goals["columns"].as_array().unwrap().len(), 3, "{goals}");
+
+    // A measure on it, then an edit: a row more, a column retyped, one
+    // removed and one added. The table keeps its id, the kept columns
+    // theirs, and the measure works on the new values.
+    r.run(
+        "model.measure.create",
+        with_doc(json!({"table": "Goals", "name": "Total Goal",
+            "expression": "SUM(Goals[Goal])"})),
+    )
+    .await;
+    let edited = json!([
+        ["North", "1200.5", "a"],
+        ["South", null, null],
+        ["West", "800", ""]
+    ]);
+    let update = |columns: Value, rows: Value| {
+        r.try_run(
+            "model.enterData.update",
+            with_doc(json!({"table": "Goals", "columns": columns, "rows": rows})),
+        )
+    };
+    let out = update(
+        json!([{"name": "Region"}, {"name": "goal", "dataType": "decimalNumber"},
+            {"name": "Note"}]),
+        edited.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (
+            &out["tableId"],
+            &out["revision"],
+            &out["addedColumns"],
+            &out["removedColumns"]
+        ),
+        (&json!(id), &json!(3), &json!(["Note"]), &json!(["Share"])),
+        "{out}"
+    );
+    assert_eq!(out["columns"][0]["columnId"], json!(id + 1), "{out}");
+    assert_eq!(
+        (
+            &out["columns"][1]["columnId"],
+            &out["columns"][1]["modelName"]
+        ),
+        (&json!(id + 2), &json!("Goal")),
+        "{out}"
+    );
+    assert_eq!(
+        number(scalar(&r, &doc, "[Total Goal]").await),
+        2000.5,
+        "the measure sees the new rows"
+    );
+    assert_eq!(scalar(&r, &doc, "COUNTROWS(Goals)").await, json!(3));
+    let got = r
+        .run("model.enterData.get", with_doc(json!({"tableId": id})))
+        .await;
+    assert_eq!(got["rows"], edited, "{got}");
+
+    // Undo brings the first content back, redo the edit.
+    r.run("doc.undo", with_doc(json!({}))).await;
+    assert_eq!(number(scalar(&r, &doc, "[Total Goal]").await), 1197.0);
+    let got = r
+        .run("model.enterData.get", with_doc(json!({"tableId": id})))
+        .await;
+    assert_eq!(got["rows"], rows, "{got}");
+    r.run("doc.redo", with_doc(json!({}))).await;
+    assert_eq!(number(scalar(&r, &doc, "[Total Goal]").await), 2000.5);
+
+    // Refusals: names, shapes, values, a taken table name, a table that is
+    // not an Enter data table, a removed column a hierarchy uses.
+    let create = |params: Value| r.try_run("model.enterData", with_doc(params));
+    for bad in [
+        json!({"name": "orders", "columns": [{"name": "A"}]}),
+        json!({"name": " ", "columns": [{"name": "A"}]}),
+        json!({"name": "T", "columns": []}),
+        json!({"name": "T", "columns": [{"name": "A"}, {"name": " "}]}),
+        json!({"name": "T", "columns": [{"name": "A"}, {"name": "a"}]}),
+        json!({"name": "T", "columns": [{"name": "A"}], "rows": [["1", "2"]]}),
+        json!({"name": "T", "columns": [{"name": "A", "dataType": "wholeNumber"}],
+            "rows": [["x"]]}),
+        json!({"name": "T", "columns": [{"name": "A", "dataType": "bogus"}]}),
+        json!({"name": "T", "columns": [{"name": "A"}], "extra": 1}),
+    ] {
+        assert_eq!(
+            error_code(create(bad.clone()).await),
+            OpErrorCode::InvalidParams,
+            "{bad}"
+        );
+    }
+    // Queries share one namespace in M: a shared expression's name (a
+    // parameter, a function) is taken too.
+    for taken in ["StorageContainerUrl", "fncleankey"] {
+        let refused = create(json!({"name": taken, "columns": [{"name": "A"}]}))
+            .await
+            .expect_err(taken);
+        assert_eq!(refused.code, OpErrorCode::InvalidParams, "{taken}");
+        assert!(refused.message.contains("query"), "{}", refused.message);
+    }
+    let not_enter_data = r
+        .try_run(
+            "model.enterData.update",
+            with_doc(json!({"table": "Orders", "columns": [{"name": "A"}]})),
+        )
+        .await;
+    assert_eq!(error_code(not_enter_data), OpErrorCode::InvalidParams);
+    let orders = r
+        .run("model.enterData.get", with_doc(json!({"table": "Orders"})))
+        .await;
+    assert_eq!(
+        (&orders["enterData"], &orders["rows"]),
+        (&json!(false), &json!([]))
+    );
+    r.run(
+        "model.hierarchy.create",
+        with_doc(json!({"table": "Goals", "name": "By Region",
+            "levels": [{"column": "Region"}]})),
+    )
+    .await;
+    let refused = update(json!([{"name": "Goal"}]), json!([["1"]])).await;
+    let message = refused.expect_err("a hierarchy uses Region").message;
+    assert!(message.contains("hierarch"), "{message}");
+    assert_eq!(scalar(&r, &doc, "COUNTROWS(Goals)").await, json!(3));
 }
 
 #[tokio::test]
@@ -4030,6 +5326,88 @@ async fn lint_findings_carry_the_object_id() {
         .find(|f| f["message"].as_str().unwrap_or_default().contains("Nope"))
         .unwrap_or_else(|| panic!("no finding for Sales[Nope]: {lint}"));
     assert_eq!(&finding["object"], id, "{finding}");
+}
+
+/// M10.11: `doc.lint` checks the document as edited, with the rules that
+/// need loaded data: a sort-by column that is not one value per value of the
+/// column once the data is in (LINT022), a broken reference left by a delete
+/// (LINT007) and visible measures of a hidden table (LINT023); undo clears
+/// them again.
+#[tokio::test(flavor = "multi_thread")]
+async fn lint_follows_edits_through_the_registry() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query", "autoRefresh": false}))
+        .await;
+    let lint = || r.run("doc.lint", json!({"docId": doc}));
+    let undo = || r.run("doc.undo", json!({"docId": doc}));
+    let of = |report: &Value, rule: &str| -> Vec<Value> {
+        report["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["rule"] == rule)
+            .cloned()
+            .collect()
+    };
+    let clean = lint().await;
+    assert_eq!(clean["findings"], json!([]), "{clean}");
+
+    // Not loaded yet, the sort-by edit is accepted and nothing contradicts it.
+    r.run(
+        "model.column.update",
+        json!({"docId": doc, "table": "Date", "column": "Year", "sortByColumn": "Month Number"}),
+    )
+    .await;
+    assert!(of(&lint().await, "LINT022").is_empty());
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    let report = lint().await;
+    let found = of(&report, "LINT022");
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(found[0]["severity"], "error", "{report}");
+    assert!(
+        found[0]["message"].as_str().unwrap().starts_with(
+            "column `Date[Year]` sorts by `Date[Month Number]`, which has more than one value for `"
+        ),
+        "{report}"
+    );
+    undo().await;
+    assert_eq!(lint().await["findings"], json!([]));
+
+    // A deleted measure breaks the ones that use it until undo.
+    r.run(
+        "model.measure.delete",
+        json!({"docId": doc, "table": "Orders", "measure": "Total Cost"}),
+    )
+    .await;
+    let report = lint().await;
+    let broken = of(&report, "LINT007");
+    assert!(
+        broken
+            .iter()
+            .any(|f| f["message"].as_str().unwrap().contains("Gross Margin")),
+        "{report}"
+    );
+    undo().await;
+    assert_eq!(lint().await["findings"], json!([]));
+
+    r.run(
+        "model.table.update",
+        json!({"docId": doc, "table": "Orders", "isHidden": true}),
+    )
+    .await;
+    let report = lint().await;
+    let hidden = of(&report, "LINT023");
+    assert!(!hidden.is_empty(), "{report}");
+    assert!(hidden.iter().all(|f| f["severity"] == "info"), "{report}");
+    assert_eq!(report["summary"]["errors"], 0, "{report}");
+    undo().await;
+    assert_eq!(lint().await["findings"], json!([]));
 }
 
 /// Bookmarks on the example's Stores report: `report.bookmarks`, `canvas.applyBookmark` from
@@ -4762,11 +6140,230 @@ async fn column_properties_through_the_registry() {
     }
 }
 
+/// M10.3: a data column's new data type converts its loaded values, as
+/// Power BI Desktop's Table view does: dependants are recomputed, undo and
+/// redo restore the exact values and type, the first value that does not
+/// convert refuses the change with Desktop's message, and the saved TMDL has
+/// the new type (byte-identical again after undo). Without loaded data only
+/// the type changes.
+#[tokio::test(flavor = "multi_thread")]
+async fn data_column_type_changes_convert_the_loaded_values() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query", "autoRefresh": false}))
+        .await;
+    let update = |table: &str, column: &str, data_type: &str| {
+        r.try_run(
+            "model.column.update",
+            json!({"docId": doc, "table": table, "column": column, "dataType": data_type}),
+        )
+    };
+    let undo = || r.run("doc.undo", json!({"docId": doc}));
+    let redo = || r.run("doc.redo", json!({"docId": doc}));
+    let (runner, id) = (&r, doc.as_str());
+    let revision = move || async move {
+        runner.run("doc.history", json!({"docId": id})).await["revision"].clone()
+    };
+    // The raw values of a column, sorted by `key`.
+    let values = move |table: &'static str, key: &'static str, column: &'static str| async move {
+        let page = runner
+            .run(
+                "data.page",
+                json!({"docId": id, "table": table, "limit": 5000, "sort": {"column": key}}),
+            )
+            .await;
+        let at = page["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|c| c["name"] == column)
+            .unwrap();
+        page["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row[at].clone())
+            .collect::<Vec<_>>()
+    };
+
+    // Nothing loaded: the type alone changes.
+    let unloaded = update("Orders", "Quantity", "double").await.unwrap();
+    assert_eq!(
+        (&unloaded["changed"], &unloaded["dataType"]),
+        (&json!(true), &json!("double"))
+    );
+    assert_eq!(recalculated(&unloaded), Vec::<String>::new());
+    undo().await;
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+
+    // Whole number to decimal: the values and Line Cost (which uses them)
+    // are recomputed; the sums are unchanged. Undo restores the whole
+    // numbers.
+    let quantities = values("Orders", "Order ID", "Quantity").await;
+    assert!(quantities.iter().all(Value::is_i64), "{quantities:?}");
+    let units = scalar(&r, &doc, "SUM(Orders[Quantity])").await;
+    let cost = scalar(&r, &doc, "[Total Cost]").await;
+    let double = update("Orders", "Quantity", "double").await.unwrap();
+    assert_eq!(double["dataType"], "double");
+    let recalc = recalculated(&double);
+    assert_eq!(
+        recalc.first().map(String::as_str),
+        Some("Orders[Quantity] ok")
+    );
+    assert!(
+        recalc.contains(&"Orders[Line Cost] ok".to_owned()),
+        "{recalc:?}"
+    );
+    let doubles = values("Orders", "Order ID", "Quantity").await;
+    assert!(doubles.iter().all(Value::is_f64), "{doubles:?}");
+    assert_eq!(
+        doubles.iter().map(Value::as_f64).collect::<Vec<_>>(),
+        quantities.iter().map(Value::as_f64).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        scalar(&r, &doc, "SUM(Orders[Quantity])").await.as_f64(),
+        units.as_f64()
+    );
+    assert_eq!(scalar(&r, &doc, "[Total Cost]").await, cost);
+    let dir = tmp_dir("pbi-ops-column-type-");
+    r.run(
+        "doc.saveAs",
+        json!({"docId": doc, "outDir": dir.path().join("double")}),
+    )
+    .await;
+    let orders = saved_table(&dir.path().join("double"), "Orders");
+    assert!(
+        orders.contains("\tcolumn Quantity\n\t\tdataType: double\n"),
+        "{orders}"
+    );
+    let undone = undo().await;
+    assert_eq!(
+        recalculated(&undone).first().map(String::as_str),
+        Some("Orders[Quantity] ok")
+    );
+    assert_eq!(values("Orders", "Order ID", "Quantity").await, quantities);
+    r.run(
+        "doc.saveAs",
+        json!({"docId": doc, "outDir": dir.path().join("undone")}),
+    )
+    .await;
+    let source = reference_root()
+        .join(ACME)
+        .join("AcmeOutfitters.SemanticModel/definition/tables/Orders.tmdl");
+    assert_eq!(
+        saved_table(&dir.path().join("undone"), "Orders"),
+        std::fs::read_to_string(source).unwrap(),
+        "byte-identical after undo"
+    );
+
+    // Decimal to whole number rounds half to even, as a refresh does; undo
+    // and redo restore the exact values of each side.
+    let discounts = values("Orders", "Order ID", "Discount").await;
+    update("Orders", "Discount", "int64").await.unwrap();
+    let rounded = values("Orders", "Order ID", "Discount").await;
+    assert!(rounded.iter().all(Value::is_i64), "{rounded:?}");
+    let round = |v: &Value| v.as_f64().map(|n| n.round_ties_even() as i64);
+    assert_eq!(
+        rounded.iter().map(Value::as_i64).collect::<Vec<_>>(),
+        discounts.iter().map(round).collect::<Vec<_>>()
+    );
+    undo().await;
+    assert_eq!(values("Orders", "Order ID", "Discount").await, discounts);
+    redo().await;
+    assert_eq!(values("Orders", "Order ID", "Discount").await, rounded);
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    assert_eq!(values("Orders", "Order ID", "Discount").await, rounded);
+    undo().await;
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    assert_eq!(values("Orders", "Order ID", "Discount").await, discounts);
+
+    // Decimal to text, as M's Text.From writes it.
+    let prices = values("Orders", "Order ID", "Unit Price").await;
+    update("Orders", "Unit Price", "string").await.unwrap();
+    let texts = values("Orders", "Order ID", "Unit Price").await;
+    assert_eq!(
+        texts
+            .iter()
+            .map(|v| v.as_str().and_then(|t| t.parse::<f64>().ok()))
+            .collect::<Vec<_>>(),
+        prices.iter().map(Value::as_f64).collect::<Vec<_>>()
+    );
+    undo().await;
+
+    // Whole number to text and back by a new edit: the text parses.
+    let managers = values("Customers", "Customer ID", "Account Manager Count").await;
+    update("Customers", "Account Manager Count", "string")
+        .await
+        .unwrap();
+    assert!(
+        values("Customers", "Customer ID", "Account Manager Count")
+            .await
+            .iter()
+            .all(|v| v.is_string() || v.is_null())
+    );
+    update("Customers", "Account Manager Count", "int64")
+        .await
+        .unwrap();
+    assert_eq!(
+        values("Customers", "Customer ID", "Account Manager Count").await,
+        managers
+    );
+    undo().await;
+    undo().await;
+
+    // Date to text and back.
+    let joined = values("Customers", "Customer ID", "Join Date").await;
+    update("Customers", "Join Date", "string").await.unwrap();
+    let joined_text = values("Customers", "Customer ID", "Join Date").await;
+    assert_ne!(joined_text, joined);
+    assert!(joined_text.iter().all(|v| v.is_string() || v.is_null()));
+    update("Customers", "Join Date", "dateTime").await.unwrap();
+    assert_eq!(
+        values("Customers", "Customer ID", "Join Date").await,
+        joined
+    );
+    undo().await;
+    undo().await;
+
+    // Text that is not a number refuses the change with Desktop's message
+    // and the value named; nothing is committed.
+    let before = revision().await;
+    let err = update("Orders", "Status", "int64").await.unwrap_err();
+    assert_eq!(err.code, OpErrorCode::InvalidParams);
+    let data = err.data.clone().unwrap_or_default();
+    assert_eq!(
+        err.message,
+        format!(
+            "Cannot convert value '{}' of type Text to type Number.",
+            data["value"].as_str().unwrap_or_default()
+        )
+    );
+    assert_eq!(
+        (&data["table"], &data["column"], &data["from"], &data["to"]),
+        (
+            &json!("Orders"),
+            &json!("Status"),
+            &json!("Text"),
+            &json!("Number")
+        )
+    );
+    assert_eq!(revision().await, before);
+    assert_eq!(scalar(&r, &doc, "[Total Cost]").await, cost);
+}
+
 /// M10.6: `model.relationship.validate` checks a create, update or delete
 /// without applying it, and the edits refuse what it refuses (issue #115,
 /// criteria 3 and 5): a second active relationship between two tables names
 /// both; a second active filter path names both paths; duplicate one-side
-/// keys only warn, and the edit still applies.
+/// keys in the loaded data are refused like Desktop's "The cardinality you
+/// selected isn't valid", with the cardinality the data suggests.
 #[tokio::test(flavor = "multi_thread")]
 async fn relationship_validation_through_the_registry() {
     let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
@@ -4887,34 +6484,92 @@ async fn relationship_validation_through_the_registry() {
     }
 
     // Many-to-one on Stores[Region], which repeats (four stores in the
-    // West, ...): a warning; the edit still applies.
+    // West, ...): Desktop's "The cardinality you selected isn't valid";
+    // validate, update and doc.applyEdits refuse it, the value named, and
+    // suggest many-to-many from the data.
     let before = revision().await;
     let one = json!({"type": "update", "relationshipId": targets, "toCardinality": "one"});
-    let warned = validate(one).await;
+    let refused = validate(one).await;
     assert_eq!(
         (
-            &warned["valid"],
-            &warned["errors"],
-            &warned["warnings"][0]["code"]
+            &refused["valid"],
+            &refused["errors"][0]["code"],
+            &refused["warnings"]
         ),
-        (&json!(true), &json!([]), &json!("REL003")),
-        "{warned}"
+        (&json!(false), &json!("REL003"), &json!([])),
+        "{refused}"
     );
-    assert_eq!(warned["warnings"][0]["relationshipId"], targets);
-    let warning = warned["warnings"][0]["message"].as_str().unwrap();
+    assert_eq!(refused["errors"][0]["relationshipId"], targets);
+    let error = refused["errors"][0]["message"].as_str().unwrap();
     assert!(
-        warning.starts_with("Stores[Region] has 10 duplicate value(s) (for example 'West') on the one side of Targets[Region] → Stores[Region]"),
-        "{warning}"
+        error.starts_with("The cardinality you selected isn't valid for this relationship: Stores[Region] has 10 duplicate value(s) (for example 'West'), and the one side of Targets[Region] → Stores[Region] needs unique values"),
+        "{error}"
+    );
+    assert_eq!(
+        refused["suggested"],
+        json!({"fromCardinality": "many", "toCardinality": "many", "crossFilteringBehavior": "oneDirection"})
     );
     assert_eq!(revision().await, before, "validate changes nothing");
-    let updated = r
-        .run(
+    let err = r
+        .try_run(
             "model.relationship.update",
             json!({"docId": doc, "relationshipId": targets, "toCardinality": "one"}),
         )
-        .await;
-    assert_eq!(updated["changed"], true, "{updated}");
-    r.run("doc.undo", json!({"docId": doc})).await;
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (err.code, err.message.as_str()),
+        (OpErrorCode::InvalidParams, error)
+    );
+    let err = r
+        .try_run(
+            "doc.applyEdits",
+            json!({"docId": doc, "edits": [{"type": "updateRelationship", "relationshipId": targets, "toCardinality": "one"}]}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.message, error);
+    assert_eq!(revision().await, before);
+    // One-to-one needs unique, non-blank values on both sides: Customers[City]
+    // repeats and Stores[City] has blanks, both named, and the data suggests
+    // many-to-many. Returns[Order ID] and Orders[Order ID] are unique: the
+    // data suggests one-to-one, both ways, as the example has it.
+    let cities = validate(json!({"type": "create", "from": {"table": "Customers", "column": "City"}, "to": {"table": "Stores", "column": "City"}, "fromCardinality": "one", "isActive": false})).await;
+    let errors = cities["errors"].as_array().unwrap();
+    assert_eq!(
+        (
+            &cities["valid"],
+            errors.len(),
+            &errors[0]["code"],
+            &errors[1]["code"]
+        ),
+        (&json!(false), 2, &json!("REL003"), &json!("REL004")),
+        "{cities}"
+    );
+    assert!(
+        errors[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Customers[City] has 380 duplicate value(s)")
+    );
+    assert!(
+        errors[1]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Stores[City] has 2 blank value(s)")
+    );
+    assert_eq!(cities["suggested"]["toCardinality"], "many");
+    let returns = id(("Returns", "Order ID"), ("Orders", "Order ID"));
+    let one_to_one =
+        validate(json!({"type": "update", "relationshipId": returns, "isActive": true})).await;
+    assert_eq!(
+        (&one_to_one["valid"], &one_to_one["suggested"]),
+        (
+            &json!(true),
+            &json!({"fromCardinality": "one", "toCardinality": "one", "crossFilteringBehavior": "bothDirections"})
+        ),
+        "{one_to_one}"
+    );
     // Deleting is valid; an unknown relationship is not found.
     let delete = validate(json!({"type": "delete", "relationshipId": targets})).await;
     assert_eq!(
@@ -4933,4 +6588,443 @@ async fn relationship_validation_through_the_registry() {
         r.run("model.relationships", json!({"docId": doc})).await,
         all
     );
+}
+
+/// M10.2: `model.table.markAsDate` validates the date column over the
+/// loaded data as Desktop does (dry run, typed refusals naming the problem),
+/// unmarks and marks again as one undo step each.
+#[tokio::test(flavor = "multi_thread")]
+async fn mark_as_date_table_through_the_registry() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query"}))
+        .await;
+    let mark = |params: Value| {
+        let mut params = params;
+        params["docId"] = json!(doc);
+        r.try_run("model.table.markAsDate", params)
+    };
+    let revision =
+        || async { r.run("doc.history", json!({"docId": doc})).await["revision"].clone() };
+    let state = || async {
+        let tables = r.run("model.tables", json!({"docId": doc})).await;
+        let date = table(&tables["tables"], "Date").clone();
+        let keys: Vec<Value> = date["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["isKey"] == true)
+            .map(|c| c["name"].clone())
+            .collect();
+        (date["dataCategory"].clone(), keys)
+    };
+    let marked = (json!("Time"), vec![json!("Date")]);
+    assert_eq!(state().await, marked);
+    let start = revision().await;
+
+    // A dry run validates and changes nothing.
+    let ok = mark(json!({"table": "date", "dateColumn": "date", "dryRun": true}))
+        .await
+        .unwrap();
+    let days = expected().map_or(731, |e| e.rows("Date"));
+    assert_eq!(
+        (
+            &ok["validation"]["valid"],
+            &ok["validation"]["message"],
+            &ok["validation"]["rows"],
+            &ok["validation"]["first"],
+            &ok["validation"]["last"],
+        ),
+        (
+            &json!(true),
+            &json!("Validated successfully"),
+            &json!(days),
+            &json!("2024-01-01"),
+            &json!("2025-12-31"),
+        ),
+        "{ok}"
+    );
+    assert_eq!(
+        (
+            &ok["table"],
+            &ok["dateColumn"],
+            &ok["wasMarked"],
+            &ok["previousDateColumn"],
+            &ok["changed"],
+        ),
+        (
+            &json!("Date"),
+            &json!("Date"),
+            &json!(true),
+            &json!("Date"),
+            &json!(false),
+        )
+    );
+    let checks = [
+        ("Date", "Month Start", "duplicates", "2024-01-01"),
+        ("Date", "Year", "notDate", "int64"),
+        ("Orders", "Ship Date", "blanks", "blank"),
+        (
+            "Time Calc",
+            "Time Calculation",
+            "calculationGroup",
+            "calculation group",
+        ),
+    ];
+    for (table, column, issue, text) in checks {
+        let dry = mark(json!({"table": table, "dateColumn": column, "dryRun": true}))
+            .await
+            .unwrap();
+        let validation = &dry["validation"];
+        assert_eq!(validation["valid"], false, "{dry}");
+        assert_eq!(validation["issue"], issue, "{dry}");
+        let message = validation["message"].as_str().unwrap();
+        assert!(message.contains(text), "{message}");
+        let err = mark(json!({"table": table, "dateColumn": column}))
+            .await
+            .unwrap_err();
+        assert_eq!(err.code, OpErrorCode::InvalidParams, "{err:?}");
+        assert_eq!(err.message, message);
+        assert_eq!(err.data.as_ref().unwrap()["issue"], issue, "{err:?}");
+    }
+    let missing = mark(json!({"table": "Date", "dateColumn": "Nope"}))
+        .await
+        .unwrap_err();
+    assert_eq!(missing.code, OpErrorCode::NotFound);
+    assert_eq!(revision().await, start, "validation changes nothing");
+    assert_eq!(state().await, marked);
+
+    // Marking with the same column again changes nothing.
+    let same = mark(json!({"table": "Date", "dateColumn": "Date"}))
+        .await
+        .unwrap();
+    assert_eq!(same["changed"], false, "{same}");
+
+    // Unmark, undo, redo: one step each.
+    let unmarked = mark(json!({"table": "Date", "dateColumn": null}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            &unmarked["changed"],
+            &unmarked["marked"],
+            &unmarked["wasMarked"],
+            &unmarked["previousDateColumn"],
+        ),
+        (&json!(true), &json!(false), &json!(true), &json!("Date")),
+        "{unmarked}"
+    );
+    assert!(unmarked.get("dateColumn").is_none() && unmarked.get("validation").is_none());
+    assert_eq!(state().await, (Value::Null, vec![]));
+    r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(state().await, marked);
+    r.run("doc.redo", json!({"docId": doc})).await;
+    assert_eq!(state().await, (Value::Null, vec![]));
+    let again = mark(json!({"table": "Date"})).await.unwrap();
+    assert_eq!(
+        again["changed"], false,
+        "unmarking an unmarked table: {again}"
+    );
+
+    // Mark again.
+    let remarked = mark(json!({"table": "Date", "dateColumn": "Date"}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            &remarked["changed"],
+            &remarked["marked"],
+            &remarked["dateColumn"],
+            &remarked["wasMarked"],
+            &remarked["validation"]["valid"],
+        ),
+        (
+            &json!(true),
+            &json!(true),
+            &json!("Date"),
+            &json!(false),
+            &json!(true)
+        ),
+        "{remarked}"
+    );
+    assert_eq!(state().await, marked);
+    let history = r.run("doc.history", json!({"docId": doc})).await;
+    assert!(
+        history.to_string().contains("Mark as date table"),
+        "{history}"
+    );
+}
+
+/// Marking a table as a date table changes what a filter on its date column
+/// removes (the whole table's filters), so mark, unmark, undo and redo
+/// recompute the calculated columns that use the table (here a calendar
+/// joined on an integer key, so its date column is not a relationship key).
+#[tokio::test(flavor = "multi_thread")]
+async fn marking_a_date_table_recalculates_its_users() {
+    let days = r#"#table({"Date", "DateKey"}, {{#date(2024, 1, 1), 20240101}, {#date(2024, 1, 2), 20240102}, {#date(2024, 1, 3), 20240103}, {#date(2024, 1, 4), 20240104}})"#;
+    let sales = r#"#table({"DateKey", "Amount"}, {{20240101, 1}, {20240103, 2}})"#;
+    let partition = |name: &str, m: &str| json!([{"name": name, "mode": "import", "source": {"type": "m", "expression": m}}]);
+    let bim = json!({
+        "compatibilityLevel": 1567,
+        "model": {
+            "culture": "en-US",
+            "tables": [
+                {
+                    "name": "Date",
+                    "columns": [
+                        {"name": "Date", "dataType": "dateTime", "sourceColumn": "Date"},
+                        {"name": "DateKey", "dataType": "int64", "sourceColumn": "DateKey"},
+                        {"type": "calculated", "name": "N", "dataType": "int64",
+                         "expression": "CALCULATE(COUNTROWS('Date'), 'Date'[Date] <= DATE(2024, 1, 2))"}
+                    ],
+                    "partitions": partition("Date", days)
+                },
+                {
+                    "name": "Sales",
+                    "columns": [
+                        {"name": "DateKey", "dataType": "int64", "sourceColumn": "DateKey"},
+                        {"name": "Amount", "dataType": "int64", "sourceColumn": "Amount"}
+                    ],
+                    "partitions": partition("Sales", sales)
+                }
+            ],
+            "relationships": [{"name": "Sales-Date", "fromTable": "Sales", "fromColumn": "DateKey",
+                               "toTable": "Date", "toColumn": "DateKey"}]
+        }
+    });
+    let dir = tmp_dir("pbi-ops-date-table-");
+    let path = dir.path().join("calendar.bim");
+    std::fs::write(&path, bim.to_string()).unwrap();
+    let r = Runner::new();
+    let doc = r.open(json!({"path": path, "autoRefresh": false})).await;
+    let report = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(report["ok"], true, "{report}");
+    let total = || scalar(&r, &doc, "SUM('Date'[N])");
+    let mark = |column: Value| {
+        r.run(
+            "model.table.markAsDate",
+            json!({"docId": doc, "table": "Date", "dateColumn": column}),
+        )
+    };
+    // Unmarked, the filter replaces only the context's Date[Date] filter:
+    // the row's DateKey filter stays, so N is 1 on the first two days.
+    assert_eq!(total().await, json!(2));
+
+    // Marked, it removes every filter on Date: N counts both days on every row.
+    let marked = mark(json!("Date")).await;
+    assert_eq!(recalculated(&marked), ["Date[N] ok"], "{marked}");
+    assert_eq!(total().await, json!(8));
+
+    let unmarked = mark(Value::Null).await;
+    assert_eq!(recalculated(&unmarked), ["Date[N] ok"], "{unmarked}");
+    assert_eq!(total().await, json!(2));
+
+    let undone = r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(recalculated(&undone), ["Date[N] ok"], "{undone}");
+    assert_eq!(total().await, json!(8));
+    let undone = r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(recalculated(&undone), ["Date[N] ok"], "{undone}");
+    assert_eq!(total().await, json!(2));
+    let redone = r.run("doc.redo", json!({"docId": doc})).await;
+    assert_eq!(recalculated(&redone), ["Date[N] ok"], "{redone}");
+    assert_eq!(total().await, json!(8));
+
+    // The values match a refresh under the marking.
+    let report = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(report["ok"], true, "{report}");
+    assert_eq!(total().await, json!(8));
+}
+
+/// M10.6: `model.relationship.detect` finds the example's key relationships
+/// again after they are deleted, as Desktop's Autodetect does: listed, then
+/// created as one undo step and saved as TMDL. "Apply security filter in
+/// both directions" needs filters both ways.
+#[tokio::test(flavor = "multi_thread")]
+async fn relationship_autodetect_through_the_registry() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        eprintln!("SKIP: {PBIP} missing");
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "source": "query"}))
+        .await;
+    let detect = |apply: bool| {
+        r.run(
+            "model.relationship.detect",
+            json!({"docId": doc, "apply": apply}),
+        )
+    };
+    let all = r.run("model.relationships", json!({"docId": doc})).await;
+    let count = |v: &Value| v["relationships"].as_array().unwrap().len();
+    let none = detect(true).await;
+    assert_eq!(
+        (
+            &none["relationships"],
+            &none["applied"],
+            &none["unloaded"],
+            none.get("edit")
+        ),
+        (&json!([]), &json!(false), &json!([]), None),
+        "nothing new in the example as committed: {none}"
+    );
+    let skipped = none["skipped"].as_array().unwrap();
+    assert!(
+        skipped.iter().any(|s| s["from"]["column"] == "City"
+            && s["reason"].as_str().unwrap().contains("many-to-many")),
+        "{none}"
+    );
+
+    // Delete the key relationships (one undo step), then find them again.
+    let keys = [
+        (("Orders", "Customer ID"), ("Customers", "Customer ID")),
+        (("Orders", "Product ID"), ("Products", "Product ID")),
+        (("Orders", "Store ID"), ("Stores", "Store ID")),
+        (("Returns", "Order ID"), ("Orders", "Order ID")),
+    ];
+    let deletes: Vec<Value> = keys
+        .iter()
+        .map(|(from, to)| {
+            json!({"type": "deleteRelationship", "relationshipId": relationship(&all, *from, *to)["relationshipId"]})
+        })
+        .collect();
+    r.run("doc.applyEdits", json!({"docId": doc, "edits": deletes}))
+        .await;
+    let before = r.run("doc.history", json!({"docId": doc})).await["revision"].clone();
+    let found = detect(false).await;
+    let describe = |d: &Value| {
+        format!(
+            "{}[{}] {}:{} {}[{}] {}",
+            d["from"]["table"].as_str().unwrap(),
+            d["from"]["column"].as_str().unwrap(),
+            d["fromCardinality"].as_str().unwrap(),
+            d["toCardinality"].as_str().unwrap(),
+            d["to"]["table"].as_str().unwrap(),
+            d["to"]["column"].as_str().unwrap(),
+            d["crossFilteringBehavior"].as_str().unwrap()
+        )
+    };
+    let mut proposed: Vec<String> = found["relationships"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(describe)
+        .collect();
+    proposed.sort();
+    assert_eq!(
+        proposed,
+        [
+            "Orders[Customer ID] many:one Customers[Customer ID] oneDirection",
+            "Orders[Product ID] many:one Products[Product ID] oneDirection",
+            "Orders[Store ID] many:one Stores[Store ID] oneDirection",
+            "Returns[Order ID] one:one Orders[Order ID] bothDirections",
+        ],
+        "{found}"
+    );
+    assert_eq!(found["applied"], false);
+    assert_eq!(
+        r.run("doc.history", json!({"docId": doc})).await["revision"],
+        before,
+        "listing changes nothing"
+    );
+
+    // Applied: one undo step, the ids and names returned.
+    let applied = detect(true).await;
+    assert_eq!(
+        (&applied["applied"], &applied["edit"]["changed"]),
+        (&json!(true), &json!(true)),
+        "{applied}"
+    );
+    let listed = r.run("model.relationships", json!({"docId": doc})).await;
+    assert_eq!(count(&listed), count(&all));
+    for d in applied["relationships"].as_array().unwrap() {
+        let from = (
+            d["from"]["table"].as_str().unwrap(),
+            d["from"]["column"].as_str().unwrap(),
+        );
+        let to = (
+            d["to"]["table"].as_str().unwrap(),
+            d["to"]["column"].as_str().unwrap(),
+        );
+        let created = relationship(&listed, from, to);
+        assert_eq!(
+            (&created["relationshipId"], &created["name"]),
+            (&d["relationshipId"], &d["name"])
+        );
+    }
+    r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(
+        count(&r.run("model.relationships", json!({"docId": doc})).await),
+        count(&all) - keys.len()
+    );
+    r.run("doc.redo", json!({"docId": doc})).await;
+    assert_eq!(
+        r.run("model.relationships", json!({"docId": doc})).await,
+        listed
+    );
+
+    // Saved: the detected relationships are in relationships.tmdl, the
+    // one-to-one with filters both ways.
+    let dir = tmp_dir("pbi-ops-autodetect-");
+    let saved = r
+        .run(
+            "doc.saveAs",
+            json!({"docId": doc, "outDir": dir.path().join("detected")}),
+        )
+        .await;
+    assert_eq!(saved["warnings"], json!([]), "{saved}");
+    let tmdl = saved_relationships(&dir.path().join("detected"));
+    for ((from_table, from), (to_table, to)) in keys {
+        let quote = |c: &str| {
+            if c.contains(' ') {
+                format!("'{c}'")
+            } else {
+                c.to_owned()
+            }
+        };
+        let columns = format!(
+            "\tfromColumn: {from_table}.{}\n\ttoColumn: {to_table}.{}\n",
+            quote(from),
+            quote(to)
+        );
+        assert!(tmdl.contains(&columns), "{columns} in {tmdl}");
+    }
+    assert!(
+        tmdl.contains("\tcrossFilteringBehavior: bothDirections\n\tfromCardinality: one\n\tfromColumn: Returns.'Order ID'\n"),
+        "{tmdl}"
+    );
+
+    // The security filter goes both ways only when filters do.
+    r.run("doc.undo", json!({"docId": doc})).await;
+    let returns = |cross: &str| json!({"docId": doc, "from": {"table": "Returns", "column": "Order ID"}, "to": {"table": "Orders", "column": "Order ID"}, "fromCardinality": "one", "crossFilteringBehavior": cross, "securityFilteringBehavior": "bothDirections"});
+    let err = r
+        .try_run("model.relationship.create", returns("oneDirection"))
+        .await
+        .unwrap_err();
+    assert_eq!(err.code, OpErrorCode::InvalidParams, "{}", err.message);
+    assert!(err.message.contains("security"), "{}", err.message);
+    let secure = r
+        .run("model.relationship.create", returns("bothDirections"))
+        .await;
+    assert_eq!(
+        (
+            &secure["crossFilteringBehavior"],
+            &secure["securityFilteringBehavior"]
+        ),
+        (&json!("bothDirections"), &json!("bothDirections"))
+    );
+}
+
+/// The `relationships.tmdl` of the project saved in `dir`.
+fn saved_relationships(dir: &Path) -> String {
+    let model = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|e| e == "SemanticModel"))
+        .unwrap();
+    std::fs::read_to_string(model.join("definition/relationships.tmdl")).unwrap()
 }

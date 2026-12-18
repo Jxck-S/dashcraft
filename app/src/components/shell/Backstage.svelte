@@ -228,7 +228,7 @@
           <Icon name="settings" size={24} />
           <span>
             <strong>Options</strong>
-            <span class="muted">AI features (opt-in, {aiEnabled ? 'on' : 'off'}): providers, API keys in the OS keychain, consents. Other Desktop options are not available.</span>
+            <span class="muted">AI features (opt-in, {aiEnabled ? 'on' : 'off'}): providers, API keys in the OS keychain, consents; the current file's Auto date/time. Other Desktop options are not available.</span>
           </span>
         </button>
         <button class="action" onclick={onchooseblobmap} disabled={!hasBackend}>

@@ -4,13 +4,16 @@
 //! also renames it in the model's `PBI_QueryOrder` annotation (Power Query's
 //! query order); DAX and M text are rewritten by `pbi-session`.
 
+use super::layout::SetDiagramLayout;
 use super::snapshot::{ReplaceObjects, Snapshot};
-use super::{Applied, Command, CommandError, expect_kind, model};
+use super::{
+    Applied, ChangeEvent, Command, CommandError, CommandGroup, expect_kind, model, model_mut,
+};
 use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
 use crate::names::{is_valid_object_name, names_eq};
 use crate::rewrite::Rename;
-use crate::semantic::Model;
+use crate::semantic::{Model, TableKind};
 
 pub(super) fn validate_name(name: &str) -> Result<(), CommandError> {
     if is_valid_object_name(name) {
@@ -86,19 +89,25 @@ pub(super) fn check_report_measures(
 }
 
 /// Snapshots of every report part whose field references change (report
-/// filters and measures, page filters, visuals).
-fn report_snapshots(doc: &Document, rename: &Rename) -> Vec<Snapshot> {
+/// filters and measures, page filters, visuals) when `renames` are applied
+/// in order.
+pub(super) fn report_snapshots(doc: &Document, renames: &[Rename]) -> Vec<Snapshot> {
     let mut out = Vec::new();
     for report in &doc.reports {
         let mut filters = report.filters.clone();
-        if rename.apply_to_filters(&mut filters) {
+        if renames
+            .iter()
+            .fold(false, |acc, r| r.apply_to_filters(&mut filters) | acc)
+        {
             out.push(Snapshot::ReportFilters {
                 report: report.id,
                 filters,
             });
         }
         let mut measures = report.measures.clone();
-        if rename.apply_to_report_measures(&mut measures) {
+        if renames.iter().fold(false, |acc, r| {
+            r.apply_to_report_measures(&mut measures) | acc
+        }) {
             out.push(Snapshot::ReportMeasures {
                 report: report.id,
                 measures,
@@ -106,7 +115,10 @@ fn report_snapshots(doc: &Document, rename: &Rename) -> Vec<Snapshot> {
         }
         for page in &report.pages {
             let mut filters = page.filters.clone();
-            if rename.apply_to_filters(&mut filters) {
+            if renames
+                .iter()
+                .fold(false, |acc, r| r.apply_to_filters(&mut filters) | acc)
+            {
                 out.push(Snapshot::PageFilters {
                     page: page.id,
                     filters,
@@ -114,7 +126,10 @@ fn report_snapshots(doc: &Document, rename: &Rename) -> Vec<Snapshot> {
             }
             for visual in &page.visuals {
                 let mut v = visual.clone();
-                if rename.apply_to_visual(&mut v) {
+                if renames
+                    .iter()
+                    .fold(false, |acc, r| r.apply_to_visual(&mut v) | acc)
+                {
                     out.push(Snapshot::Visual(v));
                 }
             }
@@ -137,7 +152,7 @@ fn is_query(table: &crate::semantic::Table) -> bool {
 
 /// Queries share one namespace in M: a table with an M partition or a shared
 /// expression other than `id` that is already named `name`.
-fn query_name_conflict(model: &Model, id: ObjectId, name: &str) -> Option<CommandError> {
+pub(super) fn query_name_conflict(model: &Model, id: ObjectId, name: &str) -> Option<CommandError> {
     if let Some(e) = model
         .expressions
         .iter()
@@ -180,9 +195,34 @@ fn no_op(inverse: impl Command + 'static) -> Applied {
     Applied::new(inverse, Vec::new())
 }
 
+/// Snapshots of the tables other than `skip` with a column whose metadata
+/// (a group's or bin's grouping metadata) refers to what `rename` renames.
+fn column_metadata_snapshots(model: &Model, skip: ObjectId, rename: &Rename) -> Vec<Snapshot> {
+    let has_metadata = |c: &crate::semantic::Column| {
+        !c.extra.is_empty()
+            || c.annotations
+                .iter()
+                .any(|a| names_eq(&a.name, crate::rewrite::GROUPING_DESIGN_STATE))
+    };
+    model
+        .tables
+        .iter()
+        .filter(|t| t.id != skip && t.columns.iter().any(has_metadata))
+        .filter_map(|t| {
+            let mut t = t.clone();
+            let name = t.name.clone();
+            let changed = t.columns.iter_mut().fold(false, |acc, c| {
+                rename.apply_to_column_metadata(&name, c) | acc
+            });
+            changed.then_some(Snapshot::Table(t))
+        })
+        .collect()
+}
+
 /// Renames a table and updates relationships, role table permissions, the
-/// query order, report field references and report-level measures (the
-/// table they are shown in, their measure references).
+/// query order, report field references, report-level measures (the
+/// table they are shown in, their measure references), the Model view
+/// layouts' cards and the grouping metadata of group and bin columns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenameTable {
     pub table: ObjectId,
@@ -224,7 +264,11 @@ impl Command for RenameTable {
 
         let mut renamed = table.clone();
         renamed.name.clone_from(&self.new_name);
+        for column in &mut renamed.columns {
+            rename.apply_to_column_metadata(&old, column);
+        }
         let mut items = vec![Snapshot::Table(renamed)];
+        items.extend(column_metadata_snapshots(model, table.id, &rename));
         for r in &model.relationships {
             let mut r = r.clone();
             if rename.apply_to_relationship(&mut r) {
@@ -245,12 +289,27 @@ impl Command for RenameTable {
             }
         }
         items.extend(query_order(model, &old, &self.new_name));
-        items.extend(report_snapshots(doc, &rename));
-        ReplaceObjects {
+        items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
+        let mut layout = doc.diagram_layout.clone();
+        let layout_changed = layout
+            .as_mut()
+            .is_some_and(|l| l.rename_table(&old, &self.new_name));
+        let applied = ReplaceObjects {
             label: self.label(),
             items,
         }
-        .apply(doc)
+        .apply(doc)?;
+        if !layout_changed {
+            return Ok(applied);
+        }
+        let layout = SetDiagramLayout::new(layout, self.label()).apply(doc)?;
+        Ok(Applied {
+            inverse: Box::new(CommandGroup {
+                label: self.label(),
+                commands: vec![layout.inverse, applied.inverse],
+            }),
+            events: applied.events,
+        })
     }
 
     fn label(&self) -> String {
@@ -323,7 +382,9 @@ impl Command for RenameExpression {
 }
 
 /// Renames a column and updates sort-by columns, hierarchy levels,
-/// relationships and report field references.
+/// relationships, report field references and the grouping metadata of
+/// group and bin columns (`GroupingMetadata`, `GroupingDesignState`,
+/// `relatedColumnDetails`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenameColumn {
     pub column: ObjectId,
@@ -396,14 +457,18 @@ impl Command for RenameColumn {
                 level.column.clone_from(&self.new_name);
             }
         }
+        for col in &mut new_table.columns {
+            rename.apply_to_column_metadata(&table.name, col);
+        }
         let mut items = vec![Snapshot::Table(new_table)];
+        items.extend(column_metadata_snapshots(model, table.id, &rename));
         for r in &model.relationships {
             let mut r = r.clone();
             if rename.apply_to_relationship(&mut r) {
                 items.push(Snapshot::Relationship(r));
             }
         }
-        items.extend(report_snapshots(doc, &rename));
+        items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         ReplaceObjects {
             label: self.label(),
             items,
@@ -455,7 +520,7 @@ impl Command for RenameMeasure {
         let mut renamed = measure.clone();
         renamed.name.clone_from(&self.new_name);
         let mut items = vec![Snapshot::Measure(renamed)];
-        items.extend(report_snapshots(doc, &rename));
+        items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         ReplaceObjects {
             label: self.label(),
             items,
@@ -465,5 +530,161 @@ impl Command for RenameMeasure {
 
     fn label(&self) -> String {
         format!("Rename measure to '{}'", self.new_name)
+    }
+}
+
+/// Moves a measure to another table (its home table, Desktop's "Home
+/// table" property) and updates the report field references and the
+/// measure references of report-level measures that name its old table.
+/// Measure names are unique across the model, so unqualified DAX
+/// references still find it; `pbi-session` rewrites the qualified ones.
+/// Refused for a calculation group, or a table with a column of the
+/// measure's name. Moving to its own table changes nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MoveMeasure {
+    pub measure: ObjectId,
+    pub table: ObjectId,
+    /// Position among the table's measures; `None` (or past the end) appends.
+    pub index: Option<usize>,
+}
+
+impl Command for MoveMeasure {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let ObjectPath::Measure {
+            table: from,
+            measure: m,
+        } = expect_kind(doc, self.measure, ObjectKind::Measure)?
+        else {
+            return Err(CommandError::NotFound(self.measure));
+        };
+        let ObjectPath::Table { table: to } = expect_kind(doc, self.table, ObjectKind::Table)?
+        else {
+            return Err(CommandError::NotFound(self.table));
+        };
+        let model = model(doc)?;
+        let source = model
+            .tables
+            .get(from)
+            .ok_or(CommandError::NotFound(self.measure))?;
+        let measure = source
+            .measures
+            .get(m)
+            .ok_or(CommandError::NotFound(self.measure))?;
+        let target = model
+            .tables
+            .get(to)
+            .ok_or(CommandError::NotFound(self.table))?;
+        if from == to {
+            return Ok(no_op(self.clone()));
+        }
+        if target.kind() == TableKind::CalculationGroup {
+            return Err(CommandError::Rejected(format!(
+                "measure '{}' cannot move to calculation group '{}'",
+                measure.name, target.name
+            )));
+        }
+        if let Some(column) = target.column(&measure.name) {
+            return Err(conflict(
+                &measure.name,
+                format!("column '{}'[{}]", target.name, column.name),
+            ));
+        }
+        let rename = Rename::MeasureTable {
+            measure: measure.name.clone(),
+            old: source.name.clone(),
+            new: target.name.clone(),
+        };
+        let report_items = report_snapshots(doc, std::slice::from_ref(&rename));
+        let placed = PlaceMeasure {
+            measure: self.measure,
+            table: self.table,
+            index: self.index,
+        }
+        .apply(doc)?;
+        if report_items.is_empty() {
+            return Ok(placed);
+        }
+        let replace = ReplaceObjects {
+            label: self.label(),
+            items: report_items,
+        };
+        match replace.apply(doc) {
+            Ok(applied) => {
+                let mut events = placed.events;
+                events.extend(applied.events);
+                Ok(Applied {
+                    inverse: Box::new(CommandGroup {
+                        label: self.label(),
+                        commands: vec![applied.inverse, placed.inverse],
+                    }),
+                    events,
+                })
+            }
+            Err(err) => {
+                // Moving back a measure just moved cannot fail; nothing
+                // better to do if it does.
+                let _ = placed.inverse.apply(doc);
+                Err(err)
+            }
+        }
+    }
+
+    fn label(&self) -> String {
+        "Change home table".to_owned()
+    }
+}
+
+/// Moves a measure to position `index` of table `table` without checks or
+/// reference updates: [`MoveMeasure`] without its validation, and its
+/// inverse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PlaceMeasure {
+    measure: ObjectId,
+    table: ObjectId,
+    index: Option<usize>,
+}
+
+impl Command for PlaceMeasure {
+    fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
+        let ObjectPath::Measure {
+            table: from,
+            measure: m,
+        } = expect_kind(doc, self.measure, ObjectKind::Measure)?
+        else {
+            return Err(CommandError::NotFound(self.measure));
+        };
+        let ObjectPath::Table { table: to } = expect_kind(doc, self.table, ObjectKind::Table)?
+        else {
+            return Err(CommandError::NotFound(self.table));
+        };
+        let tables = &mut model_mut(doc)?.tables;
+        let source = tables
+            .get_mut(from)
+            .filter(|t| m < t.measures.len())
+            .ok_or(CommandError::NotFound(self.measure))?;
+        let source_id = source.id;
+        let moved = source.measures.remove(m);
+        let measures = &mut tables
+            .get_mut(to)
+            .ok_or(CommandError::NotFound(self.table))?
+            .measures;
+        let index = self.index.map_or(measures.len(), |i| i.min(measures.len()));
+        measures.insert(index, moved);
+        Ok(Applied::new(
+            PlaceMeasure {
+                measure: self.measure,
+                table: source_id,
+                index: Some(m),
+            },
+            vec![
+                ChangeEvent::ObjectChanged { id: self.measure },
+                ChangeEvent::ObjectChanged { id: source_id },
+                ChangeEvent::ObjectChanged { id: self.table },
+            ],
+        ))
+    }
+
+    fn label(&self) -> String {
+        "Change home table".to_owned()
     }
 }

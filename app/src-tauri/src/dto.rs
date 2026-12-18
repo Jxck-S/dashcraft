@@ -228,6 +228,27 @@ pub struct ColumnDto {
     pub sort_by_column: Option<String>,
     pub summarize_by: Option<String>,
     pub data_category: Option<String>,
+    /// A group or bin column (Edit groups instead of New group).
+    pub is_group: bool,
+    /// The auto date/time hierarchy the column shows (its default variation).
+    /// Power BI Desktop's hidden auto date/time tables (local date tables and
+    /// the template) and their relationships are not listed in the tree, as
+    /// in Desktop: a local date table shows only as its column's hierarchy.
+    pub variation: Option<VariationDto>,
+    /// The format string read back into the Formatting controls.
+    pub format: FormatControlsDto,
+}
+
+/// A column's variation: the hierarchy of a hidden local date table that the
+/// Data pane shows under the column (auto date/time).
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct VariationDto {
+    pub name: String,
+    /// The local date table.
+    pub table: String,
+    /// Its hierarchy (Date Hierarchy: Year, Quarter, Month, Day).
+    pub hierarchy: HierarchyDto,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
@@ -238,9 +259,42 @@ pub struct MeasureDto {
     /// DAX text, verbatim.
     pub expression: String,
     pub format_string: Option<String>,
+    /// The DAX of a dynamic format string (`formatStringDefinition`).
+    pub format_string_definition: Option<String>,
+    /// The format string read back into the Formatting controls.
+    pub format: FormatControlsDto,
+    /// The measure has KPI settings.
+    pub has_kpi: bool,
     pub display_folder: Option<String>,
     pub description: Option<String>,
     pub hidden: bool,
+}
+
+/// A preset of the Format dropdown (`model.format.catalog`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FormatKindDto {
+    General,
+    WholeNumber,
+    DecimalNumber,
+    Currency,
+    Percentage,
+    Scientific,
+    DateTime,
+    Custom,
+}
+
+/// A format string read back into Desktop's Formatting controls (`model.format.describe`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FormatControlsDto {
+    pub kind: FormatKindDto,
+    /// Decimal places of a number format; `null` for general, date/time, custom and automatic
+    /// currency decimals.
+    pub decimals: Option<u8>,
+    pub thousands: bool,
+    /// The culture of a currency format (`en-US`).
+    pub currency: Option<String>,
 }
 
 /// Partition source type.
@@ -280,8 +334,20 @@ pub struct HierarchyDto {
     pub id: ObjectIdDto,
     pub name: String,
     pub hidden: bool,
-    /// Level names, top to bottom.
-    pub levels: Vec<String>,
+    pub description: Option<String>,
+    /// `A\B` nests folder `B` in folder `A`.
+    pub display_folder: Option<String>,
+    /// Top to bottom.
+    pub levels: Vec<LevelDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LevelDto {
+    pub id: ObjectIdDto,
+    pub name: String,
+    /// The column of the hierarchy's table the level shows.
+    pub column: String,
 }
 
 /// Relationship cardinality, `from` side first.
@@ -320,6 +386,9 @@ pub struct RelationshipDto {
     pub cardinality: RelationshipCardinality,
     pub cross_filter: CrossFilterDirection,
     pub active: bool,
+    /// "Apply security filter in both directions" (TOM
+    /// `securityFilteringBehavior: bothDirections`).
+    pub security_filter_both: bool,
 }
 
 /// Language of an expression or code block.
@@ -727,44 +796,6 @@ pub enum TmdlSourceDto {
 pub struct TmdlViewDto {
     pub source: TmdlSourceDto,
     pub files: Vec<TmdlFileDto>,
-}
-
-/// A table card position in a Model view layout (`diagramLayout.json` units = pixels at 100%).
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct DiagramNodeDto {
-    /// Table name (`nodeIndex`).
-    pub table: String,
-    #[specta(type = i32)]
-    pub x: f64,
-    #[specta(type = i32)]
-    pub y: f64,
-    #[specta(type = i32)]
-    pub width: f64,
-    #[specta(type = i32)]
-    pub height: f64,
-    /// The card is collapsed to its header.
-    pub collapsed: bool,
-}
-
-/// One Model view layout tab (`All tables`, custom layouts).
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct DiagramDto {
-    pub name: String,
-    pub nodes: Vec<DiagramNodeDto>,
-    /// Zoom in percent (100 = 100%).
-    #[specta(type = i32)]
-    pub zoom: f64,
-}
-
-/// `diagramLayout.json` of the semantic model, if the document has one.
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ModelDiagramDto {
-    pub diagrams: Vec<DiagramDto>,
-    /// Name of the layout shown first.
-    pub default_diagram: Option<String>,
 }
 
 /// One instance of a formatting object (`objects.title[0]`), with its selector.

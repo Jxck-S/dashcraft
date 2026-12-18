@@ -6,11 +6,20 @@
 //! - the calculated tables and columns it creates (unless their data is
 //!   kept, as when a delete is undone) or whose expression or data type it
 //!   changes (*direct*);
-//! - those that use a measure whose expression changed, those that use
-//!   another table when the relationships changed, and those whose
-//!   references resolve to other objects after tables, columns or measures
-//!   were created or deleted (*indirect*);
+//! - those that use a measure whose expression changed, those that use a
+//!   data column whose type changed (its values are converted:
+//!   [`crate::convert`]), those that use another table when the
+//!   relationships or the type of a key column changed, those that use a
+//!   table marked or unmarked as a date table (filters on its date columns
+//!   then remove, or no longer remove, the table's other filters), and those
+//!   whose references resolve to other objects after tables, columns or
+//!   measures were created or deleted (*indirect*);
 //! - everything downstream of them.
+//!
+//! A table loaded by a self-contained "Enter data" query (its rows are in
+//! the query, see [`pbi_core::enter_data`]) is evaluated again when the edit
+//! creates it or changes its query or data columns, even if no other data
+//! is loaded: its query reads nothing outside the model.
 //!
 //! Renames alone invalidate nothing (expressions are compared after the
 //! renames are applied). Measures need no recalculation: queries evaluate
@@ -26,15 +35,22 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
+use indexmap::IndexMap;
 use pbi_dax::Dependency;
 use pbi_engine::{CancellationToken, Engine};
 use pbi_model::names::{dax_column_ref, name_key, names_eq};
-use pbi_model::{ColumnRef, CommandError, Model, ObjectId, Relationship, Table, TableKind};
+use pbi_model::{
+    ColumnKind, ColumnRef, CommandError, DataType, Model, ObjectId, PartitionMode, PartitionSource,
+    Relationship, Table, TableKind,
+};
 
+use crate::convert::Converted;
+use crate::created::PendingColumn;
 use crate::derived::{self, DerivedEntry, Failure, data_type_of, synthetic_column};
 use crate::edit::ModelRenames;
+use crate::refresh::mquery::{data_columns, evaluate_table};
 use crate::refresh::plan::{Node, Plan, Source, node_label};
-use crate::refresh::{dax_status, millis, plain_error};
+use crate::refresh::{dax_status, m_status, millis, plain_error};
 use crate::report::{ColumnRefresh, Recalculated, RefreshKind, TableRefresh, TableStatus};
 
 /// What an edit changed that calculated tables and columns may depend on.
@@ -42,13 +58,21 @@ use crate::report::{ColumnRefresh, Recalculated, RefreshKind, TableRefresh, Tabl
 pub(crate) struct Changes {
     /// Calculated tables and columns whose expression or data type changed.
     calc: HashSet<ObjectId>,
-    /// Calculated tables and columns the edit created.
+    /// Calculated tables and columns, and "Enter data" tables, the edit
+    /// created.
     created: HashSet<ObjectId>,
+    /// "Enter data" tables whose query or data columns changed.
+    queries: HashSet<ObjectId>,
     /// Measures (name keys, new spelling) whose expression changed.
     measures: HashSet<String>,
     relationships: bool,
+    /// Tables (name keys, new spelling) marked or unmarked as a date table.
+    date_tables: HashSet<String>,
     /// Tables, columns or measures were created or deleted.
     objects: bool,
+    /// Data columns whose data type changed (their loaded values are
+    /// converted: [`crate::convert`]).
+    pub converted: Vec<Converted>,
 }
 
 impl Changes {
@@ -69,6 +93,21 @@ impl Changes {
         };
         for table in new.tables.iter().filter(|t| t.id.is_assigned()) {
             let before = old_tables.get(&table.id).copied();
+            if before.is_some_and(|b| b.is_date_table() != table.is_date_table()) {
+                out.date_tables.insert(name_key(&table.name));
+            }
+            if let Some(query) = single_query(table) {
+                let changed = before.is_none_or(|b| {
+                    single_query(b) != Some(query) || source_columns(b) != source_columns(table)
+                });
+                if changed && pbi_core::enter_data::EnterData::parse(query).is_some() {
+                    if before.is_none() {
+                        out.created.insert(table.id);
+                    } else {
+                        out.queries.insert(table.id);
+                    }
+                }
+            }
             if table.kind() == TableKind::CalculatedTable {
                 match before {
                     None => {
@@ -105,6 +144,24 @@ impl Changes {
                     }
                 }
             }
+            for column in table
+                .columns
+                .iter()
+                .filter(|c| matches!(c.kind, ColumnKind::Data { .. }) && c.id.is_assigned())
+            {
+                if let Some(prior) =
+                    before.and_then(|b| b.columns.iter().find(|c| c.id == column.id))
+                    && prior.data_type != column.data_type
+                {
+                    out.converted.push(Converted {
+                        id: column.id,
+                        table: table.name.clone(),
+                        column: column.name.clone(),
+                        from: prior.data_type.clone(),
+                        to: column.data_type.clone(),
+                    });
+                }
+            }
             for measure in table.measures.iter().filter(|m| m.id.is_assigned()) {
                 if let Some(prior) =
                     before.and_then(|b| b.measures.iter().find(|m| m.id == measure.id))
@@ -123,10 +180,43 @@ impl Changes {
     pub fn is_empty(&self) -> bool {
         self.calc.is_empty()
             && self.created.is_empty()
+            && self.queries.is_empty()
             && self.measures.is_empty()
             && !self.relationships
+            && self.date_tables.is_empty()
             && !self.objects
+            && self.converted.is_empty()
     }
+
+    /// Whether `table`[`column`] is a converted column (`None`: any column
+    /// of `table`).
+    fn converts(&self, table: &str, column: Option<&str>) -> bool {
+        self.converted.iter().any(|c| {
+            names_eq(&c.table, table) && column.is_none_or(|column| names_eq(&c.column, column))
+        })
+    }
+}
+
+/// The query of an import table loaded by exactly one M partition.
+fn single_query(table: &Table) -> Option<&str> {
+    if table.kind() != TableKind::Regular {
+        return None;
+    }
+    match table.partitions.as_slice() {
+        [p] if p.mode == PartitionMode::Import => match &p.source {
+            PartitionSource::M { expression } => Some(expression),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The source column and data type of each data column of `table`.
+fn source_columns(table: &Table) -> Vec<(String, DataType)> {
+    data_columns(table)
+        .into_iter()
+        .map(|c| (c.source, c.data_type))
+        .collect()
 }
 
 fn object_ids(model: &Model) -> HashSet<ObjectId> {
@@ -246,11 +336,15 @@ fn old_definition(old: &Model, id: ObjectId) -> Option<(&Table, Option<&str>)> {
 /// A recalculation in progress.
 struct Run<'a> {
     engine: &'a mut Engine,
+    m_limits: pbi_m::Limits,
     new: &'a Model,
     eval_model: &'a Model,
     tables: &'a mut HashMap<String, TableRefresh>,
     plan: Plan,
     out: Vec<Recalculated>,
+    /// A created column's values computed already (stored instead of
+    /// computing them again when that column is the first node).
+    precomputed: Option<&'a PendingColumn>,
 }
 
 impl Run<'_> {
@@ -264,19 +358,23 @@ impl Run<'_> {
                 if !status.is_ok() {
                     self.engine.unload_table(table);
                 }
+                let kind = match self.plan.sources.get(i) {
+                    Some(Source::M(_)) => RefreshKind::M,
+                    _ => RefreshKind::Calculated,
+                };
                 let rows = self.engine.row_count(&table.name).unwrap_or(0);
                 let entry =
                     self.tables
                         .entry(name_key(&table.name))
                         .or_insert_with(|| TableRefresh {
                             name: table.name.clone(),
-                            kind: RefreshKind::Calculated,
+                            kind,
                             rows,
                             duration_ms,
                             status: TableStatus::Ok,
                             columns: Vec::new(),
                         });
-                entry.kind = RefreshKind::Calculated;
+                entry.kind = kind;
                 entry.rows = rows;
                 entry.duration_ms = duration_ms;
                 entry.status = status.clone();
@@ -330,8 +428,26 @@ impl Run<'_> {
         }
     }
 
-    /// Computes and stores a calculated table or column.
+    /// Computes and stores a calculated table or column, or evaluates an
+    /// "Enter data" table's query.
     fn compute(&mut self, node: Node) -> Result<(), TableStatus> {
+        if let Node::Table(i) = node
+            && let Some(Source::M(exprs)) = self.plan.sources.get(i)
+        {
+            let Some(table) = self.new.tables.get(i) else {
+                return Ok(());
+            };
+            let m = pbi_m::Engine::new(pbi_m::EvalOptions {
+                limits: self.m_limits,
+                ..pbi_m::EvalOptions::default()
+            });
+            let batch = evaluate_table(&m, &IndexMap::new(), exprs, &data_columns(table))
+                .map_err(|e| m_status(&e))?;
+            return self
+                .engine
+                .load_table(&table.name, batch)
+                .map_err(|e| plain_error(format!("cannot store the table: {e}"), false));
+        }
         let snapshot = self.engine.snapshot();
         match node {
             Node::Table(i) => {
@@ -354,9 +470,22 @@ impl Run<'_> {
                     .get(i)
                     .and_then(|t| t.columns.get(j).map(|c| (t.name.as_str(), c.name.as_str())))
                     .unwrap_or_default();
-                let array =
-                    pbi_dax::compute_calculated_column(&snapshot, self.eval_model, table, column)
-                        .map_err(|e| dax_status(&e))?;
+                let reused = self
+                    .precomputed
+                    .filter(|_| self.out.is_empty())
+                    .and_then(|p| {
+                        p.array_for(table, self.eval_model.table(table)?.column(column)?)
+                    });
+                let array = match reused {
+                    Some(array) => array,
+                    None => pbi_dax::compute_calculated_column(
+                        &snapshot,
+                        self.eval_model,
+                        table,
+                        column,
+                    )
+                    .map_err(|e| dax_status(&e))?,
+                };
                 self.engine
                     .add_column(table, column, array)
                     .map_err(|e| plain_error(format!("cannot store the column: {e}"), false))
@@ -389,27 +518,46 @@ fn subject(model: &Model, node: Node) -> String {
 /// and records the results in `tables`. `eval_model` is `new` plus the
 /// session's derived columns. Nothing runs on tables that are not loaded
 /// (the next refresh computes them), except that a created calculated
-/// column is added to an empty table so its schema follows the model.
+/// column is added to an empty table so its schema follows the model, and
+/// that "Enter data" queries always run (with `m_limits`). `precomputed`
+/// holds values already computed for a column this edit creates, to store
+/// instead of computing them again.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn recalculate(
     engine: &mut Engine,
+    m_limits: pbi_m::Limits,
     old: &Model,
     new: &Model,
     eval_model: &Model,
     changes: &Changes,
     tables: &mut HashMap<String, TableRefresh>,
     strict: bool,
+    precomputed: Option<&PendingColumn>,
 ) -> Result<Vec<Recalculated>, CommandError> {
     if changes.is_empty() {
         return Ok(Vec::new());
     }
     let plan = Plan::build(new, false);
     let data_loaded = !tables.is_empty();
+    // Relationships over a converted key column filter differently.
+    let converted_key = new.relationships.iter().any(|r| {
+        changes.converts(&r.from.table, Some(&r.from.column))
+            || changes.converts(&r.to.table, Some(&r.to.column))
+    });
     let mut direct = vec![false; plan.nodes.len()];
     let mut seeds = Vec::new();
     for (n, &node) in plan.nodes.iter().enumerate() {
         let calc_table =
             matches!(node, Node::Table(i) if plan.sources.get(i) == Some(&Source::Calculated));
         if matches!(node, Node::Table(_)) && !calc_table {
+            if let Some((id, home, _)) = node_definition(new, node)
+                && (changes.queries.contains(&id)
+                    || (changes.created.contains(&id)
+                        && !tables.contains_key(&name_key(&home.name))))
+            {
+                direct[n] = true;
+                seeds.push(n);
+            }
             continue;
         }
         let Some((id, home, expr)) = node_definition(new, node) else {
@@ -444,19 +592,36 @@ pub(crate) fn recalculate(
                 None => false,
             })
         });
-        let uses_changed_measure = !changes.measures.is_empty()
-            && pbi_dax::transitive_dependencies(new, Some(&home.name), expr).is_ok_and(|deps| {
-                deps.iter().any(
-                    |d| matches!(d, Dependency::Measure(m) if changes.measures.contains(&name_key(m))),
-                )
-            });
+        let deps = (!changes.measures.is_empty()
+            || !changes.date_tables.is_empty()
+            || !changes.converted.is_empty())
+        .then(|| pbi_dax::transitive_dependencies(new, Some(&home.name), expr).ok())
+        .flatten()
+        .unwrap_or_default();
+        let uses_changed_measure = deps.iter().any(
+            |d| matches!(d, Dependency::Measure(m) if changes.measures.contains(&name_key(m))),
+        );
+        let uses_date_table = deps.iter().any(|d| {
+            d.table()
+                .is_some_and(|t| changes.date_tables.contains(&name_key(t)))
+        });
         let resolves_elsewhere = changes.objects
             && old_definition(old, id).is_some_and(|(old_home, old_expr)| {
                 old_expr.is_some_and(|old_expr| {
                     resolved(old, &old_home.name, old_expr) != resolved(new, &home.name, expr)
                 })
             });
-        if (changes.relationships && across_tables) || uses_changed_measure || resolves_elsewhere {
+        let uses_converted = deps.iter().any(|d| match d {
+            Dependency::Column { table, column } => changes.converts(table, Some(column)),
+            Dependency::Table(t) => changes.converts(t, None),
+            Dependency::Measure(_) => false,
+        });
+        if ((changes.relationships || converted_key) && across_tables)
+            || uses_changed_measure
+            || uses_date_table
+            || resolves_elsewhere
+            || uses_converted
+        {
             seeds.push(n);
         }
     }
@@ -466,11 +631,13 @@ pub(crate) fn recalculate(
     let affected = plan.affected(&seeds);
     let mut run = Run {
         engine,
+        m_limits,
         new,
         eval_model,
         tables,
         plan,
         out: Vec::new(),
+        precomputed,
     };
     let mut failed = vec![false; run.plan.nodes.len()];
     let is_affected = |n: usize| affected.get(n).copied().unwrap_or(false);
@@ -502,12 +669,11 @@ pub(crate) fn recalculate(
         };
         let is_direct = direct.get(n).copied().unwrap_or(false);
         let report = match node {
-            Node::Table(i) => {
-                if run.plan.sources.get(i) != Some(&Source::Calculated) || !data_loaded {
-                    continue;
-                }
-                true
-            }
+            Node::Table(i) => match run.plan.sources.get(i) {
+                Some(Source::Calculated) if data_loaded => true,
+                Some(Source::M(_)) if is_direct => true,
+                _ => continue,
+            },
             Node::Column(..) => match run.engine.table(&home.name) {
                 Ok(data) if data.is_loaded() => true,
                 // An empty table gets a created column's (empty) values so
@@ -558,10 +724,10 @@ pub(crate) fn recalculate(
 
 /// Recomputes the active derived columns a recalculation reached: those of
 /// a recalculated table, and DAX ones that use a recalculated table or
-/// column or a changed measure. One that fails is taken out of the data
-/// and the model, like at a refresh ([`crate::derived`]). `model` is the
-/// session model (`base` plus the active derived columns). Returns whether
-/// any was recomputed.
+/// column, a changed measure or a table marked or unmarked as a date table.
+/// One that fails is taken out of the data and the model, like at a refresh
+/// ([`crate::derived`]). `model` is the session model (`base` plus the
+/// active derived columns). Returns whether any was recomputed.
 pub(crate) fn recompute_derived(
     engine: &mut Engine,
     base: &Model,
@@ -570,7 +736,7 @@ pub(crate) fn recompute_derived(
     recalculated: &[Recalculated],
     changes: &Changes,
 ) -> bool {
-    if recalculated.is_empty() && changes.measures.is_empty() {
+    if recalculated.is_empty() && changes.measures.is_empty() && changes.date_tables.is_empty() {
         return false;
     }
     let mut any = false;
@@ -596,8 +762,13 @@ pub(crate) fn recompute_derived(
                 pbi_dax::transitive_dependencies(model, Some(&table), dax).is_ok_and(|deps| {
                     deps.iter().any(|d| match d {
                         Dependency::Measure(m) => changes.measures.contains(&name_key(m)),
-                        Dependency::Table(t) => recomputed(t, None),
-                        Dependency::Column { table, column } => recomputed(table, Some(column)),
+                        Dependency::Table(t) => {
+                            recomputed(t, None) || changes.date_tables.contains(&name_key(t))
+                        }
+                        Dependency::Column { table, column } => {
+                            recomputed(table, Some(column))
+                                || changes.date_tables.contains(&name_key(table))
+                        }
                     })
                 })
             }

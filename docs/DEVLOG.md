@@ -5,7 +5,635 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-18
+
+### Release v0.6.0
+
+- **What**: version 0.6.0 (`scripts/set-version.sh`: `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`,
+  `app/package.json`, `app/package-lock.json`). CHANGELOG `[Unreleased]` moved under `[0.6.0] —
+  Modeling core` with a summary; new empty `[Unreleased]`. The 19 new commands already say
+  `since 0.6.0`, so `docs/COMMANDS.md` is unchanged and `THIRD_PARTY_NOTICES.md` is up to date.
+  Release status in README, AGENTS.md §1, ROADMAP (v0.6.0 row, an "In v0.6.0" table, M10 marked
+  released), DESKTOP-PLAN (baseline through v0.6.0, registry count, M10 status), the GAPS §9
+  registry row and the MCP example's `serverInfo.version`. Perf scenario P23 expected the
+  pre-M10.6 behaviour (a duplicate one-side key as a warning); since #167 Desktop's `REL003`
+  refuses it, so `perf_ops.rs`, `perf/budgets.toml` and `docs/perf.md` now expect the error.
+- **Why**: 15 first-parent commits since v0.5.0 (#161–#175): DESKTOP-PLAN M10, the modeling core,
+  is complete. A release review of `v0.5.0..dev` found no critical or high issue; its one medium
+  finding (a date column retyped away from date kept its auto date/time table) is fixed by #175
+  before the release.
+- **Numbers**: 149 `pbi-ops` commands (130 in v0.5.0) plus 9 `ai.*` commands; `cargo test --locked
+  --no-fail-fast` 1,977 passed, 0 failed, 2 ignored (Windows); `cargo test -p dashcraft-app` 32
+  passed; `cargo xtask perf --quick`: 14 ok, 2 over target (P05 353 ms, P18 420 ms; known misses),
+  0 over max, P23 an error before the fix (full run after it: 2.13 ms, target 100); P09 42.6 ms
+  and P25 211 ms, both within target.
+
+### Fix: a date column's type change away from date removes its auto date/time table (#175, 49a8dbb)
+
+- **What**: `SetColumnProperties` (`model.column.update`) and `SetTableDefinition`
+  (`model.table.update`, `model.enterData.update`) now remove a column's own local date tables,
+  their `datePartOnly` relationships and its variations to them when its type stops being a date
+  or date/time (`Model::local_date_tables_lost`), in the same undo step as the type change (undo
+  and redo exact, the local table's data kept for undo). Date → date edits, non-date columns and
+  local tables shared with another column's variation are untouched; a change to date still adds
+  no table until the option is toggled.
+- **Why**: release review: the hidden `LocalDateTable_`, relationship and variation stayed
+  behind, so the hierarchy returned one blank year and saves wrote the dangling structure.
+- **Numbers**: tests: `pbi-model` 3
+  (`a_date_column_retyped_to_text_loses_its_local_date_table`,
+  `a_date_column_kept_a_date_keeps_its_local_date_table`,
+  `a_table_definition_retyping_a_date_column_deletes_its_local_date_table`; the first and third
+  fail without the fix, the second guards date → date) and `pbi-ops`
+  `retyping_a_date_column_away_from_date_deletes_its_local_date_table` (Acme
+  `Customers[Join Date]` → text, undo, redo; fails without the fix); `pbi-model` 138, `pbi-ops`
+  auto_date_time 7, e2e 43.
+
+## 2026-12-17
+
+### M10 complete: modeling core acceptance, rebuild test, P25
+
+- **What**: M10 (modeling core) is done: #161–#172 and #174 (New column, New measure and New
+  table, type inference, Mark as date table, hierarchies and folders, relationships, Table view
+  editing, Enter data, Model view editing, dependency-aware delete and the linter after edits,
+  groups and bins, auto date/time, format controls, dynamic format strings and KPIs) and this
+  acceptance change, #173. `crates/pbi-ops/tests/rebuild.rs`
+  (`acme_model_rebuilds_through_registry_commands`) strips a copy of the Acme Outfitters example
+  of its 32 measures, 10 calculated columns, 2 calculated tables, 2 hierarchies and 8
+  relationships through the delete commands, recreates them through 76 registry commands (lineage
+  tags and relationship names injected, as ADR-0014 allows; the 5 currency formats through
+  `model.format.describe` and `model.measure.update {format}`, Sales (Scaled)'s dynamic format
+  string through `formatStringDefinition`) and checks the model value for value, the saved TMDL
+  byte for byte and every `expected.json` value that follows from the model (measures unfiltered
+  and per report, the 39 page cards through `canvas.render`, roles through `security.viewAs`, the
+  drill steps, row counts after a reopen). The command count per command id is pinned, and only
+  what a create cannot set is updated after it. New perf scenario P25 `calc-column-1m`
+  (`model.column.create` over 1M rows, 500 / 1500 ms). `pbi-session`: `model.column.create`
+  without a data type evaluated the new column twice (type inference, then the recalculation);
+  the inferred values are now kept (`created::PendingColumn`, weak references to the snapshot and
+  model it was computed on) and reused when the edit only adds that column. Regression in
+  `calculated_column_create_through_the_registry` (`e2e.rs`): a batch that changes a measure the
+  new column uses must not reuse the stale values. M10 and its items are ticked in DESKTOP-PLAN
+  and ROADMAP; the GAPS §10 modeling row goes from 🟡 2 to ✅ 4 (§10 average 2.1 → 2.3).
+- **Why**: DESKTOP-PLAN M10 acceptance criteria 1–6; the plan's acceptance section maps each
+  criterion to its test or status.
+- **Numbers**: registry 149 commands. P25 median 498.6 → 258 ms (min 219, p95 284; target 500)
+  on the 12-core Windows desktop while other builds ran; P09 47.1 ms on dev 03f478d with the
+  machine mostly idle (target 50, max 150; an earlier 69.3 ms reading was taken under load). The
+  rebuild test runs its 76 commands in about 12 s in a debug build. `cargo test -p pbi-session -p pbi-ops`: 372 tests in 32 binaries pass.
+- **Deviations** (asserted, with counts), all where the example's generator writes what the
+  commands and Desktop do not: created tables are appended (`ref table` order),
+  `isDataTypeInferred` on calculated-table columns (accepted GT-4 deviation),
+  `SummarizationSetBy = User` on 4 columns (no command records `Automatic` with summarize by
+  none, and Desktop's default for those numeric columns is sum), one relationship's explicit
+  `toCardinality: one`. The format-string and `PBI_FormatHint` deviations are gone.
+- **Open**: criterion 7 (accessibility A1–A6) deferred by the owner; criterion 8 waits on the
+  GT-4 recordings of Enter data, groups and auto date tables and on GT-6 (Desktop).
+### M10.3, M10.4: Measure and column formats, dynamic format strings, KPIs
+
+- **What**: `pbi-ops` gains `number_format` (`model.format.catalog`, `model.format.describe` and
+  a `format` parameter of `model.measure.update` and `model.column.update`): Desktop's
+  Formatting presets (General, Whole number, Decimal number, Currency, Percentage, Scientific,
+  date/time for date columns), 39 currencies, the thousands separator and 0 to 15 decimal places
+  turned into the format string Desktop writes plus its `PBI_FormatHint` annotation
+  (`\$#,0.00;(\$#,0.00);\$#,0.00`, de-DE `#,0 \€;-#,0 \€;#,0 \€`, `0.00%`, `0.00E+000`), and any
+  format string (with its hint) read back into those controls, else Custom. Dynamic format
+  strings: `model.measure.update` `formatStringDefinition` sets (replacing the static format
+  string; a definition that does not parse is kept with a warning) or clears (`""`) a
+  measure's `formatStringDefinition`, which the existing per-cell evaluation already applies
+  to cards and visuals; `model.measures` lists it and `hasKpi`. KPIs: `pbi-model` `Kpi` (TOM's members,
+  read from and written back into the measure's untyped `kpi` value, TMDL object or TMSL JSON,
+  keeping annotations, unknown members and layout; `Measure::kpi`), `SetMeasureProperties`
+  gains `format_string_definition`, `kpi` and `annotations` (one undo step, static and dynamic
+  format strings exclusive), `pbi-tmsl` writes KPIs in TOM's member order; the new
+  `model.measure.kpi.get` and `model.measure.kpi.set` (a target measure or value, two
+  thresholds of the value-to-target ratio with a direction or a status expression, the status
+  graphic, an optional trend, descriptions; `remove`; undo labels "Change/Remove the KPI of
+  measure 'X'"; journaled for recovery). App: Measure tools and Column tools → **Formatting**
+  as in Desktop (Format list, an icon row of Currency `$` menu, `%`, `,`, increase and decrease
+  decimals, Decimal places; new ribbon `row()` stacks of icon-only buttons), the Properties
+  pane's Format section with the same controls and **Dynamic** for measures, the formula bar's
+  Measure / Format mode for the format string expression, and `KpiDialog` (Measure tools →
+  DashCraft → **KPI**, Properties pane); `lib/formatString.ts`, `lib/kpi.ts`;
+  `ColumnDto`/`MeasureDto` carry the parsed controls. Five Fluent icons added (unmodified).
+- **Why**: DESKTOP-PLAN M10.4 (format presets, dynamic format strings, KPI settings) and
+  M10.3's open "richer format controls".
+- **Desktop shape**: currency strings, `PBI_FormatHint` and the percent and whole-number forms
+  follow Desktop-saved models; not yet checked against Desktop (GT-4): Scientific as
+  `0.00E+000`, the escaping of non-`$` symbols, the 39 currency cultures and 20 date/time
+  formats chosen, General writing `{"isGeneralNumber":true}`, Whole number keeping the
+  thousands-separator state, and "Auto" decimals (read, never written). A new dynamic format
+  starts from the quoted static string. Desktop has no KPI editor: the dialog follows Visual
+  Studio's (defaults: Three Circles Colored, thresholds 40% and 80%), its description is a
+  TMDL `///` comment on the `kpi` block. TOM JSON has arrays of lines only for the KPI's
+  description and expressions; a multi-line target, status or trend description is one line in
+  TMDL (TMDL text has no line feeds), and the writer never writes TOM JSON lines as a JSON
+  array.
+- **Numbers**: registry 145 → 149 commands; new Rust tests `pbi-model` 3, `pbi-tmdl` 3
+  (`tests/measure_kpi.rs` 2, writer 1), `pbi-tmsl` 1, `pbi-ops` 6 (`tests/measure_props.rs` 5:
+  Desktop strings and read-back, undo/redo/save/reopen with the other files byte-identical,
+  dynamic formats on a rendered card, KPI set/remove/undo/save/reopen and PBIT, multi-line KPI
+  descriptions saved as TMDL and reopened; `recovery.rs` 1); app
+  unit tests +10 (`app/tests/formatString.test.ts`); `scripts/app-checks/measure-props.mjs`
+  (port 9353) 63/63 checks, `new-measure-table.mjs` 37/37. The shared `cdp.mjs`
+  `selectTotalSales` now expands the Sales display folder (collapsed by default since #165), and
+  `editing-a11y.mjs` (21/21) and `modeling-a11y.mjs` (51/51) follow the current Properties pane
+  Tab order (Home table, Key column, editable data column types).
+- **Open**: GT-4 comparison of the choices above; Desktop's KPI visuals of a model KPI.
+
+### M10.9: Auto date/time
+
+- **What**: `pbi-model` gains `semantic::auto_date` (finding Desktop's `LocalDateTable_`/
+  `DateTableTemplate_` tables and column variations, the eligibility rules and the planner that
+  builds or removes them in Desktop's shape from injected identifiers) and the exactly reversible
+  `ReplaceModelStructure` command (one undo step, journaled for recovery); `pbi-tmdl` and
+  `pbi-tmsl` write variations, `showAsVariationsOnly`, `isPrivate` and `joinOnDateBehavior` as
+  TOM writes them; `pbi-engine` joins `datePartOnly` relationships on the date part;
+  `pbi-session` gains `Session::new_identifier` (GUIDs, sequential in tests); `pbi-render` and the
+  canvas resolve variation hierarchy levels (`HierarchyLevel` with a `variation`) to the local
+  date table's columns. `pbi-ops` gains `model.autoDateTime.get` and `model.autoDateTime.set`
+  (`identifiers` injectable, refused unless GUIDs). App: Options → Current file → **Data Load**
+  (`DataLoadOptionsPage`, `lib/autoDate.ts`) and the Data pane's Date Hierarchy under a date
+  column (`ColumnDto.variation`); the hidden auto tables and their relationships are left out of
+  the model tree, `model.explorer` and the related tables a layout adds, as in Desktop.
+- **Why**: DESKTOP-PLAN M10.9 and the GAPS §10 modeling row: Desktop files with auto date/time
+  showed the hidden tables and could not use date hierarchy levels in visuals, and the option
+  could not be changed.
+- **Numbers**: registry 143 → 145 commands; new Rust tests in `pbi-model` (6), `pbi-engine` (1),
+  `pbi-ops` (1 unit; `crates/pbi-ops/tests/auto_date_time.rs`: 4, incl. Acme's expected values
+  with the option on), `pbi-tmdl` (1), `pbi-tmsl` (1) and `pbi-core` (the COVID-19 template's
+  auto date tables to TMDL and back); app unit tests 151 → 154;
+  `scripts/app-checks/auto-date-time.mjs` 36 of 36 checks pass (6 date hierarchies for Acme,
+  undo/redo, saved files, off restores `model.tmdl`, `relationships.tmdl` and `Customers.tmdl`
+  byte for byte); `date-table.mjs` 40/40, `relationships.mjs` 31/31, `hierarchies.mjs` 54/54,
+  `table-view-edit.mjs` 44/44, `enter-data.mjs` 35/35, `model-view.mjs` 42/42.
+  Open: a GT-4 comparison with a file Desktop saves after toggling the option, date columns
+  created later, marking a table as date table removing its local tables, variation levels from
+  the Data pane into visuals, DAX's `[Column].[Year]` syntax.
+- **Review fixes** (#171, on top of #172's cascade): `DeleteTable` and `DeleteColumn` also
+  delete the table's or calculated date column's local date tables and their relationships in
+  the same undo step (`Model::owned_local_date_tables`), so no calculated table is left naming
+  the deleted table; `DeleteColumnCascade` leaves those to `DeleteColumn`, `model.column.delete`
+  lists them in `removed` without `requiresCascade`, and `delete_dependents` no longer lists
+  their DAX as breaking. The relationship and local date table of a live variation are refused
+  alone (they are hidden), and turning the option on again replaces a local date table whose
+  relationship or table went missing instead of adding a second variation. Tests: `pbi-model` 4
+  and `pbi-ops` `deleting_a_date_column_or_table_deletes_its_local_date_tables` (each fails
+  without the fixes); `pbi-ops` 211, `pbi-model` 131, `pbi-session` 141, `pbi-core` 191,
+  `dashcraft-app` 32, app unit tests 160; `auto-date-time.mjs` 36/36, `delete-lint.mjs` 43/43,
+  `date-table.mjs` 40/40.
+- **Review fixes, second round** (#171): `model.table.update` and `model.enterData.update`
+  (`SetTableDefinition`) delete a removed date column's local date tables in the same undo step
+  instead of refusing the update. Only genuine auto date tables count as auto date/time's
+  (`Model::is_genuine_local_date_table`: named or annotated `LocalDateTable_` with two of the
+  `__PBI_LocalDateTable` annotation, a `datePartOnly` relationship and a variation showing it;
+  the template likewise by two of its name, annotation and private flag): a user's table named
+  `LocalDateTable_…` is listed, gets its own local date table, keeps its relationships and is
+  not deleted with a related table or column nor removed when the option is turned off. The
+  refresh planner (`pbi-dax` dependencies) no longer resolves a bare `[Date]` to the local date
+  tables' `Date` columns, which made `SELECTCOLUMNS(CALENDAR(…), "Day", [Date])` tables circular
+  once auto date/time was on. Tests (each fails without its fix): `pbi-model` 2, `pbi-dax` 1,
+  `pbi-ops` `table_updates_take_local_date_tables_along_and_look_alikes_stay`; `pbi-model` 136,
+  `pbi-dax` 214, `pbi-core` 201, `pbi-session` 141 (groundtruth 13), `pbi-ops` 221,
+  `dashcraft-app` 32, app unit tests 170; `auto-date-time.mjs` 36/36, `delete-lint.mjs` 43/43,
+  `date-table.mjs` 40/40. Open: a date column's type change keeps its local date table; turning
+  off leaves variations whose table is already missing and orphaned local date tables with only
+  the annotation.
+
+### M10.8: Groups and bins
+
+- **What**: `pbi-core` gains `grouping`: group columns as Power BI Desktop stores them — a
+  calculated column whose DAX puts each value of the grouped column in a list group
+  (`SWITCH(TRUE, x IN {…}, "Group", …, "Other")`; without Other the value itself, `CONVERT`ed to
+  text for non-text columns) or a bin (`IF(ISBLANK(x), BLANK(), INT(x / size) * size)`; dates by
+  year and month through `DATE`, by day to second through the date's serial number), plus the
+  `GroupingMetadata` extended property (TOM JSON: the grouped column and, for bins, the size and
+  unit), `relatedColumnDetails` / `groupByColumn` for list groups and the `GroupingDesignState`
+  annotation (Floor or Discretize) for bins, read back from those (`is_group_column`, `read`).
+  `pbi-model` gains JSON extended property helpers; `pbi-tmdl` and `pbi-tmsl` convert extended
+  properties between TMDL's `extendedProperty` and TMSL's `extendedProperties` and write
+  `relatedColumnDetails` as Desktop does (a block after a blank line). `pbi-ops` gains
+  `model.group.create`, `model.group.update` (also renames; delete is `model.column.delete`) and
+  `model.group.get` (the definition, the grouped column's distinct values, range and a suggested
+  bin size of about ten bins): one undo step each, computed over the loaded data like a
+  calculated column, journaled for recovery (bins by count keep the computed size, so a replay
+  gives the same bins), saved in place. App: the Data pane and Table view column menus
+  (**New group** / **Edit groups**) and Column tools → **Data groups** open the new
+  `GroupDialog` (list: Group / Ungroup / rename, Include Other group; bins: size or count, date
+  units, Reset to default; helpers in `lib/groups.ts`); `ColumnDto.isGroup`.
+- **Why**: DESKTOP-PLAN M10.8 and the GAPS §10 modeling row.
+- **Desktop shape (GT-4)**: the bin column of the MIT *Regional Sales Sample* converted to PBIP
+  gave the bin expression, property order (`dataType`, `formatString`, `lineageTag`,
+  `summarizeBy`, `isDataTypeInferred`), `GroupingDesignState` before `SummarizationSetBy` and the
+  Json.NET doubles (`"Size":5.0`), which DashCraft now writes. Not compared with a Desktop-saved
+  file yet (no UI automation of the New group dialog): the list-group expression layout and the
+  `CONVERT` fallback, the date-bin expressions and `GroupingMetadata` unit codes, by-count bins
+  stored as Discretize plus the computed size, `isDataTypeInferred` on list groups, the default
+  names `<column> (groups)` / `(bins)` and the app's "A & B" names for new groups.
+- **Numbers**: new Rust tests in `pbi-model` (2), `pbi-tmdl` (2, `tests/groups.rs`), `pbi-tmsl`
+  (1), `pbi-core` (8 unit) and `pbi-ops` (7 in `tests/groups.rs`: list groups with and without
+  Other, number and date bins by size and count, refusals, update/rename/undo/redo/delete, save
+  in place with the other files byte-identical and reopen, journal replay, Acme Products);
+  app unit tests 157 → 167 (`app/tests/groups.test.ts`); `scripts/app-checks/groups.mjs` (port
+  9350) 53/53 checks pass, `new-column.mjs` 24/24, `table-view-edit.mjs` 44/44. Registry 140 → 143 commands.
+  Open: bins start at multiples of the size from 0 rather than at the minimum; GT-4 comparison
+  of the shapes above.
+- **Review fixes**: renaming a group's source column or its table (`model.object.rename`) now
+  rewrites the `GroupingMetadata` (`Entity`, `Property`), the `GroupingDesignState` annotation
+  and `groupByColumn` in the same undo step (`pbi-model` `Rename::apply_to_column_metadata`,
+  called by `RenameColumn` and `RenameTable` on every table's columns, TMDL and TMSL shapes);
+  `grouping::source_in` falls back to the column the expression names when the metadata's
+  column is missing (files renamed elsewhere). `grouping::validate` checks names and values with
+  hash sets (text by case-insensitive key, `1` and `1.0` the same number): 100,000 values went
+  from minutes (20,000 took 241 s) to well under a second. Tests: `pbi-model` +1, `pbi-core`
+  +2 (100,000 values, the fallback), `pbi-ops` `groups.rs` 7 → 8 (column and table renames of a
+  list group and a bin by count: get, update, values, save, reopen, undo to the original files).
+- **With M10.1 delete**: a group column is a dependent of its grouped column (its DAX names it):
+  `model.dependencies` and `model.column.delete` (`dryRun`) list it as a calculated column, the
+  delete needs no cascade, and undo brings the source back with its groups. Tests: `pbi-ops`
+  `groups.rs` 8 → 9, and the Acme groups pass `doc.lint` without DAX findings (LINT007/008).
+
+### M10.1 dependency-aware delete, M10.11 linter after edits
+
+- **What**: deletes list what they break and what goes with them. `pbi-session`
+  `delete_dependents` gives each dependent a kind (measure, calculated column, visual, filter,
+  role, relationship, level, sort by, …); relationships also list the visuals that combine
+  fields of their two tables and lose their only filter path, and hierarchies their levels'
+  report uses. `model.column.delete` takes `cascade` (new `pbi-model` command
+  `DeleteColumnCascade`: the relationships, hierarchy levels, hierarchies left empty and sort-by
+  settings on the column go with it, one undo step) and reports `removed` and
+  `requiresCascade`; `model.dependencies` accepts hierarchies and levels. Three lint rules
+  (`pbi-core`, `RULES.md`): LINT021 a second active filter path between two tables (on the
+  shared `pbi_model::filter_paths`), LINT022 a sort-by column with several values per value on
+  the loaded data (`Session::lint`), LINT023 a visible measure in a hidden table (info).
+  `doc.lint` lints the session's in-memory document plus its data. App: one delete dialog
+  (`DeleteDialog`, `DependentsList`, `lib/deletion.ts`) for the Data pane, Table view, Model
+  view, Properties pane and Delete key, with the dependents grouped by kind; Manage
+  relationships lists a relationship's dependents before Delete; the app re-runs `doc.lint`
+  400 ms after each edit, undo, redo and refresh (latest request wins) into a **Problems** tab
+  of the diagnostics panel and a status-bar count (`lib/problems.ts`).
+- **Why**: [DESKTOP-PLAN](DESKTOP-PLAN.md) M10.1 and M10.11.
+- **Numbers**: lint rules 20 → 23; new tests `pbi-model` 3, `pbi-core` 3 (lint), `pbi-session` 3
+  (dependents), `pbi-ops` 2 (`column_delete_cascade_through_the_registry`,
+  `lint_follows_edits_through_the_registry`), app 7 (`deletion.test.ts`; 157 in all); new
+  WebView2 check `scripts/app-checks/delete-lint.mjs`.
+- **Open**: deleting a data column (it comes from the query, so it needs a Power Query step);
+  report uses (visuals, filters) are listed, not rewritten; the commit hash once merged.
+
+### M10.7: Model view editing
+
+- **What**: `pbi-model` gains `diagram` (`DiagramLayout`, `Diagram`, `DiagramNode`: typed known
+  keys in source order, the rest kept with their number spellings) on `Document::diagram_layout`
+  and the undoable `SetDiagramLayout` command; renaming a table renames its layout cards.
+  `pbi-core` reads `diagramLayout.json` and the PBIX/PBIT `DiagramLayout` part into it (a file
+  that is not JSON, or whose layouts or nodes are not all objects or a modelled property has
+  another type, is kept verbatim, read-only, and reported), and writes it in Desktop's shape (UTF-8 without
+  BOM, CRLF, 2-space indent, Desktop's key order; UTF-16LE in PBIT), byte-identical when unchanged,
+  through save-as and save in place (a layout added by an edit is created, one removed by undo is
+  deleted). `pbi-ops` gains `model.diagram` (layouts, cards with ids, sizes, collapsed), `model.diagram.update`
+  (`placeTables`, `removeTables`, `createLayout`, `renameLayout`, `deleteLayout`, `related` adds
+  related tables; one undo step; the "All tables" layout is fixed) and `model.explorer` (9
+  sections). App: the app-only `model_diagram` IPC and its DTOs are gone; `ModelView` drags cards,
+  edits layout tabs (+, rename, delete, menus), adds and removes tables and turns a column dropped
+  on a column into a prefilled Create relationship (`RelationshipsDialog`'s `initial`); the Data
+  pane's Model tab is the new `ModelExplorer`; pure helpers in `lib/diagram.ts`.
+- **Why**: DESKTOP-PLAN M10.7 and the GAPS `diagramLayout.json` and Model view rows.
+- **Numbers**: 13 new Rust tests (7 `pbi-model`, 3 `pbi-core`, 3 `pbi-ops` through
+  `Registry::execute`; `pbi-model`, `pbi-core`, `pbi-ops` 507 passed), 9 app unit tests
+  (`diagram.test.ts`; 151 in all), `dashcraft-app` 32; `scripts/app-checks/model-view.mjs` 42/42,
+  `relationships.mjs` 31/31.
+- **Open**: table colours, pin key fields, explorer actions (new role, perspective), dragging a
+  table from the Data pane onto a layout.
+
+### M10.3 follow-up: exact undo of type conversions, refresh semantics, memory
+
+- **What**: the arrays `pbi-session` (`convert.rs`) keeps to undo and redo a data column's type
+  change are keyed by history state (`pbi-model` `History::current_state`, `state_after_edit`,
+  `state_after_undo`, `state_after_redo`, `reachable_states`) instead of a chain rebuilt on undo,
+  so two lossy conversions undone in a row restore the original values (the second undo
+  re-converted the rounded ones). The conversion now runs the refresh's coercion (`pbi-m`
+  `coerce_values`, which `build_array` wraps): half-to-even rounding, en-US parsing of text,
+  `Text.From` text, whole numbers to text with every digit (beyond 2^53 an M number merged
+  distinct keys), so an edit gives what the next `data.refresh` loads (it rounded half away
+  from zero and parsed in the model's culture; `pbi-session` no longer depends on
+  `pbi-locale`). A refresh keeps the arrays of the columns it did not replace (it cleared them
+  all). The arrays go with the undo and redo steps that reach them (redo discarded, history
+  trimmed, oldest undo evicted) and are converted Arrow to Arrow without whole-column value
+  copies; the checked conversion is dropped when the edit fails (`model.column.update` now
+  checks it last). An edit that converts runs the refresh's undo eviction too: past
+  `max_memory_bytes` (kept arrays with the loaded data) or past 32 arrays kept for one column
+  it drops the oldest undo steps, and a conversion whose data alone exceeds the cap is refused.
+- **Why**: code review of #166 (one high, three medium findings; then two medium).
+- **Numbers**: new tests `pbi-model` 1 (`history_states_are_stable_across_undo_and_redo`),
+  `pbi-session` 8 (refresh-equal conversion in en-GB, double undo / redo and a refresh of
+  another table, conversion arrays in the refresh's and the edit's memory cap, a conversion
+  over the cap refused, spent arrays released, the per-column bound) and the `convert.rs` unit
+  tests rewritten (8, with whole numbers beyond 2^53 to text); the `pbi-ops` e2e checks the
+  Discount rounding against `data.refresh`. After the rebase onto M10.5, M10.6 and M10.2
+  (Enter data): `pbi-m` 197, `pbi-model` 110, `pbi-engine` 64, `pbi-session` 138, `pbi-ops`
+  200, `pbi-ai` registry 18 and `dashcraft-app` 33 pass, app unit tests 142, 137 registry
+  commands (the `model.column.update` `dataType` description now states the refresh's
+  semantics); `table-view-edit.mjs` 44 of 44, `enter-data.mjs` 35 of 35, `relationships.mjs`
+  31 of 31, `hierarchies.mjs` 54 of 54, `new-measure-table.mjs` 37 of 37 and `new-column.mjs`
+  24 of 24 checks pass.
+  Open: Desktop turns dates into whole numbers (day serials), refused here as a refresh refuses
+  them; the refresh reads text as en-US, which may differ from Desktop for other model
+  cultures.
+
+### M10.10, M10.3: Table view editing, source-column type conversion
+
+- **What**: `model.column.update` with `dataType` on a data column of an import table now
+  converts its loaded values (`pbi-session` `convert.rs`: Desktop-like rules, → whole number
+  rounds half away from zero, text parses with the model culture, → text formats like DAX). A
+  value that does not convert refuses the edit with Desktop's "Cannot convert value 'x' of type
+  Text to type Number." (error data names the table, column, row and value) and nothing changes;
+  dependants recalculate, and undo / redo restore the exact arrays (a bounded per-session cache).
+  Calculated-table columns stay refused. `data.columnStats` gains an optional `filter` (the
+  grid's SQL filter; `pbi-session` `column_stats_filtered`, `pbi-engine` `filtered_rows`). App:
+  the Table view column header menu (sort ascending / descending, Clear sort, Clear filter,
+  Copy, Copy table, New measure, New column, Refresh data, Rename in place through
+  `model.object.rename`, Delete through `model.column.delete` with the dependants listed and a
+  confirmation, Hide in report view / Unhide, Unhide all, Sort by column); Column tools edits
+  Name, Data type (data columns too), Format, Summarization, Data category and Sort by column,
+  Table tools edits Name; the status bar counts the filtered rows ("Table: Stores (4 of 15
+  rows)") and the selected column's distinct values among them (`lib/tableview.ts`). The grid
+  now picks up hidden and type changes of its columns. New WebView2 check
+  `scripts/app-checks/table-view-edit.mjs`.
+- **Why**: DESKTOP-PLAN M10.10 (Table view editing) and the M10.3 open item (source-column
+  conversion); the GAPS §10 Table view and modeling rows.
+- **Numbers**: app unit tests +12 (`app/tests/tableview.test.ts`; 142 after the rebases);
+  `table-view-edit.mjs` 44 of 44 checks pass;
+  `editing-smoke.mjs` 23 of 23, `new-column.mjs` 24 of 24, `new-measure-table.mjs` 37 of 37 and
+  `date-table.mjs` 40 of 40 still pass; 8 new Rust tests (`pbi-model` 1, `pbi-session` 6,
+  `pbi-ops` e2e 1, plus filtered statistics in `expected_values_through_the_registry`);
+  `pbi-model` 103, `pbi-engine` 64, `pbi-session` 124 and `pbi-ops` 191 tests pass,
+  `dashcraft-app` 33, `pbi-ai` registry 18.
+  Open: the conversion cache is not counted by undo memory eviction; Data groups; Clear filter
+  clears the grid's single SQL filter when it names the column; Copy table is capped at 100,000
+  rows.
+
+### M10.2: Enter data
+
+- **What**: `pbi-m` gains `Binary.Decompress` (raw Deflate as .NET writes it, and GZip; output
+  capped by `max_binary_bytes`; corrupt input is a `DataFormat.Error`; other `Compression.*` kinds
+  are typed unsupported), the 7 `Compression.*` constants and `Compression.Type`. `pbi-core` gains
+  `enter_data`: Desktop's Create Table M (`Table.FromRows(Json.Document(Binary.Decompress(
+  Binary.FromText(…), Compression.Deflate)), let _t = … in type table […])` plus `Changed Type`)
+  built from columns, types and text cells (`EnterData::to_m`) and parsed back (`parse`; any other
+  shape, such as later merge steps, is not Enter data), type inference and value checks.
+  `pbi-model`'s `CreateTable`/`SetTableDefinition` carry M import partitions (one undo step with
+  their columns; a new M table's name must not be a shared expression's, as queries share one
+  namespace); `pbi-session` loads such a table right after the edit. `pbi-ops` gains
+  `model.enterData`, `model.enterData.update` (kept columns keep identity and lineage tags;
+  dropping a column used by relationships, hierarchies or sort-by is refused with the
+  dependents) and `model.enterData.get` (since 0.6.0); TMDL and `model.bim` save the table in
+  Desktop's shape. App: Home → **Enter data** and the Data pane's **Edit data** open the new
+  `EnterDataDialog` (grid editing, Tab/Enter, `*` row and column, rename, context menus,
+  tab-separated paste, inferred types with an override; pure helpers in `lib/enterData.ts`).
+  Fuzzing: a new `enter_data` target (`EnterData::parse`, `check_values`, `to_m` read back the
+  same), an Enter-data seed for `m_eval` and dictionary entries; `fuzz/Cargo.lock` gains the
+  `flate2`/`base64` edges.
+- **Why**: DESKTOP-PLAN M10.2 (Enter data) and the GAPS §10 modeling row; the samples' Enter-data
+  tables stopped at `Binary.Decompress` on refresh.
+- **Numbers**: the 7 Enter-data tables of Revenue Opportunities and the editable 1 of the COVID-19
+  template's 3 parse and evaluate to their rows (`crates/pbi-core/tests/readers.rs`); new Rust
+  tests in `pbi-m` (3), `pbi-core` (9 unit + 1), `pbi-model` (1), `pbi-ops` (2 unit, e2e
+  `enter_data_tables_through_the_registry`, save
+  `enter_data_tables_save_like_power_bi_desktop_and_reopen`); app unit tests 120 → 130
+  (`app/tests/enterData.test.ts`); `scripts/app-checks/enter-data.mjs` 35 of 35 checks pass
+  (create, Table view rows, Edit data, undo/redo, Ctrl+S, saved TMDL, relaunch and refresh).
+  M library 517 → 526 names (388 functions, 51 types, 87 constants). Registry 134 → 137 commands;
+  fuzz targets 20 → 21.
+  Open: Edit data from the Power Query Source step; DEFLATE bytes differ from Desktop's (decoded
+  content is equal; ADR-0014).
+
+### M10.6: Relationship autodetect, data cardinality checks, security filter option
+
+- **What**: `pbi-session` gains `Session::detect_relationships` (`detect.rs`: Desktop's
+  Autodetect over the loaded data: same-named columns, ignoring case and spaces, of regular
+  tables with comparable types; one side unique and non-blank; at least half of the many side's
+  distinct values found on the one side; key columns and `…ID`/`…Key`/`…Code` names first; pairs
+  of tables already related and candidates that would add a second active filter path are
+  skipped with the reason; only columns with a same-named column of a comparable type in another
+  table are read, so no other column's encoding is cached, and a pair whose values cannot be
+  read is skipped), `KeyProfile` and `SuggestedRelationship` (both sides unique →
+  one-to-one both directions, one → many-to-one / one-to-many single, none → many-to-many
+  single). Relationship validation now refuses a one side with duplicate values (`REL003`, an
+  error naming the first repeated value, Desktop's "The cardinality you selected isn't valid for
+  this relationship") or blank values (new `REL004`) in the loaded data, and keeps `REL003` a
+  warning when the data is not loaded; one-to-one needs both sides clean. `pbi-model`
+  refuses a security filter both ways unless filters go both ways. `pbi-ops`: new
+  `model.relationship.detect` (`tables` to limit it, `apply` creates all as one undo step
+  "Autodetect N relationships" through `doc.applyEdits` and is journaled for recovery as those
+  explicit `createRelationship` edits (new `Ctx::journal_as`), so a restore does not re-run
+  detection on whatever data is loaded then; output: proposals with matched values, skipped pairs, unloaded
+  tables), `model.relationship.validate` returns `suggested`, `model.relationship.create` (and
+  the `createRelationship` edit) takes `securityFilteringBehavior`, and create, update and
+  `doc.applyEdits` refuse every validation error. App: Manage relationships → **Autodetect**
+  ("Found N new relationships", one undo step); Create/Edit relationship checks the change as
+  the fields change (errors before OK), preselects the data's cardinality and direction for a
+  new column pair, and adds **Apply security filter in both directions** (enabled only with
+  Both; `RelationshipDto.securityFilterBoth`). New WebView2 check
+  `scripts/app-checks/relationships.mjs` (port 9348).
+- **Why**: DESKTOP-PLAN M10.6 open items (security-filter option, auto-detect, cardinality
+  against the data); GAPS §10 modeling row. On Acme, with its four key relationships deleted,
+  detect finds the same four (`Orders` to `Customers`, `Products` and `Stores` many-to-one
+  single, `Returns` to `Orders` one-to-one both); the committed `Orders → Customers` filters both
+  ways and `Returns → Orders` also has the security filter both ways, which detect does not
+  guess. The date relationships are not found (different column names, and `Date` is a
+  calculated table, which detect leaves out); `Stores[City]` and `[State]` (two blank online
+  stores), `[Region]` and the cities are skipped.
+- **Numbers**: `pbi-session` `tests/relationships.rs` 7 new tests (duplicates, blanks, one-to-one,
+  suggestions, detect heuristics on synthetic models, only same-named columns read, Acme
+  re-detected), `pbi-model` 97 (+1), `pbi-ops` 196 (e2e 37 with the new
+  `relationship_autodetect_through_the_registry`, which also saves the detected relationships to
+  TMDL; recovery 5 with `autodetected_relationships_replay_as_created`; save 25, GT-6 green), Desktop ground truth 13
+  green, `dashcraft-app` 33, app unit tests 107 (+3); `relationships.mjs` 31/31,
+  `modeling-a11y.mjs` 51/51. 134 registry commands.
+- **Open**: the option "Autodetect new relationships after data is loaded" (needs a new
+  backend-stored app setting); Desktop's exact autodetect thresholds and its default
+  cross-filter direction for many-to-many are not recorded as ground truth.
+
+### M10.5: hierarchies and folders, multi-select property edits
+
+- **What**: `pbi-model` gains `Command::UpdateHierarchy` (name, description, display folder,
+  visibility and levels in one command with an exact inverse; kept levels keep their ids, new
+  ones get fresh ids, omitted ones are removed) and follows hierarchy and level renames into
+  report fields (`rewrite.rs`). The command is a set of changes (`LevelUpdate`, `LevelColumn`)
+  resolved against the hierarchy as it is when it runs, so an earlier edit of the same
+  `doc.applyEdits` group (a description, a rename, another level edit) is kept (review fix). `pbi-core::save_in_place` follows those renames into report JSON.
+  `pbi-ops` adds `model.hierarchy.update` and the `updateHierarchy` edit of `doc.applyEdits`:
+  `levels` as `{ levelId, name? }` (keep, rename) or `{ column, name? }` (add from a column of the
+  table), with typed errors for unknown and foreign columns, duplicate columns and level names
+  and an empty list; the inspect outputs list a hierarchy's display folder. The app's
+  `HierarchyDto` carries description, display folder and levels. Data pane: `A\B` display
+  folders nest for columns, measures and hierarchies (`;` lists several), hierarchies expand to
+  their levels, column menu **Create hierarchy** (`<Column> Hierarchy`, `… 2` when taken) and
+  **Add to hierarchy**, level menu Rename (inline), Remove from hierarchy (the last level deletes
+  the hierarchy) and Move up/down, hierarchy menu Rename and Delete from model (confirmed); Ctrl+click and Shift+click
+  select several columns, measures and hierarchies of any tables. Properties pane: a hierarchy's
+  name, description, display folder, hidden and levels (rename, reorder, remove, add); for a
+  multi-selection, the shared description, display folder, format string and hidden, each change
+  one `doc.applyEdits` undo step (no new batch command needed). `docs/COMMANDS.md`,
+  `app/src/lib/ops.gen.ts` and `bindings.ts` regenerated.
+- **Why**: DESKTOP-PLAN M10.5 and the editing row's open "hierarchy level edits" (GAPS §9).
+- **Save fix**: rebased on the M10.4 measure move, the property test found a save refused after a
+  measure moved out of a table that was then deleted: `save_in_place` read the measure's report
+  fields (`Orders.Sales YTD` → `Date.Sales YTD`) as a rename of the deleted table. Moved
+  measures (also moved and then deleted) are now all found before any table rename is read and
+  never count as evidence about their old table, and a deleted table that a field still names
+  unchanged (a name no surviving table has taken) is not taken as renamed
+  (`deleted_tables_keep_their_fields_through_moves_and_renames`: ten move, delete, rename and
+  name-reuse sequences, among them a measure moved and deleted before `Stores` takes the deleted
+  table's name, and a measures-only table renamed then deleted).
+- **Numbers**: pbi-model 102, pbi-core 172, pbi-ops 192 tests pass (new: the UpdateHierarchy
+  command tests, `hierarchy_and_level_renames_follow_into_the_report`,
+  `hierarchy_update_through_the_registry` with the `doc.applyEdits` batch repros,
+  `updated_hierarchies_save_reopen_and_convert`, the property test's random hierarchy updates);
+  app unit tests 104 → 117 (`app/tests/dataTree.test.ts` new); `scripts/app-checks/hierarchies.mjs`
+  54 of 54 checks, `new-measure-table.mjs` 37 of 37 after the rebase. Open: drag and drop onto
+  hierarchies and of levels, "Add to hierarchy" as a true submenu, and a hierarchy renamed and
+  then deleted before a save is not followed into report JSON.
+
+### M10.2: Mark as date table and Date table settings
+
+- **What**: `pbi-model` gains the undoable `Command::MarkAsDateTable` (inverse
+  `RestoreDateTable`, which puts back the previous category and every key flag exactly) and
+  `Table::is_date_table`: marking sets `dataCategory: Time` (an existing spelling kept) and
+  `isKey` on the date column only, so changing the date column moves the key; unmarking clears
+  the category and the key of the date columns. `pbi-session` gains
+  `Session::validate_date_table` (`DateTableCheck`, `DateTableIssue`): Desktop's checks over
+  the loaded data (date or date/time column, no blanks, unique dates naming a repeated one, no
+  missing days naming the first, one time of day) and refusals for calculation groups, remote
+  tables and tables without loaded data. `pbi-ops` adds `model.table.markAsDate` (`table` or
+  `tableId`, `dateColumn` or null to unmark, `dryRun` to validate only; output: the validation,
+  the previous date column, `changed`, revision), `docs/COMMANDS.md` and `app/src/lib/ops.gen.ts`
+  follow. App: Table tools → Calendars → **Mark as date table** (dropdown: Mark as date table,
+  checked on the date table, and Date table settings) and the Data pane's table menu open
+  `DateTableDialog.svelte` (toggle, date column, inline validation over `dryRun` before OK, one
+  undo step); `lib/modeling.ts` gains the date-table helpers (`dateTableBlocker`,
+  `dateTableDraft`, `dateTableChange`, `dateTableSummary`, `dateTableMenu`); new WebView2 check
+  `scripts/app-checks/date-table.mjs`. CALCULATE already treats a filter on a `Time` table's
+  date column as a filter on the whole table (`pbi-dax` `is_date_key`), so marking changes
+  values: `pbi-session`'s `Changes` now records the tables whose date-table status changed
+  (`date_tables`), and marking, unmarking, undo and redo recalculate the calculated columns,
+  calculated tables and derived columns that use them (listed in `recalculated`). No new DAX
+  semantics and no ground-truth cases; auto date/time local tables are left to M10.9.
+- **Why**: DESKTOP-PLAN M10.2 open item "Mark as date table with Desktop's validation"; GAPS §9
+  editing and §10 modeling rows. Marking without loaded data is refused ("refresh it so its
+  dates can be validated") because the checks need the rows, as in Desktop; unmarking works
+  without data.
+- **Numbers**: new tests `mark_as_date_table_sets_the_category_and_moves_the_key`,
+  `unmarking_keeps_other_keys_and_the_category_spelling`,
+  `mark_as_date_table_needs_a_date_column_of_the_table` (pbi-model 97),
+  `date_table_checks_follow_desktop`, `date_tables_must_be_imported_tables` (pbi-session
+  robustness 18), `mark_as_date_table_through_the_registry`,
+  `marking_a_date_table_recalculates_its_users` (a calculated column over a calendar joined on its
+  key changes value on mark, unmark, undo and redo; fails without the fix; pbi-ops e2e 36),
+  `date_table_marking_saves_and_reopens` (pbi-ops save 25; unmark and mark again saves Acme's
+  `Date.tmdl` byte-identical), `date_table_marking_writes_the_desktop_shape` (pbi-tmsl 23); app
+  unit tests 99 → 104; `date-table.mjs` 40 of 40 checks (refresh, validate, unmark, mark again,
+  blanks and duplicates refused, calculation group disabled, undo and redo, saved TMDL).
+
+### M10.4 fix: a moved measure keeps its value
+
+- **What**: `pbi-session`'s `MoveMeasureObject` also rewrites the moved measure's own DAX
+  (expression, format string, detail rows, KPI): an unqualified `[Column]` of the old home table
+  becomes `'Old'[Column]` and `COUNTROWS()` becomes `COUNTROWS('Old')` (`qualify_home_references`),
+  listed in `rewrites` and undone with the move; a `[Column]` that a row context over another
+  table (or a variable or generated table) may provide, or that is also a measure, is left and
+  reported in `warnings`. `model.measure.move`'s summary and output docs say so.
+- **Why**: code review of the M10.4 change: DAX resolves a measure's unqualified columns and
+  argument-less `COUNTROWS()` against its home table, so `MAX([Date])` and `COUNTROWS()` silently
+  changed value after a move.
+- **Numbers**: 3 new tests (`pbi-session` 2, `pbi-ops` e2e `moving_a_measure_keeps_its_value`:
+  `MAX([Amount])`, `COUNTROWS()` and an iterator keep 60, 60 and 1365 after the move and undo).
+
+### M10.2, M10.4: New measure, New table, measure home table
+
+- **What**: `pbi-model` gains the undoable `MoveMeasure` command (`PlaceMeasure` puts it back on
+  undo) and `Rename::MeasureTable`, which moves Measure fields in report JSON to the new table
+  (through an alias of the new table when other fields share the old one's `From` alias);
+  `pbi-session` gains `MoveMeasureObject`
+  (DAX that qualifies the measure with its old table is rewritten) and `preview_move_measure`;
+  `pbi-ops` gains `model.measure.move` (by id or table and name, `dryRun`, since 0.6.0) and the
+  `moveMeasure` operation of `doc.applyEdits`; `pbi-core`'s `save_in_place` writes a moved
+  measure into the target table's TMDL file (or `model.bim`). App: a pending "new object"
+  (column, measure or table) replaces the New column state; Home, Modeling and Table tools →
+  **New measure** and the Data pane's table, column and measure menus open the formula bar on
+  `Measure = ` (`lib/modeling.ts`: `newMeasureName` unique across the model,
+  `newMeasureTable`, `newMeasureBlocker`); Modeling and Table tools → **New table** on
+  `Table = ` (`newTableName`, `newTableBlocker`); Enter runs `model.measure.create` or
+  `model.table.create`. The Properties pane and Measure tools → **Home table** lists
+  (`homeTableOptions`, no calculation groups; `RibbonField` options) move the measure. New
+  WebView2 check `scripts/app-checks/new-measure-table.mjs`.
+- **Why**: DESKTOP-PLAN M10.2 (new calculated table) and M10.4 (measure home table); the GAPS
+  §10 modeling row listed the new measure and table editors as open.
+- **Numbers**: app unit tests 94 → 99; `new-measure-table.mjs` 37 of 37 checks pass (ribbon and
+  Data pane entry points, `Measure 2`, Esc, create, QAT Undo labels, refresh then
+  `DISTINCT(Stores[Region])`, the Home table list without the calculation group, move, undo,
+  redo, saved `Targets.tmdl` / `Orders.tmdl` / `Table.tmdl`); `new-column.mjs` 23 of 23 and
+  `editing-smoke.mjs` 23 of 23 still pass; 8 new Rust tests (`pbi-model` 3, `pbi-session` 2,
+  `pbi-core` 1, `pbi-ops` e2e 2) and `model.measure.move` in the seeded random edit sequences of
+  `crates/pbi-ops/tests/property.rs`; the four crates pass 572 tests. Registry catalog
+  130 → 131 commands.
+  Open: Enter data, Mark as date table, measure format presets, dynamic format strings, KPI
+  settings, Quick measure.
+
+### M10.3: static DAX type inference for new calculated columns and tables
+
+- **What**: `pbi-dax` gains `typing` (`static_scalar_type`, `static_table_columns`,
+  `StaticColumn`): the result type of a DAX expression over the model without evaluating it.
+  Literals; column references (the model's type); measures (their expression, with a recursion
+  guard and memo); `VAR`/`RETURN`; operators as DAX types them (`int64` for `+ - *` of integers,
+  `/` and `^` `double`, currency kept by `+ -` and scaled by `*` or `/` with a number, dates
+  shifted by numbers, `&` text, comparisons and logic boolean, BLANK the other side's type);
+  functions from the catalog's return types plus argument-dependent rules (IF, SWITCH, COALESCE,
+  IFERROR, DIVIDE: the common type of the results; SUM, MIN, MAX, the X iterators, CALCULATE,
+  RELATED, LOOKUPVALUE, SELECTEDVALUE: the argument's type; AVERAGE and ROUND*: `double`, or
+  currency for currency; INT `int64`; CONVERT the named type); table functions give their
+  columns (VALUES, DISTINCT, ALL, FILTER, ADDCOLUMNS, SELECTCOLUMNS, SUMMARIZE(COLUMNS),
+  CALENDAR, GENERATESERIES, DATATABLE, ROW, UNION, TOPN, …). Unknown → `None`, never a guess;
+  depth-limited, no panics. `pbi-session::created` uses it when the values cannot decide (no
+  rows loaded, every value blank; without rows the formula must also pass the language
+  service's error diagnostics, since conditions are not evaluated), and lets the formula win
+  when it is wider than the values (`int64` values of a `double` or currency formula, currency
+  values of a `double` formula); values otherwise stay first, as the ground truth of what was
+  computed. Error text, command docs, `docs/COMMANDS.md` and `app/src/lib/ops.gen.ts` follow;
+  the app's no-type hint and `scripts/app-checks/new-column.mjs` now create
+  `Column = Orders[Quantity] * 2` before any refresh (`int64`) and refuse `BLANK()`.
+- **Why**: DESKTOP-PLAN M10.3 open item: a PBIP without a data cache opens with no rows, so
+  New column asked for a refresh, while Desktop types the formula statically. Desktop's
+  recordings hold values, not types (GT-4 s24), so the operator rules follow the documented
+  DAX/Analysis Services result types; less certain: ROUND/TRUNC of integers (`double`), AVERAGE
+  of currency (currency), date × number (`double`), integer ÷ currency (currency).
+- **Numbers**: `crates/pbi-dax/tests/typing.rs` 16 tests (every Acme calculated column and the
+  Date and Products Never Sold tables type as declared, except `Orders[Line Cost]`, which the
+  fixture declares `double` and the formula types currency); pbi-dax 213, pbi-session 112
+  (ground truth included), pbi-ops 184 tests pass (e2e column and table creates without data,
+  new `columns_typed_from_their_formula_save_without_data` in `save.rs`); app unit tests 94;
+  `new-column.mjs` 24 of 24 checks.
+
 ## 2026-12-14
+
+### M10.3: New column in the app
+
+- **What**: app only (`app/`), on the existing `model.column.create`. Modeling, Table tools and
+  Column tools → **New column** and the Data pane's table and column menus open the formula bar
+  on `Column = ` (`Column 2`, … when taken, case-insensitive over the table's columns and
+  measures) with the caret at the end. Enter creates the calculated column (computed at once,
+  type inferred, one undo step) and selects it, Esc or selecting anything else drops it.
+  `lib/modeling.ts` gains `newColumnName`, `newColumnBlocker` (no local model, calculation
+  group, remote table) and `newColumnError`; `FormulaBar.svelte` gains a `pending` mode
+  (commit and cancel enabled before any change, focus on open); `DaxEditor.svelte`'s
+  `focus('end')`; `lib/ribbon.ts` enables the button with the blocker as the tooltip; new
+  WebView2 check `scripts/app-checks/new-column.mjs`.
+- **Why**: DESKTOP-PLAN M10.3 listed "a calculated-column creation UI" as open; GAPS §10
+  modeling row.
+- **Numbers**: app unit tests 91 → 94 (`app/tests/modeling.test.ts`); `new-column.mjs` 23 of 23
+  checks pass (context menu, focus, empty and taken names refused, no-data hint, refresh,
+  create, select, QAT Undo, `Column 2`, Esc, calculation group refused, saved TMDL typed
+  `int64`). Open: a PBIP without a data cache opens with no rows and the type is inferred from
+  values, so the bar asks for a refresh first; Desktop types the formula statically.
 
 ### Release v0.5.0
 

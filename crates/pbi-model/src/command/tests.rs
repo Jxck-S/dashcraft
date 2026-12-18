@@ -1,11 +1,12 @@
 use pretty_assertions::assert_eq;
+use std::collections::HashSet;
 
 use super::*;
 use crate::props::Annotation;
 use crate::query::{Condition, FieldExpr};
 use crate::report::Position;
 use crate::semantic::{
-    Column, ColumnKind, ColumnRef, DataType, Measure, Relationship, SummarizeBy,
+    Column, ColumnKind, ColumnRef, DataType, Measure, Relationship, SummarizeBy, Table,
 };
 use crate::test_support::sample_document;
 
@@ -119,6 +120,40 @@ fn rename_table_rewrites_references_and_undoes_exactly() {
 }
 
 #[test]
+fn rename_table_renames_layout_cards_and_layout_edits_undo() {
+    use crate::diagram::{DiagramLayout, DiagramNode};
+
+    let mut doc = sample_document();
+    let id = table_id(&doc, "Stores");
+    let mut layout = DiagramLayout::new();
+    let stores = doc.model.as_ref().unwrap().table("Stores").unwrap().clone();
+    layout.diagrams_mut()[0]
+        .nodes_mut()
+        .push(DiagramNode::new(&stores, 10.0, 20.0));
+    assert_round_trip(
+        &mut doc,
+        SetDiagramLayout::new(Some(layout.clone()), "Move table"),
+        |doc, events| {
+            assert_eq!(doc.diagram_layout.as_ref(), Some(&layout));
+            assert!(events.is_empty());
+        },
+    );
+    doc.diagram_layout = Some(layout);
+    let command = RenameTable {
+        table: id,
+        new_name: "Shops".into(),
+    };
+    assert_round_trip(&mut doc, command, |doc, _| {
+        let layout = doc.diagram_layout.as_ref().unwrap();
+        assert_eq!(layout.diagrams()[0].nodes()[0].table(), Some("Shops"));
+        assert_eq!(
+            doc.model.as_ref().unwrap().table_by_id(id).unwrap().name,
+            "Shops"
+        );
+    });
+}
+
+#[test]
 fn rename_column_updates_model_and_report_references() {
     let mut doc = sample_document();
     let original = doc.clone();
@@ -224,6 +259,103 @@ fn rename_measure_updates_projections() {
         );
         assert_eq!(events.len(), 2, "{events:?}");
     });
+}
+
+#[test]
+fn move_measure_changes_its_home_table_and_report_references() {
+    let mut doc = sample_document();
+    let id = measure_id(&doc, "Stores", "Active Stores");
+    let stores = table_id(&doc, "Stores");
+    let orders = table_id(&doc, "Orders");
+    let command = MoveMeasure {
+        measure: id,
+        table: orders,
+        index: None,
+    };
+    assert_round_trip(&mut doc, command, |doc, events| {
+        let model = doc.model.as_ref().unwrap();
+        assert!(model.measure("Stores", "Active Stores").is_none());
+        assert_eq!(model.measure("Orders", "Active Stores").unwrap().id, id);
+        let card = &doc.reports[0].pages[0].visuals[1];
+        assert_eq!(
+            card.projections[0].field,
+            FieldExpr::measure("Orders", "Active Stores")
+        );
+        assert_eq!(card.projections[0].query_ref, "Orders.Active Stores");
+        assert_eq!(
+            card.projections[0].native_query_ref.as_deref(),
+            Some("Active Stores")
+        );
+        for changed in [id, stores, orders, card.id] {
+            assert!(events.contains(&ChangeEvent::ObjectChanged { id: changed }));
+        }
+    });
+    // Back to its own table at a given position: undo puts it back where it
+    // was.
+    let store_count = measure_id(&doc, "Stores", "Store Count");
+    assert_round_trip(
+        &mut doc,
+        MoveMeasure {
+            measure: store_count,
+            table: orders,
+            index: Some(0),
+        },
+        |doc, _| {
+            let orders = &doc.model.as_ref().unwrap().tables[1];
+            assert_eq!(orders.measures[0].name, "Store Count");
+        },
+    );
+
+    let mut history = History::new();
+    let before = doc.clone();
+    let same = MoveMeasure {
+        measure: id,
+        table: stores,
+        index: None,
+    };
+    assert!(history.execute(&mut doc, same).unwrap().is_empty());
+    assert_eq!(doc, before);
+
+    let refused = |doc: &mut Document, table: ObjectId| {
+        let before = doc.clone();
+        let err = History::new()
+            .execute(
+                doc,
+                MoveMeasure {
+                    measure: id,
+                    table,
+                    index: None,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(*doc, before);
+        err
+    };
+    assert_eq!(
+        refused(&mut doc, ObjectId(9999)),
+        CommandError::NotFound(ObjectId(9999))
+    );
+    let column = column_id(&doc, "Orders", "Order ID");
+    assert!(matches!(
+        refused(&mut doc, column),
+        CommandError::WrongKind { .. }
+    ));
+    let model = doc.model.as_mut().unwrap();
+    model.tables[1]
+        .columns
+        .push(Column::data("Active Stores", DataType::Int64));
+    assert!(matches!(
+        refused(&mut doc, orders),
+        CommandError::NameConflict { .. }
+    ));
+    doc.model.as_mut().unwrap().tables[1].extra.insert(
+        "calculationGroup".into(),
+        crate::props::PropValue::Text(String::new()),
+    );
+    assert!(matches!(
+        refused(&mut doc, orders),
+        CommandError::Rejected(_)
+    ));
 }
 
 #[test]
@@ -666,6 +798,44 @@ fn history_tracks_dirty_state_and_labels() {
     assert!(!history.can_undo());
     history.mark_saved();
     assert!(!history.is_dirty());
+}
+
+#[test]
+fn history_states_are_stable_across_undo_and_redo() {
+    let mut doc = sample_document();
+    let slicer = doc.reports[0].pages[0].visuals[0].id;
+    let move_to = |x: f64| SetVisualPosition {
+        visual: slicer,
+        position: Position {
+            x,
+            ..Position::default()
+        },
+    };
+    let mut history = History::new();
+    let s0 = history.current_state();
+    let s1 = history.state_after_edit();
+    history.execute(&mut doc, move_to(1.0)).unwrap();
+    assert_eq!(history.current_state(), s1);
+    let s2 = history.state_after_edit();
+    history.execute(&mut doc, move_to(2.0)).unwrap();
+    assert_eq!(history.state_after_undo(), Some(s1));
+    assert_eq!(history.state_after_redo(), None);
+    assert_eq!(history.reachable_states(0), HashSet::from([s0, s1, s2]));
+    assert_eq!(history.reachable_states(1), HashSet::from([s1, s2]));
+    assert_eq!(history.reachable_states(2), HashSet::from([s2]));
+
+    history.undo(&mut doc).unwrap();
+    history.undo(&mut doc).unwrap();
+    assert_eq!(history.current_state(), s0);
+    assert_eq!(history.state_after_redo(), Some(s1));
+    history.redo(&mut doc).unwrap();
+    assert_eq!(history.current_state(), s1);
+    assert_eq!(history.state_after_redo(), Some(s2));
+
+    // A new edit discards the redo step: its state is no longer reachable.
+    let s3 = history.state_after_edit();
+    history.execute(&mut doc, move_to(3.0)).unwrap();
+    assert_eq!(history.reachable_states(0), HashSet::from([s0, s1, s3]));
 }
 
 #[test]
@@ -1164,6 +1334,68 @@ fn delete_column_refuses_query_columns_and_structural_uses() {
 }
 
 #[test]
+fn delete_column_cascade_removes_structural_uses_in_one_undo_step() {
+    let mut doc = sample_document();
+    for column in &mut doc.model.as_mut().unwrap().tables[0].columns {
+        column.kind = ColumnKind::Calculated {
+            expression: "1".into(),
+        };
+    }
+    let cascade = |doc: &Document, column: &str| DeleteColumnCascade {
+        column: column_id(doc, "Stores", column),
+    };
+    assert_eq!(
+        cascade(&doc, "Store ID").removed(&doc).unwrap(),
+        ["relationship 'Orders'[Store ID] → 'Stores'[Store ID]"]
+    );
+    let command = cascade(&doc, "Store ID");
+    assert_round_trip(&mut doc, command, |doc, _| {
+        let model = doc.model.as_ref().unwrap();
+        assert!(model.relationships.is_empty());
+        assert!(model.column("Stores", "Store ID").is_none());
+    });
+    assert_eq!(
+        cascade(&doc, "Store Name").removed(&doc).unwrap(),
+        ["level 'Stores'[Geography].[Store]"]
+    );
+    let command = cascade(&doc, "Store Name");
+    assert_round_trip(&mut doc, command, |doc, _| {
+        let h = &doc.model.as_ref().unwrap().tables[0].hierarchies[0];
+        assert_eq!(h.levels.len(), 1);
+        assert_eq!(h.levels[0].name, "Region");
+    });
+    assert_eq!(
+        cascade(&doc, "Region Rank").removed(&doc).unwrap(),
+        ["sort by column of 'Stores'[Region]"]
+    );
+    let command = cascade(&doc, "Region Rank");
+    assert_round_trip(&mut doc, command, |doc, _| {
+        let region = doc.model.as_ref().unwrap().column("Stores", "Region");
+        assert_eq!(region.unwrap().sort_by_column, None);
+    });
+    // The last level of a hierarchy takes the hierarchy along.
+    doc.model.as_mut().unwrap().tables[0].hierarchies[0]
+        .levels
+        .truncate(1);
+    assert_eq!(
+        cascade(&doc, "Region").removed(&doc).unwrap(),
+        ["hierarchy 'Stores'[Geography]"]
+    );
+    let command = cascade(&doc, "Region");
+    assert_round_trip(&mut doc, command, |doc, _| {
+        assert!(doc.model.as_ref().unwrap().tables[0].hierarchies.is_empty());
+    });
+    // A data column is still refused, and nothing else is removed.
+    doc.model.as_mut().unwrap().tables[0].columns[2].kind = ColumnKind::Data {
+        source_column: "Region".into(),
+    };
+    let before = doc.clone();
+    let refused = cascade(&doc, "Region").apply(&mut doc);
+    assert!(matches!(refused, Err(CommandError::Rejected(m)) if m.contains("is a data column")));
+    assert_eq!(doc, before);
+}
+
+#[test]
 fn create_column_round_trips_and_checks() {
     let mut doc = sample_document();
     let original = doc.clone();
@@ -1438,6 +1670,13 @@ fn invalid_relationships_fail_without_changing_the_document() {
         ),
         "already have an active relationship",
     );
+    let mut security_only = create("r", ("Orders", "Order ID"), ("Stores", "Store Name"), false);
+    security_only.relationship.security_filtering_behavior =
+        crate::semantic::SecurityFilteringBehavior::BothDirections;
+    rejected(
+        history.execute(&mut doc, security_only),
+        "set crossFilteringBehavior to bothDirections too",
+    );
     assert_eq!(doc, original);
     assert_eq!(history.revision(), 0);
 
@@ -1652,7 +1891,201 @@ fn set_measure_properties_patches_only_given_fields() {
 }
 
 #[test]
-fn set_column_properties_patches_calculated_columns_only() {
+fn set_measure_properties_switches_between_static_and_dynamic_format_strings() {
+    use crate::props::PropValue;
+    let mut doc = sample_document();
+    let count = measure_id(&doc, "Stores", "Store Count");
+    let measure = |doc: &Document| {
+        doc.model
+            .as_ref()
+            .unwrap()
+            .measure("Stores", "Store Count")
+            .unwrap()
+            .clone()
+    };
+    let before = measure(&doc);
+    assert!(before.format_string.is_some());
+    assert_round_trip(
+        &mut doc,
+        SetMeasureProperties {
+            measure: count,
+            format_string_definition: Some(Some("IF([Store Count] > 1, \"#,0\", \"0.0\")".into())),
+            ..SetMeasureProperties::default()
+        },
+        |doc, events| {
+            let m = measure(doc);
+            assert_eq!(m.format_string, None);
+            assert_eq!(
+                m.format_string_definition().as_deref(),
+                Some("IF([Store Count] > 1, \"#,0\", \"0.0\")")
+            );
+            assert_eq!(events, [ChangeEvent::ObjectChanged { id: count }]);
+        },
+    );
+
+    let both = SetMeasureProperties {
+        measure: count,
+        format_string: Some(Some("0".into())),
+        format_string_definition: Some(Some("\"0\"".into())),
+        ..SetMeasureProperties::default()
+    };
+    let err = both.apply(&mut doc.clone()).unwrap_err();
+    assert!(matches!(err, CommandError::Rejected(m) if m.contains("both")));
+    let blank = SetMeasureProperties {
+        measure: count,
+        format_string_definition: Some(Some("  ".into())),
+        ..SetMeasureProperties::default()
+    };
+    assert!(matches!(
+        blank.apply(&mut doc.clone()),
+        Err(CommandError::Rejected(_))
+    ));
+
+    // An existing definition keeps its place and its other members; the edit
+    // that removes it may set a static format string.
+    let measures = &mut doc.model.as_mut().unwrap().tables[0].measures;
+    let slot = measures.iter_mut().find(|m| m.id == count).unwrap();
+    slot.format_string = None;
+    slot.extra.insert(
+        "formatStringDefinition".into(),
+        PropValue::Json(serde_json::json!({"expression": "\"0\"", "annotations": []})),
+    );
+    slot.extra.insert(
+        "changedProperties".into(),
+        PropValue::Json(serde_json::json!([])),
+    );
+    assert_round_trip(
+        &mut doc,
+        SetMeasureProperties {
+            measure: count,
+            format_string_definition: Some(Some("\"0.0\"".into())),
+            ..SetMeasureProperties::default()
+        },
+        |doc, _| {
+            let m = measure(doc);
+            assert_eq!(
+                m.extra.keys().collect::<Vec<_>>(),
+                ["formatStringDefinition", "changedProperties"]
+            );
+            assert_eq!(
+                m.extra["formatStringDefinition"].to_json(),
+                serde_json::json!({"expression": "\"0.0\"", "annotations": []})
+            );
+        },
+    );
+    assert_round_trip(
+        &mut doc,
+        SetMeasureProperties {
+            measure: count,
+            format_string: Some(Some("#,0".into())),
+            format_string_definition: Some(None),
+            ..SetMeasureProperties::default()
+        },
+        |doc, _| {
+            let m = measure(doc);
+            assert_eq!(m.format_string.as_deref(), Some("#,0"));
+            assert_eq!(m.format_string_definition(), None);
+            assert_eq!(m.extra.keys().collect::<Vec<_>>(), ["changedProperties"]);
+        },
+    );
+    let mut history = History::new();
+    history
+        .execute(
+            &mut doc,
+            SetMeasureProperties {
+                measure: count,
+                format_string_definition: Some(None),
+                ..SetMeasureProperties::default()
+            },
+        )
+        .unwrap();
+    history.undo(&mut doc).unwrap();
+    assert_eq!(
+        measure(&doc).extra.keys().collect::<Vec<_>>(),
+        ["formatStringDefinition", "changedProperties"]
+    );
+}
+
+#[test]
+fn set_measure_properties_sets_and_clears_kpis_and_annotations() {
+    use crate::props::PropValue;
+    use crate::semantic::Kpi;
+    let mut doc = sample_document();
+    let count = measure_id(&doc, "Stores", "Store Count");
+    let kpi = Kpi {
+        target_expression: Some("100".into()),
+        status_graphic: Some("Shapes".into()),
+        status_expression: Some("IF([Store Count] >= 100, 1, -1)".into()),
+        ..Kpi::default()
+    };
+    let hint = Annotation {
+        name: "PBI_FormatHint".into(),
+        value: "{\"currencyCulture\":\"en-US\"}".into(),
+    };
+    assert_round_trip(
+        &mut doc,
+        SetMeasureProperties {
+            measure: count,
+            kpi: Some(Some(kpi.clone())),
+            annotations: Some(vec![hint.clone()]),
+            ..SetMeasureProperties::default()
+        },
+        |doc, _| {
+            let m = doc.model.as_ref().unwrap().measure("Stores", "Store Count");
+            let m = m.unwrap();
+            assert_eq!(m.kpi(), Some(kpi.clone()));
+            assert_eq!(m.annotations, std::slice::from_ref(&hint));
+        },
+    );
+
+    let measures = &mut doc.model.as_mut().unwrap().tables[0].measures;
+    let slot = measures.iter_mut().find(|m| m.id == count).unwrap();
+    slot.extra.insert(
+        "kpi".into(),
+        PropValue::Json(serde_json::json!({"statusGraphic": "Shapes", "extendedProperties": []})),
+    );
+    assert_round_trip(
+        &mut doc,
+        SetMeasureProperties {
+            measure: count,
+            kpi: Some(Some(kpi.clone())),
+            ..SetMeasureProperties::default()
+        },
+        |doc, _| {
+            let m = doc.model.as_ref().unwrap().measure("Stores", "Store Count");
+            let value = m.unwrap().extra["kpi"].to_json();
+            assert_eq!(value["targetExpression"], "100");
+            assert_eq!(value["extendedProperties"], serde_json::json!([]));
+        },
+    );
+    assert_round_trip(
+        &mut doc,
+        SetMeasureProperties {
+            measure: count,
+            kpi: Some(None),
+            ..SetMeasureProperties::default()
+        },
+        |doc, _| {
+            let m = doc.model.as_ref().unwrap().measure("Stores", "Store Count");
+            assert_eq!(m.unwrap().kpi(), None);
+        },
+    );
+    let empty = SetMeasureProperties {
+        measure: count,
+        kpi: Some(Some(Kpi {
+            status_graphic: Some("Shapes".into()),
+            ..Kpi::default()
+        })),
+        ..SetMeasureProperties::default()
+    };
+    assert!(matches!(
+        empty.apply(&mut doc.clone()),
+        Err(CommandError::Rejected(m)) if m.contains("KPI")
+    ));
+}
+
+#[test]
+fn set_column_properties_patches_expressions_of_calculated_columns_only() {
     let mut doc = sample_document();
     let status = column_id(&doc, "Stores", "Sales Status");
     assert_round_trip(
@@ -1708,22 +2141,56 @@ fn set_column_properties_patches_calculated_columns_only() {
         },
     );
     let original = doc.clone();
-    for command in [
-        SetColumnProperties {
-            column: name,
-            expression: Some("1".into()),
-            ..SetColumnProperties::default()
-        },
+    let err = SetColumnProperties {
+        column: name,
+        expression: Some("1".into()),
+        ..SetColumnProperties::default()
+    }
+    .apply(&mut doc)
+    .unwrap_err();
+    assert!(matches!(err, CommandError::Rejected(m) if m.contains("not a calculated column")));
+    assert_eq!(doc, original);
+    // A data column's type changes (the session converts its loaded values).
+    assert_round_trip(
+        &mut doc,
         SetColumnProperties {
             column: name,
             data_type: Some(DataType::Int64),
             ..SetColumnProperties::default()
         },
-    ] {
-        let err = command.apply(&mut doc).unwrap_err();
-        assert!(matches!(err, CommandError::Rejected(m) if m.contains("not a calculated column")));
-        assert_eq!(doc, original);
+        |doc, events| {
+            let c = doc.model.as_ref().unwrap().column("Stores", "Store Name");
+            assert_eq!(c.unwrap().data_type, DataType::Int64);
+            assert_eq!(events, [ChangeEvent::ObjectChanged { id: name }]);
+        },
+    );
+    // A calculated table's column gets its type from the table's expression.
+    let mut calculated = doc.clone();
+    let slot = calculated
+        .model
+        .as_mut()
+        .unwrap()
+        .tables
+        .iter_mut()
+        .flat_map(|t| t.columns.iter_mut())
+        .find(|c| c.id == name)
+        .unwrap();
+    slot.kind = ColumnKind::CalculatedTableColumn {
+        source_column: "[Store Name]".into(),
+    };
+    let before = calculated.clone();
+    let err = SetColumnProperties {
+        column: name,
+        data_type: Some(DataType::Int64),
+        ..SetColumnProperties::default()
     }
+    .apply(&mut calculated)
+    .unwrap_err();
+    assert!(
+        matches!(&err, CommandError::Rejected(m) if m.contains("follows the table's expression")),
+        "{err:?}"
+    );
+    assert_eq!(calculated, before);
     let measure = measure_id(&doc, "Stores", "Store Count");
     let err = SetColumnProperties {
         column: measure,
@@ -1821,6 +2288,168 @@ fn set_column_properties_checks_sort_by_and_key() {
     );
     assert!(message.contains("Stores[Store Name]"), "{message}");
     assert_eq!(doc, keyed);
+}
+
+/// [`sample_document`] with a `Calendar` table: two date columns and a
+/// text key column.
+fn calendar_document() -> Document {
+    let mut doc = sample_document();
+    let mut calendar = Table::new("Calendar");
+    let mut code = Column::data("Code", DataType::String);
+    code.is_key = true;
+    calendar.columns = vec![
+        Column::data("Date", DataType::DateTime),
+        Column::data("Order Day", DataType::DateTime),
+        code,
+    ];
+    doc.model.as_mut().unwrap().tables.push(calendar);
+    doc.assign_ids();
+    doc
+}
+
+#[test]
+fn mark_as_date_table_sets_the_category_and_moves_the_key() {
+    let mut doc = calendar_document();
+    let table = table_id(&doc, "Calendar");
+    let date = column_id(&doc, "Calendar", "Date");
+    let day = column_id(&doc, "Calendar", "Order Day");
+    let code = column_id(&doc, "Calendar", "Code");
+    let keys = |doc: &Document| -> Vec<bool> {
+        let t = doc.model.as_ref().unwrap().table("Calendar").unwrap();
+        t.columns.iter().map(|c| c.is_key).collect()
+    };
+    let mark = |column: Option<ObjectId>| MarkAsDateTable {
+        table,
+        date_column: column,
+    };
+    assert_eq!(mark(Some(date)).label(), "Mark as date table");
+    assert_eq!(mark(None).label(), "Unmark as date table");
+    assert_round_trip(&mut doc, mark(Some(date)), |doc, events| {
+        let t = doc.model.as_ref().unwrap().table("Calendar").unwrap();
+        assert_eq!(t.data_category.as_deref(), Some("Time"));
+        assert!(t.is_date_table());
+        assert_eq!(keys(doc), [true, false, false]);
+        assert_eq!(
+            events,
+            [
+                ChangeEvent::ObjectChanged { id: table },
+                ChangeEvent::ObjectChanged { id: date },
+                ChangeEvent::ObjectChanged { id: code },
+            ]
+        );
+    });
+
+    let mut history = History::new();
+    history.execute(&mut doc, mark(Some(date))).unwrap();
+    let marked = doc.clone();
+    assert!(
+        history
+            .execute(&mut doc, mark(Some(date)))
+            .unwrap()
+            .is_empty(),
+        "marking again with the same column changes nothing"
+    );
+    assert_eq!(doc, marked);
+    // Another date column: the key moves, the category stays.
+    let events = history.execute(&mut doc, mark(Some(day))).unwrap();
+    assert_eq!(keys(&doc), [false, true, false]);
+    assert_eq!(
+        events,
+        [
+            ChangeEvent::ObjectChanged { id: date },
+            ChangeEvent::ObjectChanged { id: day },
+        ]
+    );
+    let events = history.execute(&mut doc, mark(None)).unwrap();
+    let t = doc.model.as_ref().unwrap().table("Calendar").unwrap();
+    assert_eq!(t.data_category, None);
+    assert_eq!(keys(&doc), [false, false, false]);
+    assert_eq!(events.len(), 2, "{events:?}");
+    let unmarked = doc.clone();
+    assert!(history.execute(&mut doc, mark(None)).unwrap().is_empty());
+    assert_eq!(doc, unmarked);
+    for _ in 0..3 {
+        history.undo(&mut doc).unwrap();
+    }
+    assert!(history.undo(&mut doc).is_err());
+    assert_eq!(doc, calendar_document());
+}
+
+#[test]
+fn unmarking_keeps_other_keys_and_the_category_spelling() {
+    let mut doc = calendar_document();
+    let table = table_id(&doc, "Calendar");
+    let date = column_id(&doc, "Calendar", "Date");
+    let t = doc.model.as_mut().unwrap().table_mut("Calendar").unwrap();
+    t.data_category = Some("time".into());
+    let original = doc.clone();
+    // A marked table keeps its category's spelling when the column changes.
+    let applied = MarkAsDateTable {
+        table,
+        date_column: Some(date),
+    }
+    .apply(&mut doc)
+    .unwrap();
+    let t = doc.model.as_ref().unwrap().table("Calendar").unwrap();
+    assert_eq!(t.data_category.as_deref(), Some("time"));
+    applied.inverse.apply(&mut doc).unwrap();
+    assert_eq!(doc, original);
+    // The text key is not a date key: unmarking leaves it.
+    MarkAsDateTable {
+        table,
+        date_column: None,
+    }
+    .apply(&mut doc)
+    .unwrap();
+    let t = doc.model.as_ref().unwrap().table("Calendar").unwrap();
+    assert_eq!(t.data_category, None);
+    assert!(t.column("Code").unwrap().is_key);
+}
+
+#[test]
+fn mark_as_date_table_needs_a_date_column_of_the_table() {
+    let mut doc = calendar_document();
+    let table = table_id(&doc, "Calendar");
+    let code = column_id(&doc, "Calendar", "Code");
+    let other = column_id(&doc, "Stores", "Store ID");
+    let original = doc.clone();
+    let rejected = |doc: &mut Document, table: ObjectId, column: ObjectId| {
+        let err = MarkAsDateTable {
+            table,
+            date_column: Some(column),
+        }
+        .apply(doc)
+        .unwrap_err();
+        let CommandError::Rejected(message) = err else {
+            panic!("expected a rejection, got {err:?}");
+        };
+        message
+    };
+    let message = rejected(&mut doc, table, code);
+    assert!(
+        message.contains("Calendar[Code] is a string column"),
+        "{message}"
+    );
+    let message = rejected(&mut doc, table, other);
+    assert!(message.contains("one of its columns"), "{message}");
+    let measure = measure_id(&doc, "Stores", "Store Count");
+    let err = MarkAsDateTable {
+        table,
+        date_column: Some(measure),
+    }
+    .apply(&mut doc)
+    .unwrap_err();
+    assert!(matches!(err, CommandError::WrongKind { .. }), "{err:?}");
+    let t = doc.model.as_mut().unwrap().table_mut("Calendar").unwrap();
+    t.calculation_group = Some(Box::default());
+    let grouped = doc.clone();
+    let date = column_id(&doc, "Calendar", "Date");
+    let message = rejected(&mut doc, table, date);
+    assert!(message.contains("calculation group"), "{message}");
+    assert_eq!(doc, grouped);
+    let t = doc.model.as_mut().unwrap().table_mut("Calendar").unwrap();
+    t.calculation_group = None;
+    assert_eq!(doc, original);
 }
 
 #[test]
@@ -1963,6 +2592,297 @@ fn hierarchies_are_created_and_deleted_with_exact_inverses() {
 }
 
 #[test]
+fn update_hierarchy_edits_levels_follows_renames_and_undoes_exactly() {
+    use crate::report::{Projection, Visual};
+    use crate::semantic::Level;
+    let mut doc = sample_document();
+    let level_field = |hierarchy: &str, level: &str| FieldExpr::HierarchyLevel {
+        entity: "Stores".into(),
+        hierarchy: hierarchy.into(),
+        level: level.into(),
+        variation: None,
+    };
+    let mut matrix = Visual {
+        name: "matrix1".into(),
+        visual_type: "pivotTable".into(),
+        projections: vec![Projection {
+            role: "Rows".into(),
+            field: level_field("Geography", "Region"),
+            query_ref: "Stores.Geography.Region".into(),
+            native_query_ref: Some("Region".into()),
+            ..Projection::default()
+        }],
+        ..Visual::default()
+    };
+    matrix.id = doc.ids.next_id();
+    doc.reports[0].pages[0].visuals.push(matrix);
+    fn doc_stores(doc: &Document) -> &crate::semantic::Table {
+        doc.model.as_ref().unwrap().table("Stores").unwrap()
+    }
+    let old = doc_stores(&doc).hierarchies[0].clone();
+    let (region, store) = (old.levels[0].clone(), old.levels[1].clone());
+    let new_level = ObjectId(doc.ids.peek().0);
+    let keep = |level: &Level, name: Option<&str>| LevelUpdate {
+        level: Some(level.id),
+        name: name.map(Into::into),
+        ..LevelUpdate::default()
+    };
+    let command = UpdateHierarchy {
+        hierarchy: old.id,
+        name: Some("Places".into()),
+        description: Some(Some("Where stores are.".into())),
+        display_folder: Some(Some(r"Geo\Places".into())),
+        is_hidden: Some(true),
+        levels: Some(vec![
+            keep(&store, None),
+            keep(&region, Some("Area")),
+            LevelUpdate {
+                name: Some("Rank".into()),
+                column: Some(LevelColumn::Name("region rank".into())),
+                lineage_tag: Some("tag".into()),
+                ..LevelUpdate::default()
+            },
+        ]),
+    };
+    assert_eq!(command.label(), "Change hierarchy 'Places'");
+    let original = doc.clone();
+    let mut history = History::new();
+    let events = history.execute(&mut doc, command).unwrap();
+    {
+        let doc = &doc;
+        let h = &doc_stores(doc).hierarchies[0];
+        assert_eq!(h.name, "Places");
+        assert_eq!(h.description.as_deref(), Some("Where stores are."));
+        assert_eq!(h.display_folder.as_deref(), Some(r"Geo\Places"));
+        assert!(h.is_hidden);
+        let levels: Vec<_> = h
+            .levels
+            .iter()
+            .map(|l| (l.id, l.name.as_str(), l.column.as_str(), l.ordinal))
+            .collect();
+        assert_eq!(
+            levels,
+            [
+                (store.id, "Store", "Store Name", Some(0)),
+                (region.id, "Area", "Region", Some(1)),
+                (new_level, "Rank", "Region Rank", Some(2)),
+            ]
+        );
+        assert_eq!(h.levels[2].lineage_tag.as_deref(), Some("tag"));
+        let p = &doc.reports[0].pages[0].visuals[3].projections[0];
+        assert_eq!(p.field, level_field("Places", "Area"));
+        assert_eq!(p.query_ref, "Stores.Places.Area");
+        assert_eq!(p.native_query_ref.as_deref(), Some("Area"));
+        assert!(events.contains(&ChangeEvent::ObjectRenamed {
+            id: old.id,
+            old: "Geography".into(),
+            new: "Places".into(),
+        }));
+        assert!(events.contains(&ChangeEvent::ObjectRenamed {
+            id: region.id,
+            old: "Region".into(),
+            new: "Area".into(),
+        }));
+        assert!(events.contains(&ChangeEvent::ObjectAdded { id: new_level }));
+        assert!(events.contains(&ChangeEvent::ObjectChanged {
+            id: doc.reports[0].pages[0].visuals[3].id
+        }));
+    }
+    let after = doc.clone();
+    history.undo(&mut doc).unwrap();
+    assert_same_content(&doc, &original);
+    history.redo(&mut doc).unwrap();
+    assert_eq!(doc, after, "redo keeps the new level's ID");
+    assert!(doc.ids.peek() > new_level, "IDs are never reused");
+
+    // Level names can swap; removing a level leaves fields that used it.
+    UpdateHierarchy {
+        hierarchy: old.id,
+        name: Some("Geography".into()),
+        levels: Some(vec![
+            keep(&region, Some("Store")),
+            keep(&store, Some("Region")),
+        ]),
+        ..UpdateHierarchy::default()
+    }
+    .apply(&mut doc)
+    .unwrap();
+    let p = &doc.reports[0].pages[0].visuals[3].projections[0];
+    assert_eq!(p.field, level_field("Geography", "Store"));
+    UpdateHierarchy {
+        hierarchy: old.id,
+        levels: Some(vec![keep(&store, Some("Store"))]),
+        ..UpdateHierarchy::default()
+    }
+    .apply(&mut doc)
+    .unwrap();
+    assert_eq!(doc_stores(&doc).hierarchies[0].levels.len(), 1);
+    assert_eq!(
+        doc.reports[0].pages[0].visuals[3].projections[0].field,
+        level_field("Geography", "Store")
+    );
+
+    // Invalid edits fail without changing the document.
+    let mut doc = sample_document();
+    let before = doc.clone();
+    let old = doc_stores(&doc).hierarchies[0].clone();
+    let (l0, l1) = (old.levels[0].id, old.levels[1].id);
+    let stores_id = table_id(&doc, "Stores");
+    let foreign = doc
+        .model
+        .as_ref()
+        .unwrap()
+        .tables
+        .iter()
+        .find(|t| t.name != "Stores")
+        .unwrap()
+        .columns[0]
+        .id;
+    let level = |id: ObjectId| LevelUpdate {
+        level: Some(id),
+        ..LevelUpdate::default()
+    };
+    let named = |name: &str| UpdateHierarchy {
+        hierarchy: old.id,
+        name: Some(name.into()),
+        ..UpdateHierarchy::default()
+    };
+    let levels = |levels: Vec<LevelUpdate>| UpdateHierarchy {
+        hierarchy: old.id,
+        levels: Some(levels),
+        ..UpdateHierarchy::default()
+    };
+    let on = |column: LevelColumn| LevelUpdate {
+        column: Some(column),
+        ..LevelUpdate::default()
+    };
+    let mut refuse = |command: UpdateHierarchy| {
+        let error = command.apply(&mut doc).unwrap_err();
+        assert_eq!(doc, before);
+        error
+    };
+    let message = |error: CommandError| error.to_string();
+    assert!(message(refuse(named("Store Name"))).contains("already"));
+    assert!(message(refuse(named(""))).contains("invalid name"));
+    assert!(message(refuse(levels(vec![]))).contains("has no levels"));
+    let moved = |column: &str| LevelUpdate {
+        column: Some(LevelColumn::Name(column.into())),
+        ..level(l1)
+    };
+    assert!(
+        message(refuse(levels(vec![level(l0), moved("Nope")]))).contains("has no column 'Nope'")
+    );
+    assert!(
+        message(refuse(levels(vec![level(l0), moved("region")]))).contains("use the same column")
+    );
+    let renamed = LevelUpdate {
+        name: Some("REGION".into()),
+        ..level(l1)
+    };
+    assert!(message(refuse(levels(vec![level(l0), renamed]))).contains("already"));
+    assert!(message(refuse(levels(vec![level(l0), level(l0)]))).contains("used twice"));
+    assert!(message(refuse(levels(vec![level(l0), level(old.id)]))).contains("is not a level"));
+    assert!(message(refuse(levels(vec![LevelUpdate::default()]))).contains("needs a column"));
+    assert!(
+        message(refuse(levels(vec![on(LevelColumn::Id(foreign))])))
+            .contains("is not a column of table 'Stores'")
+    );
+    assert!(matches!(
+        refuse(levels(vec![on(LevelColumn::Id(ObjectId(999_999)))])),
+        CommandError::NotFound(_)
+    ));
+    assert!(matches!(
+        UpdateHierarchy {
+            hierarchy: stores_id,
+            ..UpdateHierarchy::default()
+        }
+        .apply(&mut doc),
+        Err(CommandError::WrongKind { .. })
+    ));
+    // Keeping the name (or changing only its case) is not a conflict.
+    UpdateHierarchy {
+        hierarchy: old.id,
+        name: Some("GEOGRAPHY".into()),
+        description: Some(Some("d".into())),
+        ..UpdateHierarchy::default()
+    }
+    .apply(&mut doc)
+    .unwrap();
+    assert_eq!(doc_stores(&doc).hierarchies[0].name, "GEOGRAPHY");
+    // A level column by ID resolves to the column's name.
+    let rank = doc_stores(&doc).column("Region Rank").unwrap().id;
+    UpdateHierarchy {
+        hierarchy: old.id,
+        levels: Some(vec![level(l0), level(l1), on(LevelColumn::Id(rank))]),
+        ..UpdateHierarchy::default()
+    }
+    .apply(&mut doc)
+    .unwrap();
+    let h = &doc_stores(&doc).hierarchies[0];
+    assert_eq!(
+        (h.levels[2].name.as_str(), h.levels[2].column.as_str()),
+        ("Region Rank", "Region Rank")
+    );
+}
+
+#[test]
+fn update_hierarchy_in_a_group_applies_to_the_hierarchy_as_it_is() {
+    let mut doc = sample_document();
+    let old = doc
+        .model
+        .as_ref()
+        .unwrap()
+        .table("Stores")
+        .unwrap()
+        .hierarchies[0]
+        .clone();
+    let (region, store) = (old.levels[0].id, old.levels[1].id);
+    let level = |id: ObjectId, name: Option<&str>| LevelUpdate {
+        level: Some(id),
+        name: name.map(Into::into),
+        ..LevelUpdate::default()
+    };
+    let original = doc.clone();
+    let mut history = History::new();
+    let group = CommandGroup::new("Edit hierarchy")
+        .with(SetDescription {
+            id: old.id,
+            text: Some("Where stores are.".into()),
+        })
+        .with(UpdateHierarchy {
+            hierarchy: old.id,
+            name: Some("Places".into()),
+            ..UpdateHierarchy::default()
+        })
+        .with(UpdateHierarchy {
+            hierarchy: old.id,
+            is_hidden: Some(true),
+            levels: Some(vec![level(store, None), level(region, Some("Area"))]),
+            ..UpdateHierarchy::default()
+        })
+        .with(UpdateHierarchy {
+            hierarchy: old.id,
+            levels: Some(vec![level(region, None), level(store, Some("Shop"))]),
+            ..UpdateHierarchy::default()
+        });
+    history.execute(&mut doc, group).unwrap();
+    let h = &doc
+        .model
+        .as_ref()
+        .unwrap()
+        .table("Stores")
+        .unwrap()
+        .hierarchies[0];
+    assert_eq!(h.name, "Places");
+    assert_eq!(h.description.as_deref(), Some("Where stores are."));
+    assert!(h.is_hidden);
+    let levels: Vec<_> = h.levels.iter().map(|l| (l.id, l.name.as_str())).collect();
+    assert_eq!(levels, [(region, "Area"), (store, "Shop")]);
+    history.undo(&mut doc).unwrap();
+    assert_same_content(&doc, &original);
+}
+
+#[test]
 fn calculated_tables_are_created_with_fresh_ids_and_deleted_by_undo() {
     use crate::semantic::{Partition, PartitionMode, PartitionSource, Table};
     let mut doc = sample_document();
@@ -2047,7 +2967,10 @@ fn calculated_tables_are_created_with_fresh_ids_and_deleted_by_undo() {
     let m = PartitionSource::M {
         expression: "let Source = 1 in Source".into(),
     };
-    assert!(refuse(table("T", one(), m)).contains("only calculated tables"));
+    assert!(refuse(table("T", one(), m.clone())).contains("come from its query"));
+    let mut direct = table("T", one(), m);
+    direct.partitions[0].mode = PartitionMode::DirectQuery;
+    assert!(refuse(direct).contains("only calculated tables"));
     assert!(refuse(table("T", Vec::new(), dax())).contains("has no columns"));
     let twice = vec![from_expression("Region"), from_expression("region")];
     assert!(refuse(table("T", twice, dax())).contains("already"));
@@ -2252,7 +3175,16 @@ fn table_definitions_change_columns_with_exact_inverses() {
         .unwrap()
         .clone();
     orders.columns.pop();
-    assert!(refuse(orders).contains("not a calculated table"));
+    assert!(refuse(orders).contains("used by relationship"));
+    let mut stores = before
+        .model
+        .as_ref()
+        .unwrap()
+        .table("Stores")
+        .unwrap()
+        .clone();
+    stores.columns.retain(|c| !c.is_calculated());
+    assert!(refuse(stores).contains("delete it with its own command"));
     let foreign = column_id(&before, "Stores", "Region");
     assert!(
         refuse(edited(&|t| {
@@ -2269,6 +3201,88 @@ fn table_definitions_change_columns_with_exact_inverses() {
         }))
         .contains("used by relationship")
     );
+}
+
+#[test]
+fn query_tables_are_created_and_redefined_with_exact_inverses() {
+    use crate::semantic::{Partition, PartitionMode, PartitionSource, Table};
+    let mut doc = sample_document();
+    let original = doc.clone();
+    let query = |expression: &str| PartitionSource::M {
+        expression: expression.into(),
+    };
+    let table = Table {
+        name: "Static".into(),
+        columns: vec![
+            Column::data("A", DataType::String),
+            Column::data("B", DataType::Int64),
+        ],
+        partitions: vec![Partition {
+            name: "Static-1".into(),
+            mode: PartitionMode::Import,
+            source: query("let Source = 1 in Source"),
+            ..Partition::default()
+        }],
+        ..Table::default()
+    };
+    let id = CreateTable::created_id(&doc);
+    let mut history = History::new();
+    let events = history
+        .execute(&mut doc, CreateTable { table, index: None })
+        .unwrap();
+    assert_eq!(events, [ChangeEvent::ObjectAdded { id }]);
+    let created = doc.model.as_ref().unwrap().table("Static").unwrap().clone();
+    assert_eq!(created.id, id);
+    let created_doc = doc.clone();
+
+    // A new query: A is kept (its type changes), B is dropped, C is new.
+    let mut changed = created.clone();
+    changed.partitions[0].source = query("let Source = 2 in Source");
+    changed.columns.retain(|c| c.name != "B");
+    changed.columns[0].data_type = DataType::Int64;
+    changed.columns.push(Column::data("C", DataType::Double));
+    let (a, b) = (created.columns[0].id, created.columns[1].id);
+    let c = doc.ids.peek();
+    let events = history
+        .execute(&mut doc, SetTableDefinition { table: changed })
+        .unwrap();
+    for event in [
+        ChangeEvent::ObjectChanged { id: a },
+        ChangeEvent::ObjectAdded { id: c },
+        ChangeEvent::ObjectRemoved { id: b },
+    ] {
+        assert!(events.contains(&event), "{events:?}");
+    }
+    let after = doc.model.as_ref().unwrap().table("Static").unwrap().clone();
+    assert_eq!(
+        after
+            .columns
+            .iter()
+            .map(|c| (c.id, c.name.as_str()))
+            .collect::<Vec<_>>(),
+        [(a, "A"), (c, "C")]
+    );
+    let redefined = doc.clone();
+    history.undo(&mut doc).unwrap();
+    assert_same_content(&doc, &created_doc);
+    history.redo(&mut doc).unwrap();
+    assert_eq!(doc, redefined, "redo keeps the new column's ID");
+    history.undo(&mut doc).unwrap();
+    history.undo(&mut doc).unwrap();
+    assert_same_content(&doc, &original);
+
+    // Calculated columns of a query table are not part of its query.
+    history.redo(&mut doc).unwrap();
+    let mut with_calculated = created.clone();
+    with_calculated
+        .columns
+        .push(Column::calculated("D", DataType::String, "\"d\""));
+    let error = SetTableDefinition {
+        table: with_calculated,
+    }
+    .apply(&mut doc)
+    .unwrap_err();
+    assert!(error.to_string().contains("must come from the expression"));
 }
 
 #[test]

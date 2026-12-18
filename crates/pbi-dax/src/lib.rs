@@ -16,6 +16,9 @@
 //!   references for DAX-aware renames.
 //! - [`service`]: the language service (schema of model names,
 //!   diagnostics) behind the editor commands.
+//! - [`typing`]: the static data type of an expression or of a table
+//!   expression's columns, from the model alone (new calculated columns and
+//!   tables before their data is loaded).
 //!
 //! Visuals evaluate measures per data point with
 //! [`EvalContext::with_data_point`] (or [`EvalContext::with_allselected`] +
@@ -28,6 +31,7 @@ pub mod format;
 pub mod rename;
 pub mod service;
 pub mod syntax;
+pub mod typing;
 
 pub use eval::{
     Cancel, DaxError, Dependency, EVAL_STACK_SIZE, EvalContext, MAX_EVAL_DEPTH, RowContext,
@@ -39,3 +43,4 @@ pub use eval::{
 pub use format::format_value;
 pub use rename::{NameChange, rename_references};
 pub use syntax::*;
+pub use typing::{StaticColumn, static_scalar_type, static_table_columns};

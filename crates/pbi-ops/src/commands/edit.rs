@@ -9,21 +9,25 @@ use pbi_core::ReportSource;
 use pbi_model::{
     Annotation, Cardinality, ChangeEvent, Column, ColumnKind, ColumnRef, CommandGroup,
     CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship, CreateTable, CrossFilter,
-    DataType, DeleteColumn, DeleteHierarchy, DeleteMeasure, DeleteRelationship, DeleteTable,
-    Hierarchy, HistoryResult, Level, Measure, MoveVisual, ObjectId, ObjectPath, Page, Partition,
-    PartitionMode, PartitionSource, Position, Relationship, SecurityFilteringBehavior,
-    SetColumnProperties, SetDescription, SetMeasureExpression, SetMeasureProperties,
-    SetRelationshipProperties, SetTableDefinition, SummarizeBy, Table, TableKind, names_eq,
+    DataType, DeleteColumn, DeleteColumnCascade, DeleteHierarchy, DeleteMeasure,
+    DeleteRelationship, DeleteTable, Hierarchy, HistoryResult, Level, LevelColumn, LevelUpdate,
+    MarkAsDateTable, Measure, MoveVisual, ObjectId, ObjectPath, Page, Partition, PartitionMode,
+    PartitionSource, Position, Relationship, SecurityFilteringBehavior, SetColumnProperties,
+    SetDescription, SetMeasureExpression, SetMeasureProperties, SetRelationshipProperties,
+    SetTableDefinition, SummarizeBy, Table, TableKind, UpdateHierarchy, names_eq,
 };
+use pbi_session::convert::type_label;
 use pbi_session::{
-    EditIssue, InferredColumn, RelationshipCheck, RenameKind, RenameObject, RenamePreview, Session,
-    dax_syntax_error, preview_rename,
+    ConversionError, DateTableCheck, EditIssue, InferredColumn, MoveMeasureObject,
+    RelationshipCheck, RenameKind, RenameObject, RenamePreview, Session, SuggestedRelationship,
+    dax_syntax_error, preview_move_measure, preview_rename,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{BASE, SINCE_0_4_0, doc, loaded_doc};
+use super::number_format::{self, FormatSpec};
+use super::{BASE, SINCE_0_4_0, SINCE_0_6_0, doc, loaded_doc};
 use crate::command::{Category, Command, CommandMeta};
 use crate::ctx::{Ctx, DocChangedEvent, ObjectChange, ObjectChangeKind};
 use crate::dto::RecalculatedOut;
@@ -920,7 +924,7 @@ impl Command for ReportVisualResize {
 }
 
 /// The measure named by `measureId`, or by `table` and `measure`.
-fn measure_target(
+pub(super) fn measure_target(
     session: &Session,
     measure_id: Option<u64>,
     table: Option<&str>,
@@ -936,7 +940,7 @@ fn measure_target(
 }
 
 /// `(table, name)` of measure `id` in the session's document.
-fn measure_names(session: &Session, id: ObjectId) -> Option<(String, String)> {
+pub(super) fn measure_names(session: &Session, id: ObjectId) -> Option<(String, String)> {
     let document = session.document();
     let ObjectPath::Measure { table, measure } = document.locate(id)? else {
         return None;
@@ -1011,12 +1015,18 @@ fn create_measure(
 struct MeasureChanges {
     expression: Option<String>,
     format_string: Option<String>,
+    /// The format chosen with Desktop's controls (instead of
+    /// `format_string`); also sets the `PBI_FormatHint` annotation.
+    format: Option<FormatSpec>,
+    /// The dynamic format string's DAX; empty clears it.
+    format_string_definition: Option<String>,
     display_folder: Option<String>,
     description: Option<String>,
     is_hidden: Option<bool>,
 }
 
 fn update_measure(
+    session: &Session,
     measure: ObjectId,
     changes: MeasureChanges,
     warnings: &mut Vec<String>,
@@ -1024,13 +1034,52 @@ fn update_measure(
     if let Some(expression) = &changes.expression {
         check_expression(expression, warnings)?;
     }
+    if changes.format.is_some() && changes.format_string.is_some() {
+        return Err(OpError::invalid_params(
+            "give formatString or format, not both",
+        ));
+    }
+    let format_string_definition = clearable(changes.format_string_definition);
+    if changes.format.is_some() && matches!(format_string_definition, Some(Some(_))) {
+        return Err(OpError::invalid_params(
+            "give format (a static format) or formatStringDefinition (a dynamic one), not both",
+        ));
+    }
+    if let Some(Some(definition)) = &format_string_definition
+        && let Some(err) = dax_syntax_error(definition)
+    {
+        warnings.push(format!(
+            "the dynamic format string does not parse ({err}); the measure shows its value unformatted until it is fixed"
+        ));
+    }
+    let (format_string, annotations) = match &changes.format {
+        Some(spec) => {
+            let built = number_format::build(spec)?;
+            let (current, dynamic) = measure_format_state(session, measure).ok_or_else(|| {
+                OpError::not_found(format!("no measure with id {}", measure.get()))
+            })?;
+            if dynamic && format_string_definition.is_none() {
+                return Err(OpError::invalid_params(
+                    "the measure has a dynamic format string; clear it with formatStringDefinition \"\" to choose a format",
+                ));
+            }
+            (
+                Some(built.format_string),
+                Some(number_format::with_hint(&current, built.hint.as_deref())),
+            )
+        }
+        None => (clearable(changes.format_string), None),
+    };
     let command = SetMeasureProperties {
         measure,
         expression: changes.expression,
-        format_string: clearable(changes.format_string),
+        format_string,
         display_folder: clearable(changes.display_folder),
         description: clearable(changes.description),
         is_hidden: changes.is_hidden,
+        format_string_definition,
+        annotations,
+        kpi: None,
     };
     if command
         == (SetMeasureProperties {
@@ -1039,10 +1088,30 @@ fn update_measure(
         })
     {
         return Err(OpError::invalid_params(
-            "give at least one of expression, formatString, displayFolder, description, isHidden",
+            "give at least one of expression, formatString, format, formatStringDefinition, displayFolder, description, isHidden",
         ));
     }
     Ok(command)
+}
+
+/// The annotations of measure `id` and whether it has a dynamic format
+/// string.
+fn measure_format_state(session: &Session, id: ObjectId) -> Option<(Vec<Annotation>, bool)> {
+    let document = session.document();
+    let ObjectPath::Measure { table, measure } = document.locate(id)? else {
+        return None;
+    };
+    let m = document
+        .model
+        .as_ref()?
+        .tables
+        .get(table)?
+        .measures
+        .get(measure)?;
+    Some((
+        m.annotations.clone(),
+        m.format_string_definition().is_some(),
+    ))
 }
 
 /// Result of `model.measure.create`, `model.measure.update` and
@@ -1083,12 +1152,29 @@ pub struct DependentOut {
     /// E.g. `measure 'Orders'[Twice]` or `visual 'card1' (card) on page
     /// 'Overview' of report 'Sales'`.
     pub location: String,
-    /// E.g. `expression`, `fields`, `filters`, `filterExpression`.
+    /// E.g. `expression`, `fields`, `filters`, `filterExpression`,
+    /// `filterPath` (a visual whose fields only one relationship joins).
     pub property: String,
+    /// What the location is, for grouping: `measure`, `calculatedColumn`,
+    /// `calculatedTable`, `calculationItem`, `calculationGroup`, `table`,
+    /// `expression`, `role`, `reportMeasure`, `derivedColumn`, `visual`,
+    /// `pageFilter`, `reportFilter`, `relationship`, `level`, `sortBy` or
+    /// `other`.
+    pub kind: String,
+}
+
+impl From<pbi_session::Dependent> for DependentOut {
+    fn from(d: pbi_session::Dependent) -> Self {
+        Self {
+            kind: d.kind().to_owned(),
+            location: d.location,
+            property: d.property,
+        }
+    }
 }
 
 impl MeasureEditOut {
-    fn new(
+    pub(super) fn new(
         edit: DocumentEditOut,
         measure: ObjectId,
         (table, name): (String, String),
@@ -1212,6 +1298,18 @@ pub struct UpdateMeasureParams {
     /// The static format string; empty clears it.
     #[serde(default)]
     pub format_string: Option<String>,
+    /// The format as Desktop's Formatting controls choose it (preset,
+    /// currency, thousands separator, decimal places), instead of
+    /// `formatString`: writes Desktop's format string and its
+    /// `PBI_FormatHint` annotation. On a measure with a dynamic format
+    /// string, also give `formatStringDefinition: ""`.
+    #[serde(default)]
+    pub format: Option<FormatSpec>,
+    /// The DAX of a dynamic format string (Desktop's Format: Dynamic),
+    /// evaluated for each value; replaces the static format string. Empty
+    /// clears it.
+    #[serde(default)]
+    pub format_string_definition: Option<String>,
     /// The display folder; empty clears it.
     #[serde(default)]
     pub display_folder: Option<String>,
@@ -1227,6 +1325,8 @@ impl UpdateMeasureParams {
         MeasureChanges {
             expression: self.expression.clone(),
             format_string: self.format_string.clone(),
+            format: self.format.clone(),
+            format_string_definition: self.format_string_definition.clone(),
             display_folder: self.display_folder.clone(),
             description: self.description.clone(),
             is_hidden: self.is_hidden,
@@ -1242,13 +1342,21 @@ impl Command for ModelMeasureUpdate {
         CommandMeta {
             id: "model.measure.update",
             title: "Update a measure",
-            summary: "Changes a measure's expression, format string, display folder, description or visibility as one undoable edit.",
+            summary: "Changes a measure's expression, format (a format string, Desktop's format presets and currencies, or a dynamic format string), display folder, description or visibility as one undoable edit.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[
                 (
                     "New expression and format",
                     r#"{"docId": "d1", "table": "Orders", "measure": "Total Sales", "expression": "SUM(Orders[Line Amount])", "formatString": "$#,0"}"#,
+                ),
+                (
+                    "Euro currency, no decimals",
+                    r#"{"docId": "d1", "measureId": 42, "format": {"kind": "currency", "currency": "de-DE", "decimals": 0}}"#,
+                ),
+                (
+                    "Dynamic format string",
+                    r##"{"docId": "d1", "measureId": 42, "formatStringDefinition": "IF(SELECTEDVALUE(Currency[Code]) = \"EUR\", \"#,0.00 \\€\", \"\\$#,0.00\")"}"##,
                 ),
                 (
                     "Hide a measure",
@@ -1270,7 +1378,7 @@ impl Command for ModelMeasureUpdate {
             params.measure.as_deref(),
         )?;
         let mut warnings = Vec::new();
-        let command = update_measure(id, params.changes(), &mut warnings)?;
+        let command = update_measure(session, id, params.changes(), &mut warnings)?;
         let result = session.execute_document_command(command).await?;
         let names = measure_names(session, id).unwrap_or_default();
         Ok(MeasureEditOut::new(
@@ -1374,14 +1482,147 @@ impl Command for ModelMeasureDelete {
             found
                 .dependents
                 .into_iter()
-                .map(|d| DependentOut {
-                    location: d.location,
-                    property: d.property,
-                })
+                .map(DependentOut::from)
                 .collect(),
         );
         out.dry_run = Some(params.dry_run);
         Ok(out)
+    }
+}
+
+/// `model.measure.move`.
+#[derive(Debug)]
+pub struct ModelMeasureMove;
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MoveMeasureParams {
+    /// The document id from `doc.open` (`d1`, …).
+    pub doc_id: String,
+    /// The measure's id (instead of `table` and `measure`).
+    #[serde(default)]
+    pub measure_id: Option<u64>,
+    /// The measure's current home table.
+    #[serde(default)]
+    pub table: Option<String>,
+    /// The measure's name.
+    #[serde(default)]
+    pub measure: Option<String>,
+    /// The new home table: any table of the model except a calculation
+    /// group, without a column of the measure's name.
+    pub home_table: String,
+    /// Only report what the move would rewrite; the document is unchanged.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+/// Result of `model.measure.move`.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveMeasureOut {
+    pub changed: bool,
+    pub revision: u64,
+    pub dirty: bool,
+    pub changed_object_ids: Vec<u64>,
+    /// The calculated tables and columns the edit recomputed over the
+    /// loaded data, in order (absent when none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recalculated: Vec<RecalculatedOut>,
+    pub measure_id: u64,
+    /// The measure's name.
+    pub name: String,
+    /// Its home table before the move.
+    pub previous_table: String,
+    /// Its home table after the move.
+    pub table: String,
+    pub dry_run: bool,
+    /// DAX expressions rewritten (or, with `dryRun`, to be rewritten):
+    /// `'Old'[Measure]` → `'New'[Measure]`, and in the measure's own DAX
+    /// `[Column]` of the old table → `'Old'[Column]`, `COUNTROWS()` →
+    /// `COUNTROWS('Old')`.
+    pub rewrites: Vec<DaxRewriteOut>,
+    /// References left as they are that may need a manual fix (DAX that
+    /// does not parse, an unqualified column of the old table that may name
+    /// a row-context column).
+    pub warnings: Vec<String>,
+}
+
+impl Command for ModelMeasureMove {
+    type Params = MoveMeasureParams;
+    type Output = MoveMeasureOut;
+
+    fn meta() -> CommandMeta {
+        CommandMeta {
+            id: "model.measure.move",
+            title: "Change a measure's home table",
+            summary: "Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it.",
+            category: Category::Edit,
+            mutates_document: true,
+            examples: &[
+                (
+                    "Move a measure",
+                    r#"{"docId": "d1", "table": "Orders", "measure": "Total Sales", "homeTable": "Stores"}"#,
+                ),
+                (
+                    "Preview a move by id",
+                    r#"{"docId": "d1", "measureId": 42, "homeTable": "Key Measures", "dryRun": true}"#,
+                ),
+            ],
+            since: SINCE_0_6_0,
+            ..BASE
+        }
+    }
+
+    async fn run(ws: &Workspace, params: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
+        let entry = doc(ws, &params.doc_id)?;
+        resolve::require_model(&entry)?;
+        let session = entry.session();
+        let id = measure_target(
+            session,
+            params.measure_id,
+            params.table.as_deref(),
+            params.measure.as_deref(),
+        )?;
+        let table = model_object(session, None, Some(&params.home_table), None, None)?;
+        let (edit, preview) = if params.dry_run {
+            let preview = preview_move_measure(&session.document(), id, table)?;
+            let history = session.document_history();
+            let unchanged = DocumentEditOut {
+                changed: false,
+                revision: history.revision,
+                dirty: history.dirty,
+                changed_object_ids: Vec::new(),
+                recalculated: Vec::new(),
+                warnings: Vec::new(),
+            };
+            (unchanged, preview)
+        } else {
+            let (result, preview) = session.move_measure(id, table).await?;
+            (DocumentEditOut::committed(ctx, &entry, &result), preview)
+        };
+        Ok(MoveMeasureOut {
+            changed: edit.changed,
+            revision: edit.revision,
+            dirty: edit.dirty,
+            changed_object_ids: edit.changed_object_ids,
+            recalculated: edit.recalculated,
+            measure_id: id.get(),
+            name: preview.measure,
+            previous_table: preview.old_table,
+            table: preview.new_table,
+            dry_run: params.dry_run,
+            rewrites: preview
+                .rewrites
+                .into_iter()
+                .map(|r| DaxRewriteOut {
+                    location: r.location,
+                    property: r.property,
+                    before: r.before,
+                    after: r.after,
+                })
+                .collect(),
+            warnings: preview.warnings,
+        })
     }
 }
 
@@ -1520,7 +1761,7 @@ fn create_column(session: &Session, new: NewColumn) -> Result<(CreateColumn, boo
             Some(t) => (t, true),
             None => {
                 return Err(OpError::invalid_params(format!(
-                    "the data type of {} cannot be inferred (its table has no rows loaded or every value is blank): give dataType",
+                    "the data type of {} cannot be inferred from its formula or its values: give dataType",
                     pbi_model::names::dax_column_ref(&new.table, &new.name)
                 )));
             }
@@ -1570,8 +1811,8 @@ pub struct ColumnCreateOut {
     pub name: String,
     /// `string`, `int64`, `double`, `decimal`, `dateTime` or `boolean`.
     pub data_type: String,
-    /// Whether the data type was inferred from the values (no `dataType`
-    /// given).
+    /// Whether the data type was inferred from the values or the formula (no
+    /// `dataType` given).
     pub data_type_inferred: bool,
 }
 
@@ -1591,8 +1832,8 @@ pub struct CreateColumnParams {
     /// The DAX expression, evaluated per row of `table`.
     pub expression: String,
     /// The data type; inferred from the values when omitted (after the
-    /// automatic first load; required when the table has no rows loaded or
-    /// every value is blank).
+    /// automatic first load), else from the formula when no rows are loaded
+    /// or every value is blank (required when neither decides).
     #[serde(default)]
     pub data_type: Option<DataTypeParam>,
     #[serde(default)]
@@ -1684,14 +1925,17 @@ impl Command for ModelColumnCreate {
     }
 }
 
-/// Changes to a column: `expression` and `dataType` apply to calculated
-/// columns only; `None` leaves a property as it is and an empty text clears
-/// it.
+/// Changes to a column: `expression` applies to calculated columns only,
+/// `dataType` to data and calculated columns; `None` leaves a property as it
+/// is and an empty text clears it.
 #[derive(Debug, Clone, Default)]
 struct ColumnChanges {
     expression: Option<String>,
     data_type: Option<DataTypeParam>,
     format_string: Option<String>,
+    /// The format chosen with Desktop's controls (instead of
+    /// `format_string`); also sets the `PBI_FormatHint` annotation.
+    format: Option<FormatSpec>,
     display_folder: Option<String>,
     description: Option<String>,
     is_hidden: Option<bool>,
@@ -1781,16 +2025,18 @@ fn check_sort_by_data(
 
 /// The command that applies `changes` to column `id`, and whether its data
 /// type was inferred. Like Power BI Desktop, a new expression without
-/// `dataType` gets its data type from the values (the current one is kept
-/// when it cannot be inferred), and a column summarized automatically then
-/// sums when numeric and does not summarize otherwise.
+/// `dataType` gets its data type from the values or the formula (the current
+/// one is kept when it cannot be inferred), and a column summarized
+/// automatically then sums when numeric and does not summarize otherwise. A
+/// data column's new `dataType` converts its loaded values: the first value
+/// that does not convert refuses it (see [`conversion_error`]).
 fn update_column(
     session: &Session,
     id: ObjectId,
     changes: ColumnChanges,
 ) -> Result<(SetColumnProperties, bool), OpError> {
     let missing = || OpError::not_found(format!("no column with id {}", id.get()));
-    let (table, name, calculated, current_type, automatic_summary, annotations) = {
+    let (table, name, kind, current_type, automatic_summary, current_annotations) = {
         let document = session.document();
         let Some(ObjectPath::Column { table, column }) = document.locate(id) else {
             return Err(missing());
@@ -1804,18 +2050,36 @@ fn update_column(
         (
             t.name.clone(),
             c.name.clone(),
-            c.is_calculated(),
+            c.kind.clone(),
             c.data_type.clone(),
             pbi_model::props::find_annotation(&c.annotations, "SummarizationSetBy")
                 .is_some_and(|v| v.eq_ignore_ascii_case("Automatic")),
             c.annotations.clone(),
         )
     };
-    if (changes.expression.is_some() || changes.data_type.is_some()) && !calculated {
+    let column_ref = || pbi_model::names::dax_column_ref(&table, &name);
+    if changes.expression.is_some() && !matches!(kind, ColumnKind::Calculated { .. }) {
         return Err(OpError::invalid_params(format!(
-            "{} is not a calculated column: its values and data type come from its query",
-            pbi_model::names::dax_column_ref(&table, &name)
+            "{} is not a calculated column: its values come from its query",
+            column_ref()
         )));
+    }
+    if changes.data_type.is_some() {
+        match kind {
+            ColumnKind::CalculatedTableColumn { .. } => {
+                return Err(OpError::invalid_params(format!(
+                    "{} is a column of a calculated table: its data type follows the table's expression",
+                    column_ref()
+                )));
+            }
+            ColumnKind::RowNumber => {
+                return Err(OpError::invalid_params(format!(
+                    "{} is the internal row-number column: its data type cannot change",
+                    column_ref()
+                )));
+            }
+            ColumnKind::Data { .. } | ColumnKind::Calculated { .. } => {}
+        }
     }
     if let Some(expression) = &changes.expression {
         if expression.trim().is_empty() {
@@ -1840,7 +2104,7 @@ fn update_column(
     let (summarize_by, annotations) = match changes.summarize_by {
         // Chosen by the user, as Desktop records it.
         Some(summarize_by) => {
-            let mut annotations = annotations;
+            let mut annotations = current_annotations.clone();
             match annotations
                 .iter_mut()
                 .find(|a| a.name.eq_ignore_ascii_case("SummarizationSetBy"))
@@ -1865,6 +2129,28 @@ fn update_column(
             None,
         ),
     };
+    let (format_string, annotations) = match &changes.format {
+        Some(_) if changes.format_string.is_some() => {
+            return Err(OpError::invalid_params(
+                "give formatString or format, not both",
+            ));
+        }
+        Some(spec) => {
+            let target_type = data_type.as_ref().unwrap_or(&current_type);
+            number_format::check_kind_for(spec.kind, target_type)?;
+            let built = number_format::build(spec)?;
+            // Desktop's General hint is a number's.
+            let hint = built.hint.filter(|_| {
+                spec.kind != number_format::FormatKind::General || target_type.is_numeric()
+            });
+            let base = annotations.unwrap_or(current_annotations);
+            (
+                Some(built.format_string),
+                Some(number_format::with_hint(&base, hint.as_deref())),
+            )
+        }
+        None => (clearable(changes.format_string), annotations),
+    };
     let sort_by_column = match changes.sort_by_column {
         Some(Some(by)) => Some(Some(sort_by_name(session, &table, &name, by)?)),
         Some(None) => Some(None),
@@ -1878,7 +2164,7 @@ fn update_column(
         expression: changes.expression,
         data_type,
         summarize_by,
-        format_string: clearable(changes.format_string),
+        format_string,
         display_folder: clearable(changes.display_folder),
         description: clearable(changes.description),
         is_hidden: changes.is_hidden,
@@ -1894,10 +2180,45 @@ fn update_column(
         })
     {
         return Err(OpError::invalid_params(
-            "give at least one of expression, dataType, formatString, displayFolder, description, isHidden, sortByColumn, summarizeBy, dataCategory, isKey",
+            "give at least one of expression, dataType, formatString, format, displayFolder, description, isHidden, sortByColumn, summarizeBy, dataCategory, isKey",
         ));
     }
+    // Last, so no later refusal leaves a checked conversion behind.
+    if let (ColumnKind::Data { .. }, Some(to)) = (&kind, &command.data_type) {
+        session
+            .check_column_conversion(id, to)
+            .map_err(|e| conversion_error(&e))?;
+    }
     Ok((command, inferred))
+}
+
+/// A data column's values that do not convert to a new data type:
+/// `invalidParams` with Desktop's message ("Cannot convert value 'x' of type
+/// Text to type Number.") and, for a value, `{table, column, row, value,
+/// from, to}` (`row` zero-based in load order, `from`/`to` the type names of
+/// the message).
+fn conversion_error(e: &ConversionError) -> OpError {
+    let error = OpError::invalid_params(e.to_string());
+    match e {
+        ConversionError::Value {
+            table,
+            column,
+            row,
+            value,
+            from,
+            to,
+        } => error.with_data(json!({
+            "table": table,
+            "column": column,
+            "row": row,
+            "value": value,
+            "from": type_label(from),
+            "to": type_label(to),
+        })),
+        ConversionError::Data { table, column, .. } => {
+            error.with_data(json!({ "table": table, "column": column }))
+        }
+    }
 }
 
 /// Result of `model.column.update`.
@@ -1914,12 +2235,14 @@ pub struct ColumnUpdateOut {
     /// The data type after the edit: `string`, `int64`, `double`,
     /// `decimal`, `dateTime` or `boolean`.
     pub data_type: String,
-    /// Whether the data type was inferred from the values of the new
-    /// expression (no `dataType` given).
+    /// Whether the data type was inferred from the values or the formula of
+    /// the new expression (no `dataType` given).
     pub data_type_inferred: bool,
-    /// The column and what depends on it, recomputed over the loaded data,
-    /// in order (absent when none); a failed one has no values until an
-    /// edit or a refresh computes it again.
+    /// The column (a data column whose loaded values were converted to its
+    /// new data type, or a recomputed calculated column) and what depends
+    /// on it, recomputed over the loaded data, in order (absent when none);
+    /// a failed one has no values until an edit or a refresh computes it
+    /// again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recalculated: Vec<RecalculatedOut>,
 }
@@ -1944,16 +2267,29 @@ pub struct UpdateColumnParams {
     pub column: Option<String>,
     /// A calculated column's new DAX expression. Without `dataType` the data
     /// type is inferred again from its values (after the automatic first
-    /// load; kept when the table has no rows loaded or every value is
-    /// blank).
+    /// load), else from the formula when no rows are loaded or every value
+    /// is blank (kept when neither decides).
     #[serde(default)]
     pub expression: Option<String>,
-    /// A calculated column's data type.
+    /// The data type of a calculated column, or of a data column: its
+    /// loaded values are converted as the next refresh loads them (numbers
+    /// rounded half to even to whole numbers, text read as en-US numbers and
+    /// dates, values written as text as M's `Text.From` writes them, whole
+    /// numbers with every digit) and, like Desktop, the first value that
+    /// does not convert refuses the change ("Cannot convert value 'x' of
+    /// type Text to type Number."). Undo restores the exact values. A
+    /// calculated table's columns get their type from its expression.
     #[serde(default)]
     pub data_type: Option<DataTypeParam>,
     /// The format string; empty clears it.
     #[serde(default)]
     pub format_string: Option<String>,
+    /// The format as Desktop's Formatting controls choose it (preset,
+    /// currency, thousands separator, decimal places; a date/time format for
+    /// a date column), instead of `formatString`: writes Desktop's format
+    /// string and its `PBI_FormatHint` annotation.
+    #[serde(default)]
+    pub format: Option<FormatSpec>,
     /// The display folder; empty clears it.
     #[serde(default)]
     pub display_folder: Option<String>,
@@ -2002,6 +2338,7 @@ impl UpdateColumnParams {
             expression: self.expression.clone(),
             data_type: self.data_type,
             format_string: self.format_string.clone(),
+            format: self.format.clone(),
             display_folder: self.display_folder.clone(),
             description: self.description.clone(),
             is_hidden: self.is_hidden,
@@ -2026,7 +2363,7 @@ impl Command for ModelColumnUpdate {
         CommandMeta {
             id: "model.column.update",
             title: "Update a column",
-            summary: "Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed.",
+            summary: "Changes a column's expression, type (converting loaded data), format, folder, description, visibility, sort-by column, summarization, category or key flag; dependants are recomputed.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[
@@ -2037,6 +2374,14 @@ impl Command for ModelColumnUpdate {
                 (
                     "Format a column",
                     r##"{"docId": "d1", "columnId": 42, "formatString": "#,0.00"}"##,
+                ),
+                (
+                    "Percentage with one decimal place",
+                    r##"{"docId": "d1", "table": "Orders", "column": "Discount", "format": {"kind": "percentage", "decimals": 1}}"##,
+                ),
+                (
+                    "Change a data column's type (converts its loaded values)",
+                    r##"{"docId": "d1", "table": "Orders", "column": "Quantity", "dataType": "double"}"##,
                 ),
                 (
                     "Sort month names by month number",
@@ -2115,9 +2460,9 @@ struct NewTable {
 }
 
 /// The command that creates `new` with the columns its expression returns
-/// (data types from the values, as Power BI Desktop infers them). Like
-/// Desktop, the table and its columns get a lineage tag and numeric columns
-/// summarize by sum.
+/// (data types from the values, else from the formula, as Power BI Desktop
+/// infers them). Like Desktop, the table and its columns get a lineage tag
+/// and numeric columns summarize by sum.
 fn create_table(session: &Session, new: NewTable) -> Result<CreateTable, OpError> {
     if new.expression.trim().is_empty() {
         return Err(OpError::invalid_params("the table expression is empty"));
@@ -2220,7 +2565,8 @@ pub struct TableCreateOut {
     pub recalculated: Vec<RecalculatedOut>,
     pub table_id: u64,
     pub name: String,
-    /// The columns, in order, with the data types inferred from the values.
+    /// The columns, in order, with the data types inferred from the values
+    /// or the formula.
     pub columns: Vec<CreatedTableColumnOut>,
 }
 
@@ -2251,7 +2597,7 @@ impl Command for ModelTableCreate {
         CommandMeta {
             id: "model.table.create",
             title: "Create a calculated table",
-            summary: "Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data, and it is computed at once.",
+            summary: "Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data (else its formula), and it is computed at once.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[(
@@ -2472,7 +2818,7 @@ fn redefine(
 
 /// The command that applies `changes` to table `id`. A new expression must
 /// parse; the columns it returns are inferred from its values over the
-/// loaded data (as for `model.table.create`).
+/// loaded data, else from the formula (as for `model.table.create`).
 fn update_table(
     session: &Session,
     id: ObjectId,
@@ -2656,6 +3002,251 @@ impl Command for ModelTableUpdate {
     }
 }
 
+/// `model.table.markAsDate`.
+#[derive(Debug)]
+pub struct ModelTableMarkAsDate;
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MarkAsDateParams {
+    /// The document id from `doc.open` (`d1`, …).
+    pub doc_id: String,
+    /// The table's id (instead of `table`).
+    #[serde(default)]
+    pub table_id: Option<u64>,
+    /// The table's name.
+    #[serde(default)]
+    pub table: Option<String>,
+    /// The date column that makes the table a date table: a date or
+    /// date/time column of the table whose loaded data has no blanks, one
+    /// row per date, every day between its first and last date and one time
+    /// of day. Absent or null unmarks the table.
+    #[serde(default)]
+    pub date_column: Option<String>,
+    /// Only validate the date column and report the result; the document is
+    /// unchanged.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+/// How a date column passes Desktop's date table checks.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DateTableValidationOut {
+    /// The column can make the table a date table.
+    pub valid: bool,
+    /// Why it cannot (absent when valid): `calculationGroup`,
+    /// `remoteTable`, `notDate`, `notLoaded`, `blanks`, `duplicates`,
+    /// `mixedTimes` or `gap`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<String>,
+    /// `Validated successfully`, or the problem.
+    pub message: String,
+    /// Rows of the loaded table.
+    pub rows: u64,
+    /// The column's first date (`yyyy-mm-dd`; absent without dates).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first: Option<String>,
+    /// The column's last date (`yyyy-mm-dd`; absent without dates).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
+}
+
+impl DateTableValidationOut {
+    fn of(check: &DateTableCheck, table: &str, column: &str) -> Self {
+        Self {
+            valid: check.is_valid(),
+            issue: check.issue.as_ref().map(|i| i.code().to_owned()),
+            message: check.issue.as_ref().map_or_else(
+                || "Validated successfully".to_owned(),
+                |i| i.message(table, column),
+            ),
+            rows: u64::try_from(check.rows).unwrap_or(u64::MAX),
+            first: check.first.clone(),
+            last: check.last.clone(),
+        }
+    }
+}
+
+/// Result of `model.table.markAsDate`.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkAsDateOut {
+    pub changed: bool,
+    pub revision: u64,
+    pub dirty: bool,
+    pub changed_object_ids: Vec<u64>,
+    /// The calculated tables and columns the edit recomputed over the
+    /// loaded data, in order (absent when none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recalculated: Vec<RecalculatedOut>,
+    pub table_id: u64,
+    pub table: String,
+    pub dry_run: bool,
+    /// The table is a date table after the edit (with `dryRun`, as the
+    /// edit would leave it).
+    pub marked: bool,
+    /// Its date column after the edit (with `dryRun`, as the edit would
+    /// leave it; absent when it has none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_column: Option<String>,
+    /// The table was a date table before the edit.
+    pub was_marked: bool,
+    /// Its date column before the edit (absent when it had none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_date_column: Option<String>,
+    /// The checks of `dateColumn` (absent when unmarking).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation: Option<DateTableValidationOut>,
+}
+
+/// Table `id`'s name, whether it is a date table and its date column (the
+/// date key column of a marked table).
+fn date_table_state(
+    session: &Session,
+    id: ObjectId,
+) -> Result<(String, bool, Option<String>), OpError> {
+    let document = session.document();
+    let t = match document.locate(id) {
+        Some(ObjectPath::Table { table }) => {
+            document.model.as_ref().and_then(|m| m.tables.get(table))
+        }
+        _ => None,
+    }
+    .ok_or_else(|| OpError::not_found(format!("no table with id {}", id.get())))?;
+    let marked = t.is_date_table();
+    let column = t
+        .columns
+        .iter()
+        .find(|c| marked && c.is_key && c.data_type == DataType::DateTime)
+        .map(|c| c.name.clone());
+    Ok((t.name.clone(), marked, column))
+}
+
+impl Command for ModelTableMarkAsDate {
+    type Params = MarkAsDateParams;
+    type Output = MarkAsDateOut;
+
+    fn meta() -> CommandMeta {
+        CommandMeta {
+            id: "model.table.markAsDate",
+            title: "Mark as date table",
+            summary: "Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step.",
+            category: Category::Edit,
+            mutates_document: true,
+            examples: &[
+                (
+                    "Mark a date table",
+                    r#"{"docId": "d1", "table": "Date", "dateColumn": "Date"}"#,
+                ),
+                (
+                    "Only validate a date column",
+                    r#"{"docId": "d1", "table": "Date", "dateColumn": "Date", "dryRun": true}"#,
+                ),
+                (
+                    "Unmark",
+                    r#"{"docId": "d1", "table": "Date", "dateColumn": null}"#,
+                ),
+            ],
+            since: SINCE_0_6_0,
+            ..BASE
+        }
+    }
+
+    async fn run(ws: &Workspace, params: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
+        // The checks need the data: the automatic first load.
+        let entry = if params.date_column.is_some() {
+            loaded_doc(ws, &params.doc_id, ctx).await?
+        } else {
+            doc(ws, &params.doc_id)?
+        };
+        resolve::require_model(&entry)?;
+        let session = entry.session();
+        let id = table_target(session, params.table_id, params.table.as_deref())?;
+        let (table, was_marked, previous_date_column) = date_table_state(session, id)?;
+        let (column, validation) = match params.date_column.as_deref() {
+            Some(name) => {
+                let column_id = model_object(session, None, Some(&table), Some(name), None)?;
+                let column = {
+                    let document = session.document();
+                    document
+                        .model
+                        .as_ref()
+                        .and_then(|m| m.table(&table))
+                        .and_then(|t| t.columns.iter().find(|c| c.id == column_id))
+                        .map(|c| c.name.clone())
+                        .ok_or_else(|| {
+                            OpError::not_found(format!("no column '{name}' in table '{table}'"))
+                        })?
+                };
+                let check = session.validate_date_table(&table, &column)?;
+                if let Some(issue) = check.issue.as_ref().filter(|_| !params.dry_run) {
+                    return Err(
+                        OpError::invalid_params(issue.message(&table, &column)).with_data(json!({
+                            "issue": issue.code(),
+                            "table": table,
+                            "column": column,
+                        })),
+                    );
+                }
+                let validation = DateTableValidationOut::of(&check, &table, &column);
+                (Some((column_id, column)), Some(validation))
+            }
+            None => (None, None),
+        };
+        let command = MarkAsDateTable {
+            table: id,
+            date_column: column.as_ref().map(|(id, _)| *id),
+        };
+        if params.dry_run {
+            let valid = validation.as_ref().is_none_or(|v| v.valid);
+            if valid {
+                let mut copy = (*session.document()).clone();
+                pbi_model::Command::apply(&command, &mut copy)?;
+            }
+            let history = session.document_history();
+            let (marked, date_column) = match (&column, valid) {
+                (Some((_, name)), true) => (true, Some(name.clone())),
+                (None, _) => (false, None),
+                (Some(_), false) => (was_marked, previous_date_column.clone()),
+            };
+            return Ok(MarkAsDateOut {
+                changed: false,
+                revision: history.revision,
+                dirty: history.dirty,
+                changed_object_ids: Vec::new(),
+                recalculated: Vec::new(),
+                table_id: id.get(),
+                table,
+                dry_run: true,
+                marked,
+                date_column,
+                was_marked,
+                previous_date_column,
+                validation,
+            });
+        }
+        let result = session.execute_document_command(command).await?;
+        let edit = DocumentEditOut::committed(ctx, &entry, &result);
+        let (table, marked, date_column) = date_table_state(session, id)?;
+        Ok(MarkAsDateOut {
+            changed: edit.changed,
+            revision: edit.revision,
+            dirty: edit.dirty,
+            changed_object_ids: edit.changed_object_ids,
+            recalculated: edit.recalculated,
+            table_id: id.get(),
+            table,
+            dry_run: false,
+            marked,
+            date_column,
+            was_marked,
+            previous_date_column,
+            validation,
+        })
+    }
+}
+
 /// Result of `model.column.delete`, `model.table.delete` and
 /// `model.hierarchy.delete`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -2679,14 +3270,39 @@ pub struct ObjectDeleteOut {
     pub dry_run: bool,
     /// What refers to the object and breaks once it is deleted (DAX,
     /// report fields). A table's own measures, columns and expressions go
-    /// with it and are not listed.
+    /// with it and are not listed, nor is what is in `removed`.
     pub dependents: Vec<DependentOut>,
-    /// `model.table.delete`: what is deleted with the table (relationships
-    /// that join it, role row filters on it).
+    /// What is deleted with the object: for a table, the relationships
+    /// that join it and the role row filters on it; for a column, the
+    /// relationships on it, its hierarchy levels (and a hierarchy left
+    /// without levels) and other columns' sort by it (see `requiresCascade`);
+    /// for both, the auto date/time local date tables of the date columns
+    /// (with their relationships), which need no cascade.
     pub removed: Vec<String>,
+    /// `model.column.delete`: the column can only go with `cascade`, which
+    /// also deletes what `removed` lists.
+    pub requires_cascade: bool,
     /// References that cannot be confirmed (DAX that does not parse,
     /// ambiguous unqualified names, M queries naming a table).
     pub warnings: Vec<String>,
+}
+
+/// The auto date/time local date tables `owned` and their relationships, as
+/// [`ObjectDeleteOut::removed`] lists them.
+fn auto_date_tables_removed(model: &pbi_model::Model, owned: &[String]) -> Vec<String> {
+    let is_owned = |t: &str| owned.iter().any(|o| names_eq(o, t));
+    model
+        .relationships
+        .iter()
+        .filter(|r| is_owned(&r.from.table) || is_owned(&r.to.table))
+        .map(|r| {
+            format!(
+                "relationship '{}'[{}] → '{}'[{}]",
+                r.from.table, r.from.column, r.to.table, r.to.column
+            )
+        })
+        .chain(owned.iter().map(|l| format!("auto date/time table '{l}'")))
+        .collect()
 }
 
 /// Deletes `id` (a column, table or hierarchy) with `command`, or with `dryRun` checks
@@ -2699,7 +3315,7 @@ async fn delete_object(
     dry_run: bool,
 ) -> Result<ObjectDeleteOut, OpError> {
     let session = entry.session();
-    let (kind, table, name, removed) = {
+    let (kind, table, name, removed, requires_cascade) = {
         let document = session.document();
         let model = document
             .model
@@ -2718,7 +3334,18 @@ async fn delete_object(
                     .columns
                     .get(column)
                     .ok_or_else(|| OpError::not_found(format!("no column with id {}", id.get())))?;
-                ("column", t.name.clone(), c.name.clone(), Vec::new())
+                let owned = model.owned_local_date_tables(t, Some(c));
+                let cascade = DeleteColumnCascade { column: id }.removed(&document)?;
+                let requires_cascade = !cascade.is_empty();
+                let mut removed = cascade;
+                removed.extend(auto_date_tables_removed(model, &owned));
+                (
+                    "column",
+                    t.name.clone(),
+                    c.name.clone(),
+                    removed,
+                    requires_cascade,
+                )
             }
             ObjectPath::Table { table } => {
                 let t = model
@@ -2745,7 +3372,9 @@ async fn delete_object(
                         removed.push(format!("row filter of role '{}'", role.name));
                     }
                 }
-                ("table", t.name.clone(), t.name.clone(), removed)
+                let owned = model.owned_local_date_tables(t, None);
+                removed.extend(owned.iter().map(|l| format!("auto date/time table '{l}'")));
+                ("table", t.name.clone(), t.name.clone(), removed, false)
             }
             ObjectPath::Hierarchy { table, hierarchy } => {
                 let t = model.tables.get(table).ok_or_else(|| {
@@ -2754,7 +3383,13 @@ async fn delete_object(
                 let h = t.hierarchies.get(hierarchy).ok_or_else(|| {
                     OpError::not_found(format!("no hierarchy with id {}", id.get()))
                 })?;
-                ("hierarchy", t.name.clone(), h.name.clone(), Vec::new())
+                (
+                    "hierarchy",
+                    t.name.clone(),
+                    h.name.clone(),
+                    Vec::new(),
+                    false,
+                )
             }
             _ => {
                 return Err(OpError::invalid_params(format!(
@@ -2795,18 +3430,16 @@ async fn delete_object(
         dependents: found
             .dependents
             .into_iter()
-            .map(|d| DependentOut {
-                location: d.location,
-                property: d.property,
-            })
+            .map(DependentOut::from)
             .collect(),
         removed,
+        requires_cascade,
         warnings: found.warnings,
     })
 }
 
 /// A column: `columnId`, or `table` and `column`.
-fn column_target(
+pub(super) fn column_target(
     session: &Session,
     column_id: Option<u64>,
     table: Option<&str>,
@@ -2824,7 +3457,7 @@ fn column_target(
 }
 
 /// A table: `tableId` or `table`.
-fn table_target(
+pub(super) fn table_target(
     session: &Session,
     table_id: Option<u64>,
     table: Option<&str>,
@@ -2854,10 +3487,15 @@ pub struct DeleteColumnParams {
     /// The column's name.
     #[serde(default)]
     pub column: Option<String>,
-    /// Only check the delete and list what refers to the column; the
-    /// document is unchanged.
+    /// Only check the delete and list what refers to the column and what
+    /// goes with it; the document is unchanged.
     #[serde(default)]
     pub dry_run: bool,
+    /// Also delete the relationships on the column, its hierarchy levels
+    /// and other columns' sort by it, in the same undo step, as Power BI
+    /// Desktop does; without it such a column is refused.
+    #[serde(default)]
+    pub cascade: bool,
 }
 
 impl Command for ModelColumnDelete {
@@ -2868,7 +3506,7 @@ impl Command for ModelColumnDelete {
         CommandMeta {
             id: "model.column.delete",
             title: "Delete a calculated column",
-            summary: "Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks.",
+            summary: "Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns, and ones relationships, levels or sort orders use unless cascade deletes those too.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[
@@ -2877,6 +3515,10 @@ impl Command for ModelColumnDelete {
                     r#"{"docId": "d1", "table": "Orders", "column": "Line Cost", "dryRun": true}"#,
                 ),
                 ("Delete by id", r#"{"docId": "d1", "columnId": 42}"#),
+                (
+                    "Delete with its relationships, levels and sort orders",
+                    r#"{"docId": "d1", "table": "Orders", "column": "Line Cost", "cascade": true}"#,
+                ),
             ],
             ..BASE
         }
@@ -2900,7 +3542,22 @@ impl Command for ModelColumnDelete {
                 id.get()
             )));
         }
-        delete_object(&entry, ctx, id, DeleteColumn { column: id }, params.dry_run).await
+        // A dry run checks the cascade, so it also answers for a column that
+        // needs one.
+        let mut out = if params.cascade || params.dry_run {
+            delete_object(
+                &entry,
+                ctx,
+                id,
+                DeleteColumnCascade { column: id },
+                params.dry_run,
+            )
+            .await?
+        } else {
+            delete_object(&entry, ctx, id, DeleteColumn { column: id }, false).await?
+        };
+        out.requires_cascade &= !params.cascade;
+        Ok(out)
     }
 }
 
@@ -3240,6 +3897,265 @@ impl Command for ModelHierarchyDelete {
     }
 }
 
+/// A level of `model.hierarchy.update`: one of the hierarchy's levels
+/// (`levelId`), or a new one on a column of the hierarchy's table.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateLevelParam {
+    /// A level of the hierarchy to keep (renamed with `name`); omitted for a
+    /// new level.
+    #[serde(default)]
+    pub level_id: Option<u64>,
+    /// The level's column by name: required for a new level (or
+    /// `columnId`), moves a kept level to another column.
+    #[serde(default)]
+    pub column: Option<String>,
+    /// The level's column by id, instead of `column`.
+    #[serde(default)]
+    pub column_id: Option<u64>,
+    /// The level name; a new level is named after its column when omitted.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// What `model.hierarchy.update` changes; `None` keeps the value.
+struct HierarchyChanges {
+    name: Option<String>,
+    description: Option<String>,
+    display_folder: Option<String>,
+    is_hidden: Option<bool>,
+    levels: Option<Vec<UpdateLevelParam>>,
+}
+
+/// The command that applies `changes` to hierarchy `id`. Levels named by
+/// `levelId` keep their ids; new ones get lineage tags as Power BI Desktop
+/// writes them. The parameters are checked here against the document as it
+/// is (typed errors for a single command); the command itself applies the
+/// changes to the hierarchy as it is when it runs, so an earlier edit of
+/// the same `doc.applyEdits` batch is kept.
+fn update_hierarchy(
+    session: &Session,
+    id: ObjectId,
+    changes: HierarchyChanges,
+) -> Result<UpdateHierarchy, OpError> {
+    let document = session.document();
+    let not_hierarchy = || OpError::not_found(format!("no hierarchy with id {}", id.get()));
+    let (table, hierarchy) = match document.locate(id) {
+        Some(ObjectPath::Hierarchy { table, hierarchy }) => (table, hierarchy),
+        Some(_) => {
+            return Err(OpError::invalid_params(format!(
+                "object {} is not a hierarchy",
+                id.get()
+            )));
+        }
+        None => return Err(not_hierarchy()),
+    };
+    let model = document
+        .model
+        .as_ref()
+        .ok_or_else(|| OpError::no_document("the document has no semantic model"))?;
+    let t = model.tables.get(table).ok_or_else(not_hierarchy)?;
+    let h = t.hierarchies.get(hierarchy).ok_or_else(not_hierarchy)?;
+    let levels = match changes.levels {
+        None => None,
+        Some(levels) => {
+            let mut out = Vec::with_capacity(levels.len());
+            for (i, param) in levels.into_iter().enumerate() {
+                let column = match (param.column, param.column_id) {
+                    (Some(_), Some(_)) => {
+                        return Err(OpError::invalid_params(format!(
+                            "levels[{i}]: give column or columnId, not both"
+                        )));
+                    }
+                    (Some(name), None) => Some(LevelColumn::Name(name)),
+                    (None, Some(column_id)) => {
+                        let Some(ObjectPath::Column { table: ct, .. }) =
+                            document.locate(ObjectId(column_id))
+                        else {
+                            return Err(OpError::not_found(format!(
+                                "levels[{i}]: no column with id {column_id}"
+                            )));
+                        };
+                        if ct != table {
+                            let owner = model.tables.get(ct).map_or("", |o| o.name.as_str());
+                            return Err(OpError::invalid_params(format!(
+                                "levels[{i}]: column {column_id} is in table '{owner}', not in the hierarchy's table '{}'",
+                                t.name
+                            )));
+                        }
+                        Some(LevelColumn::Id(ObjectId(column_id)))
+                    }
+                    (None, None) => None,
+                };
+                let level = match param.level_id {
+                    Some(level_id) => {
+                        if !h.levels.iter().any(|l| l.id.get() == level_id) {
+                            return Err(OpError::invalid_params(format!(
+                                "levels[{i}]: {level_id} is not a level of hierarchy '{}'",
+                                h.name
+                            ))
+                            .with_data(json!({
+                                "levelIds": h.levels.iter().map(|l| l.id.get()).collect::<Vec<_>>()
+                            })));
+                        }
+                        LevelUpdate {
+                            level: Some(ObjectId(level_id)),
+                            name: param.name,
+                            column,
+                            lineage_tag: None,
+                        }
+                    }
+                    None => {
+                        if column.is_none() {
+                            return Err(OpError::invalid_params(format!(
+                                "levels[{i}]: a new level needs column or columnId"
+                            )));
+                        }
+                        LevelUpdate {
+                            level: None,
+                            name: param.name,
+                            column,
+                            lineage_tag: session.new_lineage_tag(),
+                        }
+                    }
+                };
+                out.push(level);
+            }
+            Some(out)
+        }
+    };
+    Ok(UpdateHierarchy {
+        hierarchy: id,
+        name: changes.name,
+        description: changes
+            .description
+            .map(|s| Some(s).filter(|s| !s.is_empty())),
+        display_folder: changes
+            .display_folder
+            .map(|s| Some(s).filter(|s| !s.is_empty())),
+        is_hidden: changes.is_hidden,
+        levels,
+    })
+}
+
+/// `model.hierarchy.update`.
+#[derive(Debug)]
+pub struct ModelHierarchyUpdate;
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UpdateHierarchyParams {
+    /// The document id from `doc.open` (`d1`, …).
+    pub doc_id: String,
+    /// The hierarchy's id (instead of `table` and `hierarchy`).
+    #[serde(default)]
+    pub hierarchy_id: Option<u64>,
+    /// The hierarchy's table.
+    #[serde(default)]
+    pub table: Option<String>,
+    /// The hierarchy's name.
+    #[serde(default)]
+    pub hierarchy: Option<String>,
+    /// A new name: not a column, measure or other hierarchy of the table.
+    /// Report fields that use the hierarchy follow.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The description; empty clears it.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// The display folder (`A\B` nests); empty clears it.
+    #[serde(default)]
+    pub display_folder: Option<String>,
+    #[serde(default)]
+    pub is_hidden: Option<bool>,
+    /// All the levels in their new order, top first: kept levels by
+    /// `levelId`, new ones by column; levels left out are removed. Omitted:
+    /// the levels stay as they are.
+    #[serde(default)]
+    pub levels: Option<Vec<UpdateLevelParam>>,
+}
+
+impl Command for ModelHierarchyUpdate {
+    type Params = UpdateHierarchyParams;
+    type Output = HierarchyCreateOut;
+
+    fn meta() -> CommandMeta {
+        CommandMeta {
+            id: "model.hierarchy.update",
+            title: "Change a hierarchy",
+            summary: "Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels.",
+            category: Category::Edit,
+            mutates_document: true,
+            examples: &[
+                (
+                    "Hide and move to a folder",
+                    r#"{"docId": "d1", "table": "Stores", "hierarchy": "Geography", "isHidden": true, "displayFolder": "Places\\Hierarchies"}"#,
+                ),
+                (
+                    "Rename a level and add one below it",
+                    r#"{"docId": "d1", "hierarchyId": 57, "levels": [{"levelId": 58, "name": "Area"}, {"levelId": 59}, {"column": "Store ID", "name": "Code"}]}"#,
+                ),
+            ],
+            since: SINCE_0_6_0,
+            ..BASE
+        }
+    }
+
+    async fn run(ws: &Workspace, params: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
+        let entry = doc(ws, &params.doc_id)?;
+        resolve::require_model(&entry)?;
+        let session = entry.session();
+        let id = hierarchy_target(
+            session,
+            params.hierarchy_id,
+            params.table.as_deref(),
+            params.hierarchy.as_deref(),
+        )?;
+        let command = update_hierarchy(
+            session,
+            id,
+            HierarchyChanges {
+                name: params.name,
+                description: params.description,
+                display_folder: params.display_folder,
+                is_hidden: params.is_hidden,
+                levels: params.levels,
+            },
+        )?;
+        let result = session.execute_document_command(command).await?;
+        let (table, name, level_ids) = {
+            let document = session.document();
+            match document.locate(id) {
+                Some(ObjectPath::Hierarchy { table, hierarchy }) => document
+                    .model
+                    .as_ref()
+                    .and_then(|m| m.tables.get(table))
+                    .and_then(|t| {
+                        let h = t.hierarchies.get(hierarchy)?;
+                        Some((
+                            t.name.clone(),
+                            h.name.clone(),
+                            h.levels.iter().map(|l| l.id.get()).collect(),
+                        ))
+                    })
+                    .unwrap_or_default(),
+                _ => Default::default(),
+            }
+        };
+        let edit = DocumentEditOut::committed(ctx, &entry, &result);
+        Ok(HierarchyCreateOut {
+            changed: edit.changed,
+            revision: edit.revision,
+            dirty: edit.dirty,
+            changed_object_ids: edit.changed_object_ids,
+            hierarchy_id: id.get(),
+            table,
+            name,
+            level_ids,
+        })
+    }
+}
+
 /// `model.dependencies`.
 #[derive(Debug)]
 pub struct ModelDependencies;
@@ -3250,7 +4166,7 @@ pub struct DependenciesParams {
     /// The document id from `doc.open` (`d1`, …).
     pub doc_id: String,
     /// The object's id (instead of `table`): also a relationship's id from
-    /// `model.relationships`.
+    /// `model.relationships`, or a hierarchy's or level's id.
     #[serde(default)]
     pub object_id: Option<u64>,
     /// The table, or the table of `column` / `measure`.
@@ -3269,17 +4185,19 @@ pub struct DependenciesParams {
 #[serde(rename_all = "camelCase")]
 pub struct DependenciesOut {
     pub object_id: u64,
-    /// `table`, `column`, `measure` or `relationship`.
+    /// `table`, `column`, `measure`, `hierarchy`, `level` or
+    /// `relationship`.
     pub kind: String,
-    /// The table, or the table of the column or measure (the from table of
-    /// a relationship).
+    /// The table, or the table of the column, measure, hierarchy or level
+    /// (the from table of a relationship).
     pub table: String,
     pub name: String,
     /// The document revision the list was computed on.
     pub revision: u64,
     /// What refers to the object: DAX expressions, relationships, hierarchy
     /// levels, sort-by columns, role permissions, report, page and visual
-    /// fields and filters.
+    /// fields and filters; for a relationship, also the visuals that lose
+    /// their only filter path without it.
     pub dependents: Vec<DependentOut>,
     /// References that cannot be confirmed (DAX that does not parse,
     /// ambiguous unqualified names, M queries naming a table).
@@ -3294,7 +4212,7 @@ impl Command for ModelDependencies {
         CommandMeta {
             id: "model.dependencies",
             title: "Object dependents",
-            summary: "Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields.",
+            summary: "Lists what refers to a table, column, measure, hierarchy, level or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields.",
             category: Category::Inspect,
             examples: &[
                 (
@@ -3351,11 +4269,25 @@ impl Command for ModelDependencies {
                     .relationships
                     .get(relationship)
                     .map(|r| ("relationship", r.from.table.clone(), r.name.clone())),
+                ObjectPath::Hierarchy { table, hierarchy } => {
+                    model.tables.get(table).and_then(|t| {
+                        let h = t.hierarchies.get(hierarchy)?;
+                        Some(("hierarchy", t.name.clone(), h.name.clone()))
+                    })
+                }
+                ObjectPath::Level {
+                    table,
+                    hierarchy,
+                    level,
+                } => model.tables.get(table).and_then(|t| {
+                    let l = t.hierarchies.get(hierarchy)?.levels.get(level)?;
+                    Some(("level", t.name.clone(), l.name.clone()))
+                }),
                 _ => None,
             };
             names.ok_or_else(|| {
                 OpError::invalid_params(format!(
-                    "object {} is not a table, column, measure or relationship",
+                    "object {} is not a table, column, measure, hierarchy, level or relationship",
                     id.get()
                 ))
             })?
@@ -3371,10 +4303,7 @@ impl Command for ModelDependencies {
             dependents: found
                 .dependents
                 .into_iter()
-                .map(|d| DependentOut {
-                    location: d.location,
-                    property: d.property,
-                })
+                .map(DependentOut::from)
                 .collect(),
             warnings: found.warnings,
         })
@@ -3451,6 +4380,7 @@ struct NewRelationship {
     from_cardinality: Option<CardinalityParam>,
     to_cardinality: Option<CardinalityParam>,
     cross_filtering_behavior: Option<CrossFilterParam>,
+    security_filtering_behavior: Option<SecurityFilterParam>,
     is_active: Option<bool>,
     name: Option<String>,
 }
@@ -3487,6 +4417,10 @@ fn create_relationship(session: &Session, new: NewRelationship) -> CreateRelatio
     relationship.cross_filtering_behavior = new
         .cross_filtering_behavior
         .unwrap_or(CrossFilterParam::OneDirection)
+        .into();
+    relationship.security_filtering_behavior = new
+        .security_filtering_behavior
+        .unwrap_or(SecurityFilterParam::OneDirection)
         .into();
     relationship.is_active = new.is_active.unwrap_or(true);
     CreateRelationship {
@@ -3637,6 +4571,10 @@ pub struct CreateRelationshipParams {
     /// Default `oneDirection`.
     #[serde(default)]
     pub cross_filtering_behavior: Option<CrossFilterParam>,
+    /// Default `oneDirection`; `bothDirections` ("Apply security filter in
+    /// both directions") needs `crossFilteringBehavior: bothDirections`.
+    #[serde(default)]
+    pub security_filtering_behavior: Option<SecurityFilterParam>,
     /// Default `true`. Two tables have at most one active relationship.
     #[serde(default)]
     pub is_active: Option<bool>,
@@ -3654,6 +4592,7 @@ impl CreateRelationshipParams {
             from_cardinality: self.from_cardinality,
             to_cardinality: self.to_cardinality,
             cross_filtering_behavior: self.cross_filtering_behavior,
+            security_filtering_behavior: self.security_filtering_behavior,
             is_active: self.is_active,
             name: self.name,
         }
@@ -3668,7 +4607,7 @@ impl Command for ModelRelationshipCreate {
         CommandMeta {
             id: "model.relationship.create",
             title: "Create a relationship",
-            summary: "Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data.",
+            summary: "Adds a relationship as one undoable edit; refuses a second active filter path and one-side keys with duplicates or blanks in the loaded data. Filters follow it at once.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[
@@ -3690,7 +4629,7 @@ impl Command for ModelRelationshipCreate {
         resolve::require_model(&entry)?;
         let session = entry.session();
         let command = create_relationship(session, params.new_relationship());
-        refuse_ambiguous(&session.validate_relationship_edit(&command))?;
+        refuse_invalid(&session.validate_relationship_edit(&command))?;
         let result = session.execute_document_command(command).await?;
         let id = result
             .events
@@ -3784,7 +4723,7 @@ impl Command for ModelRelationshipDelete {
         CommandMeta {
             id: "model.relationship.delete",
             title: "Delete a relationship",
-            summary: "Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it.",
+            summary: "Deletes a relationship as one undoable edit and lists the DAX that names it and the visuals that lose their only filter path; dryRun only lists them.",
             category: Category::Edit,
             mutates_document: true,
             examples: &[
@@ -3830,10 +4769,7 @@ impl Command for ModelRelationshipDelete {
             found
                 .dependents
                 .into_iter()
-                .map(|d| DependentOut {
-                    location: d.location,
-                    property: d.property,
-                })
+                .map(DependentOut::from)
                 .collect(),
         );
         out.dry_run = Some(params.dry_run);
@@ -3915,7 +4851,7 @@ impl Command for ModelRelationshipUpdate {
         let session = entry.session();
         let id = relationship_target(session, params.relationship_id, params.name.as_deref())?;
         let command = update_relationship(id, params.changes())?;
-        refuse_ambiguous(&session.validate_relationship_edit(&command))?;
+        refuse_invalid(&session.validate_relationship_edit(&command))?;
         let result = session.execute_document_command(command).await?;
         let relationship = find_relationship(session, id)
             .ok_or_else(|| OpError::internal("the relationship is missing"))?;
@@ -4003,6 +4939,10 @@ pub enum EditOperation {
         #[serde(default)]
         format_string: Option<String>,
         #[serde(default)]
+        format: Option<FormatSpec>,
+        #[serde(default)]
+        format_string_definition: Option<String>,
+        #[serde(default)]
         display_folder: Option<String>,
         #[serde(default)]
         description: Option<String>,
@@ -4018,6 +4958,16 @@ pub enum EditOperation {
         #[serde(default)]
         measure: Option<String>,
     },
+    /// Like `model.measure.move` (without `dryRun`).
+    MoveMeasure {
+        #[serde(default)]
+        measure_id: Option<u64>,
+        #[serde(default)]
+        table: Option<String>,
+        #[serde(default)]
+        measure: Option<String>,
+        home_table: String,
+    },
     /// Like `model.relationship.create`.
     CreateRelationship {
         from: ColumnParam,
@@ -4028,6 +4978,8 @@ pub enum EditOperation {
         to_cardinality: Option<CardinalityParam>,
         #[serde(default)]
         cross_filtering_behavior: Option<CrossFilterParam>,
+        #[serde(default)]
+        security_filtering_behavior: Option<SecurityFilterParam>,
         #[serde(default)]
         is_active: Option<bool>,
         #[serde(default)]
@@ -4091,6 +5043,8 @@ pub enum EditOperation {
         #[serde(default)]
         format_string: Option<String>,
         #[serde(default)]
+        format: Option<FormatSpec>,
+        #[serde(default)]
         display_folder: Option<String>,
         #[serde(default)]
         description: Option<String>,
@@ -4128,6 +5082,8 @@ pub enum EditOperation {
         table: Option<String>,
         #[serde(default)]
         column: Option<String>,
+        #[serde(default)]
+        cascade: bool,
     },
     /// Like `model.table.create`. The columns are inferred against the
     /// document before the group, so the expression cannot use objects
@@ -4183,6 +5139,25 @@ pub enum EditOperation {
         table: Option<String>,
         #[serde(default)]
         hierarchy: Option<String>,
+    },
+    /// Like `model.hierarchy.update`.
+    UpdateHierarchy {
+        #[serde(default)]
+        hierarchy_id: Option<u64>,
+        #[serde(default)]
+        table: Option<String>,
+        #[serde(default)]
+        hierarchy: Option<String>,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        description: Option<String>,
+        #[serde(default)]
+        display_folder: Option<String>,
+        #[serde(default)]
+        is_hidden: Option<bool>,
+        #[serde(default)]
+        levels: Option<Vec<UpdateLevelParam>>,
     },
 }
 
@@ -4357,6 +5332,8 @@ impl Command for DocumentApplyEdits {
                     measure,
                     expression,
                     format_string,
+                    format,
+                    format_string_definition,
                     display_folder,
                     description,
                     is_hidden,
@@ -4366,11 +5343,13 @@ impl Command for DocumentApplyEdits {
                     let changes = MeasureChanges {
                         expression,
                         format_string,
+                        format,
+                        format_string_definition,
                         display_folder,
                         description,
                         is_hidden,
                     };
-                    group.with(update_measure(id, changes, &mut warnings)?)
+                    group.with(update_measure(session, id, changes, &mut warnings)?)
                 }
                 EditOperation::DeleteMeasure {
                     measure_id,
@@ -4384,12 +5363,27 @@ impl Command for DocumentApplyEdits {
                         measure.as_deref(),
                     )?,
                 }),
+                EditOperation::MoveMeasure {
+                    measure_id,
+                    table,
+                    measure,
+                    home_table,
+                } => group.with(MoveMeasureObject {
+                    measure: measure_target(
+                        session,
+                        measure_id,
+                        table.as_deref(),
+                        measure.as_deref(),
+                    )?,
+                    table: model_object(session, None, Some(&home_table), None, None)?,
+                }),
                 EditOperation::CreateRelationship {
                     from,
                     to,
                     from_cardinality,
                     to_cardinality,
                     cross_filtering_behavior,
+                    security_filtering_behavior,
                     is_active,
                     name,
                 } => group.with(create_relationship(
@@ -4400,6 +5394,7 @@ impl Command for DocumentApplyEdits {
                         from_cardinality,
                         to_cardinality,
                         cross_filtering_behavior,
+                        security_filtering_behavior,
                         is_active,
                         name,
                     },
@@ -4458,6 +5453,7 @@ impl Command for DocumentApplyEdits {
                     expression,
                     data_type,
                     format_string,
+                    format,
                     display_folder,
                     description,
                     is_hidden,
@@ -4472,6 +5468,7 @@ impl Command for DocumentApplyEdits {
                         expression,
                         data_type,
                         format_string,
+                        format,
                         display_folder,
                         description,
                         is_hidden,
@@ -4486,9 +5483,16 @@ impl Command for DocumentApplyEdits {
                     column_id,
                     table,
                     column,
-                } => group.with(DeleteColumn {
-                    column: column_target(session, column_id, table.as_deref(), column.as_deref())?,
-                }),
+                    cascade,
+                } => {
+                    let column =
+                        column_target(session, column_id, table.as_deref(), column.as_deref())?;
+                    if cascade {
+                        group.with(DeleteColumnCascade { column })
+                    } else {
+                        group.with(DeleteColumn { column })
+                    }
+                }
                 EditOperation::CreateTable {
                     name,
                     expression,
@@ -4551,10 +5555,35 @@ impl Command for DocumentApplyEdits {
                         hierarchy.as_deref(),
                     )?,
                 }),
+                EditOperation::UpdateHierarchy {
+                    hierarchy_id,
+                    table,
+                    hierarchy,
+                    name,
+                    description,
+                    display_folder,
+                    is_hidden,
+                    levels,
+                } => {
+                    let id = hierarchy_target(
+                        session,
+                        hierarchy_id,
+                        table.as_deref(),
+                        hierarchy.as_deref(),
+                    )?;
+                    let changes = HierarchyChanges {
+                        name,
+                        description,
+                        display_folder,
+                        is_hidden,
+                        levels,
+                    };
+                    group.with(update_hierarchy(session, id, changes)?)
+                }
             };
         }
         if relationships {
-            refuse_ambiguous(&session.validate_relationship_edit(&group))?;
+            refuse_invalid(&session.validate_relationship_edit(&group))?;
         }
         let result = session.execute_document_command(group).await?;
         let mut out = DocumentEditOut::committed(ctx, &entry, &result);
@@ -4571,7 +5600,9 @@ pub struct RelationshipIssueOut {
     /// table, two joining the same columns, two active ones between two
     /// tables, a missing column, …); `REL002`: an active relationship that
     /// adds a second active filter path between two tables; `REL003`:
-    /// duplicate values in the loaded data on a one side.
+    /// duplicate values in the loaded data on a one side (an error), or a
+    /// one side whose data is not loaded (a warning); `REL004`: blank values
+    /// in the loaded data on a one side.
     pub code: String,
     pub message: String,
     /// The relationship it is about (absent for one not created yet).
@@ -4591,22 +5622,23 @@ fn issues(list: &[EditIssue], created: bool) -> Vec<RelationshipIssueOut> {
         .collect()
 }
 
-/// Refuses an edit that adds an ambiguous active filter path (`REL002`);
-/// what the model itself refuses (`REL001`) fails when it runs, with its
-/// own error code.
-fn refuse_ambiguous(check: &RelationshipCheck) -> Result<(), OpError> {
-    let ambiguous: Vec<&EditIssue> = check.errors.iter().filter(|e| e.code != "REL001").collect();
-    if ambiguous.is_empty() {
+/// Refuses an edit that adds an ambiguous active filter path (`REL002`) or
+/// whose one side has duplicate (`REL003`) or blank (`REL004`) values in
+/// the loaded data; what the model itself refuses (`REL001`) fails when it
+/// runs, with its own error code.
+fn refuse_invalid(check: &RelationshipCheck) -> Result<(), OpError> {
+    let invalid: Vec<&EditIssue> = check.errors.iter().filter(|e| e.code != "REL001").collect();
+    if invalid.is_empty() {
         return Ok(());
     }
     Err(OpError::invalid_params(
-        ambiguous
+        invalid
             .iter()
             .map(|e| e.message.as_str())
             .collect::<Vec<_>>()
             .join("; "),
     )
-    .with_data(json!({"errors": ambiguous.iter().map(|e| json!({"code": e.code, "message": e.message})).collect::<Vec<_>>()})))
+    .with_data(json!({"errors": invalid.iter().map(|e| json!({"code": e.code, "message": e.message})).collect::<Vec<_>>()})))
 }
 
 /// The relationship edit `model.relationship.validate` checks.
@@ -4628,6 +5660,8 @@ pub enum RelationshipEditParam {
         to_cardinality: Option<CardinalityParam>,
         #[serde(default)]
         cross_filtering_behavior: Option<CrossFilterParam>,
+        #[serde(default)]
+        security_filtering_behavior: Option<SecurityFilterParam>,
         #[serde(default)]
         is_active: Option<bool>,
         #[serde(default)]
@@ -4673,6 +5707,31 @@ pub struct ValidateRelationshipParams {
     pub edit: RelationshipEditParam,
 }
 
+/// The cardinality and cross-filter direction Desktop picks from the loaded
+/// data for two columns: one-to-one with `bothDirections` when both have
+/// unique, non-blank values, many-to-one (or one-to-many) towards the one
+/// that has, else many-to-many; `oneDirection` but for one-to-one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SuggestedRelationshipOut {
+    /// `many` or `one`.
+    pub from_cardinality: String,
+    /// `many` or `one`.
+    pub to_cardinality: String,
+    /// `oneDirection` or `bothDirections`.
+    pub cross_filtering_behavior: String,
+}
+
+impl From<SuggestedRelationship> for SuggestedRelationshipOut {
+    fn from(s: SuggestedRelationship) -> Self {
+        Self {
+            from_cardinality: s.from_cardinality.as_str().to_owned(),
+            to_cardinality: s.to_cardinality.as_str().to_owned(),
+            cross_filtering_behavior: s.cross_filtering_behavior.as_str().to_owned(),
+        }
+    }
+}
+
 /// Result of `model.relationship.validate`.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -4683,6 +5742,25 @@ pub struct RelationshipValidateOut {
     pub errors: Vec<RelationshipIssueOut>,
     /// What the edit would leave to look at.
     pub warnings: Vec<RelationshipIssueOut>,
+    /// Create and update: the cardinality and cross-filter direction the
+    /// loaded data suggests for the relationship's two columns, as Desktop
+    /// preselects them (absent when either column has no data loaded).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggested: Option<SuggestedRelationshipOut>,
+}
+
+/// What the loaded data suggests for a relationship from `from` to `to`;
+/// `None` when either column has no data loaded.
+fn suggestion(
+    session: &Session,
+    from: &ColumnRef,
+    to: &ColumnRef,
+) -> Option<SuggestedRelationshipOut> {
+    session
+        .suggest_relationship(from, to)
+        .ok()
+        .flatten()
+        .map(Into::into)
 }
 
 impl Command for ModelRelationshipValidate {
@@ -4693,7 +5771,7 @@ impl Command for ModelRelationshipValidate {
         CommandMeta {
             id: "model.relationship.validate",
             title: "Validate a relationship edit",
-            summary: "Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys.",
+            summary: "Checks a relationship create, update or delete without applying it (model rules, ambiguous paths, duplicate or blank one-side keys); suggests a cardinality from the data.",
             category: Category::Edit,
             examples: &[
                 (
@@ -4715,13 +5793,14 @@ impl Command for ModelRelationshipValidate {
         let entry = loaded_doc(ws, &params.doc_id, ctx).await?;
         resolve::require_model(&entry)?;
         let session = entry.session();
-        let (check, created) = match params.edit {
+        let (check, created, suggested) = match params.edit {
             RelationshipEditParam::Create {
                 from,
                 to,
                 from_cardinality,
                 to_cardinality,
                 cross_filtering_behavior,
+                security_filtering_behavior,
                 is_active,
                 name,
             } => {
@@ -4733,11 +5812,18 @@ impl Command for ModelRelationshipValidate {
                         from_cardinality,
                         to_cardinality,
                         cross_filtering_behavior,
+                        security_filtering_behavior,
                         is_active,
                         name,
                     },
                 );
-                (session.validate_relationship_edit(&command), true)
+                let r = &command.relationship;
+                let suggested = suggestion(session, &r.from, &r.to);
+                (
+                    session.validate_relationship_edit(&command),
+                    true,
+                    suggested,
+                )
             }
             RelationshipEditParam::Update {
                 relationship_id,
@@ -4759,7 +5845,13 @@ impl Command for ModelRelationshipValidate {
                         is_active,
                     },
                 )?;
-                (session.validate_relationship_edit(&command), false)
+                let suggested = find_relationship(session, id)
+                    .and_then(|r| suggestion(session, &r.from, &r.to));
+                (
+                    session.validate_relationship_edit(&command),
+                    false,
+                    suggested,
+                )
             }
             RelationshipEditParam::Delete {
                 relationship_id,
@@ -4769,6 +5861,7 @@ impl Command for ModelRelationshipValidate {
                 (
                     session.validate_relationship_edit(&DeleteRelationship { relationship: id }),
                     false,
+                    None,
                 )
             }
         };
@@ -4776,7 +5869,228 @@ impl Command for ModelRelationshipValidate {
             valid: check.is_valid(),
             errors: issues(&check.errors, created),
             warnings: issues(&check.warnings, created),
+            suggested,
         })
+    }
+}
+
+/// `model.relationship.detect`.
+#[derive(Debug)]
+pub struct ModelRelationshipDetect;
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DetectRelationshipsParams {
+    /// The document id from `doc.open` (`d1`, …).
+    pub doc_id: String,
+    /// Create the relationships found, as one undoable edit. Default
+    /// `false`: only list them.
+    #[serde(default)]
+    pub apply: bool,
+    /// Only pairs with at least one of these tables (the tables a refresh
+    /// just loaded); default all tables.
+    #[serde(default)]
+    pub tables: Option<Vec<String>>,
+}
+
+/// A relationship `model.relationship.detect` finds.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DetectedRelationshipOut {
+    /// The many side (of a one-to-one, the smaller table).
+    pub from: ColumnParam,
+    /// The one side.
+    pub to: ColumnParam,
+    /// `many` or `one`.
+    pub from_cardinality: String,
+    /// `one`.
+    pub to_cardinality: String,
+    /// `oneDirection`, or `bothDirections` for one-to-one.
+    pub cross_filtering_behavior: String,
+    /// Always `true`: ambiguous ones are skipped.
+    pub is_active: bool,
+    /// Distinct non-blank values of `from` also in `to`.
+    pub matched_values: usize,
+    /// Distinct non-blank values of `from`.
+    pub from_values: usize,
+    /// With `apply`: the created relationship's id and name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relationship_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Two columns with the same name `model.relationship.detect` leaves alone.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedPairOut {
+    pub from: ColumnParam,
+    pub to: ColumnParam,
+    /// Why: data types that differ, no unique side (many-to-many is never
+    /// detected), too few matching values, tables already related, or a
+    /// second active filter path between two tables.
+    pub reason: String,
+}
+
+/// Result of `model.relationship.detect`.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RelationshipDetectOut {
+    /// The new relationships, in the order they are created.
+    pub relationships: Vec<DetectedRelationshipOut>,
+    /// Same-named column pairs left alone, with the reason.
+    pub skipped: Vec<SkippedPairOut>,
+    /// Tables that were not looked at because their data is not loaded:
+    /// refresh them first.
+    pub unloaded: Vec<String>,
+    /// Whether the relationships were created (`apply` and at least one).
+    pub applied: bool,
+    /// After `apply`: the document's state as for any edit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit: Option<DocumentEditOut>,
+}
+
+impl Command for ModelRelationshipDetect {
+    type Params = DetectRelationshipsParams;
+    type Output = RelationshipDetectOut;
+
+    fn meta() -> CommandMeta {
+        CommandMeta {
+            id: "model.relationship.detect",
+            title: "Autodetect relationships",
+            summary: "Finds relationships as Desktop's Autodetect: same-named columns, one side unique and non-blank in the loaded data, no ambiguous path; apply creates them as one undo step.",
+            category: Category::Edit,
+            mutates_document: true,
+            examples: &[
+                (
+                    "List the relationships autodetect would add",
+                    r#"{"docId": "d1"}"#,
+                ),
+                ("Create them", r#"{"docId": "d1", "apply": true}"#),
+                (
+                    "After loading new tables",
+                    r#"{"docId": "d1", "apply": true, "tables": ["Returns"]}"#,
+                ),
+            ],
+            since: SINCE_0_6_0,
+            ..BASE
+        }
+    }
+
+    async fn run(ws: &Workspace, params: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
+        let entry = loaded_doc(ws, &params.doc_id, ctx).await?;
+        resolve::require_model(&entry)?;
+        let session = entry.session();
+        let detection = session.detect_relationships(params.tables.as_deref())?;
+        let end = |c: &ColumnRef| ColumnParam {
+            table: c.table.clone(),
+            column: c.column.clone(),
+        };
+        let mut relationships: Vec<DetectedRelationshipOut> = detection
+            .relationships
+            .iter()
+            .map(|d| {
+                let r = &d.relationship;
+                DetectedRelationshipOut {
+                    from: end(&r.from),
+                    to: end(&r.to),
+                    from_cardinality: r.from_cardinality.as_str().to_owned(),
+                    to_cardinality: r.to_cardinality.as_str().to_owned(),
+                    cross_filtering_behavior: r.cross_filtering_behavior.as_str().to_owned(),
+                    is_active: r.is_active,
+                    matched_values: d.matched_values,
+                    from_values: d.from_values,
+                    relationship_id: None,
+                    name: None,
+                }
+            })
+            .collect();
+        let mut out = RelationshipDetectOut {
+            relationships: Vec::new(),
+            skipped: detection
+                .skipped
+                .iter()
+                .map(|s| SkippedPairOut {
+                    from: end(&s.from),
+                    to: end(&s.to),
+                    reason: s.reason.clone(),
+                })
+                .collect(),
+            unloaded: detection.unloaded.clone(),
+            applied: false,
+            edit: None,
+        };
+        if params.apply && !detection.relationships.is_empty() {
+            let mut names: Vec<String> = Vec::new();
+            let mut edits: Vec<EditOperation> = Vec::new();
+            for d in &detection.relationships {
+                let r = &d.relationship;
+                let mut name = session.new_relationship_name();
+                // The session checks the document only, not the names given
+                // to these edits.
+                for _ in 0..8 {
+                    if !names.iter().any(|n| names_eq(n, &name)) {
+                        break;
+                    }
+                    name = session.new_relationship_name();
+                }
+                names.push(name.clone());
+                edits.push(EditOperation::CreateRelationship {
+                    from: end(&r.from),
+                    to: end(&r.to),
+                    from_cardinality: Some(cardinality_param(&r.from_cardinality)),
+                    to_cardinality: Some(cardinality_param(&r.to_cardinality)),
+                    cross_filtering_behavior: Some(match r.cross_filtering_behavior {
+                        CrossFilter::BothDirections => CrossFilterParam::BothDirections,
+                        _ => CrossFilterParam::OneDirection,
+                    }),
+                    security_filtering_behavior: Some(match r.security_filtering_behavior {
+                        SecurityFilteringBehavior::BothDirections => {
+                            SecurityFilterParam::BothDirections
+                        }
+                        SecurityFilteringBehavior::None => SecurityFilterParam::None,
+                        _ => SecurityFilterParam::OneDirection,
+                    }),
+                    is_active: Some(r.is_active),
+                    name: Some(name),
+                });
+            }
+            let count = edits.len();
+            // Created through doc.applyEdits, and journaled as it: a recovery
+            // replay creates these relationships, whatever data is loaded then.
+            let apply = ApplyEditsParams {
+                doc_id: params.doc_id.clone(),
+                edits,
+                label: Some(format!(
+                    "Autodetect {count} relationship{}",
+                    if count == 1 { "" } else { "s" }
+                )),
+            };
+            let journal = serde_json::to_value(&apply)
+                .map_err(|e| OpError::internal(format!("journal: {e}")))?;
+            let edit = DocumentApplyEdits::run(ws, apply, ctx).await?;
+            ctx.journal_as(DocumentApplyEdits::meta().id, journal);
+            let document = session.document();
+            if let Some(model) = document.model.as_ref() {
+                for (detected, name) in relationships.iter_mut().zip(&names) {
+                    if let Some(r) = model.relationships.iter().find(|r| names_eq(&r.name, name)) {
+                        detected.relationship_id = Some(r.id.get());
+                        detected.name = Some(r.name.clone());
+                    }
+                }
+            }
+            out.applied = true;
+            out.edit = Some(edit);
+        }
+        out.relationships = relationships;
+        Ok(out)
+    }
+}
+
+fn cardinality_param(c: &Cardinality) -> CardinalityParam {
+    match c {
+        Cardinality::One => CardinalityParam::One,
+        _ => CardinalityParam::Many,
     }
 }
 

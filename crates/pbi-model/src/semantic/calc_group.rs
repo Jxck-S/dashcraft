@@ -239,7 +239,7 @@ fn raw_selection(value: &PropValue) -> Option<CalculationGroupExpression> {
 }
 
 /// Text of a JSON string or array of lines.
-fn json_text(value: &serde_json::Value) -> Option<String> {
+pub(crate) fn json_text(value: &serde_json::Value) -> Option<String> {
     match value {
         serde_json::Value::String(s) => Some(s.clone()),
         serde_json::Value::Array(lines) => lines

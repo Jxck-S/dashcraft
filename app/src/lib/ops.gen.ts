@@ -170,6 +170,71 @@ export interface ApplyEditsParams {
   label?: string | null
 }
 
+/** A column with its table. */
+export interface AutoDateColumnOut {
+  table: string
+  column: string
+}
+
+export interface AutoDateTimeGetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+}
+
+/** Result of `model.autoDateTime.get`. */
+export interface AutoDateTimeOut {
+  /**
+   * The option for this file: the model annotation
+   * `__PBI_TimeIntelligenceEnabled`, else whether local date tables exist.
+   */
+  enabled: boolean
+  /** The annotation's value (absent when the model has none). */
+  annotation?: boolean | null
+  /** The `DateTableTemplate_<guid>` table, if any. */
+  template?: string | null
+  /** The date columns with a local date table. */
+  localDateTables: LocalDateTableOut[]
+  /**
+   * Date columns turning the option on would give a local date table
+   * (Desktop's rules: import tables not marked as date table, date or
+   * date/time columns not on the many side of a relationship).
+   */
+  eligibleColumns: AutoDateColumnOut[]
+}
+
+/** Result of `model.autoDateTime.set`. */
+export interface AutoDateTimeSetOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /** The local date tables the edit computed, in order (absent when none). */
+  recalculated?: RecalculatedOut[]
+  enabled: boolean
+  /** The tables created (the template first; absent when none). */
+  createdTables?: string[]
+  /** The tables removed (absent when none). */
+  removedTables?: string[]
+  /** The columns given or stripped of a variation (absent when none). */
+  columns?: AutoDateColumnOut[]
+}
+
+export interface AutoDateTimeSetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * On: a local date table, relationship and variation for every
+   * eligible date column without one. Off: removes them all.
+   */
+  enabled: boolean
+  /**
+   * GUIDs for the new tables, partitions, relationships and lineage
+   * tags, used in order (`8-4-4-4-12` hex digits); when absent or used
+   * up, the session generates them.
+   */
+  identifiers?: string[]
+}
+
 /** One step of a batch. */
 export interface BatchStep {
   /** Command id. */
@@ -197,6 +262,9 @@ export interface BatchStepResult {
   result?: JsonValue
   error?: OpError | null
 }
+
+/** The unit of a bin size. */
+export type BinUnitParam = 'year' | 'month' | 'day' | 'hour' | 'minute' | 'second' | 'number'
 
 /** A bookmark of a report. */
 export interface BookmarkOut {
@@ -845,8 +913,8 @@ export interface ColumnCreateOut {
   /** `string`, `int64`, `double`, `decimal`, `dateTime` or `boolean`. */
   dataType: string
   /**
-   * Whether the data type was inferred from the values (no `dataType`
-   * given).
+   * Whether the data type was inferred from the values or the formula (no
+   * `dataType` given).
    */
   dataTypeInferred: boolean
 }
@@ -908,6 +976,11 @@ export interface ColumnParams {
   table: string
   /** Column name (case-insensitive). */
   column: string
+  /**
+   * SQL boolean expression over the table's columns, as `data.page`
+   * takes it: the statistics of the rows passing it (a filtered grid).
+   */
+  filter?: string | null
 }
 
 export interface ColumnRefOut {
@@ -928,6 +1001,7 @@ export interface ColumnStatsOut {
   /** Column name (model spelling). */
   column: string
   dataType?: string | null
+  /** Rows (passing the filter, if any). */
   rows: number
   /** Non-blank values. */
   count: number
@@ -956,14 +1030,16 @@ export interface ColumnUpdateOut {
    */
   dataType: string
   /**
-   * Whether the data type was inferred from the values of the new
-   * expression (no `dataType` given).
+   * Whether the data type was inferred from the values or the formula of
+   * the new expression (no `dataType` given).
    */
   dataTypeInferred: boolean
   /**
-   * The column and what depends on it, recomputed over the loaded data,
-   * in order (absent when none); a failed one has no values until an
-   * edit or a refresh computes it again.
+   * The column (a data column whose loaded values were converted to its
+   * new data type, or a recomputed calculated column) and what depends
+   * on it, recomputed over the loaded data, in order (absent when none);
+   * a failed one has no values until an edit or a refresh computes it
+   * again.
    */
   recalculated?: RecalculatedOut[]
 }
@@ -1212,14 +1288,52 @@ export interface CreateColumnParams {
   expression: string
   /**
    * The data type; inferred from the values when omitted (after the
-   * automatic first load; required when the table has no rows loaded or
-   * every value is blank).
+   * automatic first load), else from the formula when no rows are loaded
+   * or every value is blank (required when neither decides).
    */
   dataType?: DataTypeParam | null
   formatString?: string | null
   displayFolder?: string | null
   description?: string | null
   isHidden?: boolean
+}
+
+export interface CreateGroupParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The grouped column's id (instead of `table` and `column`). */
+  columnId?: number | null
+  /** The grouped column's table. */
+  table?: string | null
+  /** The grouped column. */
+  column?: string | null
+  /**
+   * The group column's name (default `<column> (groups)` or
+   * `<column> (bins)`, numbered when taken).
+   */
+  name?: string | null
+  /** A list group: the groups of values, in order. */
+  groups?: GroupParam[] | null
+  /**
+   * A list group: puts the values left out of `groups` in a group of
+   * this name (Desktop's "Include Other group"); without it they keep
+   * their own value.
+   */
+  other?: string | null
+  /** Bins of this size (number and date columns), in `unit`. */
+  binSize?: number | null
+  /**
+   * Bins by count: the size (and, for dates, the unit) that splits the
+   * column's loaded values into this many bins (with `binSize`: the size
+   * computed for this count).
+   */
+  binCount?: number | null
+  /**
+   * The unit of `binSize`: `number` for numeric columns (default);
+   * `year`, `month`, `day` (default), `hour`, `minute` or `second` for
+   * date columns.
+   */
+  unit?: BinUnitParam | null
 }
 
 export interface CreateHierarchyParams {
@@ -1264,6 +1378,11 @@ export interface CreateRelationshipParams {
   toCardinality?: CardinalityParam | null
   /** Default `oneDirection`. */
   crossFilteringBehavior?: CrossFilterParam | null
+  /**
+   * Default `oneDirection`; `bothDirections` ("Apply security filter in
+   * both directions") needs `crossFilteringBehavior: bothDirections`.
+   */
+  securityFilteringBehavior?: SecurityFilterParam | null
   /** Default `true`. Two tables have at most one active relationship. */
   isActive?: boolean | null
   /**
@@ -1316,6 +1435,19 @@ export interface CsvParams {
    * (`65001`, `1252`). Default: BOM, else UTF-8, else Windows-1252.
    */
   encoding?: string | null
+}
+
+/** A currency of the Currency dropdown. */
+export interface CurrencyOut {
+  /** The culture (`de-DE`), the `currency` of a format. */
+  tag: string
+  /** `€ German (Germany)`. */
+  label: string
+  symbol: string
+  /** How 123 shows (`123 €`). */
+  example: string
+  /** The format string with 2 decimal places and the thousands separator. */
+  formatString: string
 }
 
 export interface CustomVisualOut {
@@ -1491,6 +1623,37 @@ export interface DatasetReferenceOut {
   connectionString?: string | null
   modelId?: string | null
   databaseName?: string | null
+}
+
+/** How a date column passes Desktop's date table checks. */
+export interface DateTableValidationOut {
+  /** The column can make the table a date table. */
+  valid: boolean
+  /**
+   * Why it cannot (absent when valid): `calculationGroup`,
+   * `remoteTable`, `notDate`, `notLoaded`, `blanks`, `duplicates`,
+   * `mixedTimes` or `gap`.
+   */
+  issue?: string | null
+  /** `Validated successfully`, or the problem. */
+  message: string
+  /** Rows of the loaded table. */
+  rows: number
+  /** The column's first date (`yyyy-mm-dd`; absent without dates). */
+  first?: string | null
+  /** The column's last date (`yyyy-mm-dd`; absent without dates). */
+  last?: string | null
+}
+
+/** A date/time format of the Format dropdown. */
+export interface DateTimeFormatOut {
+  formatString: string
+  /** How 14 March 2001 13:30:55 shows (en-US). */
+  sample: string
+  /** Whether it shows the date. */
+  date: boolean
+  /** Whether it shows the time. */
+  time: boolean
 }
 
 /** Letter case `dax.format` gives keywords or function names. */
@@ -1937,10 +2100,16 @@ export interface DeleteColumnParams {
   /** The column's name. */
   column?: string | null
   /**
-   * Only check the delete and list what refers to the column; the
-   * document is unchanged.
+   * Only check the delete and list what refers to the column and what
+   * goes with it; the document is unchanged.
    */
   dryRun?: boolean
+  /**
+   * Also delete the relationships on the column, its hierarchy levels
+   * and other columns' sort by it, in the same undo step, as Power BI
+   * Desktop does; without it such a column is refused.
+   */
+  cascade?: boolean
 }
 
 export interface DeleteHierarchyParams {
@@ -2013,11 +2182,14 @@ export interface DeleteVisualParams {
 /** Result of `model.dependencies`. */
 export interface DependenciesOut {
   objectId: number
-  /** `table`, `column`, `measure` or `relationship`. */
+  /**
+   * `table`, `column`, `measure`, `hierarchy`, `level` or
+   * `relationship`.
+   */
   kind: string
   /**
-   * The table, or the table of the column or measure (the from table of
-   * a relationship).
+   * The table, or the table of the column, measure, hierarchy or level
+   * (the from table of a relationship).
    */
   table: string
   name: string
@@ -2026,7 +2198,8 @@ export interface DependenciesOut {
   /**
    * What refers to the object: DAX expressions, relationships, hierarchy
    * levels, sort-by columns, role permissions, report, page and visual
-   * fields and filters.
+   * fields and filters; for a relationship, also the visuals that lose
+   * their only filter path without it.
    */
   dependents: DependentOut[]
   /**
@@ -2041,7 +2214,7 @@ export interface DependenciesParams {
   docId: string
   /**
    * The object's id (instead of `table`): also a relationship's id from
-   * `model.relationships`.
+   * `model.relationships`, or a hierarchy's or level's id.
    */
   objectId?: number | null
   /** The table, or the table of `column` / `measure`. */
@@ -2067,8 +2240,19 @@ export interface DependentOut {
    * 'Overview' of report 'Sales'`.
    */
   location: string
-  /** E.g. `expression`, `fields`, `filters`, `filterExpression`. */
+  /**
+   * E.g. `expression`, `fields`, `filters`, `filterExpression`,
+   * `filterPath` (a visual whose fields only one relationship joins).
+   */
   property: string
+  /**
+   * What the location is, for grouping: `measure`, `calculatedColumn`,
+   * `calculatedTable`, `calculationItem`, `calculationGroup`, `table`,
+   * `expression`, `role`, `reportMeasure`, `derivedColumn`, `visual`,
+   * `pageFilter`, `reportFilter`, `relationship`, `level`, `sortBy` or
+   * `other`.
+   */
+  kind: string
 }
 
 /** A session derived column. */
@@ -2118,6 +2302,44 @@ export interface DetectOut {
   items: ItemsOut
 }
 
+export interface DetectRelationshipsParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * Create the relationships found, as one undoable edit. Default
+   * `false`: only list them.
+   */
+  apply?: boolean
+  /**
+   * Only pairs with at least one of these tables (the tables a refresh
+   * just loaded); default all tables.
+   */
+  tables?: string[] | null
+}
+
+/** A relationship `model.relationship.detect` finds. */
+export interface DetectedRelationshipOut {
+  /** The many side (of a one-to-one, the smaller table). */
+  from: ColumnParam
+  /** The one side. */
+  to: ColumnParam
+  /** `many` or `one`. */
+  fromCardinality: string
+  /** `one`. */
+  toCardinality: string
+  /** `oneDirection`, or `bothDirections` for one-to-one. */
+  crossFilteringBehavior: string
+  /** Always `true`: ambiguous ones are skipped. */
+  isActive: boolean
+  /** Distinct non-blank values of `from` also in `to`. */
+  matchedValues: number
+  /** Distinct non-blank values of `from`. */
+  fromValues: number
+  /** With `apply`: the created relationship's id and name. */
+  relationshipId?: number | null
+  name?: string | null
+}
+
 export interface DetectionOut {
   /**
    * Detected format kind: `pbip`, `pbipSemanticModelFolder`,
@@ -2147,6 +2369,84 @@ export interface DiagnosticOut {
   code: string
   message: string
   origin?: OriginOut | null
+}
+
+/** A table card in a layout. */
+export interface DiagramNodeOut {
+  /**
+   * The table's name (the model's spelling), or the card's own name when
+   * no table of the model matches it.
+   */
+  table: string
+  /**
+   * The table's id; absent when the card names no table of the model (a
+   * deleted table: the card is kept and not shown).
+   */
+  tableId?: number | null
+  /** Position and size in pixels at 100% zoom. */
+  x: number
+  y: number
+  width: number
+  height: number
+  /** The card is collapsed to its header. */
+  collapsed: boolean
+}
+
+/** One change of the layouts. */
+export type DiagramOperation = {
+  type: 'placeTables'
+  layout?: string | null
+  tables: TablePlacement[]
+  /** Also adds the tables related to them that the layout lacks. */
+  related?: boolean
+} | {
+  type: 'removeTables'
+  layout: string
+  tables: string[]
+} | {
+  type: 'createLayout'
+  name?: string | null
+  tables?: TablePlacement[]
+  /** Also adds the tables related to them. */
+  related?: boolean
+} | {
+  type: 'renameLayout'
+  layout: string
+  newName: string
+} | {
+  type: 'deleteLayout'
+  layout: string
+}
+
+/** One layout (a tab of the Model view). */
+export interface DiagramOut {
+  name: string
+  /**
+   * The layout that shows every table ("All tables"): it cannot be
+   * renamed or deleted, nor tables removed from it.
+   */
+  isDefault: boolean
+  /** Zoom in percent. */
+  zoom: number
+  nodes: DiagramNodeOut[]
+}
+
+/** Result of `model.diagram.update`. */
+export interface DiagramUpdateOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  /** The layouts after the edit. */
+  diagram: ModelDiagramOut
+}
+
+export interface DiagramUpdateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** Applied in order as one undo step. */
+  operations: DiagramOperation[]
+  /** Undo label (default "Edit layout"). */
+  label?: string | null
 }
 
 /** What a document was compared with. */
@@ -2580,6 +2880,8 @@ export type EditOperation = {
   measure?: string | null
   expression?: string | null
   formatString?: string | null
+  format?: FormatSpec | null
+  formatStringDefinition?: string | null
   displayFolder?: string | null
   description?: string | null
   isHidden?: boolean | null
@@ -2589,12 +2891,19 @@ export type EditOperation = {
   table?: string | null
   measure?: string | null
 } | {
+  type: 'moveMeasure'
+  measureId?: number | null
+  table?: string | null
+  measure?: string | null
+  homeTable: string
+} | {
   type: 'createRelationship'
   from: ColumnParam
   to: ColumnParam
   fromCardinality?: CardinalityParam | null
   toCardinality?: CardinalityParam | null
   crossFilteringBehavior?: CrossFilterParam | null
+  securityFilteringBehavior?: SecurityFilterParam | null
   isActive?: boolean | null
   name?: string | null
 } | {
@@ -2628,6 +2937,7 @@ export type EditOperation = {
   expression?: string | null
   dataType?: DataTypeParam | null
   formatString?: string | null
+  format?: FormatSpec | null
   displayFolder?: string | null
   description?: string | null
   isHidden?: boolean | null
@@ -2640,6 +2950,7 @@ export type EditOperation = {
   columnId?: number | null
   table?: string | null
   column?: string | null
+  cascade?: boolean
 } | {
   type: 'createTable'
   name: string
@@ -2670,6 +2981,16 @@ export type EditOperation = {
   hierarchyId?: number | null
   table?: string | null
   hierarchy?: string | null
+} | {
+  type: 'updateHierarchy'
+  hierarchyId?: number | null
+  table?: string | null
+  hierarchy?: string | null
+  name?: string | null
+  description?: string | null
+  displayFolder?: string | null
+  isHidden?: boolean | null
+  levels?: UpdateLevelParam[] | null
 }
 
 /** [`CapabilityLimits`] with the defaults applied. */
@@ -2679,6 +3000,98 @@ export interface EffectiveLimits {
   timeoutSecs: number
   maxInputChars: number
 }
+
+/** A column of an Enter-data table. */
+export interface EnterDataColumnOut {
+  /**
+   * The model column (absent when the model has no column for this
+   * query column).
+   */
+  columnId?: number | null
+  /** The column name in the query (and the dialog). */
+  name: string
+  /** The model column's name when it was renamed in the model. */
+  modelName?: string | null
+  dataType: EnterDataTypeParam
+}
+
+/** A column of the table being entered. */
+export interface EnterDataColumnParam {
+  /** The column name (unique, case-insensitive). */
+  name: string
+  /**
+   * The column type; absent: detected from the values as Desktop does
+   * (whole number, decimal number, percentage, true/false, date,
+   * date/time, else text).
+   */
+  dataType?: EnterDataTypeParam | null
+}
+
+/** Result of `model.enterData.get`. */
+export interface EnterDataGetOut {
+  tableId: number
+  name: string
+  /**
+   * `false` when the table was not created with Enter data (`columns`
+   * and `rows` are then empty).
+   */
+  enterData: boolean
+  columns: EnterDataColumnOut[]
+  /** The rows as stored: one value per column, as text (`null`: blank). */
+  rows: Array<Array<string | null>>
+}
+
+/** Result of `model.enterData` and `model.enterData.update`. */
+export interface EnterDataOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The table (its query evaluated) and the calculated tables and
+   * columns the edit recomputed, in order (absent when none).
+   */
+  recalculated?: RecalculatedOut[]
+  tableId: number
+  name: string
+  /** The query's columns with their types and model columns. */
+  columns: EnterDataColumnOut[]
+  /** The number of rows. */
+  rows: number
+  /** `model.enterData.update`: model columns added (absent when none). */
+  addedColumns?: string[]
+  /**
+   * `model.enterData.update`: model columns removed with their query
+   * column (absent when none).
+   */
+  removedColumns?: string[]
+  /**
+   * `model.enterData.update`: what refers to a removed column and is now
+   * broken (DAX, report fields; absent when none).
+   */
+  dependents?: DependentOut[]
+}
+
+export interface EnterDataParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The table name: not used by another table or M query (shared
+   * expressions and query tables share one namespace).
+   */
+  name: string
+  /** The columns, in order (at least one). */
+  columns: EnterDataColumnParam[]
+  /** The rows: one value per column, as text (`null`: blank). */
+  rows?: Array<Array<string | null>>
+  description?: string | null
+}
+
+/**
+ * The type of an Enter-data column, as Power BI Desktop's Create Table
+ * dialog sets it (the `Changed Type` step).
+ */
+export type EnterDataTypeParam = 'text' | 'wholeNumber' | 'decimalNumber' | 'fixedDecimalNumber' | 'percentage' | 'dateTime' | 'date' | 'time' | 'trueFalse'
 
 export interface EvaluateMeasureOut {
   /** Semantic document revision captured with the query engine snapshot. */
@@ -2739,6 +3152,51 @@ export interface ExplainMeasureParams {
   table?: string | null
   /** Provider id (default: the default provider). */
   provider?: string | null
+}
+
+/** An object under a Model explorer item. */
+export interface ExplorerChildOut {
+  /**
+   * The object's id (absent for objects without one: calculation items,
+   * functions).
+   */
+  id?: number | null
+  name: string
+  /**
+   * `column`, `measure`, `hierarchy`, `calculationItem`,
+   * `tablePermission`.
+   */
+  kind: string
+  hidden?: boolean
+}
+
+/** An item of a Model explorer section. */
+export interface ExplorerItemOut {
+  id?: number | null
+  name: string
+  /**
+   * `table`, `calculationGroup`, `culture`, `expression`, `parameter`,
+   * `function`, `measure`, `perspective`, `relationship`, `role`.
+   */
+  kind: string
+  hidden?: boolean
+  /**
+   * A short description: a measure's table, a relationship's
+   * cardinality and cross-filter direction, an expression's kind.
+   */
+  detail?: string | null
+  children?: ExplorerChildOut[]
+}
+
+/** A section of the Model explorer. */
+export interface ExplorerSectionOut {
+  /**
+   * `calculationGroups`, `cultures`, `expressions`, `functions`,
+   * `measures`, `perspectives`, `relationships`, `roles`, `tables`.
+   */
+  kind: string
+  label: string
+  items: ExplorerItemOut[]
 }
 
 export interface ExportModelOut {
@@ -3059,6 +3517,34 @@ export interface FormatCatalogParams {
   visualType?: string | null
 }
 
+export interface FormatDescribeParams {
+  /** A format string to read back into the controls. */
+  formatString?: string | null
+  /** Its `PBI_FormatHint` annotation (`{"currencyCulture":"de-DE"}`). */
+  formatHint?: string | null
+  /** Controls to build the format string of (instead of `formatString`). */
+  format?: FormatSpec | null
+}
+
+/** A format read back into Desktop's controls. */
+export interface FormatDescription {
+  kind: FormatKind
+  /**
+   * Decimal places of a number format; absent for `general`, `dateTime`
+   * and `custom`, and for a currency with Desktop's automatic decimals
+   * (`#,0.###############`).
+   */
+  decimals?: number | null
+  /** Whether a number format has the thousands separator. */
+  thousands: boolean
+  /** The culture of a currency format. */
+  currency?: string | null
+  /** The format string (absent for no format string). */
+  formatString?: string | null
+  /** The `PBI_FormatHint` annotation's JSON. */
+  formatHint?: string | null
+}
+
 /** Result of `report.visual.setProperty` and `report.visual.resetProperty`. */
 export interface FormatEditOut {
   changed: boolean
@@ -3071,6 +3557,18 @@ export interface FormatEditOut {
   id: string
   /** The value set on the visual now (absent after a reset). */
   value?: JsonValue
+}
+
+/** A preset of Desktop's Format dropdown. */
+export type FormatKind = 'general' | 'wholeNumber' | 'decimalNumber' | 'currency' | 'percentage' | 'scientific' | 'dateTime' | 'custom'
+
+/** A preset of the Format dropdown. */
+export interface FormatKindOut {
+  kind: FormatKind
+  /** Desktop's name (`Whole number`). */
+  label: string
+  /** The column data types it applies to (measures take every kind). */
+  dataTypes: string[]
 }
 
 /** One choice of an enumeration property. */
@@ -3153,6 +3651,28 @@ export interface FormatSeriesOut {
   value?: JsonValue
 }
 
+/** A format chosen with Desktop's Formatting controls. */
+export interface FormatSpec {
+  kind: FormatKind
+  /**
+   * Decimal places (0–15) of `decimalNumber`, `currency`, `percentage`
+   * and `scientific`; 2 when absent.
+   */
+  decimals?: number | null
+  /**
+   * The thousands separator of `wholeNumber`, `decimalNumber`, `currency`
+   * and `percentage`; on for `currency` and off otherwise when absent.
+   */
+  thousands?: boolean | null
+  /**
+   * The currency's culture (`en-US`, `de-DE`, …; `model.format.catalog`
+   * lists them); `en-US` when absent.
+   */
+  currency?: string | null
+  /** The format string of `dateTime` and `custom`. */
+  formatString?: string | null
+}
+
 export interface GenerateMeasureOut {
   /** Suggested measure name. */
   name: string
@@ -3196,6 +3716,127 @@ export interface GenerateMeasureParams {
   sampleRows?: number | null
 }
 
+export interface GetEnterDataParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The table's name. */
+  table?: string | null
+}
+
+export interface GetGroupParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The column's id (instead of `table` and `column`). */
+  columnId?: number | null
+  /** The column's table. */
+  table?: string | null
+  /** A group column (to edit it) or the column to group. */
+  column?: string | null
+  /** The most distinct values to return (default and maximum 1000). */
+  limit?: number | null
+}
+
+/** A group column's definition. */
+export interface GroupDefinitionOut {
+  /** `list` (groups of values) or `bins`. */
+  kind: string
+  /** The grouped column (same table). */
+  sourceColumn: string
+  /** `list`: the groups in order. */
+  groups?: GroupParam[]
+  /**
+   * `list`: the name of the group of the other values (absent: they keep
+   * their own value).
+   */
+  other?: string | null
+  /** `bins`: the size of a bin, in `unit`. */
+  binSize?: number | null
+  /** `bins`: the unit of the size. */
+  unit?: BinUnitParam | null
+  /**
+   * `bins` by count: the number of bins asked for (the size was computed
+   * from the values when the bins were defined).
+   */
+  binCount?: number | null
+}
+
+/** Result of `model.group.get`. */
+export interface GroupGetOut {
+  columnId: number
+  table: string
+  name: string
+  /**
+   * Whether the column is a group or bin column (then `definition` is
+   * set and the values are its grouped column's).
+   */
+  isGroup: boolean
+  definition?: GroupDefinitionOut | null
+  /** The column grouped: the group's grouped column, else the column. */
+  sourceColumn: string
+  /**
+   * The grouped column's type (`string`, `int64`, `double`, `decimal`,
+   * `dateTime`, `boolean`).
+   */
+  sourceDataType: string
+  /** Whether the grouped column can have bins (numbers and dates). */
+  canBin: boolean
+  /**
+   * Whether the column's data is loaded (`values`, `min`, `max` and
+   * the suggested bin size need it).
+   */
+  loaded: boolean
+  /**
+   * The grouped column's distinct values, sorted (BLANK first, as
+   * `null`).
+   */
+  values: JsonValue[]
+  /** Whether there are more distinct values than `values` holds. */
+  truncated: boolean
+  min: JsonValue
+  max: JsonValue
+  /**
+   * The bin size (in `suggestedUnit`) that splits the values into about
+   * ten bins (bins only, with loaded data).
+   */
+  suggestedBinSize?: number | null
+  suggestedUnit?: BinUnitParam | null
+}
+
+/** Result of `model.group.create` and `model.group.update`. */
+export interface GroupOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The group column and what depends on it, recomputed over the loaded
+   * data (absent when none).
+   */
+  recalculated?: RecalculatedOut[]
+  columnId: number
+  table: string
+  name: string
+  /** `string` (list groups), `int64`, `double` or `dateTime` (bins). */
+  dataType: string
+  /** The DAX expression of the group column. */
+  expression: string
+  definition: GroupDefinitionOut
+}
+
+/** One list group: its name and the values of the grouped column it holds. */
+export interface GroupParam {
+  /** The group's name (a value of the group column). */
+  name: string
+  /**
+   * Values of the grouped column: `null` is BLANK; strings for text
+   * columns, numbers for numeric columns, `YYYY-MM-DD[Thh:mm:ss]` for
+   * dates and true/false for true/false columns.
+   */
+  values: JsonValue[]
+}
+
 /** One header of a preview. */
 export interface HeaderPreview {
   name: string
@@ -3220,6 +3861,7 @@ export interface HierarchyOut {
   name: string
   isHidden: boolean
   description?: string | null
+  displayFolder?: string | null
   levels: LevelOut[]
 }
 
@@ -3279,6 +3921,139 @@ export interface ItemsOut {
 /** Where an API key came from. */
 export type KeySource = 'notRequired' | 'keychain' | 'environment' | 'missing'
 
+/** Which side of the thresholds is good. */
+export type KpiDirection = 'higherIsBetter' | 'lowerIsBetter'
+
+/** Result of `model.measure.kpi.get`. */
+export interface KpiGetOut {
+  measureId: number
+  table: string
+  name: string
+  /** The KPI (absent when the measure has none). */
+  kpi?: KpiOut | null
+  /** The known status graphics. */
+  statusGraphics: string[]
+}
+
+/** Parameters naming a measure. */
+export interface KpiGetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The measure's id (instead of `table` and `measure`). */
+  measureId?: number | null
+  /** The measure's table. */
+  table?: string | null
+  /** The measure's name. */
+  measure?: string | null
+}
+
+/** A measure's KPI. */
+export interface KpiOut {
+  description?: string | null
+  /** DAX of the target. */
+  targetExpression?: string | null
+  /** The target's measure when the target is one. */
+  targetMeasure?: string | null
+  /** The target's value when the target is a number. */
+  targetValue?: number | null
+  targetFormatString?: string | null
+  targetDescription?: string | null
+  statusExpression?: string | null
+  /**
+   * The thresholds when the status expression is the one DashCraft
+   * writes for them.
+   */
+  statusThresholds?: KpiThresholdsOut | null
+  statusGraphic?: string | null
+  statusDescription?: string | null
+  trendExpression?: string | null
+  trendGraphic?: string | null
+  trendDescription?: string | null
+}
+
+/** Result of `model.measure.kpi.set`. */
+export interface KpiSetOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  measureId: number
+  table: string
+  name: string
+  /** The KPI after the edit (absent when removed). */
+  kpi?: KpiOut | null
+  /** Problems that do not stop the edit (DAX that does not parse). */
+  warnings: string[]
+}
+
+export interface KpiSetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The measure's id (instead of `table` and `measure`). */
+  measureId?: number | null
+  /** The measure's table. */
+  table?: string | null
+  /** The measure's name. */
+  measure?: string | null
+  /** Remove the KPI (no other parameter). */
+  remove?: boolean
+  target?: KpiTargetParam | null
+  /** The target's format string. */
+  targetFormatString?: string | null
+  status?: KpiStatusParam | null
+  trend?: KpiTrendParam | null
+  description?: string | null
+  targetDescription?: string | null
+  statusDescription?: string | null
+  trendDescription?: string | null
+}
+
+/**
+ * The KPI's status: a DAX `expression` returning -1, 0 or 1, or
+ * `thresholds` that DashCraft writes the expression of.
+ */
+export interface KpiStatusParam {
+  /**
+   * The status graphic (`Three Circles Colored` when absent;
+   * `model.measure.kpi.get` lists the known ones).
+   */
+  graphic?: string | null
+  /** DAX returning -1 (bad), 0 (neutral) or 1 (good). */
+  expression?: string | null
+  /**
+   * `[low, high]`: the value-to-target ratio (the value itself without a
+   * target) below `low` scores one end, from `high` the other.
+   */
+  thresholds?: number[] | null
+  /** Which side of the thresholds is good (`higherIsBetter` when absent). */
+  direction?: KpiDirection | null
+}
+
+/** The KPI's target: exactly one of `measure`, `value` and `expression`. */
+export interface KpiTargetParam {
+  /** A measure of the model. */
+  measure?: string | null
+  /** An absolute value. */
+  value?: number | null
+  /** A DAX expression. */
+  expression?: string | null
+}
+
+/** A KPI's thresholds, read back from a status expression DashCraft wrote. */
+export interface KpiThresholdsOut {
+  low: number
+  high: number
+  direction: KpiDirection
+}
+
+/** The KPI's trend. */
+export interface KpiTrendParam {
+  /** The trend graphic (`Standard Arrow` when absent). */
+  graphic?: string | null
+  /** DAX returning -1, 0 or 1. */
+  expression: string
+}
+
 export interface LevelOut {
   name: string
   column: string
@@ -3315,6 +4090,20 @@ export interface LintSummaryOut {
   byRule: { [key: string]: number }
   /** Checks that were skipped and why. */
   notes?: string[]
+}
+
+/** A date column's local date table. */
+export interface LocalDateTableOut {
+  table: string
+  column: string
+  /** The hidden `LocalDateTable_<guid>` table. */
+  localTable: string
+  /** Its hierarchy the column's variation shows (`Date Hierarchy`). */
+  hierarchy: string
+  /** The hierarchy's levels, in order (`Year`, `Quarter`, `Month`, `Day`). */
+  levels: string[]
+  /** The `datePartOnly` relationship from the column to the table. */
+  relationship?: string | null
 }
 
 export interface MCompleteOut {
@@ -3624,6 +4413,59 @@ export interface MSignatureOut {
   nameEnd: TextPositionOut
 }
 
+/** Result of `model.table.markAsDate`. */
+export interface MarkAsDateOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The calculated tables and columns the edit recomputed over the
+   * loaded data, in order (absent when none).
+   */
+  recalculated?: RecalculatedOut[]
+  tableId: number
+  table: string
+  dryRun: boolean
+  /**
+   * The table is a date table after the edit (with `dryRun`, as the
+   * edit would leave it).
+   */
+  marked: boolean
+  /**
+   * Its date column after the edit (with `dryRun`, as the edit would
+   * leave it; absent when it has none).
+   */
+  dateColumn?: string | null
+  /** The table was a date table before the edit. */
+  wasMarked: boolean
+  /** Its date column before the edit (absent when it had none). */
+  previousDateColumn?: string | null
+  /** The checks of `dateColumn` (absent when unmarking). */
+  validation?: DateTableValidationOut | null
+}
+
+export interface MarkAsDateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The table's name. */
+  table?: string | null
+  /**
+   * The date column that makes the table a date table: a date or
+   * date/time column of the table whose loaded data has no blanks, one
+   * row per date, every day between its first and last date and one time
+   * of day. Absent or null unmarks the table.
+   */
+  dateColumn?: string | null
+  /**
+   * Only validate the date column and report the result; the document is
+   * unchanged.
+   */
+  dryRun?: boolean
+}
+
 export interface MashupConnectionOut {
   kind?: string | null
   path?: string | null
@@ -3663,6 +4505,10 @@ export interface MeasureDefOut {
   description?: string | null
   displayFolder?: string | null
   isHidden: boolean
+  /** DAX of the dynamic format string (absent when static). */
+  formatStringDefinition?: string | null
+  /** Whether it has a KPI (`model.measure.kpi.get`). */
+  hasKpi?: boolean
 }
 
 /**
@@ -3788,6 +4634,37 @@ export interface MemberPositionOut {
   position: PositionOut
 }
 
+/** Result of `model.diagram`. */
+export interface ModelDiagramOut {
+  /**
+   * The model has layouts (`diagramLayout.json`, a PBIX/PBIT
+   * `DiagramLayout` part, or layouts created by edits).
+   */
+  exists: boolean
+  /**
+   * Layout edits are possible: the document has a local model and no
+   * layout file DashCraft could not read.
+   */
+  editable: boolean
+  /** Why an existing layout file could not be read (it is kept as is). */
+  error?: string | null
+  /** The layout that shows every table. */
+  defaultLayout: string
+  /** The layout the file selects (absent when it names none). */
+  selectedLayout?: string | null
+  /** The layouts in file order. */
+  layouts: DiagramOut[]
+}
+
+/** Result of `model.explorer`. */
+export interface ModelExplorerOut {
+  /** The model's id and name. */
+  id: number
+  name: string
+  /** The sections in Power BI Desktop's order, empty ones included. */
+  sections: ExplorerSectionOut[]
+}
+
 /** Model documentation format. */
 export type ModelFormat = 'json' | 'markdown'
 
@@ -3895,6 +4772,58 @@ export interface ModelTablesOut {
   tables: ModelTableOut[]
 }
 
+/** Result of `model.measure.move`. */
+export interface MoveMeasureOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The calculated tables and columns the edit recomputed over the
+   * loaded data, in order (absent when none).
+   */
+  recalculated?: RecalculatedOut[]
+  measureId: number
+  /** The measure's name. */
+  name: string
+  /** Its home table before the move. */
+  previousTable: string
+  /** Its home table after the move. */
+  table: string
+  dryRun: boolean
+  /**
+   * DAX expressions rewritten (or, with `dryRun`, to be rewritten):
+   * `'Old'[Measure]` → `'New'[Measure]`, and in the measure's own DAX
+   * `[Column]` of the old table → `'Old'[Column]`, `COUNTROWS()` →
+   * `COUNTROWS('Old')`.
+   */
+  rewrites: DaxRewriteOut[]
+  /**
+   * References left as they are that may need a manual fix (DAX that
+   * does not parse, an unqualified column of the old table that may name
+   * a row-context column).
+   */
+  warnings: string[]
+}
+
+export interface MoveMeasureParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The measure's id (instead of `table` and `measure`). */
+  measureId?: number | null
+  /** The measure's current home table. */
+  table?: string | null
+  /** The measure's name. */
+  measure?: string | null
+  /**
+   * The new home table: any table of the model except a calculation
+   * group, without a column of the measure's name.
+   */
+  homeTable: string
+  /** Only report what the move would rewrite; the document is unchanged. */
+  dryRun?: boolean
+}
+
 export interface MoveVisualFieldParams {
   docId: string
   report?: string | null
@@ -3923,6 +4852,17 @@ export interface MoveVisualParams {
 
 export type NoParams = { [key: string]: never }
 
+/** Result of `model.format.catalog`. */
+export interface NumberFormatCatalogOut {
+  kinds: FormatKindOut[]
+  currencies: CurrencyOut[]
+  dateTimeFormats: DateTimeFormatOut[]
+  /** The most decimal places a format takes. */
+  maxDecimals: number
+}
+
+export type NumberFormatCatalogParams = { [key: string]: never }
+
 /**
  * Result of `model.column.delete`, `model.table.delete` and
  * `model.hierarchy.delete`.
@@ -3948,14 +4888,23 @@ export interface ObjectDeleteOut {
   /**
    * What refers to the object and breaks once it is deleted (DAX,
    * report fields). A table's own measures, columns and expressions go
-   * with it and are not listed.
+   * with it and are not listed, nor is what is in `removed`.
    */
   dependents: DependentOut[]
   /**
-   * `model.table.delete`: what is deleted with the table (relationships
-   * that join it, role row filters on it).
+   * What is deleted with the object: for a table, the relationships
+   * that join it and the role row filters on it; for a column, the
+   * relationships on it, its hierarchy levels (and a hierarchy left
+   * without levels) and other columns' sort by it (see `requiresCascade`);
+   * for both, the auto date/time local date tables of the date columns
+   * (with their relationships), which need no cascade.
    */
   removed: string[]
+  /**
+   * `model.column.delete`: the column can only go with `cascade`, which
+   * also deletes what `removed` lists.
+   */
+  requiresCascade: boolean
   /**
    * References that cannot be confirmed (DAX that does not parse,
    * ambiguous unqualified names, M queries naming a table).
@@ -4493,6 +5442,23 @@ export interface RefreshOut {
   generation: number
 }
 
+/** Result of `model.relationship.detect`. */
+export interface RelationshipDetectOut {
+  /** The new relationships, in the order they are created. */
+  relationships: DetectedRelationshipOut[]
+  /** Same-named column pairs left alone, with the reason. */
+  skipped: SkippedPairOut[]
+  /**
+   * Tables that were not looked at because their data is not loaded:
+   * refresh them first.
+   */
+  unloaded: string[]
+  /** Whether the relationships were created (`apply` and at least one). */
+  applied: boolean
+  /** After `apply`: the document's state as for any edit. */
+  edit?: DocumentEditOut | null
+}
+
 /**
  * Result of `model.relationship.create`, `model.relationship.update` and
  * `model.relationship.delete`.
@@ -4547,6 +5513,7 @@ export type RelationshipEditParam = {
   fromCardinality?: CardinalityParam | null
   toCardinality?: CardinalityParam | null
   crossFilteringBehavior?: CrossFilterParam | null
+  securityFilteringBehavior?: SecurityFilterParam | null
   isActive?: boolean | null
   name?: string | null
 } | {
@@ -4571,7 +5538,9 @@ export interface RelationshipIssueOut {
    * table, two joining the same columns, two active ones between two
    * tables, a missing column, …); `REL002`: an active relationship that
    * adds a second active filter path between two tables; `REL003`:
-   * duplicate values in the loaded data on a one side.
+   * duplicate values in the loaded data on a one side (an error), or a
+   * one side whose data is not loaded (a warning); `REL004`: blank values
+   * in the loaded data on a one side.
    */
   code: string
   message: string
@@ -4604,6 +5573,12 @@ export interface RelationshipValidateOut {
   errors: RelationshipIssueOut[]
   /** What the edit would leave to look at. */
   warnings: RelationshipIssueOut[]
+  /**
+   * Create and update: the cardinality and cross-filter direction the
+   * loaded data suggests for the relationship's two columns, as Desktop
+   * preselects them (absent when either column has no data loaded).
+   */
+  suggested?: SuggestedRelationshipOut | null
 }
 
 /** Last, next or this period of a relative date slicer. */
@@ -5129,6 +6104,18 @@ export interface SettingsSetParams {
 /** A diagnostic severity. */
 export type SeverityParam = 'error' | 'warning' | 'info'
 
+/** Two columns with the same name `model.relationship.detect` leaves alone. */
+export interface SkippedPairOut {
+  from: ColumnParam
+  to: ColumnParam
+  /**
+   * Why: data types that differ, no unique side (many-to-many is never
+   * detected), too few matching values, tables already related, or a
+   * second active filter path between two tables.
+   */
+  reason: string
+}
+
 /** A slicer selection applied to the render. */
 export interface SlicerOut {
   visual: string
@@ -5244,6 +6231,21 @@ export interface StatusOut {
 /** How the provider is asked for JSON. */
 export type StructuredOutput = 'jsonSchema' | 'jsonObject' | 'none'
 
+/**
+ * The cardinality and cross-filter direction Desktop picks from the loaded
+ * data for two columns: one-to-one with `bothDirections` when both have
+ * unique, non-blank values, many-to-one (or one-to-many) towards the one
+ * that has, else many-to-many; `oneDirection` but for one-to-one.
+ */
+export interface SuggestedRelationshipOut {
+  /** `many` or `one`. */
+  fromCardinality: string
+  /** `many` or `one`. */
+  toCardinality: string
+  /** `oneDirection` or `bothDirections`. */
+  crossFilteringBehavior: string
+}
+
 /** A problem found locally in the suggestion. */
 export interface SuggestionDiagnostic {
   /** `error` (does not parse) or `warning`. */
@@ -5285,7 +6287,10 @@ export interface TableCreateOut {
   recalculated?: RecalculatedOut[]
   tableId: number
   name: string
-  /** The columns, in order, with the data types inferred from the values. */
+  /**
+   * The columns, in order, with the data types inferred from the values
+   * or the formula.
+   */
   columns: CreatedTableColumnOut[]
 }
 
@@ -5309,6 +6314,19 @@ export interface TablePermissionOut {
   table: string
   /** DAX row filter (omitted with `--no-expressions`). */
   filterExpression?: string | null
+}
+
+/** Where a table goes in a layout. */
+export interface TablePlacement {
+  /** The table's name (case-insensitive). */
+  table: string
+  /**
+   * Left of the card in pixels at 100% zoom; absent keeps a placed
+   * card's, and places a new card to the right of the others.
+   */
+  x?: number | null
+  /** Top of the card; absent like `x`. */
+  y?: number | null
 }
 
 /** One table of a refresh. */
@@ -5620,14 +6638,30 @@ export interface UpdateColumnParams {
   /**
    * A calculated column's new DAX expression. Without `dataType` the data
    * type is inferred again from its values (after the automatic first
-   * load; kept when the table has no rows loaded or every value is
-   * blank).
+   * load), else from the formula when no rows are loaded or every value
+   * is blank (kept when neither decides).
    */
   expression?: string | null
-  /** A calculated column's data type. */
+  /**
+   * The data type of a calculated column, or of a data column: its
+   * loaded values are converted as the next refresh loads them (numbers
+   * rounded half to even to whole numbers, text read as en-US numbers and
+   * dates, values written as text as M's `Text.From` writes them, whole
+   * numbers with every digit) and, like Desktop, the first value that
+   * does not convert refuses the change ("Cannot convert value 'x' of
+   * type Text to type Number."). Undo restores the exact values. A
+   * calculated table's columns get their type from its expression.
+   */
   dataType?: DataTypeParam | null
   /** The format string; empty clears it. */
   formatString?: string | null
+  /**
+   * The format as Desktop's Formatting controls choose it (preset,
+   * currency, thousands separator, decimal places; a date/time format for
+   * a date column), instead of `formatString`: writes Desktop's format
+   * string and its `PBI_FormatHint` annotation.
+   */
+  format?: FormatSpec | null
   /** The display folder; empty clears it. */
   displayFolder?: string | null
   /** The description; empty clears it. */
@@ -5654,6 +6688,101 @@ export interface UpdateColumnParams {
   isKey?: boolean | null
 }
 
+export interface UpdateEnterDataParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The table's name. */
+  table?: string | null
+  /**
+   * The columns, in order (at least one). A column named like one of the
+   * query's (case-insensitively) keeps its model column; others are
+   * added, and model columns of query columns left out are removed
+   * (refused while a relationship, hierarchy or sort order uses one).
+   */
+  columns: EnterDataColumnParam[]
+  /** The rows: one value per column, as text (`null`: blank). */
+  rows?: Array<Array<string | null>>
+}
+
+export interface UpdateGroupParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The group column's id (instead of `table` and `column`). */
+  columnId?: number | null
+  /** The group column's table. */
+  table?: string | null
+  /** The group column. */
+  column?: string | null
+  /**
+   * A new name for the group column (DAX that refers to it is
+   * rewritten).
+   */
+  name?: string | null
+  /** New groups of a list group (replaces the definition, with `other`). */
+  groups?: GroupParam[] | null
+  /**
+   * With `groups`: the name of the group of the other values (absent:
+   * they keep their own value).
+   */
+  other?: string | null
+  /** A new bin size (replaces the definition, with `unit`). */
+  binSize?: number | null
+  /** A new bin count (the size is computed from the loaded values). */
+  binCount?: number | null
+  /** The unit of `binSize` (see `model.group.create`). */
+  unit?: BinUnitParam | null
+}
+
+export interface UpdateHierarchyParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The hierarchy's id (instead of `table` and `hierarchy`). */
+  hierarchyId?: number | null
+  /** The hierarchy's table. */
+  table?: string | null
+  /** The hierarchy's name. */
+  hierarchy?: string | null
+  /**
+   * A new name: not a column, measure or other hierarchy of the table.
+   * Report fields that use the hierarchy follow.
+   */
+  name?: string | null
+  /** The description; empty clears it. */
+  description?: string | null
+  /** The display folder (`A\B` nests); empty clears it. */
+  displayFolder?: string | null
+  isHidden?: boolean | null
+  /**
+   * All the levels in their new order, top first: kept levels by
+   * `levelId`, new ones by column; levels left out are removed. Omitted:
+   * the levels stay as they are.
+   */
+  levels?: UpdateLevelParam[] | null
+}
+
+/**
+ * A level of `model.hierarchy.update`: one of the hierarchy's levels
+ * (`levelId`), or a new one on a column of the hierarchy's table.
+ */
+export interface UpdateLevelParam {
+  /**
+   * A level of the hierarchy to keep (renamed with `name`); omitted for a
+   * new level.
+   */
+  levelId?: number | null
+  /**
+   * The level's column by name: required for a new level (or
+   * `columnId`), moves a kept level to another column.
+   */
+  column?: string | null
+  /** The level's column by id, instead of `column`. */
+  columnId?: number | null
+  /** The level name; a new level is named after its column when omitted. */
+  name?: string | null
+}
+
 export interface UpdateMeasureParams {
   /** The document id from `doc.open` (`d1`, …). */
   docId: string
@@ -5667,6 +6796,20 @@ export interface UpdateMeasureParams {
   expression?: string | null
   /** The static format string; empty clears it. */
   formatString?: string | null
+  /**
+   * The format as Desktop's Formatting controls choose it (preset,
+   * currency, thousands separator, decimal places), instead of
+   * `formatString`: writes Desktop's format string and its
+   * `PBI_FormatHint` annotation. On a measure with a dynamic format
+   * string, also give `formatStringDefinition: ""`.
+   */
+  format?: FormatSpec | null
+  /**
+   * The DAX of a dynamic format string (Desktop's Format: Dynamic),
+   * evaluated for each value; replaces the static format string. Empty
+   * clears it.
+   */
+  formatStringDefinition?: string | null
   /** The display folder; empty clears it. */
   displayFolder?: string | null
   /** The description; empty clears it. */
@@ -6009,6 +7152,10 @@ export interface OpsCommands {
   'model.measures': { params: ModelMeasuresParams; output: ModelMeasuresOut }
   /** Every relationship: id, from/to columns, cardinalities, cross-filter direction, active flag. */
   'model.relationships': { params: DocParams; output: ModelRelationshipsOut }
+  /** Lists the Model view layouts of the semantic model (diagramLayout.json): each layout's table cards with their position, size and collapsed state, the default and the selected layout. */
+  'model.diagram': { params: DocParams; output: ModelDiagramOut }
+  /** The model's objects in the Model explorer's sections: calculation groups, cultures, expressions, functions, measures, perspectives, relationships, roles, tables. */
+  'model.explorer': { params: DocParams; output: ModelExplorerOut }
   /** The document's reports: name, dataset reference, theme, page and visual counts, report filters. */
   'report.list': { params: DocParams; output: ReportListOut }
   /** The pages of a report: names, size, visibility, visual and filter counts. */
@@ -6029,36 +7176,70 @@ export interface OpsCommands {
   'model.object.setDescription': { params: SetObjectDescriptionParams; output: DocumentEditOut }
   /** Adds a DAX measure to a table as one undoable edit and returns its id. */
   'model.measure.create': { params: CreateMeasureParams; output: MeasureEditOut }
-  /** Changes a measure's expression, format string, display folder, description or visibility as one undoable edit. */
+  /** Changes a measure's expression, format (a format string, Desktop's format presets and currencies, or a dynamic format string), display folder, description or visibility as one undoable edit. */
   'model.measure.update': { params: UpdateMeasureParams; output: MeasureEditOut }
   /** Deletes a measure as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
   'model.measure.delete': { params: DeleteMeasureParams; output: MeasureEditOut }
-  /** Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data. */
+  /** Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it. */
+  'model.measure.move': { params: MoveMeasureParams; output: MoveMeasureOut }
+  /** A measure's KPI: target, status (expression, thresholds, graphic) and trend. */
+  'model.measure.kpi.get': { params: KpiGetParams; output: KpiGetOut }
+  /** Sets (replaces) or removes a measure's KPI as one undoable edit: a target (a measure, a value or DAX), a status from thresholds of the value-to-target ratio or from DAX with its graphic, and a trend. */
+  'model.measure.kpi.set': { params: KpiSetParams; output: KpiSetOut }
+  /** Lists the presets, currencies and date/time formats of Desktop's Format controls for measures and columns. */
+  'model.format.catalog': { params: NumberFormatCatalogParams; output: NumberFormatCatalogOut }
+  /** Reads a format string into Desktop's Format controls (preset, currency, thousands separator, decimal places), or builds the format string and PBI_FormatHint of such controls. */
+  'model.format.describe': { params: FormatDescribeParams; output: FormatDescription }
+  /** Adds a relationship as one undoable edit; refuses a second active filter path and one-side keys with duplicates or blanks in the loaded data. Filters follow it at once. */
   'model.relationship.create': { params: CreateRelationshipParams; output: RelationshipEditOut }
   /** Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. */
   'model.relationship.update': { params: UpdateRelationshipParams; output: RelationshipEditOut }
-  /** Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it. */
+  /** Deletes a relationship as one undoable edit and lists the DAX that names it and the visuals that lose their only filter path; dryRun only lists them. */
   'model.relationship.delete': { params: DeleteRelationshipParams; output: RelationshipEditOut }
-  /** Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys. */
+  /** Checks a relationship create, update or delete without applying it (model rules, ambiguous paths, duplicate or blank one-side keys); suggests a cardinality from the data. */
   'model.relationship.validate': { params: ValidateRelationshipParams; output: RelationshipValidateOut }
+  /** Finds relationships as Desktop's Autodetect: same-named columns, one side unique and non-blank in the loaded data, no ambiguous path; apply creates them as one undo step. */
+  'model.relationship.detect': { params: DetectRelationshipsParams; output: RelationshipDetectOut }
   /** Adds a DAX calculated column to a table as one undoable edit, computes it over the loaded data and infers its data type unless dataType is given. */
   'model.column.create': { params: CreateColumnParams; output: ColumnCreateOut }
-  /** Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed. */
+  /** Changes a column's expression, type (converting loaded data), format, folder, description, visibility, sort-by column, summarization, category or key flag; dependants are recomputed. */
   'model.column.update': { params: UpdateColumnParams; output: ColumnUpdateOut }
-  /** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. */
+  /** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns, and ones relationships, levels or sort orders use unless cascade deletes those too. */
   'model.column.delete': { params: DeleteColumnParams; output: ObjectDeleteOut }
-  /** Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data, and it is computed at once. */
+  /** Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data (else its formula), and it is computed at once. */
   'model.table.create': { params: CreateTableParams; output: TableCreateOut }
   /** Changes a calculated table's DAX expression, its columns following the result, or a table's description or visibility; the table and what depends on it are recomputed. */
   'model.table.update': { params: UpdateTableParams; output: TableUpdateOut }
+  /** Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step. */
+  'model.table.markAsDate': { params: MarkAsDateParams; output: MarkAsDateOut }
+  /** The file's auto date/time option, the hidden local date table of each date column and the date columns turning it on would cover. */
+  'model.autoDateTime.get': { params: AutoDateTimeGetParams; output: AutoDateTimeOut }
+  /** Turns the file's auto date/time option on or off as one undoable edit: on adds a hidden local date table, relationship and variation for every eligible date column; off removes them. */
+  'model.autoDateTime.set': { params: AutoDateTimeSetParams; output: AutoDateTimeSetOut }
   /** Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
   'model.table.delete': { params: DeleteTableParams; output: ObjectDeleteOut }
+  /** Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. */
+  'model.enterData': { params: EnterDataParams; output: EnterDataOut }
+  /** Replaces the columns and rows of a table created with Enter data as one undoable edit; kept columns keep their identity, lineage tags, measures and relationships, and the table is loaded again. */
+  'model.enterData.update': { params: UpdateEnterDataParams; output: EnterDataOut }
+  /** Returns the columns, types and rows stored in the query of a table created with Enter data (to edit them again), or says that the table is not one. */
+  'model.enterData.get': { params: GetEnterDataParams; output: EnterDataGetOut }
+  /** Adds a group column: named lists of values (with an optional Other group) or bins by size or count of a number or date column; one undoable edit. */
+  'model.group.create': { params: CreateGroupParams; output: GroupOut }
+  /** Redefines a group or bin column (its groups, Other group, bin size or count) and optionally renames it, as one undoable edit. */
+  'model.group.update': { params: UpdateGroupParams; output: GroupOut }
+  /** Returns a group or bin column's definition, or a column's distinct values, range and suggested bin size for a new group. */
+  'model.group.get': { params: GetGroupParams; output: GroupGetOut }
   /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
   'model.hierarchy.create': { params: CreateHierarchyParams; output: HierarchyCreateOut }
   /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
   'model.hierarchy.delete': { params: DeleteHierarchyParams; output: ObjectDeleteOut }
-  /** Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. */
+  /** Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. */
+  'model.hierarchy.update': { params: UpdateHierarchyParams; output: HierarchyCreateOut }
+  /** Lists what refers to a table, column, measure, hierarchy, level or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. */
   'model.dependencies': { params: DependenciesParams; output: DependenciesOut }
+  /** Moves table cards, adds and removes tables (with their related tables), and creates, renames and deletes Model view layouts, as one undo step; saved in diagramLayout.json. */
+  'model.diagram.update': { params: DiagramUpdateParams; output: DiagramUpdateOut }
   /** Moves a visual or a visual group (with the visuals in it) on its page as one undoable edit. */
   'report.visual.move': { params: MoveVisualParams; output: VisualPositionOut }
   /** Resizes a visual or a visual group (top-left corner fixed unless x or y is given; the visuals in a group scale with it unless it scrolls) as one undoable edit. */
@@ -6103,7 +7284,7 @@ export interface OpsCommands {
   'doc.save': { params: DocumentSaveParams; output: DocumentSaveOut }
   /** Saves the document, edits included, as a new PBIP project from any format and continues editing there: later doc.save writes to it; imported data is not carried over. */
   'doc.saveAs': { params: DocumentSaveAsParams; output: DocumentSaveAsOut }
-  /** Broken-reference checks (visual fields, queryRefs, filters, DAX/M, relationships, layout) as the `lint --json` report. */
+  /** Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report. */
   'doc.lint': { params: DocLintParams; output: LintOut }
   /** Loads the data offline (PBIP cache, M partitions with the blob map, embedded PBIX data, calculated objects); per-table rows, time and status. */
   'data.refresh': { params: DataRefreshParams; output: RefreshOut }
@@ -6111,7 +7292,7 @@ export interface OpsCommands {
   'data.tables': { params: DocParams; output: DataTablesOut }
   /** One page of a table's rows (sorted, SQL-filtered), raw or formatted; loads the data on first use. */
   'data.page': { params: DataPageParams; output: DataPageOut }
-  /** Rows, blanks, distinct count, min and max of one column; loads the data on first use. */
+  /** Rows, blanks, distinct count, min and max of one column, optionally of the rows passing a SQL filter; loads the data on first use. */
   'data.columnStats': { params: ColumnParams; output: ColumnStatsOut }
   /** Replaces a table's data with a CSV ("Load CSV manually…") and recomputes what depends on it. */
   'data.loadCsv': { params: DataLoadCsvParams; output: RefreshOut }
@@ -6277,6 +7458,8 @@ export const OPS_META = {
   'model.tables': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.measures': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.relationships': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.diagram': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.explorer': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'report.list': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'report.pages': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'report.bookmarks': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
@@ -6289,19 +7472,36 @@ export const OPS_META = {
   'model.measure.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.measure.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.measure.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.measure.move': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.measure.kpi.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.measure.kpi.set': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.format.catalog': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.format.describe': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.relationship.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.relationship.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.relationship.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.relationship.validate': { category: 'edit', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.relationship.detect': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.column.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.column.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.column.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.table.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.table.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.table.markAsDate': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.autoDateTime.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.autoDateTime.set': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.table.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.enterData': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.enterData.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.enterData.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.group.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.group.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.group.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.hierarchy.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.dependencies': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.diagram.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'report.visual.move': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'report.visual.resize': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'report.visual.wells': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
@@ -6445,6 +7645,10 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelMeasures: (params: ModelMeasuresParams, options?: O) => run('model.measures', params, options),
     /** Every relationship: id, from/to columns, cardinalities, cross-filter direction, active flag. */
     modelRelationships: (params: DocParams, options?: O) => run('model.relationships', params, options),
+    /** Lists the Model view layouts of the semantic model (diagramLayout.json): each layout's table cards with their position, size and collapsed state, the default and the selected layout. */
+    modelDiagram: (params: DocParams, options?: O) => run('model.diagram', params, options),
+    /** The model's objects in the Model explorer's sections: calculation groups, cultures, expressions, functions, measures, perspectives, relationships, roles, tables. */
+    modelExplorer: (params: DocParams, options?: O) => run('model.explorer', params, options),
     /** The document's reports: name, dataset reference, theme, page and visual counts, report filters. */
     reportList: (params: DocParams, options?: O) => run('report.list', params, options),
     /** The pages of a report: names, size, visibility, visual and filter counts. */
@@ -6465,36 +7669,70 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelObjectSetDescription: (params: SetObjectDescriptionParams, options?: O) => run('model.object.setDescription', params, options),
     /** Adds a DAX measure to a table as one undoable edit and returns its id. */
     modelMeasureCreate: (params: CreateMeasureParams, options?: O) => run('model.measure.create', params, options),
-    /** Changes a measure's expression, format string, display folder, description or visibility as one undoable edit. */
+    /** Changes a measure's expression, format (a format string, Desktop's format presets and currencies, or a dynamic format string), display folder, description or visibility as one undoable edit. */
     modelMeasureUpdate: (params: UpdateMeasureParams, options?: O) => run('model.measure.update', params, options),
     /** Deletes a measure as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
     modelMeasureDelete: (params: DeleteMeasureParams, options?: O) => run('model.measure.delete', params, options),
-    /** Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data. */
+    /** Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it. */
+    modelMeasureMove: (params: MoveMeasureParams, options?: O) => run('model.measure.move', params, options),
+    /** A measure's KPI: target, status (expression, thresholds, graphic) and trend. */
+    modelMeasureKpiGet: (params: KpiGetParams, options?: O) => run('model.measure.kpi.get', params, options),
+    /** Sets (replaces) or removes a measure's KPI as one undoable edit: a target (a measure, a value or DAX), a status from thresholds of the value-to-target ratio or from DAX with its graphic, and a trend. */
+    modelMeasureKpiSet: (params: KpiSetParams, options?: O) => run('model.measure.kpi.set', params, options),
+    /** Lists the presets, currencies and date/time formats of Desktop's Format controls for measures and columns. */
+    modelFormatCatalog: (params: NumberFormatCatalogParams = {}, options?: O) => run('model.format.catalog', params, options),
+    /** Reads a format string into Desktop's Format controls (preset, currency, thousands separator, decimal places), or builds the format string and PBI_FormatHint of such controls. */
+    modelFormatDescribe: (params: FormatDescribeParams = {}, options?: O) => run('model.format.describe', params, options),
+    /** Adds a relationship as one undoable edit; refuses a second active filter path and one-side keys with duplicates or blanks in the loaded data. Filters follow it at once. */
     modelRelationshipCreate: (params: CreateRelationshipParams, options?: O) => run('model.relationship.create', params, options),
     /** Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. */
     modelRelationshipUpdate: (params: UpdateRelationshipParams, options?: O) => run('model.relationship.update', params, options),
-    /** Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it. */
+    /** Deletes a relationship as one undoable edit and lists the DAX that names it and the visuals that lose their only filter path; dryRun only lists them. */
     modelRelationshipDelete: (params: DeleteRelationshipParams, options?: O) => run('model.relationship.delete', params, options),
-    /** Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys. */
+    /** Checks a relationship create, update or delete without applying it (model rules, ambiguous paths, duplicate or blank one-side keys); suggests a cardinality from the data. */
     modelRelationshipValidate: (params: ValidateRelationshipParams, options?: O) => run('model.relationship.validate', params, options),
+    /** Finds relationships as Desktop's Autodetect: same-named columns, one side unique and non-blank in the loaded data, no ambiguous path; apply creates them as one undo step. */
+    modelRelationshipDetect: (params: DetectRelationshipsParams, options?: O) => run('model.relationship.detect', params, options),
     /** Adds a DAX calculated column to a table as one undoable edit, computes it over the loaded data and infers its data type unless dataType is given. */
     modelColumnCreate: (params: CreateColumnParams, options?: O) => run('model.column.create', params, options),
-    /** Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed. */
+    /** Changes a column's expression, type (converting loaded data), format, folder, description, visibility, sort-by column, summarization, category or key flag; dependants are recomputed. */
     modelColumnUpdate: (params: UpdateColumnParams, options?: O) => run('model.column.update', params, options),
-    /** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. */
+    /** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns, and ones relationships, levels or sort orders use unless cascade deletes those too. */
     modelColumnDelete: (params: DeleteColumnParams, options?: O) => run('model.column.delete', params, options),
-    /** Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data, and it is computed at once. */
+    /** Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data (else its formula), and it is computed at once. */
     modelTableCreate: (params: CreateTableParams, options?: O) => run('model.table.create', params, options),
     /** Changes a calculated table's DAX expression, its columns following the result, or a table's description or visibility; the table and what depends on it are recomputed. */
     modelTableUpdate: (params: UpdateTableParams, options?: O) => run('model.table.update', params, options),
+    /** Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step. */
+    modelTableMarkAsDate: (params: MarkAsDateParams, options?: O) => run('model.table.markAsDate', params, options),
+    /** The file's auto date/time option, the hidden local date table of each date column and the date columns turning it on would cover. */
+    modelAutoDateTimeGet: (params: AutoDateTimeGetParams, options?: O) => run('model.autoDateTime.get', params, options),
+    /** Turns the file's auto date/time option on or off as one undoable edit: on adds a hidden local date table, relationship and variation for every eligible date column; off removes them. */
+    modelAutoDateTimeSet: (params: AutoDateTimeSetParams, options?: O) => run('model.autoDateTime.set', params, options),
     /** Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
     modelTableDelete: (params: DeleteTableParams, options?: O) => run('model.table.delete', params, options),
+    /** Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. */
+    modelEnterData: (params: EnterDataParams, options?: O) => run('model.enterData', params, options),
+    /** Replaces the columns and rows of a table created with Enter data as one undoable edit; kept columns keep their identity, lineage tags, measures and relationships, and the table is loaded again. */
+    modelEnterDataUpdate: (params: UpdateEnterDataParams, options?: O) => run('model.enterData.update', params, options),
+    /** Returns the columns, types and rows stored in the query of a table created with Enter data (to edit them again), or says that the table is not one. */
+    modelEnterDataGet: (params: GetEnterDataParams, options?: O) => run('model.enterData.get', params, options),
+    /** Adds a group column: named lists of values (with an optional Other group) or bins by size or count of a number or date column; one undoable edit. */
+    modelGroupCreate: (params: CreateGroupParams, options?: O) => run('model.group.create', params, options),
+    /** Redefines a group or bin column (its groups, Other group, bin size or count) and optionally renames it, as one undoable edit. */
+    modelGroupUpdate: (params: UpdateGroupParams, options?: O) => run('model.group.update', params, options),
+    /** Returns a group or bin column's definition, or a column's distinct values, range and suggested bin size for a new group. */
+    modelGroupGet: (params: GetGroupParams, options?: O) => run('model.group.get', params, options),
     /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
     modelHierarchyCreate: (params: CreateHierarchyParams, options?: O) => run('model.hierarchy.create', params, options),
     /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
     modelHierarchyDelete: (params: DeleteHierarchyParams, options?: O) => run('model.hierarchy.delete', params, options),
-    /** Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. */
+    /** Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. */
+    modelHierarchyUpdate: (params: UpdateHierarchyParams, options?: O) => run('model.hierarchy.update', params, options),
+    /** Lists what refers to a table, column, measure, hierarchy, level or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. */
     modelDependencies: (params: DependenciesParams, options?: O) => run('model.dependencies', params, options),
+    /** Moves table cards, adds and removes tables (with their related tables), and creates, renames and deletes Model view layouts, as one undo step; saved in diagramLayout.json. */
+    modelDiagramUpdate: (params: DiagramUpdateParams, options?: O) => run('model.diagram.update', params, options),
     /** Moves a visual or a visual group (with the visuals in it) on its page as one undoable edit. */
     reportVisualMove: (params: MoveVisualParams, options?: O) => run('report.visual.move', params, options),
     /** Resizes a visual or a visual group (top-left corner fixed unless x or y is given; the visuals in a group scale with it unless it scrolls) as one undoable edit. */
@@ -6539,7 +7777,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     docSave: (params: DocumentSaveParams, options?: O) => run('doc.save', params, options),
     /** Saves the document, edits included, as a new PBIP project from any format and continues editing there: later doc.save writes to it; imported data is not carried over. */
     docSaveAs: (params: DocumentSaveAsParams, options?: O) => run('doc.saveAs', params, options),
-    /** Broken-reference checks (visual fields, queryRefs, filters, DAX/M, relationships, layout) as the `lint --json` report. */
+    /** Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report. */
     docLint: (params: DocLintParams, options?: O) => run('doc.lint', params, options),
     /** Loads the data offline (PBIP cache, M partitions with the blob map, embedded PBIX data, calculated objects); per-table rows, time and status. */
     dataRefresh: (params: DataRefreshParams, options?: O) => run('data.refresh', params, options),
@@ -6547,7 +7785,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     dataTables: (params: DocParams, options?: O) => run('data.tables', params, options),
     /** One page of a table's rows (sorted, SQL-filtered), raw or formatted; loads the data on first use. */
     dataPage: (params: DataPageParams, options?: O) => run('data.page', params, options),
-    /** Rows, blanks, distinct count, min and max of one column; loads the data on first use. */
+    /** Rows, blanks, distinct count, min and max of one column, optionally of the rows passing a SQL filter; loads the data on first use. */
     dataColumnStats: (params: ColumnParams, options?: O) => run('data.columnStats', params, options),
     /** Replaces a table's data with a CSV ("Load CSV manually…") and recomputes what depends on it. */
     dataLoadCsv: (params: DataLoadCsvParams, options?: O) => run('data.loadCsv', params, options),

@@ -195,6 +195,12 @@ pub struct MeasureDefOut {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_folder: Option<String>,
     pub is_hidden: bool,
+    /// DAX of the dynamic format string (absent when static).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format_string_definition: Option<String>,
+    /// Whether it has a KPI (`model.measure.kpi.get`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_kpi: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -243,6 +249,8 @@ impl Command for ModelMeasures {
                     description: m.description.clone(),
                     display_folder: m.display_folder.clone(),
                     is_hidden: m.is_hidden,
+                    format_string_definition: m.format_string_definition(),
+                    has_kpi: m.kpi().is_some(),
                 })
             })
             .collect();

@@ -3,16 +3,22 @@
   import type { ExplainTarget } from './components/ai/ExplainPane.svelte'
   import CsvDialog from './components/CsvDialog.svelte'
   import Modal from './components/Modal.svelte'
+  import DeleteDialog from './components/DeleteDialog.svelte'
   import DiagnosticsPanel from './components/DiagnosticsPanel.svelte'
   import DropOverlay from './components/DropOverlay.svelte'
   import Icon from './components/Icon.svelte'
   import PowerQueryDialog from './components/PowerQueryDialog.svelte'
-  import PropertiesPane, { type PropertyEdit } from './components/PropertiesPane.svelte'
+  import PropertiesPane, { type FormatPropertyEdit, type MultiPropertyEdit, type PropertyEdit } from './components/PropertiesPane.svelte'
   import RefreshPanel from './components/RefreshPanel.svelte'
   import RelationshipsDialog from './components/RelationshipsDialog.svelte'
+  import DateTableDialog from './components/DateTableDialog.svelte'
+  import EnterDataDialog from './components/EnterDataDialog.svelte'
+  import GroupDialog from './components/GroupDialog.svelte'
+  import KpiDialog from './components/KpiDialog.svelte'
   import Toasts, { type Toast } from './components/Toasts.svelte'
   import ViewAsDialog from './components/ViewAsDialog.svelte'
   import DataPane, { fieldKey, type DataTarget } from './components/panes/DataPane.svelte'
+  import ModelExplorer from './components/panes/ModelExplorer.svelte'
   import BookmarksPane from './components/panes/BookmarksPane.svelte'
   import FiltersPane from './components/panes/FiltersPane.svelte'
   import SelectionPane from './components/panes/SelectionPane.svelte'
@@ -36,13 +42,14 @@
     BlobMapDto,
     BookmarkOut,
     CanvasAction,
+    ColumnDto,
     CsvLoad,
     DocumentHistory,
     Edit,
     FilterSpec,
+    HierarchyDto,
     MeasureDto,
     MeasureValue,
-    ModelDiagramDto,
     ObjectDetailsDto,
     PageDto,
     RecentFileDto,
@@ -58,10 +65,16 @@
   import { applyProgress, applyReport, newRun, runProgress, stopRun, type RefreshRun } from './lib/data'
   import * as editing from './lib/editing'
   import * as modeling from './lib/modeling'
+  import * as enterData from './lib/enterData'
+  import * as tableview from './lib/tableview'
+  import * as groups from './lib/groups'
+  import { columnDeleteBlocker, relationshipName, type DeleteKind, type DeletionCheck } from './lib/deletion'
+  import { debounce, toProblems, type Problem } from './lib/problems'
+  import * as formats from './lib/formatString'
   import { baseName, formatTimestamp, plural } from './lib/format'
-  import { daxColumnRef, daxTableRef, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut, type RelationshipEditParam } from './lib/ops'
-  import { buildRibbon, type RibbonSelection } from './lib/ribbon'
+  import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
+  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type DiagramOperation, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelDiagramOut, type RelationshipEditParam } from './lib/ops'
+  import { buildRibbon, type FormatTarget, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
   // ---------------------------------------------------------------------------------------------
@@ -80,6 +93,12 @@
   let busyLabel = $state('')
   let dragActive = $state(false)
   let diagnosticsOpen = $state(false)
+  let diagnosticsTab = $state<'diagnostics' | 'problems' | 'detection'>('diagnostics')
+  /** The linter's findings on the document as edited (`doc.lint` after each edit); `null` until it ran. */
+  let problems = $state.raw<Problem[] | null>(null)
+  let linting = $state(false)
+  /** A burst of edits (typing in the formula bar, undo after undo) lints once. */
+  const LINT_DELAY_MS = 400
   let version = $state('')
   let status = $state<{ message: string; isError: boolean }>({ message: 'Ready', isError: false })
   let toasts = $state<Toast[]>([])
@@ -138,7 +157,7 @@
   let parsePeopleRequest = $state<string | null>(null)
 
   // Model view.
-  let diagram = $state.raw<ModelDiagramDto | null>(null)
+  let diagram = $state.raw<ModelDiagramOut | null>(null)
   let modelZoom = $state(100)
   let modelFitToken = $state(0)
 
@@ -157,6 +176,24 @@
   // Dialogs.
   let powerQuery = $state<{ initial: number | null } | null>(null)
   let relationshipsOpen = $state(false)
+  /** A column dropped on a column in the Model view: the Create relationship dialog, prefilled. */
+  let relationshipDraft = $state<modeling.RelationshipDraft | null>(null)
+  /** The Model view's Data pane shows the tables (`tables`) or the Model explorer (`model`). */
+  let dataPaneTab = $state<'tables' | 'model'>('tables')
+  /** Mark as date table / Date table settings: the table's id. */
+  let dateTableId = $state<number | null>(null)
+  /** Enter data: the Create Table dialog, for a new table or an Enter-data table's content. */
+  let enterDataDialog = $state.raw<{ key: number; tableId: number | null; name: string; grid: enterData.EnterDataGrid } | null>(null)
+  let enterDataSeq = 0
+  /** New group / Edit groups: the Groups dialog for a column (model.group.get) and the table's other names. */
+  let groupDialog = $state.raw<{ key: number; info: GroupGetOut; taken: string[] } | null>(null)
+  let groupSeq = 0
+  /** The KPI dialog: the measure and its KPI (`model.measure.kpi.get`). */
+  let kpiDialog = $state.raw<{ measureId: number; name: string; current: KpiGetOut; measures: string[] } | null>(null)
+  /** The currencies and date/time formats of the Formatting controls (`model.format.catalog`). */
+  let formatCatalog = $state.raw<formats.FormatCatalog | null>(null)
+  /** The measure whose formula bar shows its format string expression (Measure / Format list). */
+  let formulaFormatOf = $state<number | null>(null)
 
   // Editing: undo / redo and unsaved edits (`doc.history`), a save in progress, and a question
   // waiting for the user (save before closing, a file changed on disk, Save as).
@@ -165,9 +202,24 @@
   let saving = $state(false)
   let question = $state.raw<{ title: string; text: string[]; choices: Choice[]; resolve: (id: string | null) => void } | null>(null)
   let stepping = false
+  /** The delete confirmation waiting for the user (M10.1): the dry run's answer. */
+  let deletion = $state.raw<{ check: DeletionCheck; resolve: (confirmed: boolean) => void } | null>(null)
 
-  /** The formula bar's object: a measure, a calculated column or a calculated table. */
-  type Formula = { id: number; target: 'measure' | 'column' | 'table'; name: string; expression: string; kind: string }
+  /** The formula bar's object: a measure, a calculated column or a calculated table, or a new one not created yet. */
+  type Formula = { id: number; target: 'measure' | 'column' | 'table' | 'new'; name: string; expression: string; kind: string; formatStringDefinition?: string | null }
+  /**
+   * New column, New measure or New table: what to create, its home table (not for a table) and its
+   * starting name, until the formula bar commits (`model.column.create`, `model.measure.create`,
+   * `model.table.create`) or cancels.
+   */
+  type NewObject = { key: number; kind: 'column' | 'measure' | 'table'; table: string | null; name: string }
+  const NEW_OBJECT_KINDS: Record<NewObject['kind'], string> = { column: 'Calculated column', measure: 'Measure', table: 'Calculated table' }
+  let newObject = $state.raw<NewObject | null>(null)
+  let newObjectSeq = 0
+  /** The Data pane's multi-selection (Ctrl/Shift+click): two or more fields, edited together. */
+  let multiSelected = $state.raw<number[]>([])
+  /** The hierarchy or level renamed in place in the Data pane. */
+  let renaming = $state<number | null>(null)
   type PropertyField = Parameters<PropertyEdit['commit']>[0]
   const FIELD_NAMES: Record<PropertyField, string> = { description: 'description', displayFolder: 'display folder', formatString: 'format string' }
 
@@ -185,7 +237,7 @@
   let aiStatus = $state.raw<AiStatusOut | null>(null)
   let aiDemo = $state(false)
   let optionsOpen = $state(false)
-  let optionsPage = $state<'ai' | 'autoRecovery'>('ai')
+  let optionsPage = $state<'ai' | 'autoRecovery' | 'dataLoad'>('ai')
   /** Unsaved edits of an earlier session that ended without saving (Document recovery). */
   let recovery = $state.raw<backend.RecoveryJournal[] | null>(null)
   /** The journal being restored or discarded. */
@@ -260,14 +312,19 @@
 
   const formula = $derived.by((): Formula | null => {
     if (activeView !== 'report' && activeView !== 'table') return null
+    // Negative ids: a new object never shares a model object's formula bar instance.
+    if (newObject) return { id: -newObject.key, target: 'new', name: newObject.name, expression: '', kind: NEW_OBJECT_KINDS[newObject.kind] }
     const s = selection
-    if (s?.kind === 'measure') return { id: s.measure.id, target: 'measure', name: s.measure.name, expression: s.measure.expression, kind: 'Measure' }
+    if (s?.kind === 'measure') return { id: s.measure.id, target: 'measure', name: s.measure.name, expression: s.measure.expression, kind: 'Measure', formatStringDefinition: s.measure.formatStringDefinition }
     if (s?.kind === 'column' && s.column.kind === 'calculated' && s.column.expression != null) {
       return { id: s.column.id, target: 'column', name: s.column.name, expression: s.column.expression, kind: 'Calculated column' }
     }
     if (s?.kind === 'table' && s.table.expression != null) return { id: s.table.id, target: 'table', name: s.table.name, expression: s.table.expression, kind: 'Calculated table' }
     return null
   })
+
+  /** The formula bar shows the selected measure's format string expression (Desktop: Format in the list at its left). */
+  const formulaFormat = $derived(formula?.target === 'measure' && formula.formatStringDefinition != null && formulaFormatOf === formula.id)
 
   /** Edits go through the registry's `model.*` / `doc.*` commands: they need a local model. */
   const canEdit = $derived(backend.hasBackend && localModel && doc !== null)
@@ -282,14 +339,25 @@
     return { label: s.measure.name, ref: daxColumnRef(s.table.name, s.measure.name), isMeasure: true }
   })
 
-  /** The Properties pane's editable fields of the selected measure, column or table. */
+  /** The Properties pane's editable fields of the selected measure, column, hierarchy or table. */
   const propertyEdit = $derived.by((): PropertyEdit | null => {
     const s = selection
+    if (canEdit && doc && selected != null && !s) {
+      const found = findHierarchy(doc.tree, selected)
+      return found && !found.level ? hierarchyEdit(found.table, found.hierarchy) : null
+    }
     if (!canEdit || !s) return null
     if (s.kind === 'measure') {
       const m = s.measure
       const commit = (field: PropertyField, value: string) => applyEdits([{ type: 'updateMeasure', measureId: m.id, ...fieldPatch(field, value) }], `Change the ${FIELD_NAMES[field]} of measure '${m.name}'`)
-      return { id: m.id, description: m.description, displayFolder: m.displayFolder, formatString: m.formatString, commit }
+      const homeTable = { value: s.table.name, options: modeling.homeTableOptions(doc?.tree.tables ?? [], s.table.name), commit: (table: string) => moveMeasure(m, table) }
+      const dynamic = m.formatStringDefinition != null
+      const format = formatEdit({ kind: 'measure', measure: m }, { owner: { kind: 'measure', dynamic }, controls: m.format, formatString: m.formatString })
+      const formatExpression = dynamic
+        ? { value: m.formatStringDefinition, commit: (text: string) => applyEdits([formats.formatExpressionEdit(m.id, text)], formats.formatLabel('measure', m.name, true)) }
+        : undefined
+      const kpi = { has: m.hasKpi, open: () => void openKpi(m) }
+      return { id: m.id, description: m.description, displayFolder: m.displayFolder, formatString: dynamic ? undefined : m.formatString, commit, homeTable, format, formatExpression, kpi }
     }
     if (s.kind === 'column') {
       const c = s.column
@@ -299,18 +367,68 @@
       const column = {
         values,
         dataTypeOptions: modeling.withCurrent(modeling.DATA_TYPES, values.dataType),
-        dataTypeDisabledReason: c.kind === 'calculated' ? null : 'Data type comes from the source query; only calculated columns can be changed here.',
-        formatPresetOptions: modeling.formatPresetOptions(c.formatString),
+        dataTypeDisabledReason: modeling.dataTypeBlocker(c),
         sortByOptions: modeling.withCurrent(modeling.sortByOptions(s.table, c), values.sortByColumn),
         summarizeByOptions: modeling.withCurrent(modeling.SUMMARIZE_BY, values.summarizeBy),
         dataCategoryOptions: modeling.withCurrent(modeling.DATA_CATEGORIES, values.dataCategory),
         commit: (field: modeling.ColumnField, value: string) => applyEdits([modeling.columnPatch(c.id, field, value)], `Change the ${modeling.COLUMN_FIELD_NAMES[field]} of column '${c.name}'`),
       }
-      return { id: c.id, description: c.description, displayFolder: c.displayFolder, formatString: c.formatString, commit, column }
+      const format = formatEdit({ kind: 'column', column: c }, { owner: { kind: 'column', dataType: c.dataType }, controls: c.format, formatString: c.formatString })
+      return { id: c.id, description: c.description, displayFolder: c.displayFolder, formatString: c.formatString, commit, column, format }
     }
     const t = s.table
     const commit = (_field: PropertyField, value: string) => applyEdits([{ type: 'updateTable', tableId: t.id, description: value }], `Change the description of table '${t.name}'`)
     return { id: t.id, description: t.description, commit }
+  })
+
+  /** Applies a hierarchy action as one undo step (`null`: nothing to change). */
+  function applyHierarchyChange(change: modeling.HierarchyChange | null): Promise<string | null> {
+    return change ? applyEdits([change.edit], change.label) : Promise.resolve(null)
+  }
+
+  /** The Properties pane's hierarchy editor: name, description, display folder, hidden and levels (`model.hierarchy.update`). */
+  function hierarchyEdit(table: TableDto, h: HierarchyDto): PropertyEdit {
+    const commit = (field: PropertyField, value: string) => {
+      if (field === 'formatString') return Promise.resolve('A hierarchy has no format string.')
+      const patch = field === 'description' ? { description: value } : { displayFolder: value }
+      return applyEdits([{ type: 'updateHierarchy', hierarchyId: h.id, ...patch }], `Change the ${FIELD_NAMES[field]} of hierarchy '${h.name}'`)
+    }
+    const named = (name: string, run: () => Promise<string | null>) => (name.trim() === '' ? Promise.resolve('Enter a name.') : run())
+    return {
+      id: h.id,
+      description: h.description ?? null,
+      displayFolder: h.displayFolder ?? null,
+      commit,
+      hierarchy: {
+        name: h.name,
+        hidden: h.hidden,
+        levels: h.levels.map((l) => ({ id: l.id, name: l.name, column: l.column })),
+        columnOptions: modeling.levelColumnOptions(table, h),
+        rename: (name) => named(name, () => applyHierarchyChange(modeling.renameHierarchyChange(h, name))),
+        setHidden: (hidden) => (hidden === h.hidden ? Promise.resolve(null) : applyEdits([{ type: 'updateHierarchy', hierarchyId: h.id, isHidden: hidden }], `${hidden ? 'Hide' : 'Unhide'} hierarchy '${h.name}'`)),
+        renameLevel: (levelId, name) => named(name, () => applyHierarchyChange(modeling.renameLevelChange(h, levelId, name))),
+        moveLevel: (levelId, delta) => applyHierarchyChange(modeling.moveLevelChange(h, levelId, delta)),
+        removeLevel: (levelId) => applyHierarchyChange(modeling.removeLevelChange(h, levelId)),
+        addLevel: (column) => (column === '' ? Promise.resolve(null) : applyHierarchyChange(modeling.addLevelChange(h, column))),
+      },
+    }
+  }
+
+  /** The Properties pane for a multi-selection: the shared properties, each edit one undo step. */
+  const multiEdit = $derived.by((): MultiPropertyEdit | null => {
+    if (!canEdit || !doc || multiSelected.length < 2) return null
+    const targets = modeling.multiTargets(doc.tree.tables, multiSelected)
+    if (targets.length < 2) return null
+    const fields: modeling.MultiField[] = ['description', 'displayFolder', 'formatString', 'isHidden']
+    return {
+      summary: modeling.multiSummary(targets),
+      values: Object.fromEntries(fields.map((f) => [f, modeling.sharedValue(targets, f)])) as Record<modeling.MultiField, string | null>,
+      formatString: modeling.multiFieldApplies(targets, 'formatString'),
+      commit: (field, value) => {
+        const edits = modeling.multiEdits(targets, field, value)
+        return edits.length === 0 ? Promise.resolve(null) : applyEdits(edits, modeling.multiLabel(targets, field, value))
+      },
+    }
   })
 
   const isMac = typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac')
@@ -354,6 +472,7 @@
       hasDoc: doc !== null,
       hasBackend: backend.hasBackend,
       localModel,
+      canEdit,
       canRefresh,
       refreshing,
       blobMap,
@@ -366,6 +485,7 @@
       canvasMode,
       canReset: canvasInfo !== null && !canvasInfo.isDefault,
       selection,
+      tables: doc?.tree.tables ?? [],
       table: activeView === 'table' ? dataTable : null,
       tableCanLoadCsv: tableStatus?.canLoadCsv ?? false,
       tableMode,
@@ -373,6 +493,7 @@
         ? { name: tableInfo.column.name, dataType: tableInfo.column.dataType, derived: tableInfo.column.kind === 'derived', formatString: tableInfo.column.formatString }
         : null,
       ai: aiAvailability,
+      formatCatalog,
       security: { roles: security ? security.roles.length : null, active: viewing !== null, label: viewing ? viewAsLabel(viewing) : '' },
       act: {
         refresh: () => void startRefresh(null),
@@ -402,6 +523,31 @@
         explainMeasure: (m, t) => explainMeasure(m, t),
         aiOptions: () => openAiOptions(),
         viewAs: () => (viewAsOpen = true),
+        newColumn: (t) => startNewColumn(t),
+        newMeasure: (t) => startNewMeasure(t),
+        newTable: () => startNewTable(),
+        enterData: () => startEnterData(),
+        moveMeasure: (m, table) =>
+          void moveMeasure(m, table).then((error) => {
+            if (error) fail(error)
+          }),
+        markDateTable: (t) => openDateTable(t),
+        editColumn: (c, field, value) => {
+          const { edit, label } = tableview.columnToolsEdit(c, field, value)
+          void applyEdits([edit], label).then((error) => {
+            if (error) fail(error)
+          })
+        },
+        rename: (id, name, newName) =>
+          void renameObject(id, name, newName).then((error) => {
+            if (error) fail(error)
+          }),
+        dataGroups: (t, c) => void openGroups(t, c),
+        applyFormat: (target, change) =>
+          void applyFormat(target, change).then((error) => {
+            if (error) fail(error)
+          }),
+        openKpi: (m) => void openKpi(m),
       },
     }),
   )
@@ -471,9 +617,15 @@
         return report && page ? `Page ${pageIndex + 1} of ${report.pages.length}` : ''
       case 'table': {
         if (!dataTable) return ''
-        const rows = tableInfo ? `${tableInfo.totalRows.toLocaleString()} ${tableInfo.filtered ? 'matching rows' : 'rows'}` : ''
-        const col = tableInfo?.column ? `   Column: ${tableInfo.column.name}${tableInfo.distinct != null ? ` (${tableInfo.distinct.toLocaleString()} distinct values)` : ''}` : ''
-        return `Table: ${dataTable.name}${rows ? ` (${rows})` : ''}${col}`
+        if (!tableInfo) return `Table: ${dataTable.name}`
+        return tableview.tableStatusText({
+          table: dataTable.name,
+          rows: tableInfo.totalRows,
+          tableRows: tableStatus?.loaded ? tableStatus.rows : null,
+          filtered: tableInfo.filtered,
+          column: tableInfo.column?.name ?? null,
+          distinct: tableInfo.distinct,
+        })
       }
       case 'model':
         return `${plural(doc.summary.counts.tables, 'table')}, ${plural(doc.summary.counts.relationships, 'relationship')}`
@@ -555,6 +707,9 @@
 
   function resetViews() {
     selected = null
+    newObject = null
+    multiSelected = []
+    renaming = null
     lastTableId = null
     details = null
     detailsError = null
@@ -578,6 +733,9 @@
     daxActive = 1
     powerQuery = null
     relationshipsOpen = false
+    dateTableId = null
+    enterDataDialog = null
+    groupDialog = null
     viewAsOpen = false
     explainTarget = null
     suggestOpen = false
@@ -606,6 +764,8 @@
     statuses = []
     security = null
     dataVersion += 1
+    clearProblems()
+    lintSoon.schedule()
     void loadStatuses(summary.docId)
     void loadSecurity(summary.docId)
     void loadDiagram(summary.docId)
@@ -663,6 +823,7 @@
     clearExternal()
     compare = null
     diagnosticsOpen = false
+    clearProblems()
     statuses = []
     security = null
     run = null
@@ -695,8 +856,24 @@
   }
 
   async function loadDiagram(docId: string) {
-    const result = await backend.modelDiagram()
+    const result = await ops.modelDiagram({ docId }, { latest: 'model-diagram' })
     if (docId === doc?.summary.docId && result.ok) diagram = result.value
+  }
+
+  /** Applies Model view layout edits (`model.diagram.update`) as one undo step. */
+  async function updateDiagram(operations: DiagramOperation[], label: string): Promise<ModelDiagramOut | null> {
+    if (!canEdit || !doc) return null
+    const docId = doc.summary.docId
+    const result = await ops.modelDiagramUpdate({ docId, operations, label })
+    if (docId !== doc?.summary.docId) return null
+    if (!result.ok) {
+      fail(result.error)
+      return null
+    }
+    diagram = result.value.diagram
+    status = { message: label, isError: false }
+    await refreshHistory()
+    return result.value.diagram
   }
 
   async function loadTmdl() {
@@ -719,7 +896,37 @@
     dataVersion += 1
     // A refresh re-applies an active view; it may now fail closed (`viewAs.error`).
     if (security?.viewAs.active) void loadSecurity()
+    lintSoon.schedule()
     await loadStatuses()
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Linter after edits (M10.11): `doc.lint` of the document as edited, in the backend (off the UI
+  // thread), debounced and cancellable (a newer run supersedes an older one); the findings show
+  // in the diagnostics panel's Problems tab and the status bar.
+  // ---------------------------------------------------------------------------------------------
+
+  const lintSoon = debounce(() => void lintDocument(), LINT_DELAY_MS)
+  let lintSeq = 0
+
+  async function lintDocument() {
+    const docId = doc?.summary.docId
+    if (!docId || !backend.hasBackend) return
+    const seq = ++lintSeq
+    linting = true
+    const result = await ops.docLint({ docId }, { latest: 'lint' })
+    // A newer run (or a close) superseded this one: its answer is dropped.
+    if (seq !== lintSeq || docId !== doc?.summary.docId) return
+    linting = false
+    // A lint that fails keeps the last findings; the status bar is for the user's own actions.
+    if (result.ok) problems = toProblems(result.value.findings)
+  }
+
+  function clearProblems() {
+    lintSoon.cancel()
+    ++lintSeq
+    problems = null
+    linting = false
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -737,6 +944,8 @@
   async function afterEdit() {
     if (!doc) return
     const docId = doc.summary.docId
+    // A selected model object the edit removed (a deleted hierarchy, a removed level) is unselected.
+    const selectedModelObject = selected != null && owners.has(selected)
     const views = await backend.loadViews(docId)
     if (docId !== doc?.summary.docId) return
     if (!views.ok) {
@@ -750,8 +959,19 @@
     if (activeView === 'tmdl') void loadTmdl()
     void loadDiagram(docId)
     void loadSecurity(docId)
-    if (selected != null) void select(selected)
+    if (selected != null && selectedModelObject && !owners.has(selected)) {
+      selected = null
+      details = null
+      detailsError = null
+      ++detailsSeq
+    } else if (selected != null) void select(selected)
     await Promise.all([refreshHistory(), dataChanged()])
+  }
+
+  /** Options → CURRENT FILE (Auto date/time) changed the document as one undo step. */
+  async function fileOptionChanged(message: string) {
+    status = { message, isError: false }
+    await afterEdit()
   }
 
   /** Applies `edits` as one undo step; resolves an error message, or `null` once the views show it. */
@@ -769,18 +989,185 @@
     return null
   }
 
+  /**
+   * Rename (Table view column menu, Column tools and Table tools → Name): `model.object.rename`,
+   * one undo step; DAX, M and report fields that use the object follow. Resolves an error or `null`.
+   */
+  async function renameObject(objectId: number, name: string, newName: string): Promise<string | null> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const result = await ops.modelObjectRename({ docId: doc.summary.docId, objectId, newName })
+    if (!result.ok) return result.error
+    const out = result.value
+    const rewritten = out.rewrites.length + (out.mRewrites?.length ?? 0)
+    status = { message: `Renamed '${name}' to '${out.newName}'${rewritten > 0 ? ` (${plural(rewritten, 'expression')} updated)` : ''}`, isError: false }
+    if (out.warnings.length > 0) toast('warning', `Renamed '${name}'.${out.warnings.map((w) => ` Note: ${w}.`).join('')}`)
+    await afterEdit()
+    return null
+  }
+
+  /**
+   * Delete (the Data pane's "Delete from model", the Table view's column menu, the Model view's
+   * Delete key, the Properties pane; M10.1): the dry run of `model.<kind>.delete` says what refers
+   * to the object and breaks and what goes with it, the shared delete confirmation lists them
+   * grouped by kind, and Delete applies it as one undo step (a column's relationships, hierarchy
+   * levels and sort orders go with it: `cascade`). The backend's refusal (a data column) shows in
+   * the status bar.
+   */
+  async function deleteObject(kind: DeleteKind, id: number) {
+    if (!canEdit || !doc) {
+      fail('This document cannot be edited: it has no local model.')
+      return
+    }
+    const docId = doc.summary.docId
+    const check = await checkDelete(docId, kind, id)
+    if (typeof check === 'string') {
+      fail(check)
+      return
+    }
+    if (docId !== doc?.summary.docId || !(await confirmDelete(check)) || docId !== doc?.summary.docId) return
+    const error = await applyDelete(docId, check)
+    if (error) {
+      fail(error)
+      return
+    }
+    if (selected === check.id) {
+      selected = null
+      details = null
+      detailsError = null
+      ++detailsSeq
+    }
+    status = { message: check.kind === 'relationship' ? `Deleted the relationship ${check.name}` : `Deleted ${check.kind} '${check.name}'`, isError: false }
+    await afterEdit()
+  }
+
+  /** The dry run of a delete: what refers to the object and what goes with it, or an error message. */
+  async function checkDelete(docId: string, kind: DeleteKind, id: number): Promise<DeletionCheck | string> {
+    if (kind === 'measure') {
+      const r = await ops.modelMeasureDelete({ docId, measureId: id, dryRun: true })
+      if (!r.ok) return r.error
+      return { kind, id, name: r.value.name, table: r.value.table, dependents: r.value.dependents ?? [], removed: [], warnings: r.value.warnings, cascade: false }
+    }
+    if (kind === 'relationship') {
+      const r = await ops.modelRelationshipDelete({ docId, relationshipId: id, dryRun: true })
+      if (!r.ok) return r.error
+      return { kind, id, name: relationshipName(r.value.from, r.value.to), table: null, dependents: r.value.dependents ?? [], removed: [], warnings: r.value.warnings, cascade: false }
+    }
+    const r =
+      kind === 'table'
+        ? await ops.modelTableDelete({ docId, tableId: id, dryRun: true })
+        : kind === 'column'
+          ? await ops.modelColumnDelete({ docId, columnId: id, dryRun: true })
+          : await ops.modelHierarchyDelete({ docId, hierarchyId: id, dryRun: true })
+    if (!r.ok) return r.error
+    const v = r.value
+    return { kind, id, name: v.name, table: kind === 'table' ? null : v.table, dependents: v.dependents, removed: v.removed, warnings: v.warnings, cascade: v.requiresCascade }
+  }
+
+  /** The delete itself, one undo step; resolves an error message, or `null`. */
+  async function applyDelete(docId: string, check: DeletionCheck): Promise<string | null> {
+    const id = check.id
+    const r =
+      check.kind === 'table'
+        ? await ops.modelTableDelete({ docId, tableId: id })
+        : check.kind === 'column'
+          ? await ops.modelColumnDelete({ docId, columnId: id, cascade: check.cascade })
+          : check.kind === 'measure'
+            ? await ops.modelMeasureDelete({ docId, measureId: id })
+            : check.kind === 'hierarchy'
+              ? await ops.modelHierarchyDelete({ docId, hierarchyId: id })
+              : await ops.modelRelationshipDelete({ docId, relationshipId: id })
+    return r.ok ? null : r.error
+  }
+
+  /** Shows the delete confirmation; resolves `true` for Delete, `false` for Cancel or Esc. */
+  function confirmDelete(check: DeletionCheck): Promise<boolean> {
+    backstage = null
+    return new Promise((resolve) => {
+      deletion?.resolve(false)
+      deletion = { check, resolve }
+    })
+  }
+
+  function answerDelete(confirmed: boolean) {
+    const d = deletion
+    deletion = null
+    d?.resolve(confirmed)
+  }
+
+  /** What the app can delete: a table, column, measure, hierarchy or relationship, with its name. */
+  function deleteTargetOf(id: number): { kind: DeleteKind; name: string; blocker: string | null } | null {
+    if (!doc) return null
+    const relationship = doc.tree.relationships.find((r) => r.id === id)
+    if (relationship) {
+      const name = relationshipName({ table: relationship.fromTable, column: relationship.fromColumn }, { table: relationship.toTable, column: relationship.toColumn })
+      return { kind: 'relationship', name, blocker: null }
+    }
+    const table = owners.get(id)
+    if (!table) return null
+    if (table.id === id) return { kind: 'table', name: table.name, blocker: null }
+    const column = table.columns.find((c) => c.id === id)
+    if (column) return { kind: 'column', name: column.name, blocker: columnDeleteBlocker(column) }
+    const measure = table.measures.find((m) => m.id === id)
+    if (measure) return { kind: 'measure', name: measure.name, blocker: null }
+    const hierarchy = table.hierarchies.find((h) => h.id === id)
+    return hierarchy ? { kind: 'hierarchy', name: hierarchy.name, blocker: null } : null
+  }
+
+  /** "Delete from model" of the Data pane's context menu and the Properties pane. */
+  function deleteAction(id: number): { id: number; enabled: boolean; title: string; run: () => void } | null {
+    const target = deleteTargetOf(id)
+    if (!target) return null
+    const blocker = canEdit ? target.blocker : 'Needs a document with a local model'
+    const what = target.kind === 'relationship' ? `the relationship ${target.name}` : `the ${target.kind} '${target.name}'`
+    return { id, enabled: blocker === null, title: blocker ?? `Delete ${what} from the model`, run: () => void deleteObject(target.kind, id) }
+  }
+
+  function deleteItem(id: number): MenuItem[] {
+    const action = deleteAction(id)
+    return action ? [{ label: 'Delete from model', icon: 'close', enabled: action.enabled, title: action.title, onclick: action.run }] : []
+  }
+
   /** Manage relationships: `model.relationship.validate` of a change before it is applied. */
   async function validateRelationship(check: RelationshipEditParam): Promise<modeling.Validation | string> {
     if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
     const result = await ops.modelRelationshipValidate({ docId: doc.summary.docId, edit: check })
     if (!result.ok) return result.error
-    return { errors: result.value.errors.map((i) => i.message), warnings: result.value.warnings.map((i) => i.message) }
+    return {
+      errors: result.value.errors.map((i) => i.message),
+      warnings: result.value.warnings.map((i) => i.message),
+      suggested: modeling.suggestionOf(result.value.suggested),
+    }
+  }
+
+  /** Manage relationships → Delete: what uses the relationship (`model.relationship.delete` dry run). */
+  async function relationshipDependents(relationshipId: number): Promise<DependentOut[] | string> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const result = await ops.modelRelationshipDelete({ docId: doc.summary.docId, relationshipId, dryRun: true })
+    return result.ok ? (result.value.dependents ?? []) : result.error
+  }
+
+  /** Manage relationships → Autodetect: `model.relationship.detect` creates what it finds, one undo step. */
+  async function detectRelationships(): Promise<string> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const docId = doc.summary.docId
+    const result = await ops.modelRelationshipDetect({ docId, apply: true })
+    if (!result.ok) return result.error
+    const found = result.value.relationships.length
+    const message = modeling.detectMessage(found)
+    const unloaded = result.value.unloaded.length > 0 ? ` Not looked at (no data loaded; refresh first): ${result.value.unloaded.join(', ')}.` : ''
+    if (docId !== doc?.summary.docId) return message
+    if (result.value.applied) {
+      status = { message: `Autodetect: ${message}`, isError: false }
+      await afterEdit()
+    }
+    return `${message}${unloaded}`
   }
 
   /** The formula bar's `Name = expression`: a rename and the new expression as one undo step. */
   async function commitFormula(text: string): Promise<string | null> {
     const f = formula
     if (!f) return 'Select a measure, calculated column or calculated table first.'
+    if (f.target === 'new') return commitNewObject(text)
     const parsed = editing.parseFormula(text)
     if (!parsed.ok) return parsed.error
     const before = editing.parseFormula(editing.formulaText(f.name, f.expression))
@@ -799,6 +1186,290 @@
     if (edits.length === 0) return null
     const what = f.kind.toLowerCase()
     return applyEdits(edits, renamed && edits.length === 1 ? `Rename ${what} '${f.name}'` : `Edit ${what} '${f.name}'`)
+  }
+
+  /**
+   * New column (Modeling, Table tools, Column tools, Data pane): the formula bar opens on
+   * `Column = ` for `table`, in the Table view unless the Report view shows it. Nothing is created
+   * until the formula commits.
+   */
+  function startNewColumn(table: TableDto) {
+    const blocker = modeling.newColumnBlocker(table, canEdit)
+    if (blocker) {
+      status = { message: blocker, isError: true }
+      return
+    }
+    if (activeView !== 'report' && activeView !== 'table') setView('table')
+    void select(table.id)
+    newObject = { key: ++newObjectSeq, kind: 'column', table: table.name, name: modeling.newColumnName(table) }
+  }
+
+  /**
+   * New measure (Home, Modeling, Table tools, Measure tools, Data pane): the formula bar opens on
+   * `Measure = ` for `preferred` (else the first visible table that can hold measures), in the
+   * Report view unless the Table view shows. Nothing is created until the formula commits.
+   */
+  function startNewMeasure(preferred: TableDto | null) {
+    const tables = doc?.tree.tables ?? []
+    const table = modeling.newMeasureTable(tables, preferred)
+    const blocker = modeling.newMeasureBlocker(table, canEdit)
+    if (blocker || !table) {
+      status = { message: blocker ?? 'The model has no table to hold a measure', isError: true }
+      return
+    }
+    if (activeView !== 'report' && activeView !== 'table') setView(report ? 'report' : 'table')
+    void select(table.id)
+    newObject = { key: ++newObjectSeq, kind: 'measure', table: table.name, name: modeling.newMeasureName(tables, table) }
+  }
+
+  /** New table (Home, Modeling, Table tools): the formula bar opens on `Table = `; nothing is created until it commits. */
+  function startNewTable() {
+    const blocker = modeling.newTableBlocker(canEdit)
+    if (blocker) {
+      status = { message: blocker, isError: true }
+      return
+    }
+    if (activeView !== 'report' && activeView !== 'table') setView('table')
+    newObject = { key: ++newObjectSeq, kind: 'table', table: null, name: modeling.newTableName(doc?.tree.tables ?? [], doc?.tree.expressions ?? []) }
+  }
+
+  /** Creates the formula bar's new column, measure or table (`model.*.create`, one undo step) and selects it. */
+  async function commitNewObject(text: string): Promise<string | null> {
+    const pending = newObject
+    if (!pending || !doc) return 'Choose New column, New measure or New table again: the object to create is gone.'
+    if (!canEdit) return 'This document cannot be edited: it has no local model.'
+    const parsed = editing.parseFormula(text)
+    if (!parsed.ok) return parsed.error
+    const docId = doc.summary.docId
+    const { name, expression } = parsed
+    let created: { id: number; label: string; warnings: string[] }
+    if (pending.kind === 'column') {
+      const result = await ops.modelColumnCreate({ docId, table: pending.table ?? '', name, expression })
+      if (!result.ok) return modeling.newColumnError(result.error)
+      created = { id: result.value.columnId, label: `Create column '${result.value.name}'`, warnings: modeling.conversionWarnings(result.value.recalculated ?? []) }
+    } else if (pending.kind === 'measure') {
+      const result = await ops.modelMeasureCreate({ docId, table: pending.table ?? '', name, expression })
+      if (!result.ok) return result.error
+      created = { id: result.value.measureId, label: `Create measure '${result.value.name}'`, warnings: [] }
+    } else {
+      const result = await ops.modelTableCreate({ docId, name, expression })
+      if (!result.ok) return result.error
+      created = { id: result.value.tableId, label: `Create table '${result.value.name}'`, warnings: modeling.conversionWarnings(result.value.recalculated ?? []) }
+    }
+    if (docId !== doc?.summary.docId) return null
+    status = { message: created.label, isError: false }
+    if (created.warnings.length > 0) toast('warning', `${created.label}.${created.warnings.map((w) => ` Note: ${w}.`).join('')}`)
+    // Selected away while it was being created: keep that selection.
+    if (newObject?.key !== pending.key) {
+      await afterEdit()
+      return null
+    }
+    // `afterEdit` selects it once the views list it: the formula bar goes from the pending
+    // object to the created one without closing in between.
+    selected = created.id
+    await afterEdit()
+    if (newObject?.key === pending.key) newObject = null
+    return null
+  }
+
+  /**
+   * Measure tools / Column tools → Formatting and the Properties pane: a format change as one undo
+   * step. Format → Dynamic gives the measure a format string expression (its static format string
+   * as DAX text) and shows it in the formula bar. Resolves an error message, or `null`.
+   */
+  async function applyFormat(target: FormatTarget, change: formats.FormatChange): Promise<string | null> {
+    if (change === null) return null
+    if ('error' in change) return change.error
+    if (target.kind === 'column') {
+      if (!('spec' in change)) return 'A column format cannot be dynamic'
+      return applyEdits([formats.columnFormatEdit(target.column.id, change.spec)], formats.formatLabel('column', target.column.name))
+    }
+    const m = target.measure
+    if ('dynamic' in change) {
+      const error = await applyEdits([formats.dynamicEdit(m.id, m.formatString)], formats.formatLabel('measure', m.name, true))
+      if (!error) formulaFormatOf = m.id
+      return error
+    }
+    return applyEdits([formats.measureFormatEdit(m.id, change.spec, m.formatStringDefinition != null)], formats.formatLabel('measure', m.name))
+  }
+
+  /** The Formatting controls' currencies and date/time formats (`model.format.catalog`; no document needed). */
+  async function loadFormatCatalog() {
+    if (!backend.hasBackend || formatCatalog) return
+    const result = await ops.modelFormatCatalog({})
+    if (result.ok) formatCatalog = { currencies: result.value.currencies, dateTimeFormats: result.value.dateTimeFormats }
+  }
+
+  /** The Properties pane's Formatting fields of a measure or column. */
+  function formatEdit(target: FormatTarget, state: formats.FormatState): FormatPropertyEdit {
+    return {
+      fields: formats.formatFields(state, formatCatalog),
+      commit: (control, value) => applyFormat(target, formats.formatChange(state, control, value, formatCatalog)),
+    }
+  }
+
+  /** The formula bar's Format mode: the measure's format string expression as one undo step (empty: a static format again). */
+  function commitFormatExpression(text: string): Promise<string | null> {
+    const f = formula
+    if (!f || f.target !== 'measure') return Promise.resolve('Select a measure first.')
+    return applyEdits([formats.formatExpressionEdit(f.id, text)], formats.formatLabel('measure', f.name, true))
+  }
+
+  /** Measure tools → KPI and the Properties pane: the KPI dialog with the measure's KPI. */
+  async function openKpi(measure: MeasureDto) {
+    if (!canEdit || !doc) {
+      fail('This document cannot be edited: it has no local model.')
+      return
+    }
+    const docId = doc.summary.docId
+    const result = await ops.modelMeasureKpiGet({ docId, measureId: measure.id })
+    if (!result.ok) {
+      fail(result.error)
+      return
+    }
+    if (docId !== doc?.summary.docId) return
+    const measures = doc.tree.tables.flatMap((t) => t.measures.map((m) => m.name)).filter((n) => n !== measure.name)
+    kpiDialog = { measureId: measure.id, name: measure.name, current: result.value, measures }
+  }
+
+  /** The KPI dialog's OK or Remove KPI: `model.measure.kpi.set` as one undo step. */
+  async function applyKpi(measureId: number, name: string, params: Omit<KpiSetParams, 'docId' | 'measureId'>): Promise<string | null> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const result = await ops.modelMeasureKpiSet({ ...params, docId: doc.summary.docId, measureId })
+    if (!result.ok) return result.error
+    const label = params.remove ? `Remove the KPI of measure '${name}'` : `Change the KPI of measure '${name}'`
+    status = { message: label, isError: false }
+    if (result.value.warnings.length > 0) toast('warning', `${label}.${result.value.warnings.map((w) => ` Note: ${w}.`).join('')}`)
+    await afterEdit()
+    return null
+  }
+
+  /** Measure tools and the Properties pane's Home table: moves `measure` to `homeTable` (one undo step). */
+  function moveMeasure(measure: MeasureDto, homeTable: string): Promise<string | null> {
+    return applyEdits([{ type: 'moveMeasure', measureId: measure.id, homeTable }], `Change the home table of measure '${measure.name}'`)
+  }
+
+  /** Mark as date table / Date table settings (Table tools → Calendars, the Data pane's table menu). */
+  function openDateTable(table: TableDto) {
+    const blocker = modeling.dateTableBlocker(table, canEdit)
+    if (blocker) {
+      status = { message: blocker, isError: true }
+      return
+    }
+    dateTableId = table.id
+  }
+
+  /** The dialog's check of a date column: `model.table.markAsDate` with `dryRun`. */
+  async function validateDateTable(tableId: number, dateColumn: string): Promise<DateTableValidationOut | string> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const result = await ops.modelTableMarkAsDate({ docId: doc.summary.docId, tableId, dateColumn, dryRun: true })
+    if (!result.ok) return result.error
+    return result.value.validation ?? 'The date column could not be validated.'
+  }
+
+  /** Marks (`dateColumn`) or unmarks (`null`) a date table as one undo step; resolves an error message, or `null`. */
+  async function applyDateTable(tableId: number, dateColumn: string | null, label: string): Promise<string | null> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const result = await ops.modelTableMarkAsDate({ docId: doc.summary.docId, tableId, dateColumn })
+    if (!result.ok) return result.error
+    if (!result.value.changed) return null
+    status = { message: label, isError: false }
+    await afterEdit()
+    return null
+  }
+
+  /** Home → Enter data: the Create Table dialog for a new table named "Table" (or the first free "Table N"). */
+  function startEnterData() {
+    const blocker = modeling.enterDataBlocker(canEdit)
+    if (blocker) {
+      status = { message: blocker, isError: true }
+      return
+    }
+    const name = modeling.newTableName(doc?.tree.tables ?? [], doc?.tree.expressions ?? [])
+    enterDataDialog = { key: ++enterDataSeq, tableId: null, name, grid: enterData.emptyGrid() }
+  }
+
+  /** The Data pane's Edit data: the Create Table dialog with an Enter-data table's content (`model.enterData.get`). */
+  async function editData(table: TableDto) {
+    if (!doc || !canEdit) return
+    const docId = doc.summary.docId
+    const result = await ops.modelEnterDataGet({ docId, tableId: table.id })
+    if (docId !== doc?.summary.docId) return
+    if (!result.ok) {
+      fail(result.error)
+      return
+    }
+    if (!result.value.enterData) {
+      fail(`'${table.name}' is not an Enter data table: its query does not hold typed-in rows.`)
+      return
+    }
+    enterDataDialog = { key: ++enterDataSeq, tableId: table.id, name: result.value.name, grid: enterData.gridOf(result.value) }
+  }
+
+  /**
+   * Load in the Create Table dialog: creates the table (`model.enterData`) or replaces an Enter-data
+   * table's content (`model.enterData.update`) as one undo step, then selects the table.
+   */
+  async function loadEnterData(tableId: number | null, name: string, content: ReturnType<typeof enterData.enterDataParams>): Promise<string | null> {
+    if (!doc || !canEdit) return 'This document cannot be edited: it has no local model.'
+    const docId = doc.summary.docId
+    const result = tableId === null ? await ops.modelEnterData({ docId, name, ...content }) : await ops.modelEnterDataUpdate({ docId, tableId, ...content })
+    if (!result.ok) return result.error
+    if (docId !== doc?.summary.docId) return null
+    status = { message: tableId === null ? `Create table '${result.value.name}'` : `Edit data of '${result.value.name}'`, isError: false }
+    selected = result.value.tableId
+    newObject = null
+    await afterEdit()
+    return null
+  }
+
+  /** New group / Edit groups of a column (Data pane, Table view, Column tools): the Groups dialog with `model.group.get`. */
+  async function openGroups(table: TableDto, column: ColumnDto) {
+    if (!doc) return
+    const blocker = groups.groupBlocker(table, column, canEdit)
+    if (blocker) {
+      fail(blocker)
+      return
+    }
+    const docId = doc.summary.docId
+    const result = await ops.modelGroupGet({ docId, columnId: column.id })
+    if (docId !== doc?.summary.docId) return
+    if (!result.ok) {
+      fail(result.error)
+      return
+    }
+    const own = result.value.isGroup ? result.value.name.toLowerCase() : null
+    const taken = [...table.columns.map((c) => c.name), ...table.measures.map((m) => m.name)].filter((n) => n.toLowerCase() !== own)
+    groupDialog = { key: ++groupSeq, info: result.value, taken }
+  }
+
+  /** OK in the Groups dialog: creates the group column (`model.group.create`) or redefines it (`model.group.update`), then selects it. */
+  async function applyGroup(info: GroupGetOut, params: groups.GroupDefinitionParams): Promise<string | null> {
+    if (!doc || !canEdit) return 'This document cannot be edited: it has no local model.'
+    const docId = doc.summary.docId
+    const request = { docId, columnId: info.columnId, ...params }
+    const result = info.isGroup ? await ops.modelGroupUpdate(request) : await ops.modelGroupCreate(request)
+    if (!result.ok) return result.error
+    if (docId !== doc?.summary.docId) return null
+    status = { message: info.isGroup ? `Edit group '${result.value.name}'` : `New group '${result.value.name}'`, isError: false }
+    selected = result.value.columnId
+    newObject = null
+    await afterEdit()
+    return null
+  }
+
+  /** The New group / Edit groups menu item of a column (`null` for columns that cannot be grouped). */
+  function groupItem(table: TableDto, column: ColumnDto): MenuItem | null {
+    if (column.kind === 'rowNumber') return null
+    const blocker = groups.groupBlocker(table, column, canEdit)
+    const label = groups.groupMenuLabel(column)
+    return {
+      label,
+      icon: 'dataGroups',
+      enabled: blocker === null,
+      title: blocker ?? (column.isGroup ? `Edit the groups of '${column.name}'` : `Group the values of '${column.name}' into a new column (lists or bins)`),
+      onclick: () => void openGroups(table, column),
+    }
   }
 
   async function reportEdited(opts?: { selectVisual?: string }) {
@@ -1199,6 +1870,8 @@
   function setView(view: ViewId) {
     activeView = view
     backstage = null
+    // Only the Report and Table views have the formula bar.
+    if (view !== 'report' && view !== 'table') newObject = null
     if (view === 'tmdl') void loadTmdl()
   }
 
@@ -1211,6 +1884,9 @@
 
   async function select(id: number) {
     selected = id
+    multiSelected = []
+    // Selecting another object drops a new column, measure or table that was not committed.
+    newObject = null
     const owner = owners.get(id)
     if (owner) {
       lastTableId = owner.id
@@ -1233,6 +1909,41 @@
   function selectVisual(id: number | null) {
     selectedVisualId = id
     if (id != null) void select(id)
+  }
+
+  /** Data pane Ctrl/Shift+click: two or more fields are edited together in the Properties pane. */
+  function selectMany(ids: number[]) {
+    if (ids.length === 1) {
+      void select(ids[0])
+      return
+    }
+    ++detailsSeq
+    selected = null
+    details = null
+    detailsError = null
+    detailsLoading = false
+    newObject = null
+    multiSelected = ids
+    if (ids.length > 0) {
+      const owner = owners.get(ids[ids.length - 1])
+      if (owner) lastTableId = owner.id
+    }
+  }
+
+  /** The Data pane's in-place rename of a hierarchy or level (Enter or leaving the field). */
+  async function commitRename(name: string | null) {
+    const id = renaming
+    renaming = null
+    if (id == null || name == null || !doc) return
+    const found = findHierarchy(doc.tree, id)
+    if (!found) return
+    if (name.trim() === '') {
+      fail('Enter a name.')
+      return
+    }
+    const change = found.level ? modeling.renameLevelChange(found.hierarchy, found.level.id, name) : modeling.renameHierarchyChange(found.hierarchy, name)
+    const error = await applyHierarchyChange(change)
+    if (error) fail(error)
   }
 
   /** Shows a page of the current report; the page left is pushed on the Back history. */
@@ -1486,6 +2197,22 @@
       const s = statuses.find((x) => x.name === t.name)
       items.push(
         ...properties(t.id),
+        newMeasureItem(t),
+        newColumnItem(t),
+        ...modeling.dateTableMenu(t, canEdit, openDateTable),
+        ...(enterData.isEnterDataTable(t)
+          ? [
+              {
+                label: 'Edit data',
+                icon: 'enterData' as const,
+                enabled: canEdit,
+                title: canEdit ? `Edit the rows of '${t.name}' in the Create Table dialog` : 'Edit data needs a document with a local model',
+                onclick: () => void editData(t),
+              },
+            ]
+          : []),
+        ...deleteItem(t.id),
+        { separator: true, label: '' },
         { label: 'Refresh data', icon: 'refresh', enabled: canRefresh && !refreshing && t.kind !== 'remote', onclick: () => void startRefresh([t.name]) },
         { label: 'Load CSV manually…', icon: 'csv', enabled: (s?.canLoadCsv ?? false) && backend.hasBackend && !refreshing, onclick: () => (csvTarget = { table: t.name, reason: reasonOf(t.name) }) },
         { label: 'View data', icon: 'data', onclick: () => showTable(t.name) },
@@ -1493,12 +2220,28 @@
         { header: true, label: 'Quick queries' },
         { label: 'Show top 100 rows', icon: 'play', enabled: localModel, onclick: () => quickQuery(`EVALUATE\n\tTOPN(100, ${daxTableRef(t.name)})\n`) },
       )
+    } else if (target.kind === 'level') {
+      const { hierarchy: h, level } = target
+      const index = h.levels.findIndex((l) => l.id === level.id)
+      const hierarchyAction = (change: modeling.HierarchyChange | null) => () => void applyHierarchyChange(change).then((error) => error && fail(error))
+      items.push(
+        ...properties(h.id),
+        { label: 'Rename', enabled: canEdit, title: canEdit ? `Rename level '${level.name}'` : 'Needs a document with a local model', onclick: () => (renaming = level.id) },
+        { label: 'Remove from hierarchy', icon: 'close', enabled: canEdit, title: h.levels.length === 1 ? `Deletes '${h.name}': it has no other level` : `Remove '${level.name}' from '${h.name}'`, onclick: hierarchyAction(modeling.removeLevelChange(h, level.id)) },
+        { separator: true, label: '' },
+        { label: 'Move up', icon: 'chevronUp', enabled: canEdit && index > 0, onclick: hierarchyAction(modeling.moveLevelChange(h, level.id, -1)) },
+        { label: 'Move down', icon: 'chevronDown', enabled: canEdit && index >= 0 && index < h.levels.length - 1, onclick: hierarchyAction(modeling.moveLevelChange(h, level.id, 1)) },
+      )
     } else if (target.field.kind === 'measure') {
       const m = target.field.item
       const name = m.name.replaceAll(']', ']]')
       const explain = explainAction(m, target.table)
       items.push(
         ...properties(m.id),
+        newMeasureItem(target.table),
+        newColumnItem(target.table),
+        ...deleteItem(m.id),
+        { separator: true, label: '' },
         { label: 'Explain with AI', icon: 'ai', enabled: explain.enabled, title: explain.title, onclick: explain.run },
         { separator: true, label: '' },
         { header: true, label: 'Quick queries' },
@@ -1512,17 +2255,76 @@
       )
     } else if (target.field.kind === 'column') {
       const c = target.field.item
+      const table = target.table
+      const group = groupItem(table, c)
       items.push(
         ...properties(c.id),
-        { label: 'View data', icon: 'data', onclick: () => showTable(target.table.name) },
+        newMeasureItem(table),
+        newColumnItem(table),
+        ...(group ? [group] : []),
+        { label: 'View data', icon: 'data', onclick: () => showTable(table.name) },
+        ...deleteItem(c.id),
+        { separator: true, label: '' },
+        {
+          label: 'Create hierarchy',
+          icon: 'hierarchy',
+          enabled: canEdit && c.kind !== 'rowNumber',
+          title: canEdit ? `A new hierarchy of '${table.name}' with '${c.name}' as its level` : 'Needs a document with a local model',
+          onclick: () => void createHierarchy(table, c.name),
+        },
+      )
+      if (table.hierarchies.length > 0) {
+        items.push({ header: true, label: 'Add to hierarchy' })
+        for (const h of table.hierarchies) {
+          const blocker = modeling.addLevelBlocker(h, c.name)
+          items.push({
+            label: h.name,
+            icon: 'hierarchy',
+            enabled: canEdit && blocker === null,
+            title: blocker ?? `Add '${c.name}' to '${h.name}' as its bottom level`,
+            onclick: () => void applyHierarchyChange(modeling.addLevelChange(h, c.name)).then((error) => error && fail(error)),
+          })
+        }
+      }
+      items.push(
         { separator: true, label: '' },
         { header: true, label: 'Quick queries' },
-        { label: 'Show data preview', icon: 'play', enabled: localModel, onclick: () => quickQuery(`EVALUATE\n\tTOPN(100, DISTINCT(${daxColumnRef(target.table.name, c.name)}))\n`) },
+        { label: 'Show data preview', icon: 'play', enabled: localModel, onclick: () => quickQuery(`EVALUATE\n\tTOPN(100, DISTINCT(${daxColumnRef(table.name, c.name)}))\n`) },
       )
     } else {
-      items.push(...properties(target.field.item.id))
+      const h = target.field.item
+      items.push(
+        ...properties(h.id),
+        { label: 'Rename', enabled: canEdit, title: canEdit ? `Rename hierarchy '${h.name}'` : 'Needs a document with a local model', onclick: () => (renaming = h.id) },
+        ...deleteItem(h.id),
+      )
     }
     return items
+  }
+
+  /** "New measure" of the Data pane context menu: a measure whose home table is `table`. */
+  function newMeasureItem(table: TableDto): MenuItem {
+    const blocker = modeling.newMeasureBlocker(table, canEdit)
+    return { label: 'New measure', icon: 'newMeasure', enabled: blocker === null, title: blocker ?? `Add a measure to '${table.name}'`, onclick: () => startNewMeasure(table) }
+  }
+
+  /** Column → Create hierarchy: "<column> Hierarchy" with the column as its level, then selected. */
+  async function createHierarchy(table: TableDto, column: string) {
+    const change = modeling.createHierarchyChange(table, column)
+    const error = await applyEdits([change.edit], change.label)
+    if (error) {
+      fail(error)
+      return
+    }
+    const created = doc?.tree.tables.find((t) => t.name === table.name)?.hierarchies.find((h) => h.name === change.name)
+    if (created) void select(created.id)
+  }
+
+
+  /** "New column" of the Data pane context menu: a calculated column of `table`. */
+  function newColumnItem(table: TableDto): MenuItem {
+    const blocker = modeling.newColumnBlocker(table, canEdit)
+    return { label: 'New column', icon: 'newColumn', enabled: blocker === null, title: blocker ?? `Add a calculated column to '${table.name}'`, onclick: () => startNewColumn(table) }
   }
 
   /** "Properties" for the Data pane context menu (the Model view always shows the pane). */
@@ -1832,13 +2634,21 @@
     void refreshRecent()
   }
 
+  /** Delete deletes the selected model object from the Model view and the Data pane, not from a text field or a dialog. */
+  function deleteKeyTarget(target: EventTarget | null): boolean {
+    if (!canEdit || question || deletion || !(target instanceof Element)) return false
+    if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return false
+    if (target.closest('[aria-modal="true"]') || document.querySelector('[aria-modal="true"]')) return false
+    return activeView === 'model' || target.closest('[role="tree"]') !== null
+  }
+
   function handleKeydown(event: KeyboardEvent) {
     const mod = event.metaKey || event.ctrlKey
     const shortcut = editing.editShortcut(event)
     if (shortcut) {
       // Ctrl+S never reaches the webview; Ctrl+Z / Ctrl+Y stay with a text field (`editShortcut`).
       if (shortcut === 'save' || shortcut === 'saveAs' || canEdit) event.preventDefault()
-      if (!canEdit || question) return
+      if (!canEdit || question || deletion) return
       if (shortcut === 'save') void saveDocument()
       else if (shortcut === 'saveAs') void saveAsProject()
       else void stepHistory(shortcut)
@@ -1855,6 +2665,13 @@
     } else if (event.key === 'F5' && activeView === 'dax') {
       event.preventDefault()
       void daxView?.run()
+    } else if (event.key === 'Delete' && !mod && !event.altKey && !event.shiftKey && !event.defaultPrevented && selected != null && deleteKeyTarget(event.target)) {
+      // Delete on the Model view or the Data pane: the selected table, field or relationship.
+      const action = deleteAction(selected)
+      if (action?.enabled) {
+        event.preventDefault()
+        action.run()
+      }
     } else if (event.key === 'Escape') {
       if (backstage) backstage = null
       else if (diagnosticsOpen) diagnosticsOpen = false
@@ -1874,6 +2691,7 @@
         version = await backend.appVersion()
         aiDemo = await ai.demoMode()
         void refreshAi()
+        void loadFormatCatalog()
         const stopOpen = await backend.onOpenFileRequested((path) => void openPath(path))
         if (disposed) stopOpen()
         else unlistenOpen = stopOpen
@@ -1934,7 +2752,7 @@
     onclose={closable ? () => (panes = { ...panes, properties: false }) : undefined}
     width={280}
   >
-    <PropertiesPane {details} loading={detailsLoading} error={detailsError} explain={measureExplain} edit={propertyEdit} />
+    <PropertiesPane {details} loading={detailsLoading} error={detailsError} explain={measureExplain} remove={details ? deleteAction(details.id) : null} edit={propertyEdit} multi={multiEdit} />
   </Pane>
 {/snippet}
 
@@ -1956,13 +2774,33 @@
   {/if}
 {/snippet}
 
+{#snippet dataPaneTabs()}
+  <div class="pane-tabs" role="tablist" aria-label="Data pane">
+    <button role="tab" aria-selected={dataPaneTab === 'tables'} class:active={dataPaneTab === 'tables'} onclick={() => (dataPaneTab = 'tables')}>Tables</button>
+    <button role="tab" aria-selected={dataPaneTab === 'model'} class:active={dataPaneTab === 'model'} onclick={() => (dataPaneTab = 'model')}>Model</button>
+  </div>
+{/snippet}
+
 {#snippet dataPane(initialShowHidden: boolean)}
-  <Pane title="Data" icon="getData" collapsed={collapsed.data} ontogglecollapse={() => (collapsed = { ...collapsed, data: !collapsed.data })}>
+  <Pane
+    title="Data"
+    icon="getData"
+    collapsed={collapsed.data}
+    ontogglecollapse={() => (collapsed = { ...collapsed, data: !collapsed.data })}
+    header={activeView === 'model' ? dataPaneTabs : undefined}
+  >
+    {#if activeView === 'model' && dataPaneTab === 'model' && doc}
+      <ModelExplorer docId={doc.summary.docId} version={history?.revision ?? 0} {selected} onselect={(id) => void select(id)} />
+    {:else}
     {#key doc?.summary.docId}
       <DataPane
         {tree}
         {selected}
         onselect={(id) => void select(id)}
+        multi={multiSelected}
+        onselectmany={selectMany}
+        {renaming}
+        onrename={(name) => void commitRename(name)}
         {statuses}
         used={usedFields}
         values={measureValues}
@@ -1971,6 +2809,7 @@
         {initialShowHidden}
       />
     {/key}
+    {/if}
   </Pane>
 {/snippet}
 
@@ -2060,11 +2899,16 @@
     {#key formula.id}
       <FormulaBar
         name={formula.name}
-        expression={formula.expression}
+        expression={formulaFormat ? (formula.formatStringDefinition ?? '') : formula.expression}
         kind={formula.kind}
-        explain={formula.kind === 'Measure' ? measureExplain : null}
-        oncommit={canEdit ? commitFormula : null}
+        explain={formula.kind === 'Measure' && !formulaFormat ? measureExplain : null}
+        oncommit={canEdit ? (formulaFormat ? commitFormatExpression : commitFormula) : null}
+        mode={formula.target === 'measure' && formula.formatStringDefinition != null
+          ? { value: formulaFormat ? 'format' : 'measure', onchange: (value) => (formulaFormatOf = value === 'format' ? formula.id : null) }
+          : null}
         service={canEdit ? backend.daxService : null}
+        pending={formula.target === 'new'}
+        oncancel={() => (newObject = null)}
       />
     {/key}
   {/if}
@@ -2127,15 +2971,40 @@
               {refreshing}
               {selected}
               mode={tableMode}
+              {canEdit}
+              {canRefresh}
               onselect={(id) => void select(id)}
               onloadcsv={(table, reason) => (csvTarget = { table, reason })}
               ondatachanged={dataChanged}
               onerror={fail}
               oninfo={(i) => (tableInfo = i)}
+              onmessage={(message) => (status = { message, isError: false })}
+              onedit={applyEdits}
+              onrename={renameObject}
+              ondelete={(id) => void deleteObject('column', id)}
+              onnewcolumn={startNewColumn}
+              onnewmeasure={startNewMeasure}
+              onrefresh={(name) => void startRefresh([name])}
               bind:parsePeople={parsePeopleRequest}
+              groupItem={(name) => {
+                const column = dataTable?.columns.find((c) => c.name === name)
+                return dataTable && column ? groupItem(dataTable, column) : null
+              }}
             />
           {:else if activeView === 'model'}
-            <ModelView tree={doc.tree} {diagram} {selected} onselect={(id) => void select(id)} zoom={modelZoom} onzoom={(p) => (modelZoom = p)} fitToken={modelFitToken} />
+            <ModelView
+              tree={doc.tree}
+              {diagram}
+              {selected}
+              onselect={(id) => void select(id)}
+              zoom={modelZoom}
+              onzoom={(p) => (modelZoom = p)}
+              fitToken={modelFitToken}
+              {canEdit}
+              onupdate={updateDiagram}
+              onrelate={(draft) => (relationshipDraft = draft)}
+              deleteItems={deleteItem}
+            />
           {:else if activeView === 'dax'}
             <DaxQueryView bind:this={daxView} bind:tabs={daxTabs} bind:active={daxActive} hasData={dataLoaded} nextId={() => ++daxSeq} />
           {:else}
@@ -2257,6 +3126,40 @@
     <ViewAsDialog roles={security.roles} current={security.viewAs} onclose={() => (viewAsOpen = false)} onapplied={viewAsApplied} />
   {/if}
 
+  {#if dateTableId != null && doc}
+    {@const id = dateTableId}
+    {@const target = doc.tree.tables.find((t) => t.id === id)}
+    {#if target}
+      <DateTableDialog
+        table={target}
+        validate={(column) => validateDateTable(id, column)}
+        apply={(column, label) => applyDateTable(id, column, label)}
+        onclose={() => (dateTableId = null)}
+      />
+    {/if}
+  {/if}
+
+  {#if kpiDialog}
+    {@const k = kpiDialog}
+    <KpiDialog name={k.name} current={k.current} measures={k.measures} apply={(params) => applyKpi(k.measureId, k.name, params)} onclose={() => (kpiDialog = null)} />
+  {/if}
+
+  {#if relationshipDraft && doc}
+    {@const draft = relationshipDraft}
+    <RelationshipsDialog
+      relationships={doc.tree.relationships}
+      tables={doc.tree.tables}
+      {selected}
+      {canEdit}
+      initial={draft}
+      onselect={(id) => void select(id)}
+      validate={validateRelationship}
+      apply={(edit, label) => applyEdits([edit], label)}
+      ondetect={detectRelationships}
+      onclose={() => (relationshipDraft = null)}
+    />
+  {/if}
+
   {#if relationshipsOpen && doc}
     <RelationshipsDialog
       relationships={doc.tree.relationships}
@@ -2266,8 +3169,33 @@
       onselect={(id) => void select(id)}
       validate={validateRelationship}
       apply={(edit, label) => applyEdits([edit], label)}
+      ondetect={detectRelationships}
+      dependents={relationshipDependents}
       onclose={() => (relationshipsOpen = false)}
     />
+  {/if}
+
+  {#if enterDataDialog && doc}
+    {@const d = enterDataDialog}
+    {@const tree = doc.tree}
+    {#key d.key}
+      <EnterDataDialog
+        title={d.tableId === null ? 'Create Table' : `Edit data: ${d.name}`}
+        initialName={d.name}
+        nameEditable={d.tableId === null}
+        initial={d.grid}
+        taken={[...tree.tables.map((t) => t.name), ...tree.expressions.map((e) => e.name)]}
+        load={(name, content) => loadEnterData(d.tableId, name, content)}
+        onclose={() => (enterDataDialog = null)}
+      />
+    {/key}
+  {/if}
+
+  {#if groupDialog && doc}
+    {@const g = groupDialog}
+    {#key g.key}
+      <GroupDialog info={g.info} taken={g.taken} apply={(params) => applyGroup(g.info, params)} onclose={() => (groupDialog = null)} />
+    {/key}
   {/if}
 
   {#if suggestOpen && doc}
@@ -2292,7 +3220,16 @@
 
   {#if optionsOpen}
     {#await import('./components/ai/OptionsDialog.svelte') then { default: OptionsDialog }}
-      <OptionsDialog status={aiStatus} demo={aiDemo} page={optionsPage} onstatus={(s) => (aiStatus = s)} onclose={() => (optionsOpen = false)} />
+      <OptionsDialog
+        status={aiStatus}
+        demo={aiDemo}
+        page={optionsPage}
+        onstatus={(s) => (aiStatus = s)}
+        onclose={() => (optionsOpen = false)}
+        docId={doc?.summary.docId ?? null}
+        editable={canEdit}
+        onfilechanged={fileOptionChanged}
+      />
     {/await}
   {/if}
 
@@ -2369,8 +3306,23 @@
     {/key}
   {/if}
 
+  {#if deletion}
+    {@const d = deletion}
+    {#key d}
+      <DeleteDialog check={d.check} ondelete={() => answerDelete(true)} oncancel={() => answerDelete(false)} />
+    {/key}
+  {/if}
+
   {#if diagnosticsOpen && doc}
-    <DiagnosticsPanel diagnostics={doc.diagnostics} detection={doc.detection} onselect={(id) => void select(id)} onclose={() => (diagnosticsOpen = false)} />
+    <DiagnosticsPanel
+      diagnostics={doc.diagnostics}
+      detection={doc.detection}
+      {problems}
+      {linting}
+      bind:tab={diagnosticsTab}
+      onselect={(id) => void select(id)}
+      onclose={() => (diagnosticsOpen = false)}
+    />
   {/if}
 
   <StatusBar
@@ -2384,6 +3336,11 @@
     hasBackend={backend.hasBackend}
     {diagnosticsOpen}
     ontoggleDiagnostics={() => (diagnosticsOpen = !diagnosticsOpen)}
+    {problems}
+    onproblems={() => {
+      diagnosticsTab = 'problems'
+      diagnosticsOpen = true
+    }}
   />
 </div>
 
@@ -2707,5 +3664,28 @@
     .spinner {
       animation-duration: 2.4s;
     }
+  }
+
+  .pane-tabs {
+    display: flex;
+    gap: 16px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .pane-tabs button {
+    padding: 6px 0;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--color-text-muted);
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .pane-tabs button.active {
+    border-bottom-color: var(--color-brand);
+    color: var(--color-text);
+    font-weight: 600;
   }
 </style>

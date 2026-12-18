@@ -6,6 +6,7 @@ use std::ops::ControlFlow;
 
 use serde::{Deserialize, Serialize};
 
+use crate::diagram::DiagramLayout;
 use crate::ids::{IdGen, ObjectId};
 use crate::macros::string_enum;
 use crate::names::names_eq;
@@ -175,6 +176,11 @@ pub struct Document {
     pub diagnostics: Vec<Diagnostic>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub extra_parts: Vec<PartInfo>,
+    /// The Model view layouts (`diagramLayout.json`, the `DiagramLayout`
+    /// part) when the source has a readable one. Not part of the JSON form:
+    /// writers save it next to the model.
+    #[serde(skip)]
+    pub diagram_layout: Option<DiagramLayout>,
 }
 
 /// Kind of a model or report object.

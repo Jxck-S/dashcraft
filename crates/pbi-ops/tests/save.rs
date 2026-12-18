@@ -1452,6 +1452,75 @@ async fn created_column_saves_and_reopens() {
 }
 
 #[tokio::test]
+async fn columns_typed_from_their_formula_save_without_data() {
+    const DEF: &str = "AcmeOutfitters.SemanticModel/definition";
+    let Some(acme) = fixture(ACME) else {
+        eprintln!("SKIP: {ACME} missing");
+        return;
+    };
+    let dir = tmp_dir("formula-types-");
+    copy_dir(&acme, dir.path());
+    let pbip = dir.path().join("AcmeOutfitters.pbip");
+    let saved = |f: &str| fs::read_to_string(dir.path().join(DEF).join(f)).unwrap();
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let out = r
+        .run(
+            "model.column.create",
+            json!({"docId": doc, "table": "Orders", "name": "Double Units",
+                "expression": "Orders[Quantity] * 2"}),
+        )
+        .await;
+    assert_eq!(
+        (&out["dataType"], &out["dataTypeInferred"]),
+        (&json!("int64"), &json!(true)),
+        "{out}"
+    );
+    let out = r
+        .run(
+            "model.table.create",
+            json!({"docId": doc, "name": "Device Pages",
+                "expression": "ADDCOLUMNS(VALUES('Web Sessions'[Device]), \"Pages\", CALCULATE(SUM('Web Sessions'[Pages Viewed])), \"Share\", DIVIDE(CALCULATE([Sessions]), [Sessions (All Devices)]))"}),
+        )
+        .await;
+    let types: Vec<_> = out["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["name"].clone(), c["dataType"].clone()))
+        .collect();
+    assert_eq!(
+        types,
+        [
+            (json!("Device"), json!("string")),
+            (json!("Pages"), json!("int64")),
+            (json!("Share"), json!("double")),
+        ],
+        "{out}"
+    );
+    r.run("doc.save", json!({"docId": doc})).await;
+    let orders = saved("tables/Orders.tmdl");
+    assert!(
+        orders.contains(
+            "\tcolumn 'Double Units' = Orders[Quantity] * 2\n\
+             \t\tdataType: int64\n"
+        ),
+        "{orders}"
+    );
+    let table = saved("tables/Device Pages.tmdl");
+    for (column, data_type) in [
+        ("Device", "string"),
+        ("Pages", "int64"),
+        ("Share", "double"),
+    ] {
+        assert!(
+            table.contains(&format!("\tcolumn {column}\n\t\tdataType: {data_type}\n")),
+            "{table}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn updated_columns_save_and_reopen() {
     const DEF: &str = "AcmeOutfitters.SemanticModel/definition";
     const CUSTOMERS: &str = "tables/Customers.tmdl";
@@ -1557,6 +1626,95 @@ async fn updated_columns_save_and_reopen() {
     );
 }
 
+/// M10.2: unmarking the date table saves its TMDL without the table's
+/// `dataCategory: Time` and the date column's `isKey`; marking it again
+/// writes Desktop's shape, byte-identical to the example; marking needs the
+/// data loaded.
+#[tokio::test]
+async fn date_table_marking_saves_and_reopens() {
+    const DEF: &str = "AcmeOutfitters.SemanticModel/definition";
+    const DATE: &str = "tables/Date.tmdl";
+    const CATEGORY: &str = "\tdataCategory: Time\n";
+    const KEY: &str = "\tcolumn Date\n\t\tdataType: dateTime\n\t\tisKey\n";
+    let Some(acme) = fixture(ACME) else {
+        eprintln!("SKIP: {ACME} missing");
+        return;
+    };
+    let dir = tmp_dir("date-table-");
+    copy_dir(&acme, dir.path());
+    let pbip = dir.path().join("AcmeOutfitters.pbip");
+    let before = files(dir.path());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let mark = |column: Value| {
+        r.try_run(
+            "model.table.markAsDate",
+            json!({"docId": doc, "table": "Date", "dateColumn": column}),
+        )
+    };
+
+    // Without data the dates cannot be checked: refused, nothing changes.
+    let err = mark(json!("Date")).await.unwrap_err();
+    assert_eq!(err.code, OpErrorCode::InvalidParams, "{err:?}");
+    assert_eq!(err.data.as_ref().unwrap()["issue"], "notLoaded", "{err:?}");
+    assert!(err.message.contains("refresh"), "{}", err.message);
+
+    // Unmarking needs no data.
+    let out = mark(Value::Null).await.unwrap();
+    assert_eq!(out["changed"], true, "{out}");
+    let out = r.run("doc.save", json!({"docId": doc})).await;
+    assert_eq!(sorted(&out["written"]), [format!("{DEF}/{DATE}")], "{out}");
+    let original = String::from_utf8(before[&format!("{DEF}/{DATE}")].clone()).unwrap();
+    let original = original.replace("\r\n", "\n");
+    assert_eq!(
+        (
+            original.matches(CATEGORY).count(),
+            original.matches(KEY).count()
+        ),
+        (1, 1)
+    );
+    let unmarked = original
+        .replace(CATEGORY, "")
+        .replace(KEY, "\tcolumn Date\n\t\tdataType: dateTime\n");
+    let saved = fs::read_to_string(dir.path().join(DEF).join(DATE)).unwrap();
+    assert_eq!(saved.replace("\r\n", "\n"), unmarked);
+
+    let fresh = Runner::new();
+    let reopened = fresh
+        .open(json!({"path": pbip, "autoRefresh": false}))
+        .await;
+    let tables = fresh.run("model.tables", json!({"docId": reopened})).await;
+    let date = tables["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "Date")
+        .unwrap();
+    assert_eq!(date["dataCategory"], Value::Null, "{date}");
+    assert!(
+        date["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["isKey"] == false)
+    );
+
+    // Marked again over the loaded calendar: the example's bytes.
+    r.run("data.refresh", json!({"docId": doc, "tables": ["Date"]}))
+        .await;
+    let out = mark(json!("Date")).await.unwrap();
+    assert_eq!(
+        (&out["changed"], &out["validation"]["valid"]),
+        (&json!(true), &json!(true)),
+        "{out}"
+    );
+    r.run("doc.save", json!({"docId": doc})).await;
+    assert!(
+        files(dir.path()) == before,
+        "marking the table again saves the original project"
+    );
+}
+
 #[tokio::test]
 async fn created_and_deleted_hierarchies_save_and_reopen() {
     const DEF: &str = "AcmeOutfitters.SemanticModel/definition";
@@ -1642,6 +1800,122 @@ async fn created_and_deleted_hierarchies_save_and_reopen() {
         )
         .await;
     assert_eq!(gone.unwrap_err().code, OpErrorCode::NotFound);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn updated_hierarchies_save_reopen_and_convert() {
+    const DEF: &str = "AcmeOutfitters.SemanticModel/definition";
+    const MATRIX: &str = "Acme Outfitters - Overview.Report/definition/pages/59126dbf5023ae95f4dc/visuals/919615d40ce0dca8a7ba/visual.json";
+    let Some(acme) = fixture(ACME) else {
+        eprintln!("SKIP: {ACME} missing");
+        return;
+    };
+    let dir = tmp_dir("update-hierarchy-");
+    copy_dir(&acme, dir.path());
+    let pbip = dir.path().join("AcmeOutfitters.pbip");
+    let before = files(dir.path());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let out = r
+        .run(
+            "model.hierarchy.update",
+            json!({"docId": doc, "table": "Products", "hierarchy": "Product Hierarchy"}),
+        )
+        .await;
+    let levels = out["levelIds"].clone();
+    r.run(
+        "model.hierarchy.update",
+        json!({"docId": doc, "hierarchyId": out["hierarchyId"], "name": "Catalog",
+        "description": "Browse the catalog", "displayFolder": "Browse\\Products", "isHidden": true,
+        "levels": [
+            {"levelId": levels[0], "name": "Group"},
+            {"levelId": levels[1]},
+            {"column": "List Price", "name": "Price"}
+        ]}),
+    )
+    .await;
+    let out = r.run("doc.save", json!({"docId": doc})).await;
+    assert_eq!(
+        sorted(&out["written"]),
+        [MATRIX.to_owned(), format!("{DEF}/tables/Products.tmdl")],
+        "{out}"
+    );
+    let products = fs::read_to_string(dir.path().join(DEF).join("tables/Products.tmdl"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    let block = products
+        .split("\thierarchy Catalog\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\tpartition ").next())
+        .unwrap_or_else(|| panic!("{products}"));
+    let tag = block
+        .split("lineageTag: ")
+        .nth(4)
+        .and_then(|rest| rest.lines().next())
+        .unwrap();
+    assert_eq!(tag.len(), 36, "{block}");
+    assert!(
+        products.contains("\t/// Browse the catalog\n\thierarchy Catalog\n"),
+        "{products}"
+    );
+    for line in [
+        "\t\tisHidden\n",
+        "\t\tdisplayFolder: Browse\\Products\n",
+        "\t\tlevel Group\n",
+        "\t\t\tcolumn: Category\n",
+        "\t\tlevel Subcategory\n",
+        "\t\tlevel Price\n",
+        "\t\t\tcolumn: 'List Price'\n",
+    ] {
+        assert!(block.contains(line), "{line:?} in {block}");
+    }
+    assert!(!block.contains("level Product\n"), "{block}");
+    let matrix = fs::read_to_string(dir.path().join(MATRIX)).unwrap();
+    assert!(
+        matrix.contains("\"Products.Catalog.Group\"") && !matrix.contains("Product Hierarchy"),
+        "{matrix}"
+    );
+
+    let expected = json!([{"name": "Catalog", "isHidden": true,
+    "description": "Browse the catalog", "displayFolder": "Browse\\Products", "levels": [
+        {"name": "Group", "column": "Category"},
+        {"name": "Subcategory", "column": "Subcategory"},
+        {"name": "Price", "column": "List Price"}
+    ]}]);
+    let hierarchies = |tables: &Value| {
+        tables["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "Products")
+            .unwrap()["hierarchies"]
+            .clone()
+    };
+    let fresh = Runner::new();
+    let reopened = fresh
+        .open(json!({"path": pbip, "autoRefresh": false}))
+        .await;
+    let tables = fresh.run("model.tables", json!({"docId": reopened})).await;
+    assert_eq!(hierarchies(&tables), expected, "TMDL");
+
+    // A template keeps it too (TMSL).
+    let pbit = dir.path().join("Catalog.pbit");
+    r.run("convert.pbit", json!({"docId": doc, "outPath": pbit}))
+        .await;
+    let template = fresh
+        .open(json!({"path": pbit, "autoRefresh": false}))
+        .await;
+    let tables = fresh.run("model.tables", json!({"docId": template})).await;
+    assert_eq!(hierarchies(&tables), expected, "TMSL");
+
+    r.run("doc.undo", json!({"docId": doc})).await;
+    r.run("doc.save", json!({"docId": doc})).await;
+    let mut after = files(dir.path());
+    after.remove("Catalog.pbit");
+    assert!(
+        after == before,
+        "undoing the update saves the original project"
+    );
 }
 
 #[tokio::test]
@@ -1838,6 +2112,178 @@ async fn updated_table_saves_and_reopens() {
         files(dir.path()) == before,
         "undoing the update saves the original project"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn enter_data_tables_save_like_power_bi_desktop_and_reopen() {
+    use pbi_core::enter_data::{EnterData, EnterDataColumn, EnterDataType};
+    const DEF: &str = "AcmeOutfitters.SemanticModel/definition";
+    const GOALS: &str = "tables/Goals.tmdl";
+    let Some(acme) = fixture(ACME) else {
+        eprintln!("SKIP: {ACME} missing");
+        return;
+    };
+    let tag = |n: u64| format!("000000ed-0000-4000-8000-{n:012x}");
+    let dir = tmp_dir("enter-data-");
+    copy_dir(&acme, dir.path());
+    let pbip = dir.path().join("AcmeOutfitters.pbip");
+    let before = files(dir.path());
+    let saved = |f: &str| fs::read_to_string(dir.path().join(DEF).join(f)).unwrap();
+    let r = Runner::new();
+    r.ws.set_open_hook(Some(Arc::new(|o: &mut SessionOptions| {
+        o.identifiers = Some(Arc::new(SequentialIdentifiers::new(0xed)));
+    })));
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let rows = json!([["North", "1200"], ["Ünïcode \"q\", [x]", null]]);
+    r.run(
+        "model.enterData",
+        json!({"docId": doc, "name": "Goals", "columns": [{"name": "Region"},
+            {"name": "Goal", "dataType": "wholeNumber"}], "rows": rows}),
+    )
+    .await;
+    let out = r.run("doc.save", json!({"docId": doc})).await;
+    assert_eq!(
+        sorted(&out["written"]),
+        [format!("{DEF}/model.tmdl"), format!("{DEF}/{GOALS}")],
+        "{out}"
+    );
+    // Like Power BI Desktop's Create Table dialog: lineage tags, columns
+    // by type, an import partition named after the table and a GUID whose
+    // M holds the compressed rows, and the result type annotation.
+    let m = EnterData {
+        columns: vec![
+            EnterDataColumn {
+                name: "Region".to_owned(),
+                data_type: EnterDataType::Text,
+            },
+            EnterDataColumn {
+                name: "Goal".to_owned(),
+                data_type: EnterDataType::WholeNumber,
+            },
+        ],
+        rows: vec![
+            vec![Some("North".to_owned()), Some("1200".to_owned())],
+            vec![Some("Ünïcode \"q\", [x]".to_owned()), None],
+        ],
+    }
+    .to_m()
+    .unwrap();
+    let source: String = m.lines().map(|l| format!("\t\t\t\t{l}\n")).collect();
+    let goals = saved(GOALS);
+    assert_eq!(
+        goals,
+        format!(
+            "table Goals\n\
+             \tlineageTag: {}\n\
+             \n\
+             \tcolumn Region\n\
+             \t\tdataType: string\n\
+             \t\tlineageTag: {}\n\
+             \t\tsummarizeBy: none\n\
+             \t\tsourceColumn: Region\n\
+             \n\
+             \t\tannotation SummarizationSetBy = Automatic\n\
+             \n\
+             \tcolumn Goal\n\
+             \t\tdataType: int64\n\
+             \t\tformatString: 0\n\
+             \t\tlineageTag: {}\n\
+             \t\tsummarizeBy: sum\n\
+             \t\tsourceColumn: Goal\n\
+             \n\
+             \t\tannotation SummarizationSetBy = Automatic\n\
+             \n\
+             \tpartition Goals-{} = m\n\
+             \t\tmode: import\n\
+             \t\tsource =\n\
+             {source}\n\
+             \tannotation PBI_ResultType = Table\n",
+            tag(2),
+            tag(3),
+            tag(4),
+            tag(1)
+        )
+    );
+    let model = String::from_utf8(before[&format!("{DEF}/model.tmdl")].clone()).unwrap();
+    let last = "ref table 'Last Refreshed'\n";
+    let at = model.find(last).unwrap() + last.len();
+    assert_eq!(
+        saved("model.tmdl"),
+        format!("{}ref table Goals\n{}", &model[..at], &model[at..])
+    );
+
+    // Undo saves the original project, redo the same table again.
+    r.run("doc.undo", json!({"docId": doc})).await;
+    r.run("doc.save", json!({"docId": doc})).await;
+    assert!(
+        files(dir.path()) == before,
+        "undoing the create saves the original project"
+    );
+    r.run("doc.redo", json!({"docId": doc})).await;
+    r.run("doc.save", json!({"docId": doc})).await;
+    assert_eq!(saved(GOALS), goals);
+
+    // A PBIT keeps it too (model.bim's shape is tested in pbi-core).
+    let pbit_dir = tmp_dir("enter-data-pbit-");
+    let pbit = pbit_dir.path().join("goals.pbit");
+    r.run("convert.pbit", json!({"docId": doc, "outPath": pbit}))
+        .await;
+    let fresh = Runner::new();
+    let template = fresh
+        .open(json!({"path": pbit, "autoRefresh": false}))
+        .await;
+    let got = fresh
+        .run(
+            "model.enterData.get",
+            json!({"docId": template, "table": "Goals"}),
+        )
+        .await;
+    assert_eq!((&got["enterData"], &got["rows"]), (&json!(true), &rows));
+
+    // Reopened, the M evaluates; an edit there saves and reopens again.
+    let reopen = json!({"path": pbip, "blobMap": dir.path().join("blob-map.json"),
+        "source": "query"});
+    let fresh = Runner::new();
+    let reopened = fresh.open(reopen.clone()).await;
+    let count = "EVALUATE ROW(\"n\", COUNTROWS(Goals), \"s\", SUM(Goals[Goal]))";
+    let q = fresh
+        .run("dax.query", json!({"docId": reopened, "query": count}))
+        .await;
+    assert_eq!(q["tables"][0]["rows"][0], json!([2, 1200]), "{q}");
+    let edited = json!([
+        ["North", "1200"],
+        ["Ünïcode \"q\", [x]", null],
+        ["West", "800"]
+    ]);
+    fresh
+        .run(
+            "model.enterData.update",
+            json!({"docId": reopened, "table": "Goals", "columns": [{"name": "Region"},
+                {"name": "Goal", "dataType": "wholeNumber"}], "rows": edited}),
+        )
+        .await;
+    let out = fresh.run("doc.save", json!({"docId": reopened})).await;
+    assert_eq!(sorted(&out["written"]), [format!("{DEF}/{GOALS}")], "{out}");
+    let third = Runner::new();
+    let again = third.open(reopen).await;
+    let q = third
+        .run("dax.query", json!({"docId": again, "query": count}))
+        .await;
+    assert_eq!(q["tables"][0]["rows"][0], json!([3, 2000]), "{q}");
+    let got = third
+        .run(
+            "model.enterData.get",
+            json!({"docId": again, "table": "Goals"}),
+        )
+        .await;
+    assert_eq!(got["rows"], edited, "{got}");
+    let kept = saved(GOALS);
+    assert_eq!(
+        kept.split("lineageTag: ").count(),
+        goals.split("lineageTag: ").count(),
+        "{kept}"
+    );
+    assert!(kept.contains(&format!("partition Goals-{} = m", tag(1))));
 }
 
 #[tokio::test(flavor = "multi_thread")]

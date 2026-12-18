@@ -103,6 +103,8 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.tables`](#modeltables) | Every model table with its columns, measure names, partitions, hierarchies and loaded row count. | A |
 | [`model.measures`](#modelmeasures) | Every measure with its table, DAX, format string, description and display folder. | A |
 | [`model.relationships`](#modelrelationships) | Every relationship: id, from/to columns, cardinalities, cross-filter direction, active flag. | A |
+| [`model.diagram`](#modeldiagram) | Lists the Model view layouts of the semantic model (diagramLayout.json): each layout's table cards with their position, size and collapsed state, the default and the selected layout. | A |
+| [`model.explorer`](#modelexplorer) | The model's objects in the Model explorer's sections: calculation groups, cultures, expressions, functions, measures, perspectives, relationships, roles, tables. | A |
 | [`report.list`](#reportlist) | The document's reports: name, dataset reference, theme, page and visual counts, report filters. | A |
 | [`report.pages`](#reportpages) | The pages of a report: names, size, visibility, visual and filter counts. | A |
 | [`report.bookmarks`](#reportbookmarks) | The bookmarks of a report in pane order: group, page shown, Data/Display/Current page options and target visuals. | A |
@@ -113,21 +115,38 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.object.rename`](#modelobjectrename) | Renames a table, column, measure or M query/parameter as one undoable edit; DAX, M and report references follow and loaded data is kept. dryRun previews it. | M A |
 | [`model.object.setDescription`](#modelobjectsetdescription) | Sets or clears the description of a table, column, measure or other model object as one undoable edit. | M A |
 | [`model.measure.create`](#modelmeasurecreate) | Adds a DAX measure to a table as one undoable edit and returns its id. | M A |
-| [`model.measure.update`](#modelmeasureupdate) | Changes a measure's expression, format string, display folder, description or visibility as one undoable edit. | M A |
+| [`model.measure.update`](#modelmeasureupdate) | Changes a measure's expression, format (a format string, Desktop's format presets and currencies, or a dynamic format string), display folder, description or visibility as one undoable edit. | M A |
 | [`model.measure.delete`](#modelmeasuredelete) | Deletes a measure as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. | M A |
-| [`model.relationship.create`](#modelrelationshipcreate) | Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data. | M A |
+| [`model.measure.move`](#modelmeasuremove) | Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it. | M A |
+| [`model.measure.kpi.get`](#modelmeasurekpiget) | A measure's KPI: target, status (expression, thresholds, graphic) and trend. | A |
+| [`model.measure.kpi.set`](#modelmeasurekpiset) | Sets (replaces) or removes a measure's KPI as one undoable edit: a target (a measure, a value or DAX), a status from thresholds of the value-to-target ratio or from DAX with its graphic, and a trend. | M A |
+| [`model.format.catalog`](#modelformatcatalog) | Lists the presets, currencies and date/time formats of Desktop's Format controls for measures and columns. | A |
+| [`model.format.describe`](#modelformatdescribe) | Reads a format string into Desktop's Format controls (preset, currency, thousands separator, decimal places), or builds the format string and PBI_FormatHint of such controls. | A |
+| [`model.relationship.create`](#modelrelationshipcreate) | Adds a relationship as one undoable edit; refuses a second active filter path and one-side keys with duplicates or blanks in the loaded data. Filters follow it at once. | M A |
 | [`model.relationship.update`](#modelrelationshipupdate) | Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. | M A |
-| [`model.relationship.delete`](#modelrelationshipdelete) | Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it. | M A |
-| [`model.relationship.validate`](#modelrelationshipvalidate) | Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys. | A |
+| [`model.relationship.delete`](#modelrelationshipdelete) | Deletes a relationship as one undoable edit and lists the DAX that names it and the visuals that lose their only filter path; dryRun only lists them. | M A |
+| [`model.relationship.validate`](#modelrelationshipvalidate) | Checks a relationship create, update or delete without applying it (model rules, ambiguous paths, duplicate or blank one-side keys); suggests a cardinality from the data. | A |
+| [`model.relationship.detect`](#modelrelationshipdetect) | Finds relationships as Desktop's Autodetect: same-named columns, one side unique and non-blank in the loaded data, no ambiguous path; apply creates them as one undo step. | M A |
 | [`model.column.create`](#modelcolumncreate) | Adds a DAX calculated column to a table as one undoable edit, computes it over the loaded data and infers its data type unless dataType is given. | M A |
-| [`model.column.update`](#modelcolumnupdate) | Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed. | M A |
-| [`model.column.delete`](#modelcolumndelete) | Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. | M A |
-| [`model.table.create`](#modeltablecreate) | Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data, and it is computed at once. | M A |
+| [`model.column.update`](#modelcolumnupdate) | Changes a column's expression, type (converting loaded data), format, folder, description, visibility, sort-by column, summarization, category or key flag; dependants are recomputed. | M A |
+| [`model.column.delete`](#modelcolumndelete) | Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns, and ones relationships, levels or sort orders use unless cascade deletes those too. | M A |
+| [`model.table.create`](#modeltablecreate) | Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data (else its formula), and it is computed at once. | M A |
 | [`model.table.update`](#modeltableupdate) | Changes a calculated table's DAX expression, its columns following the result, or a table's description or visibility; the table and what depends on it are recomputed. | M A |
+| [`model.table.markAsDate`](#modeltablemarkasdate) | Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step. | M A |
+| [`model.autoDateTime.get`](#modelautodatetimeget) | The file's auto date/time option, the hidden local date table of each date column and the date columns turning it on would cover. | A |
+| [`model.autoDateTime.set`](#modelautodatetimeset) | Turns the file's auto date/time option on or off as one undoable edit: on adds a hidden local date table, relationship and variation for every eligible date column; off removes them. | M A |
 | [`model.table.delete`](#modeltabledelete) | Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. | M A |
+| [`model.enterData`](#modelenterdata) | Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. | M A |
+| [`model.enterData.update`](#modelenterdataupdate) | Replaces the columns and rows of a table created with Enter data as one undoable edit; kept columns keep their identity, lineage tags, measures and relationships, and the table is loaded again. | M A |
+| [`model.enterData.get`](#modelenterdataget) | Returns the columns, types and rows stored in the query of a table created with Enter data (to edit them again), or says that the table is not one. | A |
+| [`model.group.create`](#modelgroupcreate) | Adds a group column: named lists of values (with an optional Other group) or bins by size or count of a number or date column; one undoable edit. | M A |
+| [`model.group.update`](#modelgroupupdate) | Redefines a group or bin column (its groups, Other group, bin size or count) and optionally renames it, as one undoable edit. | M A |
+| [`model.group.get`](#modelgroupget) | Returns a group or bin column's definition, or a column's distinct values, range and suggested bin size for a new group. | A |
 | [`model.hierarchy.create`](#modelhierarchycreate) | Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. | M A |
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
-| [`model.dependencies`](#modeldependencies) | Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. | A |
+| [`model.hierarchy.update`](#modelhierarchyupdate) | Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. | M A |
+| [`model.dependencies`](#modeldependencies) | Lists what refers to a table, column, measure, hierarchy, level or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. | A |
+| [`model.diagram.update`](#modeldiagramupdate) | Moves table cards, adds and removes tables (with their related tables), and creates, renames and deletes Model view layouts, as one undo step; saved in diagramLayout.json. | M A |
 | [`report.visual.move`](#reportvisualmove) | Moves a visual or a visual group (with the visuals in it) on its page as one undoable edit. | M A |
 | [`report.visual.resize`](#reportvisualresize) | Resizes a visual or a visual group (top-left corner fixed unless x or y is given; the visuals in a group scale with it unless it scrolls) as one undoable edit. | M A |
 | [`report.visual.wells`](#reportvisualwells) | Returns the data roles, limits and measure support of a visual type. | A |
@@ -150,11 +169,11 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`doc.history`](#dochistory) | Returns the document revision, dirty state and undo/redo availability. | A |
 | [`doc.save`](#docsave) | Saves the edits into the opened PBIP project, writing only changed files; files changed on disk since the open are a conflict unless overwrite. | M A W |
 | [`doc.saveAs`](#docsaveas) | Saves the document, edits included, as a new PBIP project from any format and continues editing there: later doc.save writes to it; imported data is not carried over. | M L A W |
-| [`doc.lint`](#doclint) | Broken-reference checks (visual fields, queryRefs, filters, DAX/M, relationships, layout) as the `lint --json` report. | A |
+| [`doc.lint`](#doclint) | Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report. | A |
 | [`data.refresh`](#datarefresh) | Loads the data offline (PBIP cache, M partitions with the blob map, embedded PBIX data, calculated objects); per-table rows, time and status. | M L A |
 | [`data.tables`](#datatables) | Loaded rows, columns and last refresh status of every table, the derived columns and the local data cache. | A |
 | [`data.page`](#datapage) | One page of a table's rows (sorted, SQL-filtered), raw or formatted; loads the data on first use. | A |
-| [`data.columnStats`](#datacolumnstats) | Rows, blanks, distinct count, min and max of one column; loads the data on first use. | A |
+| [`data.columnStats`](#datacolumnstats) | Rows, blanks, distinct count, min and max of one column, optionally of the rows passing a SQL filter; loads the data on first use. | A |
 | [`data.loadCsv`](#dataloadcsv) | Replaces a table's data with a CSV ("Load CSV manually…") and recomputes what depends on it. | M L A |
 | [`data.inspectXlsx`](#datainspectxlsx) | Lists worksheets, defined Excel tables, columns and row estimates inside an .xlsx workbook. | A |
 | [`data.loadXlsx`](#dataloadxlsx) | Replaces a table's data with a sheet or table from an .xlsx workbook and recomputes what depends on it. | M L A |
@@ -720,6 +739,57 @@ Examples:
 
 - Relationships of d1: `{"docId":"d1"}`
 
+### `model.diagram`
+
+**Model view layouts.** Lists the Model view layouts of the semantic model (diagramLayout.json): each layout's table cards with their position, size and collapsed state, the default and the selected layout.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id returned by `doc.open` (`d1`, …). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `exists` | boolean | The model has layouts (`diagramLayout.json`, a PBIX/PBIT `DiagramLayout` part, or layouts created by edits). |
+| `editable` | boolean | Layout edits are possible: the document has a local model and no layout file DashCraft could not read. |
+| `error`? | string \| null | Why an existing layout file could not be read (it is kept as is). |
+| `defaultLayout` | string | The layout that shows every table. |
+| `selectedLayout`? | string \| null | The layout the file selects (absent when it names none). |
+| `layouts` | DiagramOut[] | The layouts in file order. |
+
+Examples:
+
+- Layouts: `{"docId":"d1"}`
+
+### `model.explorer`
+
+**Model explorer.** The model's objects in the Model explorer's sections: calculation groups, cultures, expressions, functions, measures, perspectives, relationships, roles, tables.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id returned by `doc.open` (`d1`, …). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | integer | The model's id and name. |
+| `name` | string |  |
+| `sections` | ExplorerSectionOut[] | The sections in Power BI Desktop's order, empty ones included. |
+
+Examples:
+
+- Model explorer: `{"docId":"d1"}`
+
 ### `report.list`
 
 **Reports.** The document's reports: name, dataset reference, theme, page and visual counts, report filters.
@@ -869,9 +939,186 @@ Examples:
 
 - Roles of d1: `{"docId":"d1"}`
 
+### `model.measure.kpi.get`
+
+**Get a measure's KPI.** A measure's KPI: target, status (expression, thresholds, graphic) and trend.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `measureId` (optional) | integer \| null | The measure's id (instead of `table` and `measure`). |
+| `table` (optional) | string \| null | The measure's table. |
+| `measure` (optional) | string \| null | The measure's name. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `measureId` | integer |  |
+| `table` | string |  |
+| `name` | string |  |
+| `kpi`? | KpiOut \| null | The KPI (absent when the measure has none). |
+| `statusGraphics` | string[] | The known status graphics. |
+
+Examples:
+
+- KPI of a measure: `{"docId":"d1","table":"Orders","measure":"Total Sales"}`
+
+### `model.format.catalog`
+
+**List format presets.** Lists the presets, currencies and date/time formats of Desktop's Format controls for measures and columns.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+object
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `kinds` | FormatKindOut[] |  |
+| `currencies` | CurrencyOut[] |  |
+| `dateTimeFormats` | DateTimeFormatOut[] |  |
+| `maxDecimals` | integer | The most decimal places a format takes. |
+
+Examples:
+
+- All presets: `{}`
+
+### `model.format.describe`
+
+**Describe a format string.** Reads a format string into Desktop's Format controls (preset, currency, thousands separator, decimal places), or builds the format string and PBI_FormatHint of such controls.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `formatString` (optional) | string \| null | A format string to read back into the controls. |
+| `formatHint` (optional) | string \| null | Its `PBI_FormatHint` annotation (`{"currencyCulture":"de-DE"}`). |
+| `format` (optional) | FormatSpec \| null | Controls to build the format string of (instead of `formatString`). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `kind` | `"general"` \| `"wholeNumber"` \| `"decimalNumber"` \| `"currency"` \| `"percentage"` \| `"scientific"` \| `"dateTime"` \| `"custom"` | A preset of Desktop's Format dropdown. |
+| `decimals`? | integer \| null | Decimal places of a number format; absent for `general`, `dateTime` and `custom`, and for a currency with Desktop's automatic decimals (`#,0.###############`). |
+| `thousands` | boolean | Whether a number format has the thousands separator. |
+| `currency`? | string \| null | The culture of a currency format. |
+| `formatString`? | string \| null | The format string (absent for no format string). |
+| `formatHint`? | string \| null | The `PBI_FormatHint` annotation's JSON. |
+
+Examples:
+
+- Read a format string: `{"formatString":"\\$#,0.00;(\\$#,0.00);\\$#,0.00"}`
+- Build a euro format: `{"format":{"kind":"currency","currency":"de-DE","decimals":0}}`
+
+### `model.autoDateTime.get`
+
+**Auto date/time.** The file's auto date/time option, the hidden local date table of each date column and the date columns turning it on would cover.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `enabled` | boolean | The option for this file: the model annotation `__PBI_TimeIntelligenceEnabled`, else whether local date tables exist. |
+| `annotation`? | boolean \| null | The annotation's value (absent when the model has none). |
+| `template`? | string \| null | The `DateTableTemplate_<guid>` table, if any. |
+| `localDateTables` | LocalDateTableOut[] | The date columns with a local date table. |
+| `eligibleColumns` | AutoDateColumnOut[] | Date columns turning the option on would give a local date table (Desktop's rules: import tables not marked as date table, date or date/time columns not on the many side of a relationship). |
+
+Examples:
+
+- The option and the local date tables: `{"docId":"d1"}`
+
+### `model.enterData.get`
+
+**Read an Enter data table.** Returns the columns, types and rows stored in the query of a table created with Enter data (to edit them again), or says that the table is not one.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The table's name. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `tableId` | integer |  |
+| `name` | string |  |
+| `enterData` | boolean | `false` when the table was not created with Enter data (`columns` and `rows` are then empty). |
+| `columns` | EnterDataColumnOut[] |  |
+| `rows` | string \| null[][] | The rows as stored: one value per column, as text (`null`: blank). |
+
+Examples:
+
+- Read a table: `{"docId":"d1","table":"Targets"}`
+
+### `model.group.get`
+
+**Read a group.** Returns a group or bin column's definition, or a column's distinct values, range and suggested bin size for a new group.
+
+_agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `columnId` (optional) | integer \| null | The column's id (instead of `table` and `column`). |
+| `table` (optional) | string \| null | The column's table. |
+| `column` (optional) | string \| null | A group column (to edit it) or the column to group. |
+| `limit` (optional) | integer \| null | The most distinct values to return (default and maximum 1000). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `columnId` | integer |  |
+| `table` | string |  |
+| `name` | string |  |
+| `isGroup` | boolean | Whether the column is a group or bin column (then `definition` is set and the values are its grouped column's). |
+| `definition`? | GroupDefinitionOut \| null |  |
+| `sourceColumn` | string | The column grouped: the group's grouped column, else the column. |
+| `sourceDataType` | string | The grouped column's type (`string`, `int64`, `double`, `decimal`, `dateTime`, `boolean`). |
+| `canBin` | boolean | Whether the grouped column can have bins (numbers and dates). |
+| `loaded` | boolean | Whether the column's data is loaded (`values`, `min`, `max` and the suggested bin size need it). |
+| `values` | any[] | The grouped column's distinct values, sorted (BLANK first, as `null`). |
+| `truncated` | boolean | Whether there are more distinct values than `values` holds. |
+| `min` | any |  |
+| `max` | any |  |
+| `suggestedBinSize`? | number \| null | The bin size (in `suggestedUnit`) that splits the values into about ten bins (bins only, with loaded data). |
+| `suggestedUnit`? | `"year"` \| `"month"` \| `"day"` \| `"hour"` \| `"minute"` \| `"second"` \| `"number"` \| null |  |
+
+Examples:
+
+- Read a group: `{"docId":"d1","table":"Products","column":"Category (groups)"}`
+- Values of a column to group: `{"docId":"d1","table":"Products","column":"Category"}`
+
 ### `model.dependencies`
 
-**Object dependents.** Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields.
+**Object dependents.** Lists what refers to a table, column, measure, hierarchy, level or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields.
 
 _agent-safe; since 0.3.0._
 
@@ -880,7 +1127,7 @@ Parameters:
 | Field | Type | Description |
 |---|---|---|
 | `docId` | string | The document id from `doc.open` (`d1`, …). |
-| `objectId` (optional) | integer \| null | The object's id (instead of `table`): also a relationship's id from `model.relationships`. |
+| `objectId` (optional) | integer \| null | The object's id (instead of `table`): also a relationship's id from `model.relationships`, or a hierarchy's or level's id. |
 | `table` (optional) | string \| null | The table, or the table of `column` / `measure`. |
 | `column` (optional) | string \| null | A column of `table`. |
 | `measure` (optional) | string \| null | A measure of `table`. |
@@ -890,11 +1137,11 @@ Result:
 | Field | Type | Description |
 |---|---|---|
 | `objectId` | integer |  |
-| `kind` | string | `table`, `column`, `measure` or `relationship`. |
-| `table` | string | The table, or the table of the column or measure (the from table of a relationship). |
+| `kind` | string | `table`, `column`, `measure`, `hierarchy`, `level` or `relationship`. |
+| `table` | string | The table, or the table of the column, measure, hierarchy or level (the from table of a relationship). |
 | `name` | string |  |
 | `revision` | integer | The document revision the list was computed on. |
-| `dependents` | DependentOut[] | What refers to the object: DAX expressions, relationships, hierarchy levels, sort-by columns, role permissions, report, page and visual fields and filters. |
+| `dependents` | DependentOut[] | What refers to the object: DAX expressions, relationships, hierarchy levels, sort-by columns, role permissions, report, page and visual fields and filters; for a relationship, also the visuals that lose their only filter path without it. |
 | `warnings` | string[] | References that cannot be confirmed (DAX that does not parse, ambiguous unqualified names, M queries naming a table). |
 
 Examples:
@@ -962,7 +1209,7 @@ Examples:
 
 ### `doc.lint`
 
-**Lint a document.** Broken-reference checks (visual fields, queryRefs, filters, DAX/M, relationships, layout) as the `lint --json` report.
+**Lint a document.** Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report.
 
 _agent-safe; since 0.3.0._
 
@@ -1087,7 +1334,7 @@ Examples:
 
 ### `data.columnStats`
 
-**Column statistics.** Rows, blanks, distinct count, min and max of one column; loads the data on first use.
+**Column statistics.** Rows, blanks, distinct count, min and max of one column, optionally of the rows passing a SQL filter; loads the data on first use.
 
 _agent-safe; since 0.3.0._
 
@@ -1098,6 +1345,7 @@ Parameters:
 | `docId` | string | The document id from `doc.open` (`d1`, …). |
 | `table` | string | Table name (case-insensitive). |
 | `column` | string | Column name (case-insensitive). |
+| `filter` (optional) | string \| null | SQL boolean expression over the table's columns, as `data.page` takes it: the statistics of the rows passing it (a filtered grid). |
 
 Result:
 
@@ -1106,7 +1354,7 @@ Result:
 | `table` | string | Table name (model spelling). |
 | `column` | string | Column name (model spelling). |
 | `dataType`? | string \| null |  |
-| `rows` | integer |  |
+| `rows` | integer | Rows (passing the filter, if any). |
 | `count` | integer | Non-blank values. |
 | `blanks` | integer |  |
 | `distinct` | integer | Distinct non-blank values (text compared case-insensitively). |
@@ -1118,6 +1366,7 @@ Result:
 Examples:
 
 - Order status: `{"docId":"d1","table":"Orders","column":"Status"}`
+- Stores of one region: `{"docId":"d1","table":"Stores","column":"City","filter":"\"Region\" = 'West'"}`
 
 ### `data.loadCsv`
 
@@ -3314,7 +3563,7 @@ Examples:
 
 ### `model.measure.update`
 
-**Update a measure.** Changes a measure's expression, format string, display folder, description or visibility as one undoable edit.
+**Update a measure.** Changes a measure's expression, format (a format string, Desktop's format presets and currencies, or a dynamic format string), display folder, description or visibility as one undoable edit.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -3328,6 +3577,8 @@ Parameters:
 | `measure` (optional) | string \| null | The measure's name. |
 | `expression` (optional) | string \| null | The new DAX expression. |
 | `formatString` (optional) | string \| null | The static format string; empty clears it. |
+| `format` (optional) | FormatSpec \| null | The format as Desktop's Formatting controls choose it (preset, currency, thousands separator, decimal places), instead of `formatString`: writes Desktop's format string and its `PBI_FormatHint` annotation. On a measure with a dynamic format string, also give `formatStringDefinition: ""`. |
+| `formatStringDefinition` (optional) | string \| null | The DAX of a dynamic format string (Desktop's Format: Dynamic), evaluated for each value; replaces the static format string. Empty clears it. |
 | `displayFolder` (optional) | string \| null | The display folder; empty clears it. |
 | `description` (optional) | string \| null | The description; empty clears it. |
 | `isHidden` (optional) | boolean \| null |  |
@@ -3351,6 +3602,8 @@ Result:
 Examples:
 
 - New expression and format: `{"docId":"d1","table":"Orders","measure":"Total Sales","expression":"SUM(Orders[Line Amount])","formatString":"$#,0"}`
+- Euro currency, no decimals: `{"docId":"d1","measureId":42,"format":{"kind":"currency","currency":"de-DE","decimals":0}}`
+- Dynamic format string: `{"docId":"d1","measureId":42,"formatStringDefinition":"IF(SELECTEDVALUE(Currency[Code]) = \"EUR\", \"#,0.00 \\€\", \"\\$#,0.00\")"}`
 - Hide a measure: `{"docId":"d1","measureId":42,"isHidden":true}`
 
 ### `model.measure.delete`
@@ -3390,9 +3643,92 @@ Examples:
 - What uses a measure: `{"docId":"d1","table":"Orders","measure":"Total Sales","dryRun":true}`
 - Delete by id: `{"docId":"d1","measureId":42}`
 
+### `model.measure.move`
+
+**Change a measure's home table.** Moves a measure to another home table as one undoable edit; DAX and report fields naming it with its old table follow, and its own DAX keeps its value. dryRun previews it.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `measureId` (optional) | integer \| null | The measure's id (instead of `table` and `measure`). |
+| `table` (optional) | string \| null | The measure's current home table. |
+| `measure` (optional) | string \| null | The measure's name. |
+| `homeTable` | string | The new home table: any table of the model except a calculation group, without a column of the measure's name. |
+| `dryRun` (optional) | boolean | Only report what the move would rewrite; the document is unchanged. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `measureId` | integer |  |
+| `name` | string | The measure's name. |
+| `previousTable` | string | Its home table before the move. |
+| `table` | string | Its home table after the move. |
+| `dryRun` | boolean |  |
+| `rewrites` | DaxRewriteOut[] | DAX expressions rewritten (or, with `dryRun`, to be rewritten): `'Old'[Measure]` → `'New'[Measure]`, and in the measure's own DAX `[Column]` of the old table → `'Old'[Column]`, `COUNTROWS()` → `COUNTROWS('Old')`. |
+| `warnings` | string[] | References left as they are that may need a manual fix (DAX that does not parse, an unqualified column of the old table that may name a row-context column). |
+
+Examples:
+
+- Move a measure: `{"docId":"d1","table":"Orders","measure":"Total Sales","homeTable":"Stores"}`
+- Preview a move by id: `{"docId":"d1","measureId":42,"homeTable":"Key Measures","dryRun":true}`
+
+### `model.measure.kpi.set`
+
+**Set a measure's KPI.** Sets (replaces) or removes a measure's KPI as one undoable edit: a target (a measure, a value or DAX), a status from thresholds of the value-to-target ratio or from DAX with its graphic, and a trend.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `measureId` (optional) | integer \| null | The measure's id (instead of `table` and `measure`). |
+| `table` (optional) | string \| null | The measure's table. |
+| `measure` (optional) | string \| null | The measure's name. |
+| `remove` (optional) | boolean | Remove the KPI (no other parameter). |
+| `target` (optional) | KpiTargetParam \| null |  |
+| `targetFormatString` (optional) | string \| null | The target's format string. |
+| `status` (optional) | KpiStatusParam \| null |  |
+| `trend` (optional) | KpiTrendParam \| null |  |
+| `description` (optional) | string \| null |  |
+| `targetDescription` (optional) | string \| null |  |
+| `statusDescription` (optional) | string \| null |  |
+| `trendDescription` (optional) | string \| null |  |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `measureId` | integer |  |
+| `table` | string |  |
+| `name` | string |  |
+| `kpi`? | KpiOut \| null | The KPI after the edit (absent when removed). |
+| `warnings` | string[] | Problems that do not stop the edit (DAX that does not parse). |
+
+Examples:
+
+- Status against a target measure: `{"docId":"d1","table":"Orders","measure":"Total Sales","target":{"measure":"Sales Target"},"status":{"thresholds":[0.8,1]}}`
+- Absolute target: `{"docId":"d1","measureId":42,"target":{"value":1000000},"status":{"thresholds":[0.9,1],"graphic":"Traffic Light"}}`
+- Remove the KPI: `{"docId":"d1","measureId":42,"remove":true}`
+
 ### `model.relationship.create`
 
-**Create a relationship.** Adds a relationship between two columns as one undoable edit; filters follow it at once and warnings report what the engine finds in the loaded data.
+**Create a relationship.** Adds a relationship as one undoable edit; refuses a second active filter path and one-side keys with duplicates or blanks in the loaded data. Filters follow it at once.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -3406,6 +3742,7 @@ Parameters:
 | `fromCardinality` (optional) | `"one"` \| `"many"` \| null | Default `many`. |
 | `toCardinality` (optional) | `"one"` \| `"many"` \| null | Default `one`. |
 | `crossFilteringBehavior` (optional) | `"oneDirection"` \| `"bothDirections"` \| null | Default `oneDirection`. |
+| `securityFilteringBehavior` (optional) | `"oneDirection"` \| `"none"` \| `"bothDirections"` \| null | Default `oneDirection`; `bothDirections` ("Apply security filter in both directions") needs `crossFilteringBehavior: bothDirections`. |
 | `isActive` (optional) | boolean \| null | Default `true`. Two tables have at most one active relationship. |
 | `name` (optional) | string \| null | Unique among relationships; a new GUID by default, as Power BI Desktop names them. |
 
@@ -3484,7 +3821,7 @@ Examples:
 
 ### `model.relationship.delete`
 
-**Delete a relationship.** Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it.
+**Delete a relationship.** Deletes a relationship as one undoable edit and lists the DAX that names it and the visuals that lose their only filter path; dryRun only lists them.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -3526,7 +3863,7 @@ Examples:
 
 ### `model.relationship.validate`
 
-**Validate a relationship edit.** Checks a relationship create, update or delete without applying it: what the model refuses, a second active filter path between two tables, duplicate one-side keys.
+**Validate a relationship edit.** Checks a relationship create, update or delete without applying it (model rules, ambiguous paths, duplicate or blank one-side keys); suggests a cardinality from the data.
 
 _agent-safe; since 0.4.0._
 
@@ -3544,11 +3881,42 @@ Result:
 | `valid` | boolean | No errors: the edit can be applied (warnings do not stop it). |
 | `errors` | RelationshipIssueOut[] | What stops the edit. |
 | `warnings` | RelationshipIssueOut[] | What the edit would leave to look at. |
+| `suggested`? | SuggestedRelationshipOut \| null | Create and update: the cardinality and cross-filter direction the loaded data suggests for the relationship's two columns, as Desktop preselects them (absent when either column has no data loaded). |
 
 Examples:
 
 - Activate a second date relationship: `{"docId":"d1","edit":{"type":"update","relationshipId":7,"isActive":true}}`
 - A new relationship: `{"docId":"d1","edit":{"type":"create","from":{"table":"Returns","column":"Order ID"},"to":{"table":"Orders","column":"Order ID"}}}`
+
+### `model.relationship.detect`
+
+**Autodetect relationships.** Finds relationships as Desktop's Autodetect: same-named columns, one side unique and non-blank in the loaded data, no ambiguous path; apply creates them as one undo step.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `apply` (optional) | boolean | Create the relationships found, as one undoable edit. Default `false`: only list them. |
+| `tables` (optional) | string[] \| null | Only pairs with at least one of these tables (the tables a refresh just loaded); default all tables. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `relationships` | DetectedRelationshipOut[] | The new relationships, in the order they are created. |
+| `skipped` | SkippedPairOut[] | Same-named column pairs left alone, with the reason. |
+| `unloaded` | string[] | Tables that were not looked at because their data is not loaded: refresh them first. |
+| `applied` | boolean | Whether the relationships were created (`apply` and at least one). |
+| `edit`? | DocumentEditOut \| null | After `apply`: the document's state as for any edit. |
+
+Examples:
+
+- List the relationships autodetect would add: `{"docId":"d1"}`
+- Create them: `{"docId":"d1","apply":true}`
+- After loading new tables: `{"docId":"d1","apply":true,"tables":["Returns"]}`
 
 ### `model.column.create`
 
@@ -3564,7 +3932,7 @@ Parameters:
 | `table` | string | The column's table. |
 | `name` | string | The column name: not a column or measure of `table`. |
 | `expression` | string | The DAX expression, evaluated per row of `table`. |
-| `dataType` (optional) | `"string"` \| `"int64"` \| `"double"` \| `"decimal"` \| `"dateTime"` \| `"boolean"` \| null | The data type; inferred from the values when omitted (after the automatic first load; required when the table has no rows loaded or every value is blank). |
+| `dataType` (optional) | `"string"` \| `"int64"` \| `"double"` \| `"decimal"` \| `"dateTime"` \| `"boolean"` \| null | The data type; inferred from the values when omitted (after the automatic first load), else from the formula when no rows are loaded or every value is blank (required when neither decides). |
 | `formatString` (optional) | string \| null |  |
 | `displayFolder` (optional) | string \| null |  |
 | `description` (optional) | string \| null |  |
@@ -3583,7 +3951,7 @@ Result:
 | `table` | string |  |
 | `name` | string |  |
 | `dataType` | string | `string`, `int64`, `double`, `decimal`, `dateTime` or `boolean`. |
-| `dataTypeInferred` | boolean | Whether the data type was inferred from the values (no `dataType` given). |
+| `dataTypeInferred` | boolean | Whether the data type was inferred from the values or the formula (no `dataType` given). |
 
 Examples:
 
@@ -3591,7 +3959,7 @@ Examples:
 
 ### `model.column.update`
 
-**Update a column.** Changes a calculated column's expression or type, or a column's format, folder, description, visibility, sort-by column, summarization, data category or key flag; dependants are recomputed.
+**Update a column.** Changes a column's expression, type (converting loaded data), format, folder, description, visibility, sort-by column, summarization, category or key flag; dependants are recomputed.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -3603,9 +3971,10 @@ Parameters:
 | `columnId` (optional) | integer \| null | The column's id (instead of `table` and `column`). |
 | `table` (optional) | string \| null | The column's table. |
 | `column` (optional) | string \| null | The column's name. |
-| `expression` (optional) | string \| null | A calculated column's new DAX expression. Without `dataType` the data type is inferred again from its values (after the automatic first load; kept when the table has no rows loaded or every value is blank). |
-| `dataType` (optional) | `"string"` \| `"int64"` \| `"double"` \| `"decimal"` \| `"dateTime"` \| `"boolean"` \| null | A calculated column's data type. |
+| `expression` (optional) | string \| null | A calculated column's new DAX expression. Without `dataType` the data type is inferred again from its values (after the automatic first load), else from the formula when no rows are loaded or every value is blank (kept when neither decides). |
+| `dataType` (optional) | `"string"` \| `"int64"` \| `"double"` \| `"decimal"` \| `"dateTime"` \| `"boolean"` \| null | The data type of a calculated column, or of a data column: its loaded values are converted as the next refresh loads them (numbers rounded half to even to whole numbers, text read as en-US numbers and dates, values written as text as M's `Text.From` writes them, whole numbers with every digit) and, like Desktop, the first value that does not convert refuses the change ("Cannot convert value 'x' of type Text to type Number."). Undo restores the exact values. A calculated table's columns get their type from its expression. |
 | `formatString` (optional) | string \| null | The format string; empty clears it. |
+| `format` (optional) | FormatSpec \| null | The format as Desktop's Formatting controls choose it (preset, currency, thousands separator, decimal places; a date/time format for a date column), instead of `formatString`: writes Desktop's format string and its `PBI_FormatHint` annotation. |
 | `displayFolder` (optional) | string \| null | The display folder; empty clears it. |
 | `description` (optional) | string \| null | The description; empty clears it. |
 | `isHidden` (optional) | boolean \| null |  |
@@ -3626,19 +3995,21 @@ Result:
 | `table` | string |  |
 | `name` | string |  |
 | `dataType` | string | The data type after the edit: `string`, `int64`, `double`, `decimal`, `dateTime` or `boolean`. |
-| `dataTypeInferred` | boolean | Whether the data type was inferred from the values of the new expression (no `dataType` given). |
-| `recalculated`? | RecalculatedOut[] | The column and what depends on it, recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
+| `dataTypeInferred` | boolean | Whether the data type was inferred from the values or the formula of the new expression (no `dataType` given). |
+| `recalculated`? | RecalculatedOut[] | The column (a data column whose loaded values were converted to its new data type, or a recomputed calculated column) and what depends on it, recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
 
 Examples:
 
 - New expression: `{"docId":"d1","table":"Orders","column":"Line Cost","expression":"Orders[Quantity] * RELATED(Products[Unit Cost]) * 1.1"}`
 - Format a column: `{"docId":"d1","columnId":42,"formatString":"#,0.00"}`
+- Percentage with one decimal place: `{"docId":"d1","table":"Orders","column":"Discount","format":{"kind":"percentage","decimals":1}}`
+- Change a data column's type (converts its loaded values): `{"docId":"d1","table":"Orders","column":"Quantity","dataType":"double"}`
 - Sort month names by month number: `{"docId":"d1","table":"Date","column":"Month","sortByColumn":"Month Number"}`
 - Don't summarize, a city, not the key: `{"docId":"d1","table":"Stores","column":"City","summarizeBy":"none","dataCategory":"city","isKey":false}`
 
 ### `model.column.delete`
 
-**Delete a calculated column.** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks.
+**Delete a calculated column.** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns, and ones relationships, levels or sort orders use unless cascade deletes those too.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -3650,7 +4021,8 @@ Parameters:
 | `columnId` (optional) | integer \| null | The column's id (instead of `table` and `column`). |
 | `table` (optional) | string \| null | The column's table. |
 | `column` (optional) | string \| null | The column's name. |
-| `dryRun` (optional) | boolean | Only check the delete and list what refers to the column; the document is unchanged. |
+| `dryRun` (optional) | boolean | Only check the delete and list what refers to the column and what goes with it; the document is unchanged. |
+| `cascade` (optional) | boolean | Also delete the relationships on the column, its hierarchy levels and other columns' sort by it, in the same undo step, as Power BI Desktop does; without it such a column is refused. |
 
 Result:
 
@@ -3666,18 +4038,20 @@ Result:
 | `table` | string | The table, or the column's or hierarchy's table. |
 | `name` | string |  |
 | `dryRun` | boolean |  |
-| `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed. |
-| `removed` | string[] | `model.table.delete`: what is deleted with the table (relationships that join it, role row filters on it). |
+| `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed, nor is what is in `removed`. |
+| `removed` | string[] | What is deleted with the object: for a table, the relationships that join it and the role row filters on it; for a column, the relationships on it, its hierarchy levels (and a hierarchy left without levels) and other columns' sort by it (see `requiresCascade`); for both, the auto date/time local date tables of the date columns (with their relationships), which need no cascade. |
+| `requiresCascade` | boolean | `model.column.delete`: the column can only go with `cascade`, which also deletes what `removed` lists. |
 | `warnings` | string[] | References that cannot be confirmed (DAX that does not parse, ambiguous unqualified names, M queries naming a table). |
 
 Examples:
 
 - What uses a calculated column: `{"docId":"d1","table":"Orders","column":"Line Cost","dryRun":true}`
 - Delete by id: `{"docId":"d1","columnId":42}`
+- Delete with its relationships, levels and sort orders: `{"docId":"d1","table":"Orders","column":"Line Cost","cascade":true}`
 
 ### `model.table.create`
 
-**Create a calculated table.** Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data, and it is computed at once.
+**Create a calculated table.** Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data (else its formula), and it is computed at once.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -3702,7 +4076,7 @@ Result:
 | `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
 | `tableId` | integer |  |
 | `name` | string |  |
-| `columns` | CreatedTableColumnOut[] | The columns, in order, with the data types inferred from the values. |
+| `columns` | CreatedTableColumnOut[] | The columns, in order, with the data types inferred from the values or the formula. |
 
 Examples:
 
@@ -3745,6 +4119,79 @@ Examples:
 - New expression: `{"docId":"d1","table":"Regions","expression":"DISTINCT(Stores[Region])"}`
 - Hide a table: `{"docId":"d1","tableId":42,"isHidden":true}`
 
+### `model.table.markAsDate`
+
+**Mark as date table.** Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The table's name. |
+| `dateColumn` (optional) | string \| null | The date column that makes the table a date table: a date or date/time column of the table whose loaded data has no blanks, one row per date, every day between its first and last date and one time of day. Absent or null unmarks the table. |
+| `dryRun` (optional) | boolean | Only validate the date column and report the result; the document is unchanged. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `tableId` | integer |  |
+| `table` | string |  |
+| `dryRun` | boolean |  |
+| `marked` | boolean | The table is a date table after the edit (with `dryRun`, as the edit would leave it). |
+| `dateColumn`? | string \| null | Its date column after the edit (with `dryRun`, as the edit would leave it; absent when it has none). |
+| `wasMarked` | boolean | The table was a date table before the edit. |
+| `previousDateColumn`? | string \| null | Its date column before the edit (absent when it had none). |
+| `validation`? | DateTableValidationOut \| null | The checks of `dateColumn` (absent when unmarking). |
+
+Examples:
+
+- Mark a date table: `{"docId":"d1","table":"Date","dateColumn":"Date"}`
+- Only validate a date column: `{"docId":"d1","table":"Date","dateColumn":"Date","dryRun":true}`
+- Unmark: `{"docId":"d1","table":"Date","dateColumn":null}`
+
+### `model.autoDateTime.set`
+
+**Auto date/time.** Turns the file's auto date/time option on or off as one undoable edit: on adds a hidden local date table, relationship and variation for every eligible date column; off removes them.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `enabled` | boolean | On: a local date table, relationship and variation for every eligible date column without one. Off: removes them all. |
+| `identifiers` (optional) | string[] | GUIDs for the new tables, partitions, relationships and lineage tags, used in order (`8-4-4-4-12` hex digits); when absent or used up, the session generates them. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The local date tables the edit computed, in order (absent when none). |
+| `enabled` | boolean |  |
+| `createdTables`? | string[] | The tables created (the template first; absent when none). |
+| `removedTables`? | string[] | The tables removed (absent when none). |
+| `columns`? | AutoDateColumnOut[] | The columns given or stripped of a variation (absent when none). |
+
+Examples:
+
+- Turn auto date/time on: `{"docId":"d1","enabled":true}`
+- Turn it off (removes the local date tables): `{"docId":"d1","enabled":false}`
+
 ### `model.table.delete`
 
 **Delete a table.** Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them.
@@ -3774,14 +4221,174 @@ Result:
 | `table` | string | The table, or the column's or hierarchy's table. |
 | `name` | string |  |
 | `dryRun` | boolean |  |
-| `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed. |
-| `removed` | string[] | `model.table.delete`: what is deleted with the table (relationships that join it, role row filters on it). |
+| `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed, nor is what is in `removed`. |
+| `removed` | string[] | What is deleted with the object: for a table, the relationships that join it and the role row filters on it; for a column, the relationships on it, its hierarchy levels (and a hierarchy left without levels) and other columns' sort by it (see `requiresCascade`); for both, the auto date/time local date tables of the date columns (with their relationships), which need no cascade. |
+| `requiresCascade` | boolean | `model.column.delete`: the column can only go with `cascade`, which also deletes what `removed` lists. |
 | `warnings` | string[] | References that cannot be confirmed (DAX that does not parse, ambiguous unqualified names, M queries naming a table). |
 
 Examples:
 
 - What a table delete breaks: `{"docId":"d1","table":"Stores","dryRun":true}`
 - Delete by id: `{"docId":"d1","tableId":3}`
+
+### `model.enterData`
+
+**Enter data.** Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` | string | The table name: not used by another table or M query (shared expressions and query tables share one namespace). |
+| `columns` | EnterDataColumnParam[] | The columns, in order (at least one). |
+| `rows` (optional) | string \| null[][] | The rows: one value per column, as text (`null`: blank). |
+| `description` (optional) | string \| null |  |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The table (its query evaluated) and the calculated tables and columns the edit recomputed, in order (absent when none). |
+| `tableId` | integer |  |
+| `name` | string |  |
+| `columns` | EnterDataColumnOut[] | The query's columns with their types and model columns. |
+| `rows` | integer | The number of rows. |
+| `addedColumns`? | string[] | `model.enterData.update`: model columns added (absent when none). |
+| `removedColumns`? | string[] | `model.enterData.update`: model columns removed with their query column (absent when none). |
+| `dependents`? | DependentOut[] | `model.enterData.update`: what refers to a removed column and is now broken (DAX, report fields; absent when none). |
+
+Examples:
+
+- A small lookup table: `{"docId":"d1","name":"Targets","columns":[{"name":"Region"},{"name":"Target","dataType":"wholeNumber"}],"rows":[["North","1200"],["South",null]]}`
+
+### `model.enterData.update`
+
+**Edit an Enter data table.** Replaces the columns and rows of a table created with Enter data as one undoable edit; kept columns keep their identity, lineage tags, measures and relationships, and the table is loaded again.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The table's name. |
+| `columns` | EnterDataColumnParam[] | The columns, in order (at least one). A column named like one of the query's (case-insensitively) keeps its model column; others are added, and model columns of query columns left out are removed (refused while a relationship, hierarchy or sort order uses one). |
+| `rows` (optional) | string \| null[][] | The rows: one value per column, as text (`null`: blank). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The table (its query evaluated) and the calculated tables and columns the edit recomputed, in order (absent when none). |
+| `tableId` | integer |  |
+| `name` | string |  |
+| `columns` | EnterDataColumnOut[] | The query's columns with their types and model columns. |
+| `rows` | integer | The number of rows. |
+| `addedColumns`? | string[] | `model.enterData.update`: model columns added (absent when none). |
+| `removedColumns`? | string[] | `model.enterData.update`: model columns removed with their query column (absent when none). |
+| `dependents`? | DependentOut[] | `model.enterData.update`: what refers to a removed column and is now broken (DAX, report fields; absent when none). |
+
+Examples:
+
+- Add a row: `{"docId":"d1","table":"Targets","columns":[{"name":"Region"},{"name":"Target","dataType":"wholeNumber"}],"rows":[["North","1200"],["South",null],["West","800"]]}`
+
+### `model.group.create`
+
+**New group.** Adds a group column: named lists of values (with an optional Other group) or bins by size or count of a number or date column; one undoable edit.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `columnId` (optional) | integer \| null | The grouped column's id (instead of `table` and `column`). |
+| `table` (optional) | string \| null | The grouped column's table. |
+| `column` (optional) | string \| null | The grouped column. |
+| `name` (optional) | string \| null | The group column's name (default `<column> (groups)` or `<column> (bins)`, numbered when taken). |
+| `groups` (optional) | GroupParam[] \| null | A list group: the groups of values, in order. |
+| `other` (optional) | string \| null | A list group: puts the values left out of `groups` in a group of this name (Desktop's "Include Other group"); without it they keep their own value. |
+| `binSize` (optional) | number \| null | Bins of this size (number and date columns), in `unit`. |
+| `binCount` (optional) | integer \| null | Bins by count: the size (and, for dates, the unit) that splits the column's loaded values into this many bins (with `binSize`: the size computed for this count). |
+| `unit` (optional) | `"year"` \| `"month"` \| `"day"` \| `"hour"` \| `"minute"` \| `"second"` \| `"number"` \| null | The unit of `binSize`: `number` for numeric columns (default); `year`, `month`, `day` (default), `hour`, `minute` or `second` for date columns. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The group column and what depends on it, recomputed over the loaded data (absent when none). |
+| `columnId` | integer |  |
+| `table` | string |  |
+| `name` | string |  |
+| `dataType` | string | `string` (list groups), `int64`, `double` or `dateTime` (bins). |
+| `expression` | string | The DAX expression of the group column. |
+| `definition` | GroupDefinitionOut | A group column's definition. |
+
+Examples:
+
+- Group categories: `{"docId":"d1","table":"Products","column":"Category","groups":[{"name":"Outdoor","values":["Camping","Hiking"]}],"other":"Other"}`
+- Price bins of 100: `{"docId":"d1","table":"Products","column":"List Price","binSize":100}`
+- Launch dates in 10 bins: `{"docId":"d1","table":"Products","column":"Launch Date","binCount":10}`
+
+### `model.group.update`
+
+**Edit groups.** Redefines a group or bin column (its groups, Other group, bin size or count) and optionally renames it, as one undoable edit.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `columnId` (optional) | integer \| null | The group column's id (instead of `table` and `column`). |
+| `table` (optional) | string \| null | The group column's table. |
+| `column` (optional) | string \| null | The group column. |
+| `name` (optional) | string \| null | A new name for the group column (DAX that refers to it is rewritten). |
+| `groups` (optional) | GroupParam[] \| null | New groups of a list group (replaces the definition, with `other`). |
+| `other` (optional) | string \| null | With `groups`: the name of the group of the other values (absent: they keep their own value). |
+| `binSize` (optional) | number \| null | A new bin size (replaces the definition, with `unit`). |
+| `binCount` (optional) | integer \| null | A new bin count (the size is computed from the loaded values). |
+| `unit` (optional) | `"year"` \| `"month"` \| `"day"` \| `"hour"` \| `"minute"` \| `"second"` \| `"number"` \| null | The unit of `binSize` (see `model.group.create`). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The group column and what depends on it, recomputed over the loaded data (absent when none). |
+| `columnId` | integer |  |
+| `table` | string |  |
+| `name` | string |  |
+| `dataType` | string | `string` (list groups), `int64`, `double` or `dateTime` (bins). |
+| `expression` | string | The DAX expression of the group column. |
+| `definition` | GroupDefinitionOut | A group column's definition. |
+
+Examples:
+
+- Change the bin size: `{"docId":"d1","table":"Products","column":"List Price (bins)","binSize":250}`
+- Rename a group column: `{"docId":"d1","table":"Products","column":"Category (groups)","name":"Category Group"}`
 
 ### `model.hierarchy.create`
 
@@ -3848,14 +4455,82 @@ Result:
 | `table` | string | The table, or the column's or hierarchy's table. |
 | `name` | string |  |
 | `dryRun` | boolean |  |
-| `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed. |
-| `removed` | string[] | `model.table.delete`: what is deleted with the table (relationships that join it, role row filters on it). |
+| `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed, nor is what is in `removed`. |
+| `removed` | string[] | What is deleted with the object: for a table, the relationships that join it and the role row filters on it; for a column, the relationships on it, its hierarchy levels (and a hierarchy left without levels) and other columns' sort by it (see `requiresCascade`); for both, the auto date/time local date tables of the date columns (with their relationships), which need no cascade. |
+| `requiresCascade` | boolean | `model.column.delete`: the column can only go with `cascade`, which also deletes what `removed` lists. |
 | `warnings` | string[] | References that cannot be confirmed (DAX that does not parse, ambiguous unqualified names, M queries naming a table). |
 
 Examples:
 
 - What uses a hierarchy: `{"docId":"d1","table":"Stores","hierarchy":"Geography","dryRun":true}`
 - Delete by id: `{"docId":"d1","hierarchyId":57}`
+
+### `model.hierarchy.update`
+
+**Change a hierarchy.** Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `hierarchyId` (optional) | integer \| null | The hierarchy's id (instead of `table` and `hierarchy`). |
+| `table` (optional) | string \| null | The hierarchy's table. |
+| `hierarchy` (optional) | string \| null | The hierarchy's name. |
+| `name` (optional) | string \| null | A new name: not a column, measure or other hierarchy of the table. Report fields that use the hierarchy follow. |
+| `description` (optional) | string \| null | The description; empty clears it. |
+| `displayFolder` (optional) | string \| null | The display folder (`A\B` nests); empty clears it. |
+| `isHidden` (optional) | boolean \| null |  |
+| `levels` (optional) | UpdateLevelParam[] \| null | All the levels in their new order, top first: kept levels by `levelId`, new ones by column; levels left out are removed. Omitted: the levels stay as they are. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `hierarchyId` | integer |  |
+| `table` | string |  |
+| `name` | string |  |
+| `levelIds` | integer[] | The levels' ids, top level first. |
+
+Examples:
+
+- Hide and move to a folder: `{"docId":"d1","table":"Stores","hierarchy":"Geography","isHidden":true,"displayFolder":"Places\\Hierarchies"}`
+- Rename a level and add one below it: `{"docId":"d1","hierarchyId":57,"levels":[{"levelId":58,"name":"Area"},{"levelId":59},{"column":"Store ID","name":"Code"}]}`
+
+### `model.diagram.update`
+
+**Edit Model view layouts.** Moves table cards, adds and removes tables (with their related tables), and creates, renames and deletes Model view layouts, as one undo step; saved in diagramLayout.json.
+
+_mutates the document, agent-safe; since 0.6.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `operations` | DiagramOperation[] | Applied in order as one undo step. |
+| `label` (optional) | string \| null | Undo label (default "Edit layout"). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `diagram` | ModelDiagramOut | The layouts after the edit. |
+
+Examples:
+
+- Move a table card: `{"docId":"d1","operations":[{"type":"placeTables","tables":[{"table":"Orders","x":320,"y":40}]}]}`
+- New layout with a table and its related tables: `{"docId":"d1","operations":[{"type":"createLayout","name":"Sales","tables":[{"table":"Orders"}],"related":true}]}`
+- Rename a layout: `{"docId":"d1","operations":[{"type":"renameLayout","layout":"Layout 1","newName":"Customers"}]}`
 
 ### `report.visual.move`
 

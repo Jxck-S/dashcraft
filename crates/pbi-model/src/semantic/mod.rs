@@ -10,15 +10,23 @@
 //! Names are case-insensitive, as in Power BI; every lookup helper compares
 //! with [`crate::names::names_eq`].
 
+mod auto_date;
 mod calc_group;
 mod expression;
+mod kpi;
 mod model;
 mod relationship;
 mod table;
 mod types;
 
+pub use auto_date::{
+    AutoDatePlan, AutoDateStyle, DATE_HIERARCHY, DATE_TABLE_TEMPLATE_ANNOTATION,
+    DATE_TABLE_TEMPLATE_PREFIX, HierarchyRef, LOCAL_DATE_TABLE_ANNOTATION, LOCAL_DATE_TABLE_PREFIX,
+    TIME_INTELLIGENCE_ANNOTATION, Variation, local_date_table_expression, plan_auto_date_time,
+};
 pub use calc_group::{CalculationGroup, CalculationGroupExpression, CalculationItem};
 pub use expression::{NamedExpression, parse_m_record, split_m_meta};
+pub use kpi::{KPI_MEMBERS, Kpi};
 pub use model::{
     Culture, Database, FieldKind, Model, Perspective, QueryGroup, Role, TablePermission,
 };

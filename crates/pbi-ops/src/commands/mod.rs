@@ -2,16 +2,22 @@
 //! struct implementing [`Command`](crate::Command); [`catalog`] registers
 //! them in catalog order.
 
+pub mod auto_date_time;
 pub mod canvas;
 pub mod data;
 pub mod dax;
 pub mod edit;
+pub mod enter_data;
 pub mod export;
 pub mod format;
+pub mod group;
 pub mod inspect;
+pub mod kpi;
 pub mod lint;
 pub mod m;
 pub mod meta;
+pub mod model_view;
+pub mod number_format;
 pub mod pdf;
 pub mod recovery;
 pub mod render;
@@ -38,8 +44,11 @@ pub const SINCE: &str = "0.3.0";
 /// Version that added the commands registered after the v1 catalog shipped.
 pub const SINCE_0_4_0: &str = "0.4.0";
 
-/// Version that ships the commands added after 0.4.0 (unreleased).
+/// Version that added the commands registered after 0.4.0.
 pub const SINCE_0_5_0: &str = "0.5.0";
+
+/// Version that ships the commands added after 0.5.0 (unreleased).
+pub const SINCE_0_6_0: &str = "0.6.0";
 
 /// Defaults of [`CommandMeta`]: agent-safe, read-only, quick.
 pub(crate) const BASE: CommandMeta = CommandMeta {
@@ -81,6 +90,8 @@ pub fn catalog() -> Registry {
         .with::<inspect::ModelTables>()
         .with::<inspect::ModelMeasures>()
         .with::<inspect::ModelRelationships>()
+        .with::<model_view::ModelDiagram>()
+        .with::<model_view::ModelExplorer>()
         .with::<inspect::ReportList>()
         .with::<inspect::ReportPages>()
         .with::<inspect::ReportBookmarks>()
@@ -94,19 +105,36 @@ pub fn catalog() -> Registry {
         .with::<edit::ModelMeasureCreate>()
         .with::<edit::ModelMeasureUpdate>()
         .with::<edit::ModelMeasureDelete>()
+        .with::<edit::ModelMeasureMove>()
+        .with::<kpi::ModelMeasureKpiGet>()
+        .with::<kpi::ModelMeasureKpiSet>()
+        .with::<number_format::ModelFormatCatalog>()
+        .with::<number_format::ModelFormatDescribe>()
         .with::<edit::ModelRelationshipCreate>()
         .with::<edit::ModelRelationshipUpdate>()
         .with::<edit::ModelRelationshipDelete>()
         .with::<edit::ModelRelationshipValidate>()
+        .with::<edit::ModelRelationshipDetect>()
         .with::<edit::ModelColumnCreate>()
         .with::<edit::ModelColumnUpdate>()
         .with::<edit::ModelColumnDelete>()
         .with::<edit::ModelTableCreate>()
         .with::<edit::ModelTableUpdate>()
+        .with::<edit::ModelTableMarkAsDate>()
+        .with::<auto_date_time::ModelAutoDateTimeGet>()
+        .with::<auto_date_time::ModelAutoDateTimeSet>()
         .with::<edit::ModelTableDelete>()
+        .with::<enter_data::ModelEnterData>()
+        .with::<enter_data::ModelEnterDataUpdate>()
+        .with::<enter_data::ModelEnterDataGet>()
+        .with::<group::ModelGroupCreate>()
+        .with::<group::ModelGroupUpdate>()
+        .with::<group::ModelGroupGet>()
         .with::<edit::ModelHierarchyCreate>()
         .with::<edit::ModelHierarchyDelete>()
+        .with::<edit::ModelHierarchyUpdate>()
         .with::<edit::ModelDependencies>()
+        .with::<model_view::ModelDiagramUpdate>()
         .with::<edit::ReportVisualMove>()
         .with::<edit::ReportVisualResize>()
         .with::<report_edit::ReportVisualWells>()
