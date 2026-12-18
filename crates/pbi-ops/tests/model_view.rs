@@ -254,35 +254,49 @@ async fn layouts_are_created_edited_undone_and_saved() {
     assert_eq!(out["diagram"]["selectedLayout"], "All tables");
 }
 
+/// Layout files that are not JSON, or whose layouts or nodes are not all
+/// objects: reading only some of them would drop the rest on the next edit,
+/// so the file is read-only and saved byte for byte.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_unreadable_layout_file_is_kept_and_not_edited() {
-    let dir = tmp_dir("diagram-bad-");
-    let pbip = mini_pbip(dir.path());
-    let layout = dir.path().join("Mini.SemanticModel/diagramLayout.json");
-    fs::write(&layout, "{ not json").unwrap();
-    let r = Runner::new();
-    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
-    let diagram = r.run("model.diagram", json!({"docId": doc})).await;
-    assert_eq!(
-        (&diagram["exists"], &diagram["editable"]),
-        (&json!(false), &json!(false))
-    );
-    assert!(diagram["error"].is_string(), "{diagram}");
-    let err = update(
-        &r,
-        &doc,
-        json!([{"type": "placeTables", "tables": [{"table": "Sales"}]}]),
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(err.code, OpErrorCode::Unsupported, "{err:?}");
-    r.run(
-        "model.object.setDescription",
-        json!({"docId": doc, "table": "Sales", "text": "Rows"}),
-    )
-    .await;
-    r.run("doc.save", json!({"docId": doc})).await;
-    assert_eq!(fs::read(Path::new(&layout)).unwrap(), b"{ not json");
+    let sources = [
+        "{ not json",
+        r#"{"version":"1.1.0","diagrams":[{"ordinal":0,"nodes":[{"nodeIndex":"Sales","location":{"x":1,"y":2}}],"name":"All tables"},{"ordinal":1,"nodes":[],"name":"Sales"},"x"]}"#,
+        r#"{"version":"1.1.0","diagrams":[{"ordinal":0,"nodes":[{"nodeIndex":"Sales","location":{"x":1,"y":2}},null],"name":"All tables"}]}"#,
+    ];
+    for source in sources {
+        let dir = tmp_dir("diagram-bad-");
+        let pbip = mini_pbip(dir.path());
+        let layout = dir.path().join("Mini.SemanticModel/diagramLayout.json");
+        fs::write(&layout, source).unwrap();
+        let r = Runner::new();
+        let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+        let diagram = r.run("model.diagram", json!({"docId": doc})).await;
+        assert_eq!(
+            (&diagram["exists"], &diagram["editable"]),
+            (&json!(false), &json!(false)),
+            "{source}"
+        );
+        assert!(diagram["error"].is_string(), "{diagram}");
+        for operations in [
+            json!([{"type": "placeTables", "tables": [{"table": "Sales"}]}]),
+            json!([{"type": "createLayout", "tables": [{"table": "Sales"}]}]),
+        ] {
+            let err = update(&r, &doc, operations).await.unwrap_err();
+            assert_eq!(err.code, OpErrorCode::Unsupported, "{source}: {err:?}");
+        }
+        r.run(
+            "model.object.setDescription",
+            json!({"docId": doc, "table": "Sales", "text": "Rows"}),
+        )
+        .await;
+        r.run("doc.save", json!({"docId": doc})).await;
+        assert_eq!(
+            fs::read(Path::new(&layout)).unwrap(),
+            source.as_bytes(),
+            "{source}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

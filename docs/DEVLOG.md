@@ -12,8 +12,9 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 - **What**: `pbi-model` gains `diagram` (`DiagramLayout`, `Diagram`, `DiagramNode`: typed known
   keys in source order, the rest kept with their number spellings) on `Document::diagram_layout`
   and the undoable `SetDiagramLayout` command; renaming a table renames its layout cards.
-  `pbi-core` reads `diagramLayout.json` and the PBIX/PBIT `DiagramLayout` part into it (an
-  unreadable file is kept verbatim and reported), and writes it in Desktop's shape (UTF-8 without
+  `pbi-core` reads `diagramLayout.json` and the PBIX/PBIT `DiagramLayout` part into it (a file
+  that is not JSON, or whose layouts or nodes are not all objects or a modelled property has
+  another type, is kept verbatim, read-only, and reported), and writes it in Desktop's shape (UTF-8 without
   BOM, CRLF, 2-space indent, Desktop's key order; UTF-16LE in PBIT), byte-identical when unchanged,
   through save-as and save in place (a layout added by an edit is created, one removed by undo is
   deleted). `pbi-ops` gains `model.diagram` (layouts, cards with ids, sizes, collapsed), `model.diagram.update`

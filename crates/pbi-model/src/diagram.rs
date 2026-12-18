@@ -6,7 +6,10 @@
 //! source digits ([`serde_json::Number`]). An unchanged layout therefore
 //! serializes back to the same JSON with the same key order, and an edited
 //! one changes only what was edited. Objects created here are written in the
-//! key order Power BI Desktop uses.
+//! key order Power BI Desktop uses. A modelled property holding a value of
+//! another type (say a layout that is not an object) makes the whole file
+//! unreadable, so callers keep its bytes and do not edit it: typing it
+//! partially could drop content on the next edit.
 //!
 //! Nodes name their table (`nodeIndex`) and carry its lineage tag
 //! (`nodeLineageTag`) when it has one; names are matched case-insensitively.
@@ -52,9 +55,9 @@ impl fmt::Debug for KeyOrder {
 }
 
 /// Declares a lossless JSON object: known properties are `Option<T>`
-/// fields (a value of another type is kept in `extra` instead), the rest
-/// stays in `extra`; keys are written back in source order, new ones in
-/// declaration order.
+/// fields (a value of another type is an error; an explicit `null` is kept
+/// in `extra` until the field is set), the rest stays in `extra`; keys are
+/// written back in source order, new ones in declaration order.
 macro_rules! layout_object {
     (
         $(#[$meta:meta])*
@@ -69,8 +72,8 @@ macro_rules! layout_object {
         #[derive(Debug, Clone, PartialEq, Default)]
         pub struct $name {
             $( $(#[$fmeta])* pub $field: Option<$ty>, )*
-            /// Properties not modelled above, plus explicit `null`s and
-            /// values of an unexpected type, in source order.
+            /// Properties not modelled above, plus explicit `null`s, in
+            /// source order.
             pub extra: JsonMap,
             /// Source key order.
             pub key_order: KeyOrder,
@@ -78,7 +81,11 @@ macro_rules! layout_object {
 
         impl $name {
             /// Builds the value from a JSON object, recording key order.
-            pub fn from_map(map: JsonMap) -> Self {
+            ///
+            /// # Errors
+            /// When a modelled property holds a value of another type
+            /// (other than `null`), here or in a nested object.
+            pub fn from_map(map: JsonMap) -> Result<Self, DiagramLayoutError> {
                 let mut out = Self::default();
                 out.key_order.0 = Vec::with_capacity(map.len());
                 for (key, value) in map {
@@ -88,10 +95,10 @@ macro_rules! layout_object {
                         continue;
                     }
                     match key.as_str() {
-                        $( $key => match serde_json::from_value::<$ty>(value.clone()) {
+                        $( $key => match serde_json::from_value::<$ty>(value) {
                             Ok(v) => out.$field = Some(v),
-                            Err(_) => {
-                                out.extra.insert(key, value);
+                            Err(e) => {
+                                return Err(DiagramLayoutError(format!("`{}`: {e}", $key)));
                             }
                         }, )*
                         _ => {
@@ -99,13 +106,26 @@ macro_rules! layout_object {
                         }
                     }
                 }
-                out
+                Ok(out)
             }
         }
 
         impl Serialize for $name {
+            /// A set field supersedes an explicit `null` of the same key in
+            /// `extra`; any other value there under a modelled key is an
+            /// error rather than silently dropped.
             fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
                 use serde::ser::SerializeMap;
+                $(
+                    if self.$field.is_some()
+                        && self.extra.get($key).is_some_and(|v| !v.is_null())
+                    {
+                        return Err(<S::Error as serde::ser::Error>::custom(format!(
+                            "`{}` is both modelled and kept as another value",
+                            $key
+                        )));
+                    }
+                )*
                 let mut map = serializer.serialize_map(None)?;
                 let mut done: std::collections::HashSet<&str> = std::collections::HashSet::new();
                 for key in &self.key_order.0 {
@@ -139,6 +159,7 @@ macro_rules! layout_object {
                 for (k, v) in &self.extra {
                     if !done.contains(k.as_str()) {
                         map.serialize_entry(k, v)?;
+                        done.insert(k.as_str());
                     }
                 }
                 map.end()
@@ -148,7 +169,7 @@ macro_rules! layout_object {
         impl<'de> serde::Deserialize<'de> for $name {
             fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
                 let map = <JsonMap as serde::Deserialize>::deserialize(deserializer)?;
-                Ok(Self::from_map(map))
+                Self::from_map(map).map_err(|e| <D::Error as serde::de::Error>::custom(e.0))
             }
         }
     };
@@ -443,12 +464,14 @@ impl DiagramLayout {
     /// Reads a layout file's text (without a byte-order mark).
     ///
     /// # Errors
-    /// When the text is not a JSON object, or has more than
-    /// [`MAX_DIAGRAMS`] layouts or [`MAX_NODES`] nodes in one layout.
+    /// When the text is not a JSON object, a modelled property holds a
+    /// value of another type (a layout or node that is not an object, a
+    /// name that is not a string, …), or it has more than [`MAX_DIAGRAMS`]
+    /// layouts or [`MAX_NODES`] nodes in one layout.
     pub fn parse(text: &str) -> Result<Self, DiagramLayoutError> {
         let map: JsonMap = serde_json::from_str(text.trim_start_matches('\u{feff}'))
             .map_err(|e| DiagramLayoutError(e.to_string()))?;
-        let layout = Self::from_map(map);
+        let layout = Self::from_map(map)?;
         if layout.diagrams().len() > MAX_DIAGRAMS
             || layout
                 .diagrams()
@@ -604,14 +627,46 @@ mod tests {
     }
 
     #[test]
-    fn values_of_an_unexpected_type_are_kept() {
-        let layout = DiagramLayout::parse(r#"{"diagrams": 3, "version": 1}"#).unwrap();
-        assert!(layout.diagrams().is_empty());
-        assert_eq!(
-            serde_json::to_string(&layout).unwrap(),
-            r#"{"diagrams":3,"version":1}"#
+    fn values_of_an_unexpected_type_make_the_layout_unreadable() {
+        for text in [
+            "[1]",
+            r#"{"diagrams": 3, "version": "1.1.0"}"#,
+            r#"{"version": 1}"#,
+            // A layout that is not an object next to real ones.
+            r#"{"version":"1.1.0","diagrams":[{"ordinal":0,"nodes":[{"nodeIndex":"Orders","location":{"x":1,"y":2}}],"name":"All tables"},{"ordinal":1,"nodes":[],"name":"Sales"},"x"]}"#,
+            // A node that is not an object next to a real one.
+            r#"{"diagrams":[{"name":"All tables","nodes":[{"nodeIndex":"Orders"},null]}]}"#,
+            r#"{"diagrams":[{"name":"All tables","nodes":[{"nodeIndex":"Orders","location":{"x":"1"}}]}]}"#,
+        ] {
+            let err = DiagramLayout::parse(text).unwrap_err();
+            assert!(!err.0.is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn explicit_nulls_are_kept_until_set_and_kept_values_are_never_dropped() {
+        let text =
+            r#"{"version":null,"diagrams":[{"name":"All tables","nodes":null,"zoomValue":null}]}"#;
+        let mut layout = DiagramLayout::parse(text).unwrap();
+        assert_eq!(serde_json::to_string(&layout).unwrap(), text);
+        let mut table = Table::new("Orders");
+        table.columns.push(Column::data("Id", DataType::Int64));
+        layout.diagrams_mut()[0]
+            .nodes_mut()
+            .push(DiagramNode::new(&table, 1.0, 2.0));
+        let written = serde_json::to_string(&layout).unwrap();
+        assert!(
+            written.starts_with(
+                r#"{"version":null,"diagrams":[{"name":"All tables","nodes":[{"location""#
+            ),
+            "{written}"
         );
-        assert!(DiagramLayout::parse("[1]").is_err());
+        assert!(written.ends_with(r#""zoomValue":null}]}"#), "{written}");
+
+        layout
+            .extra
+            .insert("diagrams".into(), Value::String("x".into()));
+        assert!(serde_json::to_string(&layout).is_err());
     }
 
     #[test]
