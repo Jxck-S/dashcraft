@@ -3151,7 +3151,9 @@ pub struct ObjectDeleteOut {
     /// What is deleted with the object: for a table, the relationships
     /// that join it and the role row filters on it; for a column, the
     /// relationships on it, its hierarchy levels (and a hierarchy left
-    /// without levels) and other columns' sort by it (see `requiresCascade`).
+    /// without levels) and other columns' sort by it (see `requiresCascade`);
+    /// for both, the auto date/time local date tables of the date columns
+    /// (with their relationships), which need no cascade.
     pub removed: Vec<String>,
     /// `model.column.delete`: the column can only go with `cascade`, which
     /// also deletes what `removed` lists.
@@ -3159,6 +3161,24 @@ pub struct ObjectDeleteOut {
     /// References that cannot be confirmed (DAX that does not parse,
     /// ambiguous unqualified names, M queries naming a table).
     pub warnings: Vec<String>,
+}
+
+/// The auto date/time local date tables `owned` and their relationships, as
+/// [`ObjectDeleteOut::removed`] lists them.
+fn auto_date_tables_removed(model: &pbi_model::Model, owned: &[String]) -> Vec<String> {
+    let is_owned = |t: &str| owned.iter().any(|o| names_eq(o, t));
+    model
+        .relationships
+        .iter()
+        .filter(|r| is_owned(&r.from.table) || is_owned(&r.to.table))
+        .map(|r| {
+            format!(
+                "relationship '{}'[{}] → '{}'[{}]",
+                r.from.table, r.from.column, r.to.table, r.to.column
+            )
+        })
+        .chain(owned.iter().map(|l| format!("auto date/time table '{l}'")))
+        .collect()
 }
 
 /// Deletes `id` (a column, table or hierarchy) with `command`, or with `dryRun` checks
@@ -3171,7 +3191,7 @@ async fn delete_object(
     dry_run: bool,
 ) -> Result<ObjectDeleteOut, OpError> {
     let session = entry.session();
-    let (kind, table, name, removed) = {
+    let (kind, table, name, removed, requires_cascade) = {
         let document = session.document();
         let model = document
             .model
@@ -3190,8 +3210,18 @@ async fn delete_object(
                     .columns
                     .get(column)
                     .ok_or_else(|| OpError::not_found(format!("no column with id {}", id.get())))?;
-                let removed = DeleteColumnCascade { column: id }.removed(&document)?;
-                ("column", t.name.clone(), c.name.clone(), removed)
+                let owned = model.owned_local_date_tables(t, Some(c));
+                let cascade = DeleteColumnCascade { column: id }.removed(&document)?;
+                let requires_cascade = !cascade.is_empty();
+                let mut removed = cascade;
+                removed.extend(auto_date_tables_removed(model, &owned));
+                (
+                    "column",
+                    t.name.clone(),
+                    c.name.clone(),
+                    removed,
+                    requires_cascade,
+                )
             }
             ObjectPath::Table { table } => {
                 let t = model
@@ -3218,7 +3248,9 @@ async fn delete_object(
                         removed.push(format!("row filter of role '{}'", role.name));
                     }
                 }
-                ("table", t.name.clone(), t.name.clone(), removed)
+                let owned = model.owned_local_date_tables(t, None);
+                removed.extend(owned.iter().map(|l| format!("auto date/time table '{l}'")));
+                ("table", t.name.clone(), t.name.clone(), removed, false)
             }
             ObjectPath::Hierarchy { table, hierarchy } => {
                 let t = model.tables.get(table).ok_or_else(|| {
@@ -3227,7 +3259,13 @@ async fn delete_object(
                 let h = t.hierarchies.get(hierarchy).ok_or_else(|| {
                     OpError::not_found(format!("no hierarchy with id {}", id.get()))
                 })?;
-                ("hierarchy", t.name.clone(), h.name.clone(), Vec::new())
+                (
+                    "hierarchy",
+                    t.name.clone(),
+                    h.name.clone(),
+                    Vec::new(),
+                    false,
+                )
             }
             _ => {
                 return Err(OpError::invalid_params(format!(
@@ -3271,7 +3309,7 @@ async fn delete_object(
             .map(DependentOut::from)
             .collect(),
         removed,
-        requires_cascade: false,
+        requires_cascade,
         warnings: found.warnings,
     })
 }
@@ -3394,7 +3432,7 @@ impl Command for ModelColumnDelete {
         } else {
             delete_object(&entry, ctx, id, DeleteColumn { column: id }, false).await?
         };
-        out.requires_cascade = !params.cascade && !out.removed.is_empty();
+        out.requires_cascade &= !params.cascade;
         Ok(out)
     }
 }

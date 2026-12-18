@@ -91,14 +91,15 @@ pub struct Dependents {
 /// `object` is unknown or not a table, column, measure, hierarchy, level or
 /// relationship, or there is no model.
 pub fn object_dependents(doc: &Document, object: ObjectId) -> Result<Dependents, CommandError> {
-    find(doc, object, &[], None, true)
+    find(doc, object, &[], &[], true)
 }
 
 /// What in `doc` breaks when `object` is deleted: [`object_dependents`]
 /// without what goes with it. A table takes its own DAX (measures,
 /// calculated columns, its expression, calculation items, role filters on
 /// it), its relationships and its role table permissions along; references
-/// to its measures elsewhere break too. A column deleted with
+/// to its measures elsewhere break too. A table or a date column takes its
+/// auto date/time local date tables along. A column deleted with
 /// [`DeleteColumnCascade`](pbi_model::DeleteColumnCascade) takes the
 /// relationships, hierarchy levels and sort-by settings on it along; the
 /// report fields on those levels break.
@@ -117,7 +118,7 @@ impl Session {
     /// See [`object_dependents`].
     pub fn object_dependents(&self, object: ObjectId) -> Result<Dependents, CommandError> {
         let derived = self.derived_columns();
-        find(&self.document(), object, &derived_dax(&derived), None, true)
+        find(&self.document(), object, &derived_dax(&derived), &[], true)
     }
 
     /// [`delete_dependents`] on the current document, including the DAX of
@@ -155,7 +156,6 @@ fn deleted(
     let table = match doc.locate(object) {
         Some(ObjectPath::Table { table }) => table,
         Some(ObjectPath::Column { table, column }) => {
-            let mut out = find(doc, object, extra, None, false)?;
             let t = model
                 .tables
                 .get(table)
@@ -164,6 +164,8 @@ fn deleted(
                 .columns
                 .get(column)
                 .ok_or(CommandError::NotFound(object))?;
+            let owned = local_date_table_ids(model, &model.owned_local_date_tables(t, Some(c)));
+            let mut out = find(doc, object, extra, &owned, false)?;
             for h in &t.hierarchies {
                 let gone: Vec<&str> = h
                     .levels
@@ -182,17 +184,28 @@ fn deleted(
             }
             return Ok(out);
         }
-        _ => return find(doc, object, extra, None, true),
+        _ => return find(doc, object, extra, &[], true),
     };
     let t = model
         .tables
         .get(table)
         .ok_or(CommandError::NotFound(object))?;
+    let mut gone = local_date_table_ids(model, &model.owned_local_date_tables(t, None));
+    gone.push(object);
     let mut out = Dependents::default();
     for id in std::iter::once(object).chain(t.measures.iter().map(|m| m.id)) {
-        merge(&mut out, find(doc, id, extra, Some(object), false)?);
+        merge(&mut out, find(doc, id, extra, &gone, false)?);
     }
     Ok(out)
+}
+
+/// The ids of the auto date/time local date tables `names`, which go with
+/// the date column or table they belong to.
+fn local_date_table_ids(model: &Model, names: &[String]) -> Vec<ObjectId> {
+    names
+        .iter()
+        .filter_map(|n| model.table(n).map(|t| t.id))
+        .collect()
 }
 
 /// Adds the dependents and warnings of `found` that `out` does not have yet.
@@ -209,14 +222,15 @@ fn merge(out: &mut Dependents, found: Dependents) {
     }
 }
 
-/// `deleted_table`: leave out what goes with that table when it is deleted.
+/// `deleted_tables`: leave out what goes with those tables when they are
+/// deleted.
 /// `with_structure`: list the relationships, levels, sort-by columns and
 /// role permissions that use the object.
 fn find(
     doc: &Document,
     object: ObjectId,
     extra: &[ExtraDax<'_>],
-    deleted_table: Option<ObjectId>,
+    deleted_tables: &[ObjectId],
     with_structure: bool,
 ) -> Result<Dependents, CommandError> {
     if let Some(ObjectPath::Relationship { relationship }) = doc.locate(object) {
@@ -262,7 +276,7 @@ fn find(
         dependents: scan
             .references
             .into_iter()
-            .filter(|r| deleted_table != Some(r.owner))
+            .filter(|r| !deleted_tables.contains(&r.owner))
             .map(|r| Dependent {
                 location: r.location,
                 property: r.property,
@@ -271,7 +285,7 @@ fn find(
         warnings: scan
             .warnings
             .into_iter()
-            .filter(|(owner, _)| deleted_table != Some(*owner))
+            .filter(|(owner, _)| !deleted_tables.contains(owner))
             .map(|(_, w)| w)
             .collect(),
     };

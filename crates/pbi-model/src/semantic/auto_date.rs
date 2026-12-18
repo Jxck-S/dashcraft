@@ -455,6 +455,110 @@ impl Model {
         })?;
         Some((target, h.level(level)?))
     }
+
+    /// Whether `variation` of `table[column]` works: it shows an existing
+    /// local date table that the relationship it names joins to the column.
+    pub fn is_live_auto_date_variation(
+        &self,
+        table: &str,
+        column: &str,
+        variation: &Variation,
+    ) -> bool {
+        let Some(local) = variation
+            .table()
+            .and_then(|t| self.table(t))
+            .filter(|t| t.is_local_date_table())
+        else {
+            return false;
+        };
+        variation.relationship.as_deref().is_some_and(|name| {
+            self.relationships.iter().any(|r| {
+                names_eq(&r.name, name)
+                    && ((r.from.matches(table, column) && names_eq(&r.to.table, &local.name))
+                        || (r.to.matches(table, column) && names_eq(&r.from.table, &local.name)))
+            })
+        })
+    }
+
+    /// The column whose variation shows local date table `name`.
+    pub fn local_date_table_owner(&self, name: &str) -> Option<ColumnRef> {
+        self.tables.iter().find_map(|t| {
+            t.columns
+                .iter()
+                .find(|c| {
+                    !names_eq(&t.name, name)
+                        && c.variations()
+                            .iter()
+                            .any(|v| v.table().is_some_and(|x| names_eq(x, name)))
+                })
+                .map(|c| ColumnRef::new(&t.name, &c.name))
+        })
+    }
+
+    /// The column whose working auto date/time variation goes through
+    /// `relationship`.
+    pub fn auto_date_relationship_owner(&self, relationship: &Relationship) -> Option<ColumnRef> {
+        self.tables.iter().find_map(|t| {
+            t.columns
+                .iter()
+                .find(|c| {
+                    c.variations().iter().any(|v| {
+                        v.relationship
+                            .as_deref()
+                            .is_some_and(|r| names_eq(r, &relationship.name))
+                            && self.is_live_auto_date_variation(&t.name, &c.name, v)
+                    })
+                })
+                .map(|c| ColumnRef::new(&t.name, &c.name))
+        })
+    }
+
+    /// The local date tables that exist only for `column` of `table` (for
+    /// all its columns when `None`): the ones their variations show or a
+    /// relationship joins them to, unless a variation of another column
+    /// shows them too. Deleting the column or the table deletes them (and
+    /// their relationships) with it, as Desktop does.
+    pub fn owned_local_date_tables(&self, table: &Table, column: Option<&Column>) -> Vec<String> {
+        let mine = |t: &str, c: &str| {
+            names_eq(t, &table.name) && column.is_none_or(|col| names_eq(c, &col.name))
+        };
+        let mut owned: Vec<String> = Vec::new();
+        let mut add = |name: &str| {
+            if let Some(local) = self
+                .table(name)
+                .filter(|l| l.is_local_date_table() && !names_eq(&l.name, &table.name))
+                && !owned.iter().any(|o| names_eq(o, &local.name))
+            {
+                owned.push(local.name.clone());
+            }
+        };
+        for c in table.columns.iter().filter(|c| mine(&table.name, &c.name)) {
+            for v in c.variations() {
+                if let Some(t) = v.table() {
+                    add(t);
+                }
+            }
+        }
+        for r in &self.relationships {
+            if mine(&r.from.table, &r.from.column) {
+                add(&r.to.table);
+            }
+            if mine(&r.to.table, &r.to.column) {
+                add(&r.from.table);
+            }
+        }
+        owned.retain(|local| {
+            !self.tables.iter().any(|t| {
+                t.columns.iter().any(|c| {
+                    !mine(&t.name, &c.name)
+                        && c.variations()
+                            .iter()
+                            .any(|v| v.table().is_some_and(|x| names_eq(x, local)))
+                })
+            })
+        });
+        owned
+    }
 }
 
 /// How new auto date/time objects are spelled: like TMDL saved by Desktop
@@ -585,9 +689,41 @@ fn turn_on(
         .iter()
         .map(|r| name_key(&r.name))
         .collect();
+    // Local date tables left over from a broken setup (their relationship or
+    // the column's variation is gone); replaced below.
+    let mut stale: Vec<String> = Vec::new();
     for source in &model.tables {
         for column in &source.columns {
-            if !model.is_auto_date_eligible(source, column) || has_local_table(model, column) {
+            if !model.is_auto_date_eligible(source, column)
+                || has_local_table(model, &source.name, column)
+            {
+                continue;
+            }
+            stale.extend(model.owned_local_date_tables(source, Some(column)));
+            let dead = |v: &Variation| {
+                v.relationship
+                    .as_deref()
+                    .is_none_or(|r| !model.relationships.iter().any(|x| names_eq(&x.name, r)))
+                    || v.table()
+                        .is_none_or(|t| model.table(t).is_none_or(Table::is_local_date_table))
+            };
+            let Some(target) = plan
+                .tables
+                .iter_mut()
+                .find(|t| t.id == source.id && names_eq(&t.name, &source.name))
+                .and_then(|t| {
+                    t.columns
+                        .iter_mut()
+                        .find(|c| c.id == column.id && names_eq(&c.name, &column.name))
+                })
+            else {
+                continue;
+            };
+            if target.remove_variations(&dead) {
+                plan.columns
+                    .push(ColumnRef::new(&source.name, &column.name));
+            }
+            if !target.variations().is_empty() {
                 continue;
             }
             let name = unique(
@@ -621,38 +757,32 @@ fn turn_on(
                 default_column: None,
                 is_default: true,
             };
-            if let Some(target) = plan
-                .tables
-                .iter_mut()
-                .find(|t| t.id == source.id && names_eq(&t.name, &source.name))
-                .and_then(|t| {
-                    t.columns
-                        .iter_mut()
-                        .find(|c| c.id == column.id && names_eq(&c.name, &column.name))
-                })
-            {
-                target.add_variation(&variation, style);
+            target.add_variation(&variation, style);
+            let column_ref = ColumnRef::new(&source.name, &column.name);
+            if !plan.columns.contains(&column_ref) {
+                plan.columns.push(column_ref);
             }
-            plan.columns
-                .push(ColumnRef::new(&source.name, &column.name));
             plan.created_tables.push(name);
             plan.tables.push(local);
             plan.relationships.push(relationship);
         }
     }
+    if !stale.is_empty() {
+        let is_stale = |t: &str| stale.iter().any(|s| names_eq(s, t));
+        plan.tables.retain(|t| !is_stale(&t.name));
+        plan.relationships
+            .retain(|r| !is_stale(&r.from.table) && !is_stale(&r.to.table));
+        plan.removed_tables.extend(stale);
+    }
 }
 
-/// `true` when the column's variation already shows an existing local date
-/// table through an existing relationship.
-fn has_local_table(model: &Model, column: &Column) -> bool {
-    column.variations().iter().any(|v| {
-        v.table()
-            .and_then(|t| model.table(t))
-            .is_some_and(Table::is_local_date_table)
-            && v.relationship
-                .as_deref()
-                .is_some_and(|r| model.relationships.iter().any(|x| names_eq(&x.name, r)))
-    })
+/// `true` when a variation of `table[column]` already shows an existing
+/// local date table through a relationship that joins them.
+fn has_local_table(model: &Model, table: &str, column: &Column) -> bool {
+    column
+        .variations()
+        .iter()
+        .any(|v| model.is_live_auto_date_variation(table, &column.name, v))
 }
 
 fn unique(mut make: impl FnMut() -> String, taken: &std::collections::HashSet<String>) -> String {

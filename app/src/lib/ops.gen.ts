@@ -4658,7 +4658,9 @@ export interface ObjectDeleteOut {
    * What is deleted with the object: for a table, the relationships
    * that join it and the role row filters on it; for a column, the
    * relationships on it, its hierarchy levels (and a hierarchy left
-   * without levels) and other columns' sort by it (see `requiresCascade`).
+   * without levels) and other columns' sort by it (see `requiresCascade`);
+   * for both, the auto date/time local date tables of the date columns
+   * (with their relationships), which need no cascade.
    */
   removed: string[]
   /**

@@ -3903,7 +3903,7 @@ Result:
 | `name` | string |  |
 | `dryRun` | boolean |  |
 | `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed, nor is what is in `removed`. |
-| `removed` | string[] | What is deleted with the object: for a table, the relationships that join it and the role row filters on it; for a column, the relationships on it, its hierarchy levels (and a hierarchy left without levels) and other columns' sort by it (see `requiresCascade`). |
+| `removed` | string[] | What is deleted with the object: for a table, the relationships that join it and the role row filters on it; for a column, the relationships on it, its hierarchy levels (and a hierarchy left without levels) and other columns' sort by it (see `requiresCascade`); for both, the auto date/time local date tables of the date columns (with their relationships), which need no cascade. |
 | `requiresCascade` | boolean | `model.column.delete`: the column can only go with `cascade`, which also deletes what `removed` lists. |
 | `warnings` | string[] | References that cannot be confirmed (DAX that does not parse, ambiguous unqualified names, M queries naming a table). |
 
@@ -4086,7 +4086,7 @@ Result:
 | `name` | string |  |
 | `dryRun` | boolean |  |
 | `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed, nor is what is in `removed`. |
-| `removed` | string[] | What is deleted with the object: for a table, the relationships that join it and the role row filters on it; for a column, the relationships on it, its hierarchy levels (and a hierarchy left without levels) and other columns' sort by it (see `requiresCascade`). |
+| `removed` | string[] | What is deleted with the object: for a table, the relationships that join it and the role row filters on it; for a column, the relationships on it, its hierarchy levels (and a hierarchy left without levels) and other columns' sort by it (see `requiresCascade`); for both, the auto date/time local date tables of the date columns (with their relationships), which need no cascade. |
 | `requiresCascade` | boolean | `model.column.delete`: the column can only go with `cascade`, which also deletes what `removed` lists. |
 | `warnings` | string[] | References that cannot be confirmed (DAX that does not parse, ambiguous unqualified names, M queries naming a table). |
 
@@ -4320,7 +4320,7 @@ Result:
 | `name` | string |  |
 | `dryRun` | boolean |  |
 | `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed, nor is what is in `removed`. |
-| `removed` | string[] | What is deleted with the object: for a table, the relationships that join it and the role row filters on it; for a column, the relationships on it, its hierarchy levels (and a hierarchy left without levels) and other columns' sort by it (see `requiresCascade`). |
+| `removed` | string[] | What is deleted with the object: for a table, the relationships that join it and the role row filters on it; for a column, the relationships on it, its hierarchy levels (and a hierarchy left without levels) and other columns' sort by it (see `requiresCascade`); for both, the auto date/time local date tables of the date columns (with their relationships), which need no cascade. |
 | `requiresCascade` | boolean | `model.column.delete`: the column can only go with `cascade`, which also deletes what `removed` lists. |
 | `warnings` | string[] | References that cannot be confirmed (DAX that does not parse, ambiguous unqualified names, M queries naming a table). |
 

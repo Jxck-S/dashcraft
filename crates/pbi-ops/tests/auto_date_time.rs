@@ -566,6 +566,168 @@ async fn turning_auto_date_time_on_creates_computes_and_saves_desktop_local_date
     assert_eq!(files(dir.path()), original);
 }
 
+/// The local date table and relationship of `column` in a
+/// `model.autoDateTime.get` output.
+fn local_of(state: &Value, column: &str) -> (String, String) {
+    let entry = state["localDateTables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["column"] == column)
+        .unwrap_or_else(|| panic!("{column} has a local date table: {state}"));
+    (
+        entry["localTable"].as_str().unwrap().to_owned(),
+        entry["relationship"].as_str().unwrap().to_owned(),
+    )
+}
+
+fn assert_recalculated_ok(out: &Value) {
+    for r in out["recalculated"].as_array().into_iter().flatten() {
+        assert_eq!(r["status"]["state"], "ok", "{out}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_a_date_column_or_table_deletes_its_local_date_tables() {
+    let dir = tmp_dir("autodate-delete-");
+    let pbip = shop_pbip(dir.path());
+    let r = Runner::new();
+    sequential(&r);
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    r.run("data.refresh", json!({"docId": doc})).await;
+    r.run(
+        "model.column.create",
+        json!({"docId": doc, "table": "Orders", "name": "PromisedDate",
+               "expression": "Orders[OrderDate] + 7", "dataType": "dateTime"}),
+    )
+    .await;
+    r.run(
+        "model.autoDateTime.set",
+        json!({"docId": doc, "enabled": true}),
+    )
+    .await;
+    let state = r.run("model.autoDateTime.get", json!({"docId": doc})).await;
+    let (order_local, order_relationship) = local_of(&state, "OrderDate");
+    let (ship_local, _) = local_of(&state, "ShipDate");
+    let (promised_local, _) = local_of(&state, "PromisedDate");
+    let template = state["template"].as_str().unwrap().to_owned();
+
+    // The relationship and table of a variation go only with their column.
+    let before = model_tables(&r, &doc);
+    for (id, params) in [
+        (
+            "model.relationship.delete",
+            json!({"docId": doc, "name": order_relationship}),
+        ),
+        (
+            "model.table.delete",
+            json!({"docId": doc, "table": order_local}),
+        ),
+    ] {
+        let err = r.try_run(id, params).await.unwrap_err();
+        assert!(
+            err.message
+                .contains("auto date/time table of Orders[OrderDate]"),
+            "{id}: {err}"
+        );
+    }
+    assert_eq!(model_tables(&r, &doc), before);
+
+    // A calculated date column takes its local date table along, with no
+    // cascade: nothing visible uses it, and the hidden table is not a
+    // dependent that breaks.
+    let dry = r
+        .run(
+            "model.column.delete",
+            json!({"docId": doc, "table": "Orders", "column": "PromisedDate", "dryRun": true}),
+        )
+        .await;
+    assert_eq!(
+        (&dry["dependents"], &dry["requiresCascade"]),
+        (&json!([]), &json!(false)),
+        "{dry}"
+    );
+    let out = r
+        .run(
+            "model.column.delete",
+            json!({"docId": doc, "table": "Orders", "column": "PromisedDate"}),
+        )
+        .await;
+    assert_eq!(out["changed"], true, "{out}");
+    assert!(
+        strings(&out["removed"]).contains(&format!("auto date/time table '{promised_local}'")),
+        "{out}"
+    );
+    assert_recalculated_ok(&out);
+    assert!(!model_tables(&r, &doc).contains(&promised_local));
+    let state = r.run("model.autoDateTime.get", json!({"docId": doc})).await;
+    assert_eq!(
+        state["localDateTables"].as_array().unwrap().len(),
+        2,
+        "{state}"
+    );
+
+    // A table takes its columns' local date tables along: nothing refers to
+    // the deleted table any more.
+    let dry = r
+        .run(
+            "model.table.delete",
+            json!({"docId": doc, "table": "Orders", "dryRun": true}),
+        )
+        .await;
+    assert!(
+        !dry["dependents"].to_string().contains("LocalDateTable_"),
+        "{dry}"
+    );
+    let out = r
+        .run(
+            "model.table.delete",
+            json!({"docId": doc, "table": "Orders"}),
+        )
+        .await;
+    let removed = strings(&out["removed"]);
+    for local in [&order_local, &ship_local] {
+        assert!(
+            removed.contains(&format!("auto date/time table '{local}'")),
+            "{out}"
+        );
+    }
+    assert_recalculated_ok(&out);
+    assert_eq!(model_tables(&r, &doc), [template.as_str(), "Dates"]);
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+
+    // Undo puts them back with their data; redo deletes them again.
+    r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(
+        model_tables(&r, &doc),
+        [
+            template.as_str(),
+            "Orders",
+            "Dates",
+            order_local.as_str(),
+            ship_local.as_str()
+        ]
+    );
+    assert_eq!(
+        scalar(&r, &doc, &format!("COUNTROWS('{order_local}')")).await,
+        json!(731)
+    );
+    r.run("doc.redo", json!({"docId": doc})).await;
+
+    // The save leaves no local date table behind, and the project reopens.
+    r.run("doc.save", json!({"docId": doc})).await;
+    let tables = dir.path().join("Shop.SemanticModel/definition/tables");
+    for local in [&order_local, &ship_local, &promised_local] {
+        assert!(!tables.join(format!("{local}.tmdl")).exists(), "{local}");
+    }
+    let r2 = Runner::new();
+    let reopened = r2.open(json!({"path": pbip})).await;
+    assert_eq!(model_tables(&r2, &reopened), [template.as_str(), "Dates"]);
+    let refresh = r2.run("data.refresh", json!({"docId": reopened})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn identifiers_are_injectable_and_checked() {
     let dir = tmp_dir("autodate-ids-");

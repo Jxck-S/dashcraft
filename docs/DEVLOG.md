@@ -36,6 +36,20 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   Open: a GT-4 comparison with a file Desktop saves after toggling the option, date columns
   created later, marking a table as date table removing its local tables, variation levels from
   the Data pane into visuals, DAX's `[Column].[Year]` syntax.
+- **Review fixes** (#171, on top of #172's cascade): `DeleteTable` and `DeleteColumn` also
+  delete the table's or calculated date column's local date tables and their relationships in
+  the same undo step (`Model::owned_local_date_tables`), so no calculated table is left naming
+  the deleted table; `DeleteColumnCascade` leaves those to `DeleteColumn`, `model.column.delete`
+  lists them in `removed` without `requiresCascade`, and `delete_dependents` no longer lists
+  their DAX as breaking. The relationship and local date table of a live variation are refused
+  alone (they are hidden), and turning the option on again replaces a local date table whose
+  relationship or table went missing instead of adding a second variation. Tests: `pbi-model` 4
+  and `pbi-ops` `deleting_a_date_column_or_table_deletes_its_local_date_tables` (each fails
+  without the fixes); `pbi-ops` 211, `pbi-model` 131, `pbi-session` 141, `pbi-core` 191,
+  `dashcraft-app` 32, app unit tests 160; `auto-date-time.mjs` 36/36, `delete-lint.mjs` 43/43,
+  `date-table.mjs` 40/40. Open: `model.table.update` dropping a calculated table's date column
+  that has a local date table is still refused; a date column's type change keeps its local date
+  table; turning off leaves variations whose table is already missing.
 
 ### M10.8: Groups and bins
 
