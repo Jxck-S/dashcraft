@@ -6,9 +6,9 @@
 //! that follows from the model comes back ([`assert_expected_values`]), and
 //! the saved project is byte-identical to the committed one
 //! with the example's identifiers injected (ADR-0014), except for the
-//! deviations listed in [`MODEL_DEVIATIONS`] and [`TMDL_DEVIATIONS`]: what no
-//! registry command sets yet, and what the example's generator writes
-//! differently from what the commands write.
+//! deviations listed in [`MODEL_DEVIATIONS`] and [`TMDL_DEVIATIONS`]: what
+//! the example's generator writes differently from what the commands (and
+//! Power BI Desktop) write.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -28,13 +28,6 @@ use serde_json::{Map, Value, json};
 
 const DEF: &str = "AcmeOutfitters.SemanticModel/definition";
 
-/// Measures whose formatted value differs from `expected.json` after the
-/// rebuild, because no command on this branch sets what formats them.
-const VALUE_DEVIATIONS: &[(&str, &str)] = &[(
-    "Sales (Scaled)",
-    "its dynamic format string (formatStringDefinition) has no command yet (M10.4)",
-)];
-
 /// The `model.column.update`s the rebuild needs, in order: what
 /// `model.table.create` cannot set on a calculated table's columns, and what
 /// `model.column.create` cannot set on a calculated column (summarize by).
@@ -49,6 +42,24 @@ const COLUMN_UPDATES: &[&str] = &[
     "Products Never Sold[List Price]: formatString, summarizeBy",
 ];
 
+/// The `model.measure.update`s the rebuild needs, in order: what
+/// `model.measure.create` cannot set, a dynamic format string and a currency
+/// chosen with Desktop's Format controls (then the example's format string,
+/// which the preset writes differently; [`Rebuild::measures`]).
+const MEASURE_UPDATES: &[&str] = &[
+    "Orders[Total Sales]: format",
+    "Orders[Total Sales]: formatString",
+    "Orders[Total Cost]: format",
+    "Orders[Total Cost]: formatString",
+    "Orders[Gross Margin]: format",
+    "Orders[Gross Margin]: formatString",
+    "Orders[Sales (Scaled)]: formatStringDefinition",
+    "Targets[Target]: format",
+    "Targets[Target]: formatString",
+    "Returns[Refunds]: format",
+    "Returns[Refunds]: formatString",
+];
+
 /// Differences between the rebuilt and the committed model, applied to the
 /// committed model before the comparison. Each must change it: a deviation
 /// that no longer applies fails the test, so the list only shrinks.
@@ -60,9 +71,6 @@ const MODEL_DEVIATIONS: &[&str] = &[
     "summarizeBy none on numeric columns (Date[Year], Date[Month Number], 'Products Never \
      Sold'[List Price], Orders[Days To Ship]): Desktop defaults them to sum, so setting none is \
      the user's choice (SummarizationSetBy = User); the example's generator writes Automatic",
-    "'Sales (Scaled)' formatStringDefinition: no command sets a dynamic format string yet (M10.4)",
-    "PBI_FormatHint annotations of the currency measures: no command sets them yet (M10.4 format \
-     presets)",
 ];
 
 /// The TMDL counterpart of [`MODEL_DEVIATIONS`], plus one the model does not
@@ -130,24 +138,7 @@ const TMDL_DEVIATIONS: &[(&str, &str, &str, usize)] = &[
          \t\tannotation SummarizationSetBy = User\n",
         1,
     ),
-    // Model deviation 3: no dynamic format string.
-    (
-        "tables/Orders.tmdl",
-        concat!(
-            "\t\t",
-            r#"formatStringDefinition = IF(ABS(SELECTEDMEASURE()) >= 1000000, "\$#,0.00,,\M", IF(ABS(SELECTEDMEASURE()) >= 1000, "\$#,0.0,\K", "\$#,0.00"))"#,
-            "\n\n"
-        ),
-        "",
-        1,
-    ),
-    // Model deviation 4: no PBI_FormatHint.
-    ("tables/Orders.tmdl", FORMAT_HINT, "", 3),
-    ("tables/Returns.tmdl", FORMAT_HINT, "", 1),
-    ("tables/Targets.tmdl", FORMAT_HINT, "", 1),
 ];
-
-const FORMAT_HINT: &str = "\t\tannotation PBI_FormatHint = {\"currencyCulture\":\"en-US\"}\n\n";
 
 /// Hands out the identifiers the test queues, in the order a command draws
 /// them, so recreated objects get the example's lineage tags and
@@ -338,6 +329,8 @@ struct Rebuild<'a> {
     commands: BTreeMap<String, usize>,
     /// The `model.column.update`s run: `Table[Column]: properties`.
     updates: Vec<String>,
+    /// The `model.measure.update`s run: `Table[Measure]: properties`.
+    measure_updates: Vec<String>,
 }
 
 impl Rebuild<'_> {
@@ -497,6 +490,9 @@ impl Rebuild<'_> {
         }
     }
 
+    /// Creates each measure, then sets what `model.measure.create` cannot:
+    /// a dynamic format string, and a currency chosen with Desktop's Format
+    /// controls (its `PBI_FormatHint` annotation).
     async fn measures(&mut self, t: &Table) {
         for m in &t.measures {
             self.run(
@@ -513,7 +509,47 @@ impl Rebuild<'_> {
                 vec![&m.lineage_tag],
             )
             .await;
+            if let Some(definition) = m.format_string_definition() {
+                self.update_measure(t, m, json!({"formatStringDefinition": definition}))
+                    .await;
+            }
+            if let Some(hint) = pbi_model::props::find_annotation(&m.annotations, "PBI_FormatHint")
+            {
+                // The controls as Desktop reads the example's format back.
+                let controls = self
+                    .r
+                    .run(
+                        "model.format.describe",
+                        json!({"formatString": m.format_string, "formatHint": hint}),
+                    )
+                    .await;
+                assert_eq!(controls["formatHint"], hint, "{}: {controls}", m.name);
+                let format = json!({
+                    "kind": controls["kind"],
+                    "decimals": controls["decimals"],
+                    "thousands": controls["thousands"],
+                    "currency": controls["currency"],
+                });
+                self.update_measure(t, m, json!({"format": format})).await;
+                // The preset writes Desktop's three-section currency string
+                // (`\$#,0.00;(\$#,0.00);\$#,0.00`); the example has the
+                // one-section form, typed in as a static format string,
+                // which keeps the hint.
+                self.update_measure(t, m, json!({"formatString": m.format_string}))
+                    .await;
+            }
         }
+    }
+
+    /// A `model.measure.update` that changes the measure.
+    async fn update_measure(&mut self, t: &Table, m: &pbi_model::Measure, mut params: Value) {
+        let keys: Vec<String> = params.as_object().unwrap().keys().cloned().collect();
+        self.measure_updates
+            .push(format!("{}[{}]: {}", t.name, m.name, keys.join(", ")));
+        params["table"] = json!(t.name);
+        params["measure"] = json!(m.name);
+        let out = self.run("model.measure.update", params, vec![]).await;
+        assert_eq!(out["changed"], true, "{}[{}]: {out}", t.name, m.name);
     }
 
     async fn hierarchies(&mut self, t: &Table) {
@@ -643,23 +679,6 @@ fn expected_model(committed: &Model, rebuilt_tables: &[String]) -> Model {
         }
     }
     changed(deviation(2), &before, &m);
-
-    let before = m.clone();
-    let scaled = m
-        .table_mut("Orders")
-        .unwrap()
-        .measure_mut("Sales (Scaled)")
-        .unwrap();
-    scaled.extra.shift_remove("formatStringDefinition");
-    changed(deviation(3), &before, &m);
-
-    let before = m.clone();
-    for t in &mut m.tables {
-        for measure in &mut t.measures {
-            measure.annotations.retain(|a| a.name != "PBI_FormatHint");
-        }
-    }
-    changed(deviation(4), &before, &m);
     m
 }
 
@@ -720,23 +739,10 @@ fn display<'a>(value: &Value, formatted: &'a str) -> &'a str {
 /// report-page tooltip) replay report state over these same measures: the
 /// e2e tests check them on the committed example.
 async fn assert_expected_values(r: &Runner, doc: &str, exp: &common::Expected) {
-    let deviates = |name: &str| VALUE_DEVIATIONS.iter().any(|(n, _)| *n == name);
     let all = r.run("measures.values", json!({"docId": doc})).await;
     assert_eq!(all["ok"], true, "{all}");
     for (name, _, formatted) in exp.measures() {
-        let got = &measure(&all, name)["formatted"];
-        if deviates(name) {
-            assert_ne!(got, formatted, "{name}");
-        } else {
-            assert_eq!(got, formatted, "{name}");
-        }
-    }
-    for (name, _) in VALUE_DEVIATIONS {
-        assert_eq!(
-            measure(&all, name)["value"],
-            measure(&all, "Total Sales")["value"],
-            "{name} keeps its value"
-        );
+        assert_eq!(measure(&all, name)["formatted"], formatted, "{name}");
     }
 
     let mut cards = 0;
@@ -746,12 +752,11 @@ async fn assert_expected_values(r: &Runner, doc: &str, exp: &common::Expected) {
             .run("measures.values", json!({"docId": doc, "report": name}))
             .await;
         for (m, value, formatted) in exp.report_measures(name) {
-            let got = &measure(&values, m)["display"];
-            if deviates(m) {
-                assert_ne!(got, display(value, formatted), "{name}: {m}");
-            } else {
-                assert_eq!(got, display(value, formatted), "{name}: {m}");
-            }
+            assert_eq!(
+                measure(&values, m)["display"],
+                display(value, formatted),
+                "{name}: {m}"
+            );
         }
         for page in report["pages"].as_array().unwrap() {
             let page_name = page["page"].as_str().unwrap();
@@ -767,10 +772,8 @@ async fn assert_expected_values(r: &Runner, doc: &str, exp: &common::Expected) {
                 let want = card["formatted"].as_str().unwrap();
                 let texts =
                     group_texts(svg, &format!("{}|visual", card["visual"].as_str().unwrap()));
-                let shown = texts.iter().any(|t| t == want);
-                assert_eq!(
-                    shown,
-                    !deviates(m),
+                assert!(
+                    texts.iter().any(|t| t == want),
                     "{name} / {page_name} / {m}: {want} in {texts:?}"
                 );
                 cards += 1;
@@ -940,20 +943,26 @@ async fn acme_model_rebuilds_through_registry_commands() {
         .await;
     let refresh = r.run("data.refresh", json!({"docId": doc})).await;
     assert_eq!(refresh["ok"], true, "{refresh}");
+    // Auto date/time (M10.9) is off in the example, so the rebuilt date
+    // columns get no local date tables (criterion 1 would show them).
+    let auto = r.run("model.autoDateTime.get", json!({"docId": doc})).await;
+    assert_eq!(auto["enabled"], false, "{auto}");
     let mut rebuild = Rebuild {
         r: &r,
         ids: &ids,
         doc: &doc,
         commands: BTreeMap::new(),
         updates: Vec::new(),
+        measure_updates: Vec::new(),
     };
     rebuild.all(&committed).await;
     println!("rebuilt with registry commands {:?}", rebuild.commands);
     // One create per object (the calculated tables hold one more calculated
     // column, measure and hierarchy than the 10, 32 and 2 outside them),
-    // marking the date table, and a property update only for the columns
-    // the creates cannot finish: 65 commands, no fix-ups.
+    // marking the date table, and a property update only for what the
+    // creates cannot set: 76 commands, no fix-ups.
     assert_eq!(rebuild.updates, COLUMN_UPDATES);
+    assert_eq!(rebuild.measure_updates, MEASURE_UPDATES);
     let counts: Vec<(&str, usize)> = rebuild
         .commands
         .iter()
@@ -966,12 +975,13 @@ async fn acme_model_rebuilds_through_registry_commands() {
             ("model.column.update", COLUMN_UPDATES.len()),
             ("model.hierarchy.create", 3),
             ("model.measure.create", 33),
+            ("model.measure.update", MEASURE_UPDATES.len()),
             ("model.relationship.create", 8),
             ("model.table.create", 2),
             ("model.table.markAsDate", 1),
         ]
     );
-    assert_eq!(rebuild.commands.values().sum::<usize>(), 65);
+    assert_eq!(rebuild.commands.values().sum::<usize>(), 76);
 
     // Criterion 1: the model equals the committed one.
     assert_eq!(

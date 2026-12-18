@@ -174,8 +174,9 @@ P25 (M10 calculated column) has no baseline entry yet; on the same Windows deskt
 builds keeping it busy, a full run measured 258 ms (median; min 219, p95 284) for adding a
 calculated column over 1 000 000 rows, within its 500 ms target. Before, it was 498.6 ms,
 because the new column was evaluated twice: once to infer its data type, then again in the
-recalculation. P09 measured 69.3 ms in the same run (edit 20.8 ms, re-render 48.3 ms), over its
-target under that load.
+recalculation. After all the M10 structural edits, P09 measured 47.1 ms (median) on `dev`
+03f478d with the machine mostly idle, within its 50 ms target; an earlier run under the same
+build load as P25 measured 69.3 ms.
 
 The per-scenario breakdowns (`info`) are in `target/perf/report.json` after a run.
 
