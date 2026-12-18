@@ -34,6 +34,9 @@
 | LINT018 | Error | A measure has both `formatString` and `formatStringDefinition` |
 | LINT019 | Error | Circular or self-referencing `sortByColumn` dependency |
 | LINT020 | Error | Multiple active relationships between the same pair of tables |
+| LINT021 | Error | An active relationship makes a second filter path between two tables (ambiguous model) |
+| LINT022 | Error | A `sortByColumn` has more than one value for a value of the column (loaded data; `doc.lint` only) |
+| LINT023 | Info | A visible measure is in a hidden table, so the field list does not show it |
 
 ## LINT001 / LINT002: visual field missing from the model
 
@@ -177,3 +180,25 @@ Origin: `c.origin` (the column declaration). Suggestion: remove `sortByColumn` o
 At most one active relationship (`is_active = true`) may exist between any two tables in the model, regardless of direction. Power BI Desktop refuses to evaluate models with multiple active direct relationships between the same pair of tables because the filter propagation path is ambiguous. Any additional relationships between those tables must be inactive (`is_active = false`), activated only explicitly in DAX via `USERELATIONSHIP()`.
 
 Origin: `r.origin` (the relationship declaration). Suggestion: deactivate the flagged relationship or the conflicting active relationship.
+
+## LINT021: ambiguous active relationship paths
+
+Filters flow over each active relationship from its one side to its many side, and back as well when it filters both directions (always for one-to-one). The model is ambiguous when one table can filter another along two different active paths, for example `Date → Orders` directly and `Date → Targets → Orders`. Power BI Desktop refuses to make such a relationship active ("an active set of indirect relationships already exists"), and DashCraft's relationship edits refuse it too (`REL002`, `model.relationship.validate`).
+
+The check takes the active relationships in model order and flags the first one that closes a second path. That relationship then counts as inactive for the ones after it. Relationships already flagged by LINT020, and ones that name a missing table, are skipped. The message names both paths. Suggestion: deactivate the flagged relationship or one on the other path; `USERELATIONSHIP` can still use an inactive relationship in a measure.
+
+Origin: `r.origin` (the relationship declaration).
+
+## LINT022: sort-by column not one value per value
+
+Power BI Desktop only lets `T[C]` sort by `T[S]` when the loaded data has at most one value of `S` for each value of `C`. Otherwise it refuses with "There can't be more than one value in 'S' for the same value in 'C'". A model edited elsewhere, or data that changed since the sort was set, can break this.
+
+This rule needs the loaded data, so `pbi_core::lint` does not run it. `pbi_session::Session::lint` (used by `doc.lint`, the app and `dashcraft lint`) adds it for every table with data loaded; tables without data are skipped. The message names a value of `C` and two of its `S` values. Suggestion: sort by a column with one value per value, or remove `sortByColumn`.
+
+Sort-by cycles are LINT019, and a missing sort-by column is LINT017.
+
+## LINT023: visible measure in a hidden table (Info)
+
+A hidden table hides everything in it from the report field list, including measures that are not hidden themselves. Visuals that already use such a measure keep working. This is often intended, for helper measures that only other measures use, so the finding is informational. Suggestion: hide the measure as well, so the model says what it means, or move it to a visible table.
+
+Origin: the measure declaration.

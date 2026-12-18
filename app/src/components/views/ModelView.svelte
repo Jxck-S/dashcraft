@@ -31,6 +31,7 @@
   // model): drag a card's header to move it, drag a column onto a column of another table to
   // create a relationship, and the layout tabs at the bottom (+ for a new layout; right-click a
   // tab to rename or delete it, a card to add its related tables or remove it from a layout).
+  // A card's menu and the Delete key also delete the table from the model (M10.1, in App).
   let {
     tree,
     diagram,
@@ -42,6 +43,7 @@
     canEdit,
     onupdate,
     onrelate,
+    deleteItems,
   }: {
     tree: ModelTreeDto | null
     diagram: ModelDiagramOut | null
@@ -58,6 +60,8 @@
     onupdate: (operations: DiagramOperation[], label: string) => Promise<ModelDiagramOut | null>
     /** A column dropped on a column of another table: opens the Create relationship form. */
     onrelate: (draft: RelationshipDraft) => void
+    /** A table card's "Delete from model" (M10.1): asks first, with what refers to the table. */
+    deleteItems?: (id: number) => MenuItem[]
   } = $props()
 
   interface Row {
@@ -427,6 +431,8 @@
             toggle,
           ]
         : [{ label: 'New layout with related tables', icon: 'add', enabled: editable, title: editTitle, onclick: () => void newLayout([name], true) }, { separator: true, label: '' }, toggle]
+    const remove = deleteItems?.(c.table.id) ?? []
+    if (remove.length > 0) items.push({ separator: true, label: '' }, ...remove)
     menu = { label: `Table ${name}`, x: event.clientX, y: event.clientY, items }
   }
 

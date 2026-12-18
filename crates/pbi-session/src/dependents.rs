@@ -1,4 +1,4 @@
-//! What refers to a table, column, measure, hierarchy or relationship.
+//! What refers to a table, column, measure, hierarchy, level or relationship.
 //!
 //! [`object_dependents`] lists the places that would break if the object
 //! were deleted: DAX expressions (measures, dynamic format strings, detail
@@ -9,8 +9,11 @@
 //! and formatting, page and report filters) and report-level measures
 //! (their DAX, and the table they are shown in). For a relationship, the
 //! dependents are the DAX expressions whose `USERELATIONSHIP` or
-//! `CROSSFILTER` calls name both of its columns; for a user hierarchy, the
-//! report fields that use one of its levels (DAX cannot name a hierarchy).
+//! `CROSSFILTER` calls name both of its columns and, when it is an active
+//! relationship that is the only path between two groups of tables, the
+//! visuals with fields on both sides (they lose their filter path); for a
+//! user hierarchy or one of its levels, the report fields that use it (DAX
+//! cannot name a hierarchy).
 //! [`Session::object_dependents`] adds the session's derived DAX columns.
 //! References that cannot be confirmed are reported as warnings.
 
@@ -32,8 +35,44 @@ pub struct Dependent {
     /// 'Overview' of report 'Sales'`.
     pub location: String,
     /// E.g. `expression`, `filterExpression`, `fields`, `filters`,
-    /// `fromColumn`, `sortByColumn`.
+    /// `fromColumn`, `sortByColumn`, `filterPath`.
     pub property: String,
+}
+
+impl Dependent {
+    /// What kind of object the dependent is, for grouping: `measure`,
+    /// `calculatedColumn`, `calculatedTable`, `calculationItem`,
+    /// `calculationGroup`, `table` (detail rows), `expression`, `role`,
+    /// `reportMeasure`, `derivedColumn`, `visual`, `pageFilter`,
+    /// `reportFilter`, `relationship`, `level`, `sortBy` or `other`.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        const PREFIXES: [(&str, &str); 16] = [
+            ("measure '", "measure"),
+            ("calculated column '", "calculatedColumn"),
+            ("column '", "calculatedColumn"),
+            ("calculated table '", "calculatedTable"),
+            ("calculation item '", "calculationItem"),
+            ("calculation group '", "calculationGroup"),
+            ("table '", "table"),
+            ("expression '", "expression"),
+            ("role '", "role"),
+            ("report-level measure '", "reportMeasure"),
+            ("derived column '", "derivedColumn"),
+            ("visual '", "visual"),
+            ("page '", "pageFilter"),
+            ("report '", "reportFilter"),
+            ("relationship '", "relationship"),
+            ("level '", "level"),
+        ];
+        if self.property == "sortByColumn" {
+            return "sortBy";
+        }
+        PREFIXES
+            .iter()
+            .find(|(prefix, _)| self.location.starts_with(prefix))
+            .map_or("other", |(_, kind)| kind)
+    }
 }
 
 /// The result of [`object_dependents`].
@@ -45,23 +84,24 @@ pub struct Dependents {
     pub warnings: Vec<String>,
 }
 
-/// What in `doc` refers to table, column, measure, hierarchy or relationship
-/// `object`
-/// (see the [module docs](self)).
+/// What in `doc` refers to table, column, measure, hierarchy, level or
+/// relationship `object` (see the [module docs](self)).
 ///
 /// # Errors
-/// `object` is unknown or not a table, column, measure, hierarchy or
-/// relationship, or
-/// there is no model.
+/// `object` is unknown or not a table, column, measure, hierarchy, level or
+/// relationship, or there is no model.
 pub fn object_dependents(doc: &Document, object: ObjectId) -> Result<Dependents, CommandError> {
-    find(doc, object, &[], None)
+    find(doc, object, &[], None, true)
 }
 
-/// What in `doc` breaks when table, column or measure `object` is deleted:
-/// [`object_dependents`] without what goes with it. A table takes its own
-/// DAX (measures, calculated columns, its expression, calculation items,
-/// role filters on it), its relationships and its role table permissions
-/// along; references to its measures elsewhere break too.
+/// What in `doc` breaks when `object` is deleted: [`object_dependents`]
+/// without what goes with it. A table takes its own DAX (measures,
+/// calculated columns, its expression, calculation items, role filters on
+/// it), its relationships and its role table permissions along; references
+/// to its measures elsewhere break too. A column deleted with
+/// [`DeleteColumnCascade`](pbi_model::DeleteColumnCascade) takes the
+/// relationships, hierarchy levels and sort-by settings on it along; the
+/// report fields on those levels break.
 ///
 /// # Errors
 /// See [`object_dependents`].
@@ -77,7 +117,7 @@ impl Session {
     /// See [`object_dependents`].
     pub fn object_dependents(&self, object: ObjectId) -> Result<Dependents, CommandError> {
         let derived = self.derived_columns();
-        find(&self.document(), object, &derived_dax(&derived), None)
+        find(&self.document(), object, &derived_dax(&derived), None, true)
     }
 
     /// [`delete_dependents`] on the current document, including the DAX of
@@ -111,37 +151,73 @@ fn deleted(
     object: ObjectId,
     extra: &[ExtraDax<'_>],
 ) -> Result<Dependents, CommandError> {
-    let Some(ObjectPath::Table { table }) = doc.locate(object) else {
-        return find(doc, object, extra, None);
-    };
     let model = doc.model.as_ref().ok_or(CommandError::NoModel)?;
+    let table = match doc.locate(object) {
+        Some(ObjectPath::Table { table }) => table,
+        Some(ObjectPath::Column { table, column }) => {
+            let mut out = find(doc, object, extra, None, false)?;
+            let t = model
+                .tables
+                .get(table)
+                .ok_or(CommandError::NotFound(object))?;
+            let c = t
+                .columns
+                .get(column)
+                .ok_or(CommandError::NotFound(object))?;
+            for h in &t.hierarchies {
+                let gone: Vec<&str> = h
+                    .levels
+                    .iter()
+                    .filter(|l| names_eq(&l.column, &c.name))
+                    .map(|l| l.name.as_str())
+                    .collect();
+                if gone.len() == h.levels.len() && !gone.is_empty() {
+                    merge(&mut out, hierarchy_dependents(doc, &t.name, &h.name, None));
+                    continue;
+                }
+                for level in gone {
+                    let found = hierarchy_dependents(doc, &t.name, &h.name, Some(level));
+                    merge(&mut out, found);
+                }
+            }
+            return Ok(out);
+        }
+        _ => return find(doc, object, extra, None, true),
+    };
     let t = model
         .tables
         .get(table)
         .ok_or(CommandError::NotFound(object))?;
     let mut out = Dependents::default();
     for id in std::iter::once(object).chain(t.measures.iter().map(|m| m.id)) {
-        let found = find(doc, id, extra, Some(object))?;
-        for d in found.dependents {
-            if !out.dependents.contains(&d) {
-                out.dependents.push(d);
-            }
-        }
-        for w in found.warnings {
-            if !out.warnings.contains(&w) {
-                out.warnings.push(w);
-            }
-        }
+        merge(&mut out, find(doc, id, extra, Some(object), false)?);
     }
     Ok(out)
 }
 
+/// Adds the dependents and warnings of `found` that `out` does not have yet.
+fn merge(out: &mut Dependents, found: Dependents) {
+    for d in found.dependents {
+        if !out.dependents.contains(&d) {
+            out.dependents.push(d);
+        }
+    }
+    for w in found.warnings {
+        if !out.warnings.contains(&w) {
+            out.warnings.push(w);
+        }
+    }
+}
+
 /// `deleted_table`: leave out what goes with that table when it is deleted.
+/// `with_structure`: list the relationships, levels, sort-by columns and
+/// role permissions that use the object.
 fn find(
     doc: &Document,
     object: ObjectId,
     extra: &[ExtraDax<'_>],
     deleted_table: Option<ObjectId>,
+    with_structure: bool,
 ) -> Result<Dependents, CommandError> {
     if let Some(ObjectPath::Relationship { relationship }) = doc.locate(object) {
         let model = doc.model.as_ref().ok_or(CommandError::NoModel)?;
@@ -149,9 +225,17 @@ fn find(
             .relationships
             .get(relationship)
             .ok_or(CommandError::NotFound(object))?;
-        return relationship_dependents(doc, model, r, extra);
+        let mut out = relationship_dependents(doc, model, r, extra)?;
+        out.dependents.extend(path_dependents(doc, model, r));
+        return Ok(out);
     }
-    if let Some(ObjectPath::Hierarchy { table, hierarchy }) = doc.locate(object) {
+    if let Some(
+        ObjectPath::Hierarchy { table, hierarchy }
+        | ObjectPath::Level {
+            table, hierarchy, ..
+        },
+    ) = doc.locate(object)
+    {
         let model = doc.model.as_ref().ok_or(CommandError::NoModel)?;
         let t = model
             .tables
@@ -161,7 +245,17 @@ fn find(
             .hierarchies
             .get(hierarchy)
             .ok_or(CommandError::NotFound(object))?;
-        return Ok(hierarchy_dependents(doc, &t.name, &h.name));
+        let level = match doc.locate(object) {
+            Some(ObjectPath::Level { level, .. }) => Some(
+                h.levels
+                    .get(level)
+                    .ok_or(CommandError::NotFound(object))?
+                    .name
+                    .as_str(),
+            ),
+            _ => None,
+        };
+        return Ok(hierarchy_dependents(doc, &t.name, &h.name, level));
     }
     let scan = dax_scan(doc, object, extra)?;
     let mut out = Dependents {
@@ -183,7 +277,7 @@ fn find(
     };
     let model = doc.model.as_ref().ok_or(CommandError::NoModel)?;
     let target = target(model, doc.locate(object), object)?;
-    if deleted_table.is_none() {
+    if with_structure {
         structure(model, &target, &mut out.dependents);
     }
     let probe = target.probe();
@@ -400,23 +494,100 @@ fn names_relationship(expr: &pbi_dax::Expr, r: &Relationship) -> bool {
 /// Calls its argument with each field expression of a report part.
 type FieldVisit<'a> = &'a dyn Fn(&mut dyn FnMut(&FieldExpr));
 
-/// The report fields that use a level of user hierarchy `table`[`name`].
-fn hierarchy_dependents(doc: &Document, table: &str, name: &str) -> Dependents {
-    fn uses(field: &FieldExpr, table: &str, name: &str) -> bool {
+/// The visuals that lose their filter path when active relationship `r` is
+/// deleted: when no other chain of active relationships joins its two
+/// tables, those with fields on both sides (columns, hierarchy levels, and
+/// measures by their home table). A heuristic: it does not follow the
+/// measures' DAX, nor page and report filters.
+fn path_dependents(doc: &Document, model: &Model, r: &Relationship) -> Vec<Dependent> {
+    let mut out = Vec::new();
+    if !r.is_active {
+        return out;
+    }
+    let key = |s: &str| s.to_lowercase();
+    let edges: Vec<(String, String)> = model
+        .relationships
+        .iter()
+        .filter(|o| o.is_active && !std::ptr::eq(*o, r))
+        .map(|o| (key(&o.from.table), key(&o.to.table)))
+        .collect();
+    let side = |start: &str| {
+        let mut seen = std::collections::HashSet::from([key(start)]);
+        let mut stack = vec![key(start)];
+        while let Some(t) = stack.pop() {
+            for (a, b) in &edges {
+                let next = if *a == t {
+                    b
+                } else if *b == t {
+                    a
+                } else {
+                    continue;
+                };
+                if seen.insert(next.clone()) {
+                    stack.push(next.clone());
+                }
+            }
+        }
+        seen
+    };
+    let from = side(&r.from.table);
+    if from.contains(&key(&r.to.table)) {
+        return out;
+    }
+    let to = side(&r.to.table);
+    for report in &doc.reports {
+        for page in &report.pages {
+            for visual in &page.visuals {
+                let (mut on_from, mut on_to) = (false, false);
+                visual.visit_fields(&mut |f| {
+                    if let Some(entity) = f.entity() {
+                        let entity = key(entity);
+                        on_from |= from.contains(&entity);
+                        on_to |= to.contains(&entity);
+                    }
+                });
+                if on_from && on_to {
+                    let location = format!(
+                        "{} on page '{}' of report '{}'",
+                        visual_label(visual),
+                        page.display_name,
+                        report.name
+                    );
+                    push(&mut out, &location, "filterPath");
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The report fields that use user hierarchy `table`[`name`], or only its
+/// level `level`.
+fn hierarchy_dependents(
+    doc: &Document,
+    table: &str,
+    name: &str,
+    level: Option<&str>,
+) -> Dependents {
+    fn uses(field: &FieldExpr, table: &str, name: &str, only: Option<&str>) -> bool {
         match field {
             FieldExpr::HierarchyLevel {
                 entity,
                 hierarchy,
+                level,
                 variation: None,
-                ..
-            } => names_eq(entity, table) && names_eq(hierarchy, name),
-            FieldExpr::Aggregation { expr, .. } => uses(expr, table, name),
+            } => {
+                names_eq(entity, table)
+                    && names_eq(hierarchy, name)
+                    && only.is_none_or(|l| names_eq(level, l))
+            }
+            FieldExpr::Aggregation { expr, .. } => uses(expr, table, name, only),
             _ => false,
         }
     }
     let hit = |visit: FieldVisit<'_>| {
         let mut found = false;
-        visit(&mut |f| found |= uses(f, table, name));
+        visit(&mut |f| found |= uses(f, table, name, level));
         found
     };
     let mut out = Dependents::default();
@@ -649,12 +820,94 @@ mod tests {
             Vec::<String>::new(),
             "Orders[Broken] goes too"
         );
-        // Columns and measures: the same as object_dependents.
-        let month = model.column("Orders", "Month").unwrap().id;
+        // Measures: the same as object_dependents.
+        let twice = model.measure("Orders", "Total Sales").unwrap().id;
         assert_eq!(
-            delete_dependents(&d, month).unwrap(),
-            object_dependents(&d, month).unwrap()
+            delete_dependents(&d, twice).unwrap(),
+            object_dependents(&d, twice).unwrap()
         );
+    }
+
+    #[test]
+    fn delete_dependents_of_a_column_leave_out_the_structure_that_goes_with_it() {
+        let mut d = doc();
+        let month = d
+            .model
+            .as_ref()
+            .unwrap()
+            .column("Orders", "Month")
+            .unwrap()
+            .id;
+        // The level (and with it the one-level hierarchy) goes with the
+        // column; the report fields on it break.
+        assert_eq!(
+            locations(&object_dependents(&d, month).unwrap()),
+            [("level 'Orders'[Calendar].[Month]", "column")]
+        );
+        assert_eq!(delete_dependents(&d, month).unwrap(), Dependents::default());
+        d.reports[0].pages[0].visuals[1].projections[0].field = FieldExpr::HierarchyLevel {
+            entity: "Orders".into(),
+            hierarchy: "Calendar".into(),
+            level: "Month".into(),
+            variation: None,
+        };
+        assert_eq!(
+            locations(&delete_dependents(&d, month).unwrap()),
+            [(
+                "visual 'card2' (card) on page 'Overview' of report 'Sales'",
+                "fields"
+            )]
+        );
+        let found = object_dependents(&d, month).unwrap();
+        assert_eq!(
+            found
+                .dependents
+                .iter()
+                .map(Dependent::kind)
+                .collect::<Vec<_>>(),
+            ["level"]
+        );
+    }
+
+    #[test]
+    fn dependent_kinds_follow_their_location() {
+        let kind = |location: &str, property: &str| {
+            Dependent {
+                location: location.into(),
+                property: property.into(),
+            }
+            .kind()
+        };
+        assert_eq!(kind("measure 'T'[M]", "expression"), "measure");
+        assert_eq!(kind("column 'T'[C]", "expression"), "calculatedColumn");
+        assert_eq!(kind("column 'T'[C]", "sortByColumn"), "sortBy");
+        assert_eq!(kind("calculated column 'T'[C]", "sortByColumn"), "sortBy");
+        assert_eq!(
+            kind("calculated table 'T'", "expression"),
+            "calculatedTable"
+        );
+        assert_eq!(
+            kind("calculation item 'T'[I]", "expression"),
+            "calculationItem"
+        );
+        assert_eq!(kind("role 'R' on 'T'", "filterExpression"), "role");
+        assert_eq!(
+            kind("report-level measure 'T'[M] of report 'R'", "table"),
+            "reportMeasure"
+        );
+        assert_eq!(kind("report 'R'", "filters"), "reportFilter");
+        assert_eq!(kind("page 'P' of report 'R'", "filters"), "pageFilter");
+        assert_eq!(
+            kind("visual 'v' (card) on page 'P' of report 'R'", "fields"),
+            "visual"
+        );
+        assert_eq!(
+            kind("relationship 'A'[x] → 'B'[y]", "fromColumn"),
+            "relationship"
+        );
+        assert_eq!(kind("level 'T'[H].[L]", "column"), "level");
+        assert_eq!(kind("derived column 'T'[C]", "expression"), "derivedColumn");
+        assert_eq!(kind("something else", "x"), "other");
     }
     #[test]
     fn report_level_measures_are_dependents() {
@@ -753,6 +1006,59 @@ mod tests {
         assert_eq!(
             delete_dependents(&d, calendar).unwrap(),
             object_dependents(&d, calendar).unwrap()
+        );
+        // A level: the fields on that level only.
+        let month = d.model.as_ref().unwrap().tables[0].hierarchies[0].levels[0].id;
+        assert_eq!(
+            object_dependents(&d, month).unwrap(),
+            object_dependents(&d, calendar).unwrap()
+        );
+        if let FieldExpr::HierarchyLevel { level, .. } =
+            &mut d.reports[0].pages[0].visuals[0].projections[0].field
+        {
+            *level = "Quarter".into();
+        }
+        assert_eq!(object_dependents(&d, month).unwrap(), Dependents::default());
+        assert_eq!(object_dependents(&d, calendar).unwrap().dependents.len(), 1);
+    }
+
+    #[test]
+    fn relationship_dependents_include_visuals_that_lose_their_filter_path() {
+        let mut d = doc();
+        let visual = &mut d.reports[0].pages[0].visuals[0];
+        let mut by_store = visual.projections[0].clone();
+        by_store.field = FieldExpr::column("stores", "Store ID");
+        visual.projections.push(by_store);
+        let relationship = d.model.as_ref().unwrap().relationships[0].id;
+        assert_eq!(
+            locations(&object_dependents(&d, relationship).unwrap()),
+            [(
+                "visual 'card1' (card) on page 'Overview' of report 'Sales'",
+                "filterPath"
+            )]
+        );
+        // Another active path between the two tables keeps the filter.
+        let mut other = d.clone();
+        other
+            .model
+            .as_mut()
+            .unwrap()
+            .relationships
+            .push(Relationship {
+                from: ColumnRef::new("Stores", "Share"),
+                to: ColumnRef::new("Orders", "Month No"),
+                ..Relationship::default()
+            });
+        other.assign_ids();
+        assert_eq!(
+            object_dependents(&other, relationship).unwrap(),
+            Dependents::default()
+        );
+        // An inactive relationship filters nothing by default.
+        d.model.as_mut().unwrap().relationships[0].is_active = false;
+        assert_eq!(
+            object_dependents(&d, relationship).unwrap(),
+            Dependents::default()
         );
     }
 }

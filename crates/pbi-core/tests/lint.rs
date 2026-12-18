@@ -1193,6 +1193,99 @@ fn active_relationships_between_different_table_pairs_passes_clean() {
     assert_eq!(found.len(), 0, "{}", show(&report));
 }
 
+/// `tiny_document` plus a `Regions` table that filters `Stores` and, through
+/// `r3`, `Web Sessions` directly: a second path besides `Stores` → `r1`.
+fn two_paths_document(r3_active: bool) -> Document {
+    let mut doc = tiny_document();
+    let model = doc.model.as_mut().unwrap();
+    let mut regions = Table::new("Regions");
+    regions
+        .columns
+        .push(Column::data("Region", DataType::String));
+    model.tables.push(regions);
+    model.relationships.push(Relationship::new(
+        "r2",
+        ColumnRef::new("Stores", "Region"),
+        ColumnRef::new("Regions", "Region"),
+    ));
+    let mut r3 = Relationship::new(
+        "r3",
+        ColumnRef::new("Web Sessions", "Device"),
+        ColumnRef::new("Regions", "Region"),
+    );
+    r3.is_active = r3_active;
+    model.relationships.push(r3);
+    doc.assign_ids();
+    doc
+}
+
+#[test]
+fn second_active_filter_path_between_two_tables_is_an_error() {
+    let doc = two_paths_document(true);
+    let report = lint_document(&doc, &LintOptions::default());
+    let found = of(&report, rules::AMBIGUOUS_PATHS);
+    assert_eq!(found.len(), 1, "{}", show(&report));
+    assert_eq!(found[0].severity, Severity::Error);
+    assert_eq!(
+        found[0].message,
+        "active relationship `r3` lets `Regions` filter `Web Sessions` along two paths: \
+         through `r3` and through `r2` then `r1`"
+    );
+    let r3 = &doc.model.as_ref().unwrap().relationships[2];
+    assert_eq!(found[0].object, Some(r3.id));
+    assert!(
+        found[0]
+            .suggestion
+            .as_deref()
+            .is_some_and(|s| s.starts_with("deactivate `r3`"))
+    );
+    assert!(of(&report, rules::MULTIPLE_ACTIVE_RELATIONSHIPS).is_empty());
+}
+
+#[test]
+fn inactive_second_filter_path_passes_clean() {
+    let doc = two_paths_document(false);
+    let report = lint_document(&doc, &LintOptions::default());
+    assert!(
+        of(&report, rules::AMBIGUOUS_PATHS).is_empty(),
+        "{}",
+        show(&report)
+    );
+}
+
+#[test]
+fn visible_measure_in_a_hidden_table_is_info() {
+    let mut doc = tiny_document();
+    let model = doc.model.as_mut().unwrap();
+    model.tables[0].is_hidden = true;
+    let mut hidden = Measure::new("Hidden Count", "1");
+    hidden.is_hidden = true;
+    model.tables[0].measures = vec![Measure::new("Store Count", "1"), hidden];
+    model.tables[1]
+        .measures
+        .push(Measure::new("Session Count", "1"));
+    doc.assign_ids();
+
+    let report = lint_document(&doc, &LintOptions::default());
+    let found = of(&report, rules::MEASURE_IN_HIDDEN_TABLE);
+    assert_eq!(found.len(), 1, "{}", show(&report));
+    assert_eq!(found[0].severity, Severity::Info);
+    assert_eq!(
+        found[0].message,
+        "measure `Stores[Store Count]` is visible but its table `Stores` is hidden, \
+         so the field list does not show it"
+    );
+
+    let mut shown = doc;
+    shown.model.as_mut().unwrap().tables[0].is_hidden = false;
+    let report = lint_document(&shown, &LintOptions::default());
+    assert!(
+        of(&report, rules::MEASURE_IN_HIDDEN_TABLE).is_empty(),
+        "{}",
+        show(&report)
+    );
+}
+
 #[test]
 fn lint_document_checks_in_memory_documents() {
     let doc = tiny_document();

@@ -21,6 +21,7 @@
   import Icon from '../Icon.svelte'
   import type { DocumentSummary } from '../../lib/bindings'
   import { plural } from '../../lib/format'
+  import { problemsLabel, problemsSummary, type Problem } from '../../lib/problems'
 
   // Desktop status bar: view-specific text on the left ("Page 1 of 2", "Table: …"), then
   // DashCraft's extras (status message, data state, diagnostics) kept unobtrusive, and the zoom
@@ -36,6 +37,8 @@
     hasBackend,
     diagnosticsOpen,
     ontoggleDiagnostics,
+    problems = null,
+    onproblems,
   }: {
     text: string
     message: string
@@ -47,7 +50,13 @@
     hasBackend: boolean
     diagnosticsOpen: boolean
     ontoggleDiagnostics: () => void
+    /** The linter's findings on the document as edited (`null`: not linted). */
+    problems?: Problem[] | null
+    /** Shows the Problems tab of the diagnostics panel. */
+    onproblems?: () => void
   } = $props()
+
+  const problemErrors = $derived(problems?.filter((p) => p.severity === 'error').length ?? 0)
 
   const diag = $derived(summary?.diagnostics)
   const diagTotal = $derived(diag ? diag.errors + diag.warnings + diag.infos : 0)
@@ -83,6 +92,11 @@
       <span class:err={diag.errors > 0}><Icon name="error" size={13} /> {diag.errors}</span>
       <span class:warn={diag.warnings > 0}><Icon name="warning" size={13} /> {diag.warnings}</span>
       <span><Icon name="info" size={13} /> {diag.infos}</span>
+    </button>
+  {/if}
+  {#if problems && onproblems}
+    <button class="cell problems" onclick={onproblems} title={`Problems: ${problemsSummary(problems)} — click to show`}>
+      <span class:err={problemErrors > 0}><Icon name={problemErrors > 0 ? 'error' : problems.length > 0 ? 'warning' : 'check'} size={13} /> {problemsLabel(problems)}</span>
     </button>
   {/if}
   {#if !hasBackend}
@@ -193,7 +207,8 @@
     gap: 8px;
   }
 
-  .diag span {
+  .diag span,
+  .problems span {
     display: inline-flex;
     align-items: center;
     gap: 3px;

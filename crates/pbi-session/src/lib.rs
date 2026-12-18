@@ -137,6 +137,7 @@ mod error;
 pub mod export;
 mod filters;
 mod identifiers;
+mod lint;
 mod options;
 mod preview;
 mod query;

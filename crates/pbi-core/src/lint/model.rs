@@ -1,8 +1,11 @@
 //! Semantic-model checks: DAX (LINT007/LINT008), relationships
 //! (LINT009/LINT010), query groups (LINT011), M references (LINT013) and
 //! column references inside the model (LINT017), measure format strings
-//! (LINT018) and circular sortByColumn dependencies (LINT019).
+//! (LINT018), circular sortByColumn dependencies (LINT019), active
+//! relationships between the same tables (LINT020) or along a second filter
+//! path (LINT021) and visible measures in hidden tables (LINT023).
 
+use pbi_model::filter_paths::{FilterEdge, ambiguous_path, filter_edges};
 use pbi_model::{
     ColumnRef, DataType, ExpressionKind, Model, ObjectId, Origin, PartitionSource, Relationship,
     Severity, Table, dax_column_ref, dax_table_ref,
@@ -66,10 +69,30 @@ pub(crate) fn check_model(sink: &mut Sink<'_>, model: &Model) {
     for r in &model.relationships {
         check_relationship(sink, model, r);
     }
-    check_active_relationships(sink, &model.relationships);
+    let duplicates = check_active_relationships(sink, &model.relationships);
+    check_ambiguous_paths(sink, model, &duplicates);
 }
 
 fn check_table(sink: &mut Sink<'_>, model: &Model, globals: &Globals<'_>, t: &Table) {
+    for measure in t.measures.iter().filter(|m| t.is_hidden && !m.is_hidden) {
+        sink.push(
+            Finding::new(
+                rules::MEASURE_IN_HIDDEN_TABLE,
+                Severity::Info,
+                format!(
+                    "measure `{}` is visible but its table `{}` is hidden, so the field list does not show it",
+                    dax_column_ref(&t.name, &measure.name),
+                    t.name
+                ),
+            )
+            .at(measure.origin.clone())
+            .on(measure.id)
+            .suggest(Some(format!(
+                "hide the measure too, or move it to a visible table (or show `{}`)",
+                t.name
+            ))),
+        );
+    }
     for measure in &t.measures {
         let site = ExprSite {
             what: format!("measure `{}`", dax_column_ref(&t.name, &measure.name)),
@@ -325,7 +348,12 @@ fn resolve_end(model: &Model, end: &ColumnRef) -> Result<DataType, EndError> {
     }
 }
 
-fn check_active_relationships(sink: &mut Sink<'_>, relationships: &[Relationship]) {
+/// LINT020; returns the relationships it flagged.
+fn check_active_relationships(
+    sink: &mut Sink<'_>,
+    relationships: &[Relationship],
+) -> Vec<ObjectId> {
+    let mut flagged = Vec::new();
     let mut seen_active: Vec<&Relationship> = Vec::new();
     for r in relationships {
         if !r.is_active || r.from.table.is_empty() || r.to.table.is_empty() {
@@ -355,9 +383,70 @@ fn check_active_relationships(sink: &mut Sink<'_>, relationships: &[Relationship
                     "deactivate `{r_name}` or `{other_name}`"
                 ))),
             );
+            flagged.push(r.id);
         } else {
             seen_active.push(r);
         }
+    }
+    flagged
+}
+
+/// LINT021: takes the active relationships in model order and flags one
+/// that lets a table filter another the earlier ones already connect (as
+/// Power BI Desktop refuses to activate it). A flagged relationship is left
+/// out of the paths the later ones are checked against; the relationships
+/// LINT020 flags (and ones with a missing table) are skipped.
+fn check_ambiguous_paths(sink: &mut Sink<'_>, model: &Model, skip: &[ObjectId]) {
+    if !sink.enabled(rules::AMBIGUOUS_PATHS) {
+        return;
+    }
+    let display = |key: &str| {
+        model
+            .tables
+            .iter()
+            .find(|t| pbi_model::names::name_key(&t.name) == key)
+            .map_or_else(|| key.to_owned(), |t| t.name.clone())
+    };
+    let describe = |rels: &[ObjectId]| {
+        rels.iter()
+            .filter_map(|id| model.relationships.iter().find(|o| o.id == *id))
+            .map(|r| format!("`{}`", relationship_label(r)))
+            .collect::<Vec<_>>()
+            .join(" then ")
+    };
+    let mut graph: Vec<FilterEdge> = Vec::new();
+    for r in &model.relationships {
+        if !r.is_active
+            || skip.contains(&r.id)
+            || model.table(&r.from.table).is_none()
+            || model.table(&r.to.table).is_none()
+        {
+            continue;
+        }
+        let edges = filter_edges(r);
+        let Some(found) = ambiguous_path(&graph, r.id, &edges) else {
+            graph.extend(edges);
+            continue;
+        };
+        let name = relationship_label(r);
+        sink.push(
+            Finding::new(
+                rules::AMBIGUOUS_PATHS,
+                Severity::Error,
+                format!(
+                    "active relationship `{name}` lets `{}` filter `{}` along two paths: through {} and through {}",
+                    display(&found.source),
+                    display(&found.target),
+                    describe(&found.through),
+                    describe(&found.existing)
+                ),
+            )
+            .at(r.origin.clone())
+            .on(r.id)
+            .suggest(Some(format!(
+                "deactivate `{name}` or a relationship of the other path (USERELATIONSHIP can still use it)"
+            ))),
+        );
     }
 }
 

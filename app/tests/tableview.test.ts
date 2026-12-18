@@ -1,5 +1,5 @@
 // Tests of the Table view's pure helpers (src/lib/tableview.ts): the column header menu, the
-// edits of Unhide all, Sort by column and Column tools, the Delete question, the status bar text
+// edits of Unhide all, Sort by column and Column tools, the status bar text
 // with and without a filter, and the Copy text. Run by `npm run check`.
 
 import assert from 'node:assert/strict'
@@ -7,7 +7,6 @@ import { test } from 'node:test'
 import { dataTypeBlocker } from '../src/lib/modeling.ts'
 import {
   columnToolsEdit,
-  deleteColumnText,
   filterMentions,
   headerMenu,
   sortByChoices,
@@ -167,19 +166,6 @@ test('data and calculated columns can change type; calculated-table columns cann
   assert.match(dataTypeBlocker({ kind: 'calculatedTableColumn' }) ?? '', /calculated table's expression/)
   assert.ok(dataTypeBlocker({ kind: 'rowNumber' }))
   assert.ok(dataTypeBlocker({ kind: 'derived' }))
-})
-
-test('the Delete question lists what breaks, capped', () => {
-  const deps = Array.from({ length: 3 }, (_, i) => ({ location: `measure 'Orders'[M${i}]`, property: 'expression' }))
-  assert.deepEqual(deleteColumnText('Orders', 'Margin', deps, ['Ambiguous name'], 2), [
-    "Delete the column 'Margin' from 'Orders'? You can undo it.",
-    'These 3 refer to it and will break:',
-    "• measure 'Orders'[M0] (expression)",
-    "• measure 'Orders'[M1] (expression)",
-    '… and 1 more',
-    'Note: Ambiguous name',
-  ])
-  assert.deepEqual(deleteColumnText('Orders', 'Margin', []), ["Delete the column 'Margin' from 'Orders'? You can undo it.", 'Nothing in the model or the reports refers to it.'])
 })
 
 test('the status bar shows the filtered rows out of the table rows', () => {

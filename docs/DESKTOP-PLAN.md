@@ -1350,8 +1350,27 @@ tables in saved layouts; see edits immediately in visuals and the grid.
 
 **Scope**
 
-- [ ] **M10.1 Editors over the M6.5 commands.** Desktop's validations and dependency-aware delete
+- [x] **M10.1 Editors over the M6.5 commands.** Desktop's validations and dependency-aware delete
   (dependants listed, cascade or cancel) for every core object kind.
+  *Progress:* every model object with a delete command (table, column, measure, hierarchy,
+  relationship; levels go through `model.hierarchy.update`) has a `dryRun` that lists its
+  dependents with their `kind` (measure, calculated column or table, calculation item, role,
+  report measure, visual, page or report filter, relationship, hierarchy level, sort by, …), and
+  `model.dependencies` also answers for hierarchies and levels. Report fields on a hierarchy's
+  levels count, and deleting a relationship lists the visuals that combine fields of the two
+  tables and lose their filter path, besides the DAX that names it (`USERELATIONSHIP`,
+  `CROSSFILTER`). `model.column.delete` returns what goes with a calculated column
+  (`removed`: its relationships, hierarchy levels, a hierarchy left without levels, sort-by
+  settings) and `requiresCascade`; `cascade: true` deletes them with it as one undo step
+  (`DeleteColumnCascade`), without it the delete is refused as before. Data columns stay refused
+  (M14.7). In the app one delete confirmation lists what goes with the object and what breaks,
+  grouped by kind, with Delete and Cancel: the Data pane's **Delete from model** (tables, columns,
+  measures, hierarchies), the Properties pane's **Delete from model**, the Delete key in the
+  Model view and the Data pane, a Model view table card's menu, the Table view's column header
+  menu; Manage relationships → Delete lists what uses the relationship
+  (`app/tests/deletion.test.ts`, `scripts/app-checks/delete-lint.mjs`). Open: deleting data
+  columns (M14.7); checking against Desktop that a cascade clears the sort by of the columns
+  sorted by the deleted one.
 - [ ] **M10.2 Tables.** New calculated table; Enter data: create a static table and edit an
   existing Enter-data table again (the Create Table grid reopened from the table or its source
   step), written as Desktop writes it (ADR-0014, GT-4); properties (name, description, hidden);
@@ -1476,9 +1495,18 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   the rows kept (`data.columnStats` `filter`) (`scripts/app-checks/table-view-edit.mjs`). Open:
   Data groups (M10.8) stays disabled with its reason; DashCraft has one SQL filter, so Clear
   filter clears it when it names the column.
-- [ ] **M10.11 Linter after edits.** Broken references and new rules (ambiguous relationships,
+- [x] **M10.11 Linter after edits.** Broken references and new rules (ambiguous relationships,
   sort-by violations, measures in hidden tables) re-run after each edit, shown in the diagnostics
   panel ([RULES.md](../crates/pbi-core/src/lint/RULES.md)).
+  *Progress:* three new rules: LINT021 (an active relationship makes a second filter path
+  between two tables, error), LINT022 (a sort-by column with more than one value for a value of
+  the column in the loaded data, error; `doc.lint` only) and LINT023 (a visible measure in a
+  hidden table, info). `doc.lint` lints the open document as edited (`Session::lint`: the
+  in-memory model and reports plus the loaded-data checks), off the caller's thread. The app
+  runs it 400 ms after each edit, undo, redo and refresh (a newer run cancels the older) and
+  shows the findings in the diagnostics panel's **Problems** tab (rule, message, a link to the
+  object, origin) and a status-bar count that opens it (`app/tests/deletion.test.ts`,
+  `scripts/app-checks/delete-lint.mjs`). Open: quick fixes for findings.
 
 **Crates and layers.** `pbi-model`, `pbi-tmdl`, `pbi-tmsl` (writers for new objects), `pbi-core`
 (`diagramLayout.json` writer, linter), `pbi-engine` (type conversion, relationship rebuild),

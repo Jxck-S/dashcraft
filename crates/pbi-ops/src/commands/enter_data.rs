@@ -512,10 +512,7 @@ impl Command for ModelEnterDataUpdate {
         let mut dependents = Vec::new();
         for column in &removed {
             let found = session.delete_dependents(column.id)?;
-            dependents.extend(found.dependents.into_iter().map(|d| DependentOut {
-                location: d.location,
-                property: d.property,
-            }));
+            dependents.extend(found.dependents.into_iter().map(DependentOut::from));
         }
         let removed_columns: Vec<String> = removed.iter().map(|c| c.name.clone()).collect();
         let added_columns = next

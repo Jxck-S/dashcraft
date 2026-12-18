@@ -1970,10 +1970,16 @@ export interface DeleteColumnParams {
   /** The column's name. */
   column?: string | null
   /**
-   * Only check the delete and list what refers to the column; the
-   * document is unchanged.
+   * Only check the delete and list what refers to the column and what
+   * goes with it; the document is unchanged.
    */
   dryRun?: boolean
+  /**
+   * Also delete the relationships on the column, its hierarchy levels
+   * and other columns' sort by it, in the same undo step, as Power BI
+   * Desktop does; without it such a column is refused.
+   */
+  cascade?: boolean
 }
 
 export interface DeleteHierarchyParams {
@@ -2046,11 +2052,14 @@ export interface DeleteVisualParams {
 /** Result of `model.dependencies`. */
 export interface DependenciesOut {
   objectId: number
-  /** `table`, `column`, `measure` or `relationship`. */
+  /**
+   * `table`, `column`, `measure`, `hierarchy`, `level` or
+   * `relationship`.
+   */
   kind: string
   /**
-   * The table, or the table of the column or measure (the from table of
-   * a relationship).
+   * The table, or the table of the column, measure, hierarchy or level
+   * (the from table of a relationship).
    */
   table: string
   name: string
@@ -2059,7 +2068,8 @@ export interface DependenciesOut {
   /**
    * What refers to the object: DAX expressions, relationships, hierarchy
    * levels, sort-by columns, role permissions, report, page and visual
-   * fields and filters.
+   * fields and filters; for a relationship, also the visuals that lose
+   * their only filter path without it.
    */
   dependents: DependentOut[]
   /**
@@ -2074,7 +2084,7 @@ export interface DependenciesParams {
   docId: string
   /**
    * The object's id (instead of `table`): also a relationship's id from
-   * `model.relationships`.
+   * `model.relationships`, or a hierarchy's or level's id.
    */
   objectId?: number | null
   /** The table, or the table of `column` / `measure`. */
@@ -2100,8 +2110,19 @@ export interface DependentOut {
    * 'Overview' of report 'Sales'`.
    */
   location: string
-  /** E.g. `expression`, `fields`, `filters`, `filterExpression`. */
+  /**
+   * E.g. `expression`, `fields`, `filters`, `filterExpression`,
+   * `filterPath` (a visual whose fields only one relationship joins).
+   */
   property: string
+  /**
+   * What the location is, for grouping: `measure`, `calculatedColumn`,
+   * `calculatedTable`, `calculationItem`, `calculationGroup`, `table`,
+   * `expression`, `role`, `reportMeasure`, `derivedColumn`, `visual`,
+   * `pageFilter`, `reportFilter`, `relationship`, `level`, `sortBy` or
+   * `other`.
+   */
+  kind: string
 }
 
 /** A session derived column. */
@@ -2796,6 +2817,7 @@ export type EditOperation = {
   columnId?: number | null
   table?: string | null
   column?: string | null
+  cascade?: boolean
 } | {
   type: 'createTable'
   name: string
@@ -4397,14 +4419,21 @@ export interface ObjectDeleteOut {
   /**
    * What refers to the object and breaks once it is deleted (DAX,
    * report fields). A table's own measures, columns and expressions go
-   * with it and are not listed.
+   * with it and are not listed, nor is what is in `removed`.
    */
   dependents: DependentOut[]
   /**
-   * `model.table.delete`: what is deleted with the table (relationships
-   * that join it, role row filters on it).
+   * What is deleted with the object: for a table, the relationships
+   * that join it and the role row filters on it; for a column, the
+   * relationships on it, its hierarchy levels (and a hierarchy left
+   * without levels) and other columns' sort by it (see `requiresCascade`).
    */
   removed: string[]
+  /**
+   * `model.column.delete`: the column can only go with `cascade`, which
+   * also deletes what `removed` lists.
+   */
+  requiresCascade: boolean
   /**
    * References that cannot be confirmed (DAX that does not parse,
    * ambiguous unqualified names, M queries naming a table).
@@ -6636,7 +6665,7 @@ export interface OpsCommands {
   'model.relationship.create': { params: CreateRelationshipParams; output: RelationshipEditOut }
   /** Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. */
   'model.relationship.update': { params: UpdateRelationshipParams; output: RelationshipEditOut }
-  /** Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it. */
+  /** Deletes a relationship as one undoable edit and lists the DAX that names it and the visuals that lose their only filter path; dryRun only lists them. */
   'model.relationship.delete': { params: DeleteRelationshipParams; output: RelationshipEditOut }
   /** Checks a relationship create, update or delete without applying it (model rules, ambiguous paths, duplicate or blank one-side keys); suggests a cardinality from the data. */
   'model.relationship.validate': { params: ValidateRelationshipParams; output: RelationshipValidateOut }
@@ -6646,7 +6675,7 @@ export interface OpsCommands {
   'model.column.create': { params: CreateColumnParams; output: ColumnCreateOut }
   /** Changes a column's expression, type (converting loaded data), format, folder, description, visibility, sort-by column, summarization, category or key flag; dependants are recomputed. */
   'model.column.update': { params: UpdateColumnParams; output: ColumnUpdateOut }
-  /** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. */
+  /** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns, and ones relationships, levels or sort orders use unless cascade deletes those too. */
   'model.column.delete': { params: DeleteColumnParams; output: ObjectDeleteOut }
   /** Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data (else its formula), and it is computed at once. */
   'model.table.create': { params: CreateTableParams; output: TableCreateOut }
@@ -6668,7 +6697,7 @@ export interface OpsCommands {
   'model.hierarchy.delete': { params: DeleteHierarchyParams; output: ObjectDeleteOut }
   /** Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. */
   'model.hierarchy.update': { params: UpdateHierarchyParams; output: HierarchyCreateOut }
-  /** Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. */
+  /** Lists what refers to a table, column, measure, hierarchy, level or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. */
   'model.dependencies': { params: DependenciesParams; output: DependenciesOut }
   /** Moves table cards, adds and removes tables (with their related tables), and creates, renames and deletes Model view layouts, as one undo step; saved in diagramLayout.json. */
   'model.diagram.update': { params: DiagramUpdateParams; output: DiagramUpdateOut }
@@ -6716,7 +6745,7 @@ export interface OpsCommands {
   'doc.save': { params: DocumentSaveParams; output: DocumentSaveOut }
   /** Saves the document, edits included, as a new PBIP project from any format and continues editing there: later doc.save writes to it; imported data is not carried over. */
   'doc.saveAs': { params: DocumentSaveAsParams; output: DocumentSaveAsOut }
-  /** Broken-reference checks (visual fields, queryRefs, filters, DAX/M, relationships, layout) as the `lint --json` report. */
+  /** Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report. */
   'doc.lint': { params: DocLintParams; output: LintOut }
   /** Loads the data offline (PBIP cache, M partitions with the blob map, embedded PBIX data, calculated objects); per-table rows, time and status. */
   'data.refresh': { params: DataRefreshParams; output: RefreshOut }
@@ -7102,7 +7131,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelRelationshipCreate: (params: CreateRelationshipParams, options?: O) => run('model.relationship.create', params, options),
     /** Changes a relationship's cardinality, cross-filter direction, security filtering or active state as one undoable edit; filters follow it at once. */
     modelRelationshipUpdate: (params: UpdateRelationshipParams, options?: O) => run('model.relationship.update', params, options),
-    /** Deletes a relationship as one undoable edit and lists the DAX that names it (USERELATIONSHIP, CROSSFILTER); dryRun only lists it. */
+    /** Deletes a relationship as one undoable edit and lists the DAX that names it and the visuals that lose their only filter path; dryRun only lists them. */
     modelRelationshipDelete: (params: DeleteRelationshipParams, options?: O) => run('model.relationship.delete', params, options),
     /** Checks a relationship create, update or delete without applying it (model rules, ambiguous paths, duplicate or blank one-side keys); suggests a cardinality from the data. */
     modelRelationshipValidate: (params: ValidateRelationshipParams, options?: O) => run('model.relationship.validate', params, options),
@@ -7112,7 +7141,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelColumnCreate: (params: CreateColumnParams, options?: O) => run('model.column.create', params, options),
     /** Changes a column's expression, type (converting loaded data), format, folder, description, visibility, sort-by column, summarization, category or key flag; dependants are recomputed. */
     modelColumnUpdate: (params: UpdateColumnParams, options?: O) => run('model.column.update', params, options),
-    /** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns and columns used by relationships, hierarchies or sort orders. dryRun only checks. */
+    /** Deletes a calculated column as one undoable edit and lists what referred to it; refuses data columns, and ones relationships, levels or sort orders use unless cascade deletes those too. */
     modelColumnDelete: (params: DeleteColumnParams, options?: O) => run('model.column.delete', params, options),
     /** Adds a DAX calculated table as one undoable edit: its columns and their data types come from the expression's result over the loaded data (else its formula), and it is computed at once. */
     modelTableCreate: (params: CreateTableParams, options?: O) => run('model.table.create', params, options),
@@ -7134,7 +7163,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelHierarchyDelete: (params: DeleteHierarchyParams, options?: O) => run('model.hierarchy.delete', params, options),
     /** Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. */
     modelHierarchyUpdate: (params: UpdateHierarchyParams, options?: O) => run('model.hierarchy.update', params, options),
-    /** Lists what refers to a table, column, measure or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. */
+    /** Lists what refers to a table, column, measure, hierarchy, level or relationship: DAX, relationships, hierarchies, sort-by columns, roles and report fields. */
     modelDependencies: (params: DependenciesParams, options?: O) => run('model.dependencies', params, options),
     /** Moves table cards, adds and removes tables (with their related tables), and creates, renames and deletes Model view layouts, as one undo step; saved in diagramLayout.json. */
     modelDiagramUpdate: (params: DiagramUpdateParams, options?: O) => run('model.diagram.update', params, options),
@@ -7182,7 +7211,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     docSave: (params: DocumentSaveParams, options?: O) => run('doc.save', params, options),
     /** Saves the document, edits included, as a new PBIP project from any format and continues editing there: later doc.save writes to it; imported data is not carried over. */
     docSaveAs: (params: DocumentSaveAsParams, options?: O) => run('doc.saveAs', params, options),
-    /** Broken-reference checks (visual fields, queryRefs, filters, DAX/M, relationships, layout) as the `lint --json` report. */
+    /** Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report. */
     docLint: (params: DocLintParams, options?: O) => run('doc.lint', params, options),
     /** Loads the data offline (PBIP cache, M partitions with the blob map, embedded PBIX data, calculated objects); per-table rows, time and status. */
     dataRefresh: (params: DataRefreshParams, options?: O) => run('data.refresh', params, options),

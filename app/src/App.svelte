@@ -3,6 +3,7 @@
   import type { ExplainTarget } from './components/ai/ExplainPane.svelte'
   import CsvDialog from './components/CsvDialog.svelte'
   import Modal from './components/Modal.svelte'
+  import DeleteDialog from './components/DeleteDialog.svelte'
   import DiagnosticsPanel from './components/DiagnosticsPanel.svelte'
   import DropOverlay from './components/DropOverlay.svelte'
   import Icon from './components/Icon.svelte'
@@ -63,9 +64,11 @@
   import * as modeling from './lib/modeling'
   import * as enterData from './lib/enterData'
   import * as tableview from './lib/tableview'
+  import { columnDeleteBlocker, relationshipName, type DeleteKind, type DeletionCheck } from './lib/deletion'
+  import { debounce, toProblems, type Problem } from './lib/problems'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DiagramOperation, type ModelDiagramOut, type RelationshipEditParam } from './lib/ops'
+  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type DiagramOperation, type ModelDiagramOut, type RelationshipEditParam } from './lib/ops'
   import { buildRibbon, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
@@ -85,6 +88,12 @@
   let busyLabel = $state('')
   let dragActive = $state(false)
   let diagnosticsOpen = $state(false)
+  let diagnosticsTab = $state<'diagnostics' | 'problems' | 'detection'>('diagnostics')
+  /** The linter's findings on the document as edited (`doc.lint` after each edit); `null` until it ran. */
+  let problems = $state.raw<Problem[] | null>(null)
+  let linting = $state(false)
+  /** A burst of edits (typing in the formula bar, undo after undo) lints once. */
+  const LINT_DELAY_MS = 400
   let version = $state('')
   let status = $state<{ message: string; isError: boolean }>({ message: 'Ready', isError: false })
   let toasts = $state<Toast[]>([])
@@ -179,6 +188,8 @@
   let saving = $state(false)
   let question = $state.raw<{ title: string; text: string[]; choices: Choice[]; resolve: (id: string | null) => void } | null>(null)
   let stepping = false
+  /** The delete confirmation waiting for the user (M10.1): the dry run's answer. */
+  let deletion = $state.raw<{ check: DeletionCheck; resolve: (confirmed: boolean) => void } | null>(null)
 
   /** The formula bar's object: a measure, a calculated column or a calculated table, or a new one not created yet. */
   type Formula = { id: number; target: 'measure' | 'column' | 'table' | 'new'; name: string; expression: string; kind: string }
@@ -722,6 +733,8 @@
     statuses = []
     security = null
     dataVersion += 1
+    clearProblems()
+    lintSoon.schedule()
     void loadStatuses(summary.docId)
     void loadSecurity(summary.docId)
     void loadDiagram(summary.docId)
@@ -779,6 +792,7 @@
     clearExternal()
     compare = null
     diagnosticsOpen = false
+    clearProblems()
     statuses = []
     security = null
     run = null
@@ -851,7 +865,37 @@
     dataVersion += 1
     // A refresh re-applies an active view; it may now fail closed (`viewAs.error`).
     if (security?.viewAs.active) void loadSecurity()
+    lintSoon.schedule()
     await loadStatuses()
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Linter after edits (M10.11): `doc.lint` of the document as edited, in the backend (off the UI
+  // thread), debounced and cancellable (a newer run supersedes an older one); the findings show
+  // in the diagnostics panel's Problems tab and the status bar.
+  // ---------------------------------------------------------------------------------------------
+
+  const lintSoon = debounce(() => void lintDocument(), LINT_DELAY_MS)
+  let lintSeq = 0
+
+  async function lintDocument() {
+    const docId = doc?.summary.docId
+    if (!docId || !backend.hasBackend) return
+    const seq = ++lintSeq
+    linting = true
+    const result = await ops.docLint({ docId }, { latest: 'lint' })
+    // A newer run (or a close) superseded this one: its answer is dropped.
+    if (seq !== lintSeq || docId !== doc?.summary.docId) return
+    linting = false
+    // A lint that fails keeps the last findings; the status bar is for the user's own actions.
+    if (result.ok) problems = toProblems(result.value.findings)
+  }
+
+  function clearProblems() {
+    lintSoon.cancel()
+    ++lintSeq
+    problems = null
+    linting = false
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -925,34 +969,125 @@
   }
 
   /**
-   * Delete column (Table view column menu): `model.column.delete` checks first (dry run) and the
-   * question lists what refers to the column; Delete applies it as one undo step. The backend's
-   * refusal (a column the model cannot lose) shows in the status bar.
+   * Delete (the Data pane's "Delete from model", the Table view's column menu, the Model view's
+   * Delete key, the Properties pane; M10.1): the dry run of `model.<kind>.delete` says what refers
+   * to the object and breaks and what goes with it, the shared delete confirmation lists them
+   * grouped by kind, and Delete applies it as one undo step (a column's relationships, hierarchy
+   * levels and sort orders go with it: `cascade`). The backend's refusal (a data column) shows in
+   * the status bar.
    */
-  async function deleteColumn(columnId: number, name: string) {
+  async function deleteObject(kind: DeleteKind, id: number) {
     if (!canEdit || !doc) {
       fail('This document cannot be edited: it has no local model.')
       return
     }
     const docId = doc.summary.docId
-    const check = await ops.modelColumnDelete({ docId, columnId, dryRun: true })
-    if (!check.ok) {
-      fail(check.error)
+    const check = await checkDelete(docId, kind, id)
+    if (typeof check === 'string') {
+      fail(check)
       return
     }
-    const c = check.value
-    const choice = await ask('Delete column', tableview.deleteColumnText(c.table, c.name, c.dependents, c.warnings), [
-      { id: 'delete', label: 'Delete', primary: true },
-      { id: 'cancel', label: 'Cancel' },
-    ])
-    if (choice !== 'delete' || docId !== doc?.summary.docId) return
-    const result = await ops.modelColumnDelete({ docId, columnId })
-    if (!result.ok) {
-      fail(result.error)
+    if (docId !== doc?.summary.docId || !(await confirmDelete(check)) || docId !== doc?.summary.docId) return
+    const error = await applyDelete(docId, check)
+    if (error) {
+      fail(error)
       return
     }
-    status = { message: `Deleted column '${name}'`, isError: false }
+    if (selected === check.id) {
+      selected = null
+      details = null
+      detailsError = null
+      ++detailsSeq
+    }
+    status = { message: check.kind === 'relationship' ? `Deleted the relationship ${check.name}` : `Deleted ${check.kind} '${check.name}'`, isError: false }
     await afterEdit()
+  }
+
+  /** The dry run of a delete: what refers to the object and what goes with it, or an error message. */
+  async function checkDelete(docId: string, kind: DeleteKind, id: number): Promise<DeletionCheck | string> {
+    if (kind === 'measure') {
+      const r = await ops.modelMeasureDelete({ docId, measureId: id, dryRun: true })
+      if (!r.ok) return r.error
+      return { kind, id, name: r.value.name, table: r.value.table, dependents: r.value.dependents ?? [], removed: [], warnings: r.value.warnings, cascade: false }
+    }
+    if (kind === 'relationship') {
+      const r = await ops.modelRelationshipDelete({ docId, relationshipId: id, dryRun: true })
+      if (!r.ok) return r.error
+      return { kind, id, name: relationshipName(r.value.from, r.value.to), table: null, dependents: r.value.dependents ?? [], removed: [], warnings: r.value.warnings, cascade: false }
+    }
+    const r =
+      kind === 'table'
+        ? await ops.modelTableDelete({ docId, tableId: id, dryRun: true })
+        : kind === 'column'
+          ? await ops.modelColumnDelete({ docId, columnId: id, dryRun: true })
+          : await ops.modelHierarchyDelete({ docId, hierarchyId: id, dryRun: true })
+    if (!r.ok) return r.error
+    const v = r.value
+    return { kind, id, name: v.name, table: kind === 'table' ? null : v.table, dependents: v.dependents, removed: v.removed, warnings: v.warnings, cascade: v.requiresCascade }
+  }
+
+  /** The delete itself, one undo step; resolves an error message, or `null`. */
+  async function applyDelete(docId: string, check: DeletionCheck): Promise<string | null> {
+    const id = check.id
+    const r =
+      check.kind === 'table'
+        ? await ops.modelTableDelete({ docId, tableId: id })
+        : check.kind === 'column'
+          ? await ops.modelColumnDelete({ docId, columnId: id, cascade: check.cascade })
+          : check.kind === 'measure'
+            ? await ops.modelMeasureDelete({ docId, measureId: id })
+            : check.kind === 'hierarchy'
+              ? await ops.modelHierarchyDelete({ docId, hierarchyId: id })
+              : await ops.modelRelationshipDelete({ docId, relationshipId: id })
+    return r.ok ? null : r.error
+  }
+
+  /** Shows the delete confirmation; resolves `true` for Delete, `false` for Cancel or Esc. */
+  function confirmDelete(check: DeletionCheck): Promise<boolean> {
+    backstage = null
+    return new Promise((resolve) => {
+      deletion?.resolve(false)
+      deletion = { check, resolve }
+    })
+  }
+
+  function answerDelete(confirmed: boolean) {
+    const d = deletion
+    deletion = null
+    d?.resolve(confirmed)
+  }
+
+  /** What the app can delete: a table, column, measure, hierarchy or relationship, with its name. */
+  function deleteTargetOf(id: number): { kind: DeleteKind; name: string; blocker: string | null } | null {
+    if (!doc) return null
+    const relationship = doc.tree.relationships.find((r) => r.id === id)
+    if (relationship) {
+      const name = relationshipName({ table: relationship.fromTable, column: relationship.fromColumn }, { table: relationship.toTable, column: relationship.toColumn })
+      return { kind: 'relationship', name, blocker: null }
+    }
+    const table = owners.get(id)
+    if (!table) return null
+    if (table.id === id) return { kind: 'table', name: table.name, blocker: null }
+    const column = table.columns.find((c) => c.id === id)
+    if (column) return { kind: 'column', name: column.name, blocker: columnDeleteBlocker(column) }
+    const measure = table.measures.find((m) => m.id === id)
+    if (measure) return { kind: 'measure', name: measure.name, blocker: null }
+    const hierarchy = table.hierarchies.find((h) => h.id === id)
+    return hierarchy ? { kind: 'hierarchy', name: hierarchy.name, blocker: null } : null
+  }
+
+  /** "Delete from model" of the Data pane's context menu and the Properties pane. */
+  function deleteAction(id: number): { id: number; enabled: boolean; title: string; run: () => void } | null {
+    const target = deleteTargetOf(id)
+    if (!target) return null
+    const blocker = canEdit ? target.blocker : 'Needs a document with a local model'
+    const what = target.kind === 'relationship' ? `the relationship ${target.name}` : `the ${target.kind} '${target.name}'`
+    return { id, enabled: blocker === null, title: blocker ?? `Delete ${what} from the model`, run: () => void deleteObject(target.kind, id) }
+  }
+
+  function deleteItem(id: number): MenuItem[] {
+    const action = deleteAction(id)
+    return action ? [{ label: 'Delete from model', icon: 'close', enabled: action.enabled, title: action.title, onclick: action.run }] : []
   }
 
   /** Manage relationships: `model.relationship.validate` of a change before it is applied. */
@@ -965,6 +1100,13 @@
       warnings: result.value.warnings.map((i) => i.message),
       suggested: modeling.suggestionOf(result.value.suggested),
     }
+  }
+
+  /** Manage relationships → Delete: what uses the relationship (`model.relationship.delete` dry run). */
+  async function relationshipDependents(relationshipId: number): Promise<DependentOut[] | string> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const result = await ops.modelRelationshipDelete({ docId: doc.summary.docId, relationshipId, dryRun: true })
+    return result.ok ? (result.value.dependents ?? []) : result.error
   }
 
   /** Manage relationships → Autodetect: `model.relationship.detect` creates what it finds, one undo step. */
@@ -1911,6 +2053,7 @@
               },
             ]
           : []),
+        ...deleteItem(t.id),
         { separator: true, label: '' },
         { label: 'Refresh data', icon: 'refresh', enabled: canRefresh && !refreshing && t.kind !== 'remote', onclick: () => void startRefresh([t.name]) },
         { label: 'Load CSV manually…', icon: 'csv', enabled: (s?.canLoadCsv ?? false) && backend.hasBackend && !refreshing, onclick: () => (csvTarget = { table: t.name, reason: reasonOf(t.name) }) },
@@ -1939,6 +2082,7 @@
         ...properties(m.id),
         newMeasureItem(target.table),
         newColumnItem(target.table),
+        ...deleteItem(m.id),
         { separator: true, label: '' },
         { label: 'Explain with AI', icon: 'ai', enabled: explain.enabled, title: explain.title, onclick: explain.run },
         { separator: true, label: '' },
@@ -1959,6 +2103,7 @@
         newMeasureItem(table),
         newColumnItem(table),
         { label: 'View data', icon: 'data', onclick: () => showTable(table.name) },
+        ...deleteItem(c.id),
         { separator: true, label: '' },
         {
           label: 'Create hierarchy',
@@ -1991,7 +2136,7 @@
       items.push(
         ...properties(h.id),
         { label: 'Rename', enabled: canEdit, title: canEdit ? `Rename hierarchy '${h.name}'` : 'Needs a document with a local model', onclick: () => (renaming = h.id) },
-        { label: 'Delete from model', icon: 'close', enabled: canEdit, title: canEdit ? `Delete hierarchy '${h.name}'` : 'Needs a document with a local model', onclick: () => void deleteHierarchy(h) },
+        ...deleteItem(h.id),
       )
     }
     return items
@@ -2015,16 +2160,6 @@
     if (created) void select(created.id)
   }
 
-  /** Hierarchy → Delete from model, after a confirmation (one undo step). */
-  async function deleteHierarchy(h: HierarchyDto) {
-    const choice = await ask('Delete hierarchy', [`Are you sure you want to delete '${h.name}' from the model?`, 'Undo restores it.'], [
-      { id: 'delete', label: 'Delete', primary: true },
-      { id: 'cancel', label: 'Cancel' },
-    ])
-    if (choice !== 'delete') return
-    const error = await applyEdits([{ type: 'deleteHierarchy', hierarchyId: h.id }], `Delete hierarchy '${h.name}'`)
-    if (error) fail(error)
-  }
 
   /** "New column" of the Data pane context menu: a calculated column of `table`. */
   function newColumnItem(table: TableDto): MenuItem {
@@ -2339,13 +2474,21 @@
     void refreshRecent()
   }
 
+  /** Delete deletes the selected model object from the Model view and the Data pane, not from a text field or a dialog. */
+  function deleteKeyTarget(target: EventTarget | null): boolean {
+    if (!canEdit || question || deletion || !(target instanceof Element)) return false
+    if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return false
+    if (target.closest('[aria-modal="true"]') || document.querySelector('[aria-modal="true"]')) return false
+    return activeView === 'model' || target.closest('[role="tree"]') !== null
+  }
+
   function handleKeydown(event: KeyboardEvent) {
     const mod = event.metaKey || event.ctrlKey
     const shortcut = editing.editShortcut(event)
     if (shortcut) {
       // Ctrl+S never reaches the webview; Ctrl+Z / Ctrl+Y stay with a text field (`editShortcut`).
       if (shortcut === 'save' || shortcut === 'saveAs' || canEdit) event.preventDefault()
-      if (!canEdit || question) return
+      if (!canEdit || question || deletion) return
       if (shortcut === 'save') void saveDocument()
       else if (shortcut === 'saveAs') void saveAsProject()
       else void stepHistory(shortcut)
@@ -2362,6 +2505,13 @@
     } else if (event.key === 'F5' && activeView === 'dax') {
       event.preventDefault()
       void daxView?.run()
+    } else if (event.key === 'Delete' && !mod && !event.altKey && !event.shiftKey && !event.defaultPrevented && selected != null && deleteKeyTarget(event.target)) {
+      // Delete on the Model view or the Data pane: the selected table, field or relationship.
+      const action = deleteAction(selected)
+      if (action?.enabled) {
+        event.preventDefault()
+        action.run()
+      }
     } else if (event.key === 'Escape') {
       if (backstage) backstage = null
       else if (diagnosticsOpen) diagnosticsOpen = false
@@ -2441,7 +2591,7 @@
     onclose={closable ? () => (panes = { ...panes, properties: false }) : undefined}
     width={280}
   >
-    <PropertiesPane {details} loading={detailsLoading} error={detailsError} explain={measureExplain} edit={propertyEdit} multi={multiEdit} />
+    <PropertiesPane {details} loading={detailsLoading} error={detailsError} explain={measureExplain} remove={details ? deleteAction(details.id) : null} edit={propertyEdit} multi={multiEdit} />
   </Pane>
 {/snippet}
 
@@ -2667,7 +2817,7 @@
               onmessage={(message) => (status = { message, isError: false })}
               onedit={applyEdits}
               onrename={renameObject}
-              ondelete={(id, name) => void deleteColumn(id, name)}
+              ondelete={(id) => void deleteObject('column', id)}
               onnewcolumn={startNewColumn}
               onnewmeasure={startNewMeasure}
               onrefresh={(name) => void startRefresh([name])}
@@ -2685,6 +2835,7 @@
               {canEdit}
               onupdate={updateDiagram}
               onrelate={(draft) => (relationshipDraft = draft)}
+              deleteItems={deleteItem}
             />
           {:else if activeView === 'dax'}
             <DaxQueryView bind:this={daxView} bind:tabs={daxTabs} bind:active={daxActive} hasData={dataLoaded} nextId={() => ++daxSeq} />
@@ -2846,6 +2997,7 @@
       validate={validateRelationship}
       apply={(edit, label) => applyEdits([edit], label)}
       ondetect={detectRelationships}
+      dependents={relationshipDependents}
       onclose={() => (relationshipsOpen = false)}
     />
   {/if}
@@ -2965,8 +3117,23 @@
     {/key}
   {/if}
 
+  {#if deletion}
+    {@const d = deletion}
+    {#key d}
+      <DeleteDialog check={d.check} ondelete={() => answerDelete(true)} oncancel={() => answerDelete(false)} />
+    {/key}
+  {/if}
+
   {#if diagnosticsOpen && doc}
-    <DiagnosticsPanel diagnostics={doc.diagnostics} detection={doc.detection} onselect={(id) => void select(id)} onclose={() => (diagnosticsOpen = false)} />
+    <DiagnosticsPanel
+      diagnostics={doc.diagnostics}
+      detection={doc.detection}
+      {problems}
+      {linting}
+      bind:tab={diagnosticsTab}
+      onselect={(id) => void select(id)}
+      onclose={() => (diagnosticsOpen = false)}
+    />
   {/if}
 
   <StatusBar
@@ -2980,6 +3147,11 @@
     hasBackend={backend.hasBackend}
     {diagnosticsOpen}
     ontoggleDiagnostics={() => (diagnosticsOpen = !diagnosticsOpen)}
+    {problems}
+    onproblems={() => {
+      diagnosticsTab = 'problems'
+      diagnosticsOpen = true
+    }}
   />
 </div>
 

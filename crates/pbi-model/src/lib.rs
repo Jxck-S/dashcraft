@@ -38,6 +38,7 @@ mod serde_util;
 pub mod command;
 pub mod diagram;
 pub mod document;
+pub mod filter_paths;
 pub mod ids;
 pub mod names;
 pub mod props;
@@ -53,13 +54,13 @@ pub(crate) mod test_support;
 pub use command::{
     AddPage, AddVisual, AddVisualField, Applied, ChangeEvent, ChangeVisualType, Command,
     CommandError, CommandGroup, CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship,
-    CreateTable, DeleteColumn, DeleteHierarchy, DeleteMeasure, DeletePage, DeleteRelationship,
-    DeleteTable, DeleteVisual, History, HistoryResult, LevelColumn, LevelUpdate, MarkAsDateTable,
-    MoveMeasure, MoveVisual, MoveVisualField, RemoveVisualField, RenameColumn, RenameExpression,
-    RenameMeasure, RenamePage, RenameTable, ReplaceObjects, SetColumnProperties, SetDescription,
-    SetDiagramLayout, SetFilterDefinition, SetMeasureExpression, SetMeasureProperties,
-    SetRelationshipProperties, SetTableDefinition, SetVisualObjects, SetVisualPosition, Snapshot,
-    UpdateHierarchy, is_valid_pbir_name,
+    CreateTable, DeleteColumn, DeleteColumnCascade, DeleteHierarchy, DeleteMeasure, DeletePage,
+    DeleteRelationship, DeleteTable, DeleteVisual, History, HistoryResult, LevelColumn,
+    LevelUpdate, MarkAsDateTable, MoveMeasure, MoveVisual, MoveVisualField, RemoveVisualField,
+    RenameColumn, RenameExpression, RenameMeasure, RenamePage, RenameTable, ReplaceObjects,
+    SetColumnProperties, SetDescription, SetDiagramLayout, SetFilterDefinition,
+    SetMeasureExpression, SetMeasureProperties, SetRelationshipProperties, SetTableDefinition,
+    SetVisualObjects, SetVisualPosition, Snapshot, UpdateHierarchy, is_valid_pbir_name,
 };
 pub use diagram::{Diagram, DiagramLayout, DiagramLayoutError, DiagramNode};
 pub use document::{
