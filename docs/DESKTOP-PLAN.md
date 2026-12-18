@@ -1610,9 +1610,12 @@ still open):
      the delete commands, and is saved.
    - **Rebuild.** 65 registry commands (`model.table.create`, `model.table.markAsDate`,
      `model.column.create`/`update`, `model.measure.create`, `model.relationship.create`,
-     `model.hierarchy.create`; properties through the create params and `update` commands)
-     recreate the objects. They are evaluated over the data refreshed from the CSVs, with the
-     committed lineage tags and relationship names injected as the output contract allows.
+     `model.hierarchy.create`) recreate the objects. They are evaluated over the data refreshed
+     from the CSVs, with the committed lineage tags and relationship names injected as the output
+     contract allows. The test pins the count per command. Properties go through the create
+     params, which must hold after each create. Only 7 `model.column.update`s, each listed, set
+     what the creates cannot: the format strings, summarize by, visibility and sort by of
+     calculated-table columns, and summarize by of a calculated column.
    - **Model.** The rebuilt model equals the committed one value for value except for five
      listed deviations, each asserted to occur:
      - created tables are appended after the existing ones (the TMDL `ref table` order follows);

@@ -35,6 +35,20 @@ const VALUE_DEVIATIONS: &[(&str, &str)] = &[(
     "its dynamic format string (formatStringDefinition) has no command yet (M10.4)",
 )];
 
+/// The `model.column.update`s the rebuild needs, in order: what
+/// `model.table.create` cannot set on a calculated table's columns, and what
+/// `model.column.create` cannot set on a calculated column (summarize by).
+/// Any other update would mean a create lost a property it was given.
+const COLUMN_UPDATES: &[&str] = &[
+    "Date[Date]: formatString",
+    "Date[Year]: formatString, summarizeBy",
+    "Date[Month Number]: formatString, isHidden, summarizeBy",
+    "Date[Month]: sortByColumn",
+    "Date[Month Start]: formatString",
+    "Orders[Days To Ship]: summarizeBy",
+    "Products Never Sold[List Price]: formatString, summarizeBy",
+];
+
 /// Differences between the rebuilt and the committed model, applied to the
 /// committed model before the comparison. Each must change it: a deviation
 /// that no longer applies fails the test, so the list only shrinks.
@@ -320,7 +334,10 @@ struct Rebuild<'a> {
     r: &'a Runner,
     ids: &'a ScriptedIds,
     doc: &'a str,
-    commands: usize,
+    /// The commands run, by id.
+    commands: BTreeMap<String, usize>,
+    /// The `model.column.update`s run: `Table[Column]: properties`.
+    updates: Vec<String>,
 }
 
 impl Rebuild<'_> {
@@ -341,30 +358,62 @@ impl Rebuild<'_> {
             0,
             "{command} {params} drew an identifier the test did not queue"
         );
-        self.commands += 1;
+        *self.commands.entry(command.to_owned()).or_default() += 1;
         out
     }
 
-    /// `model.column.update` of what differs between the column as created
-    /// and the committed one, if anything does.
-    async fn column_properties(&mut self, table: &str, target: &Column) {
+    /// `model.column.update` of what differs between the column as it is and
+    /// the committed one, if anything does. A column `created` through
+    /// `model.column.create` was given its formula, data type, format
+    /// string, display folder, description and visibility there: those must
+    /// match already, and only what the create cannot set (key, summarize
+    /// by, sort by) is updated.
+    async fn column_properties(&mut self, table: &str, target: &Column, created: bool) {
         let current = model(self.r, self.doc)
             .column(table, &target.name)
             .cloned()
             .unwrap_or_else(|| panic!("no column {table}[{}] after its create", target.name));
+        if created {
+            assert_eq!(
+                (target.expression(), &target.data_type),
+                (current.expression(), &current.data_type),
+                "{table}[{}]: model.column.create did not keep its formula and data type",
+                target.name
+            );
+        }
         let mut p = Map::new();
-        let text = |v: &Option<String>| json!(v.clone().unwrap_or_default());
-        if target.format_string != current.format_string {
-            p.insert("formatString".into(), text(&target.format_string));
-        }
-        if target.display_folder != current.display_folder {
-            p.insert("displayFolder".into(), text(&target.display_folder));
-        }
-        if target.description != current.description {
-            p.insert("description".into(), text(&target.description));
-        }
-        if target.is_hidden != current.is_hidden {
-            p.insert("isHidden".into(), json!(target.is_hidden));
+        let given = [
+            (
+                "formatString",
+                json!(target.format_string),
+                json!(current.format_string),
+            ),
+            (
+                "displayFolder",
+                json!(target.display_folder),
+                json!(current.display_folder),
+            ),
+            (
+                "description",
+                json!(target.description),
+                json!(current.description),
+            ),
+            (
+                "isHidden",
+                json!(target.is_hidden),
+                json!(current.is_hidden),
+            ),
+        ];
+        for (key, want, have) in given {
+            if want == have {
+                continue;
+            }
+            assert!(
+                !created,
+                "{table}[{}]: model.column.create was given {key} {want}, the column has {have}",
+                target.name
+            );
+            p.insert(key.into(), if want.is_null() { json!("") } else { want });
         }
         if target.is_key != current.is_key {
             p.insert("isKey".into(), json!(target.is_key));
@@ -384,6 +433,9 @@ impl Rebuild<'_> {
             target.name
         );
         if !p.is_empty() {
+            let keys: Vec<&str> = p.keys().map(String::as_str).collect();
+            self.updates
+                .push(format!("{table}[{}]: {}", target.name, keys.join(", ")));
             p.insert("table".into(), json!(table));
             p.insert("column".into(), json!(target.name));
             self.run("model.column.update", Value::Object(p), vec![])
@@ -420,7 +472,7 @@ impl Rebuild<'_> {
             .await;
         }
         for c in t.columns.iter().filter(|c| !is_calculated_column(c)) {
-            self.column_properties(&t.name, c).await;
+            self.column_properties(&t.name, c, false).await;
         }
     }
 
@@ -441,7 +493,7 @@ impl Rebuild<'_> {
                 vec![&c.lineage_tag],
             )
             .await;
-            self.column_properties(&t.name, c).await;
+            self.column_properties(&t.name, c, true).await;
         }
     }
 
@@ -892,10 +944,34 @@ async fn acme_model_rebuilds_through_registry_commands() {
         r: &r,
         ids: &ids,
         doc: &doc,
-        commands: 0,
+        commands: BTreeMap::new(),
+        updates: Vec::new(),
     };
     rebuild.all(&committed).await;
-    println!("rebuilt with {} registry commands", rebuild.commands);
+    println!("rebuilt with registry commands {:?}", rebuild.commands);
+    // One create per object (the calculated tables hold one more calculated
+    // column, measure and hierarchy than the 10, 32 and 2 outside them),
+    // marking the date table, and a property update only for the columns
+    // the creates cannot finish: 65 commands, no fix-ups.
+    assert_eq!(rebuild.updates, COLUMN_UPDATES);
+    let counts: Vec<(&str, usize)> = rebuild
+        .commands
+        .iter()
+        .map(|(id, n)| (id.as_str(), *n))
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            ("model.column.create", 11),
+            ("model.column.update", COLUMN_UPDATES.len()),
+            ("model.hierarchy.create", 3),
+            ("model.measure.create", 33),
+            ("model.relationship.create", 8),
+            ("model.table.create", 2),
+            ("model.table.markAsDate", 1),
+        ]
+    );
+    assert_eq!(rebuild.commands.values().sum::<usize>(), 65);
 
     // Criterion 1: the model equals the committed one.
     assert_eq!(
