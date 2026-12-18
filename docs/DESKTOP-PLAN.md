@@ -1534,12 +1534,16 @@ tables in saved layouts; see edits immediately in visuals and the grid.
   lineage tags from the session's identifier source, so tests inject them, ADR-0014); off removes
   them and writes the annotation `0`. The tables are computed as calculated tables (the engine
   joins datePartOnly relationships on the date part), so variation levels work in visuals, filters
-  and exports (`crates/pbi-ops/tests/auto_date_time.rs`). In the app, Options → Current file →
-  **Data Load** has the **Auto date/time** checkbox, and the Data pane expands a date column to
-  its Date Hierarchy without listing the hidden tables (`scripts/app-checks/auto-date-time.mjs`).
-  Open: a GT-4 comparison with a file Desktop saves after toggling the option (the shape follows
-  Desktop-saved samples and Microsoft's TMDL reader); local date tables for date columns created
-  later (New column, Enter data, type conversion: turning the option off and on covers them);
+  and exports (`crates/pbi-ops/tests/auto_date_time.rs`). Deleting a date column or its table,
+  leaving the column out of a table definition or changing its type away from date
+  (`model.column.update`, `model.table.update`, `model.enterData.update`) removes the column's
+  local date table, its relationship and the variation in the same undo step. In the app,
+  Options → Current file → **Data Load** has the **Auto date/time** checkbox, and the Data pane
+  expands a date column to its Date Hierarchy without listing the hidden tables
+  (`scripts/app-checks/auto-date-time.mjs`). Open: a GT-4 comparison with a file Desktop saves
+  after toggling the option (the shape follows Desktop-saved samples and Microsoft's TMDL
+  reader); local date tables for date columns created later (New column, Enter data, a type
+  change to date: turning the option off and on covers them);
   removing a table's local date tables when it is marked as date table; checking or dragging
   variation levels from the Data pane into a visual; DAX's `'T'[Column].[Year]` variation syntax;
   `UnderlyingDateTimeDataType` annotations.

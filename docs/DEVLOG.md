@@ -5,6 +5,28 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-18
+
+### Fix: a date column's type change away from date removes its auto date/time table
+
+- **What**: `SetColumnProperties` (`model.column.update`) and `SetTableDefinition`
+  (`model.table.update`, `model.enterData.update`) now remove a column's own local date tables,
+  their `datePartOnly` relationships and its variations to them when its type stops being a date
+  or date/time (`Model::local_date_tables_lost`), in the same undo step as the type change (undo
+  and redo exact, the local table's data kept for undo). Date → date edits, non-date columns and
+  local tables shared with another column's variation are untouched; a change to date still adds
+  no table until the option is toggled.
+- **Why**: release review: the hidden `LocalDateTable_`, relationship and variation stayed
+  behind, so the hierarchy returned one blank year and saves wrote the dangling structure.
+- **Numbers**: tests: `pbi-model` 3
+  (`a_date_column_retyped_to_text_loses_its_local_date_table`,
+  `a_date_column_kept_a_date_keeps_its_local_date_table`,
+  `a_table_definition_retyping_a_date_column_deletes_its_local_date_table`; the first and third
+  fail without the fix, the second guards date → date) and `pbi-ops`
+  `retyping_a_date_column_away_from_date_deletes_its_local_date_table` (Acme
+  `Customers[Join Date]` → text, undo, redo; fails without the fix); `pbi-model` 138, `pbi-ops`
+  auto_date_time 7, e2e 43.
+
 ## 2026-12-17
 
 ### M10 complete: modeling core acceptance, rebuild test, P25

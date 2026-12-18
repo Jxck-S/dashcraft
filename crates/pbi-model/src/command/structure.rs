@@ -1192,6 +1192,36 @@ impl Command for RestoreTables {
     }
 }
 
+/// Removes the auto date/time local date tables `names` that column
+/// `column` loses with a type change away from date
+/// ([`Model::local_date_tables_lost`]), the relationships that join them
+/// and the column's variations to them, as part of the type change; the
+/// inverse puts them back exactly.
+pub(super) fn remove_lost_local_date_tables(
+    doc: &mut Document,
+    column: ObjectId,
+    names: Vec<String>,
+) -> Result<Applied, CommandError> {
+    let ObjectPath::Column { table, column: c } = expect_kind(doc, column, ObjectKind::Column)?
+    else {
+        return Err(CommandError::NotFound(column));
+    };
+    let mut stripped = model(doc)?
+        .tables
+        .get(table)
+        .and_then(|t| t.columns.get(c))
+        .ok_or(CommandError::NotFound(column))?
+        .clone();
+    stripped.remove_variations_to(&names);
+    CommandGroup::new("Remove auto date/time tables")
+        .with(ReplaceObjects {
+            label: "Remove auto date/time variations".to_owned(),
+            items: vec![Snapshot::Column(stripped)],
+        })
+        .with(RemoveTables { names })
+        .apply(doc)
+}
+
 /// Adds a calculated table or an import table loaded by one M query (an
 /// "Enter data" table). Its `id` and its columns' and partition's ids are
 /// ignored: the table gets a fresh one (see [`CreateTable::created_id`]) and
@@ -1337,8 +1367,9 @@ impl Command for CreateTable {
 /// (unless a column of the same name takes its place). Column names must be
 /// valid and unique among the table's columns and measures. A left-out
 /// column's auto date/time local date table and its relationship are
-/// deleted with it, as in Desktop. The caller computes the columns from the
-/// expression (the session does).
+/// deleted with it, as in Desktop; so are those of a kept column whose type
+/// changes away from date, with its variation to them. The caller computes
+/// the columns from the expression (the session does).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetTableDefinition {
     pub table: Table,
@@ -1392,8 +1423,10 @@ impl Command for SetTableDefinition {
             );
         }
         // The auto date/time tables of the columns the new definition no
-        // longer has, deleted with them as in Desktop.
+        // longer has, deleted with them as in Desktop, or whose type it
+        // changes away from date (with the columns' variations to them).
         let mut local_date_tables: Vec<String> = Vec::new();
+        let mut retyped: Vec<(ObjectId, Vec<String>)> = Vec::new();
         if new.columns != old.columns {
             let query = is_m_import_table(old);
             if old.kind() != TableKind::CalculatedTable && !query {
@@ -1482,10 +1515,30 @@ impl Command for SetTableDefinition {
                     ));
                 }
             }
+            for column in new.columns.iter().filter(|c| c.id.is_assigned()) {
+                let Some(prior) = old.columns.iter().find(|c| c.id == column.id) else {
+                    continue;
+                };
+                let lost = model.local_date_tables_lost(old, prior, column);
+                if lost.is_empty() {
+                    continue;
+                }
+                for name in &lost {
+                    if !local_date_tables.iter().any(|n| names_eq(n, name)) {
+                        local_date_tables.push(name.clone());
+                    }
+                }
+                retyped.push((column.id, lost));
+            }
         }
         let mut table = new.clone();
         for column in table.columns.iter_mut().filter(|c| !c.id.is_assigned()) {
             column.id = doc.ids.next_id();
+        }
+        for (id, lost) in &retyped {
+            if let Some(column) = table.columns.iter_mut().find(|c| c.id == *id) {
+                column.remove_variations_to(lost);
+            }
         }
         let replace = ReplaceObjects {
             label: self.label(),

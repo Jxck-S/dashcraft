@@ -447,6 +447,132 @@ mod tests {
     }
 
     #[test]
+    fn a_date_column_retyped_to_text_loses_its_local_date_table() {
+        let mut doc = two_tables_with_auto_date();
+        let before = doc.clone();
+        let model = doc.model.as_ref().unwrap();
+        let local = local_table_of(model, "Orders", "Order Date").to_owned();
+        let local_id = model.table(&local).unwrap().id;
+        let others = [
+            local_table_of(model, "Orders", "Due Date").to_owned(),
+            local_table_of(model, "Returns", "Return Date").to_owned(),
+        ];
+        let relationship = model
+            .relationships
+            .iter()
+            .find(|r| r.from.matches("Orders", "Order Date"))
+            .unwrap()
+            .id;
+        let column = model.column("Orders", "Order Date").unwrap().id;
+        let command = crate::command::SetColumnProperties {
+            column,
+            data_type: Some(DataType::String),
+            ..Default::default()
+        };
+        let applied = command.apply(&mut doc.clone()).unwrap();
+        for event in [
+            ChangeEvent::ObjectChanged { id: column },
+            ChangeEvent::ObjectRemoved { id: local_id },
+            ChangeEvent::ObjectRemoved { id: relationship },
+        ] {
+            assert!(applied.events.contains(&event), "{event:?}");
+        }
+        assert!(applied.inverse.retained_ids().contains(&local_id));
+        let after = execute_round_trip(&mut doc, command.clone());
+        let model = after.model.as_ref().unwrap();
+        let order_date = model.column("Orders", "Order Date").unwrap();
+        assert_eq!(order_date.data_type, DataType::String);
+        assert!(order_date.variations().is_empty());
+        assert!(model.table(&local).is_none());
+        assert!(others.iter().all(|t| model.table(t).is_some()));
+        assert_eq!(model.relationships.len(), 2);
+        assert!(
+            !model
+                .relationships
+                .iter()
+                .any(|r| r.from.matches("Orders", "Order Date"))
+        );
+        assert_consistent(model);
+        let mut doc = before.clone();
+        let mut history = History::default();
+        history.execute(&mut doc, command).unwrap();
+        history.undo(&mut doc).unwrap();
+        assert_eq!(doc, before);
+    }
+
+    #[test]
+    fn a_date_column_kept_a_date_keeps_its_local_date_table() {
+        let mut doc = two_tables_with_auto_date();
+        let model = doc.model.as_ref().unwrap();
+        let tables = model.tables.clone();
+        let relationships = model.relationships.clone();
+        let column = model.column("Orders", "Order Date").unwrap().id;
+        let after = execute_round_trip(
+            &mut doc,
+            crate::command::SetColumnProperties {
+                column,
+                data_type: Some(DataType::DateTime),
+                format_string: Some(Some("yyyy-mm-dd".into())),
+                ..Default::default()
+            },
+        );
+        let model = after.model.as_ref().unwrap();
+        let order_date = model.column("Orders", "Order Date").unwrap();
+        assert_eq!(order_date.format_string.as_deref(), Some("yyyy-mm-dd"));
+        assert_eq!(order_date.variations().len(), 1);
+        assert_eq!(model.relationships, relationships);
+        assert_eq!(
+            model.tables.iter().map(|t| &t.name).collect::<Vec<_>>(),
+            tables.iter().map(|t| &t.name).collect::<Vec<_>>()
+        );
+        assert_consistent(model);
+    }
+
+    #[test]
+    fn a_table_definition_retyping_a_date_column_deletes_its_local_date_table() {
+        let mut doc = document();
+        doc.model.as_mut().unwrap().tables.push(calculated_table(
+            "Cal",
+            "CALENDAR(DATE(2020, 1, 1), DATE(2020, 1, 31))",
+            "Date",
+            DataType::DateTime,
+        ));
+        doc.assign_ids();
+        auto_date_on(&doc).apply(&mut doc).unwrap();
+        let before = doc.clone();
+        let model = doc.model.as_ref().unwrap();
+        let local = local_table_of(model, "Cal", "Date").to_owned();
+        let local_id = model.table(&local).unwrap().id;
+        let kept = local_table_of(model, "Orders", "Order Date").to_owned();
+        let mut cal = model.table("Cal").unwrap().clone();
+        let column = cal.columns[0].id;
+        cal.partitions[0].source = PartitionSource::Calculated {
+            expression: "SELECTCOLUMNS(CALENDAR(DATE(2020, 1, 1), DATE(2020, 1, 31)), \
+                         \"Date\", FORMAT([Date], \"yyyy-mm-dd\"))"
+                .into(),
+        };
+        cal.columns[0].data_type = DataType::String;
+        let command = crate::command::SetTableDefinition { table: cal };
+        let inverse = command.apply(&mut doc.clone()).unwrap().inverse;
+        assert!(inverse.retained_ids().contains(&local_id));
+        let after = execute_round_trip(&mut doc, command.clone());
+        let model = after.model.as_ref().unwrap();
+        let date = model.column("Cal", "Date").unwrap();
+        assert_eq!(date.id, column);
+        assert_eq!(date.data_type, DataType::String);
+        assert!(date.variations().is_empty());
+        assert!(model.table(&local).is_none());
+        assert!(model.table(&kept).is_some());
+        assert_eq!(model.relationships.len(), 1);
+        assert_consistent(model);
+        let mut doc = before.clone();
+        let mut history = History::default();
+        history.execute(&mut doc, command).unwrap();
+        history.undo(&mut doc).unwrap();
+        assert_eq!(doc, before);
+    }
+
+    #[test]
     fn a_users_table_named_like_a_local_date_table_is_not_auto_date_times() {
         const FISCAL: &str = "LocalDateTable_Fiscal";
         let mut doc = document();

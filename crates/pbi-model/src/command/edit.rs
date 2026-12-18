@@ -13,7 +13,9 @@ use crate::query::Condition;
 #[cfg(doc)]
 use crate::report::Page;
 use crate::report::Position;
-use crate::semantic::{ColumnKind, DataType, Kpi, Measure, Model, SummarizeBy, Table, TableKind};
+use crate::semantic::{
+    Column, ColumnKind, DataType, Kpi, Measure, Model, SummarizeBy, Table, TableKind,
+};
 
 pub(super) fn changed(id: ObjectId, differs: bool) -> Vec<ChangeEvent> {
     if differs {
@@ -297,7 +299,11 @@ impl Command for RestoreMeasureProperties {
 /// `sort_by_column` names another column of the same table and does not
 /// close a circular sort-by chain (LINT019), and `is_key` is set on at most
 /// one column of a table. The stored sort-by name is the column's own
-/// spelling. Undo and redo restore the previous state without checks.
+/// spelling. A type change that makes a date column something else (text, a
+/// number, …) also removes its auto date/time local date tables
+/// ([`Model::local_date_tables_lost`]), their relationships and its
+/// variations to them, in the same step. Undo and redo restore the previous
+/// state without checks.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SetColumnProperties {
     pub column: ObjectId,
@@ -442,12 +448,54 @@ impl SetColumnProperties {
 
 impl Command for SetColumnProperties {
     fn apply(&self, doc: &mut Document) -> Result<Applied, CommandError> {
-        self.patch(doc, true)
+        let before = column_of(doc, self.column).map(|(_, c)| c.clone());
+        let applied = self.patch(doc, true)?;
+        let lost = match (&before, doc.model.as_ref(), column_of(doc, self.column)) {
+            (Some(before), Some(model), Some((table, after))) => {
+                model.local_date_tables_lost(table, before, after)
+            }
+            _ => Vec::new(),
+        };
+        if lost.is_empty() {
+            return Ok(applied);
+        }
+        match super::structure::remove_lost_local_date_tables(doc, self.column, lost) {
+            Ok(cleanup) => {
+                let mut events = applied.events;
+                for event in cleanup.events {
+                    if !events.contains(&event) {
+                        events.push(event);
+                    }
+                }
+                Ok(Applied {
+                    inverse: Box::new(CommandGroup {
+                        label: self.label(),
+                        commands: vec![cleanup.inverse, applied.inverse],
+                    }),
+                    events,
+                })
+            }
+            Err(err) => {
+                // The inverse of the patch just applied cannot fail on the
+                // patched document.
+                let _ = applied.inverse.apply(doc);
+                Err(err)
+            }
+        }
     }
 
     fn label(&self) -> String {
         "Edit column".to_owned()
     }
+}
+
+/// The table and column with ID `id`.
+fn column_of(doc: &Document, id: ObjectId) -> Option<(&Table, &Column)> {
+    let ObjectPath::Column { table, column } = doc.locate(id)? else {
+        return None;
+    };
+    let t = doc.model.as_ref()?.tables.get(table)?;
+    Some((t, t.columns.get(column)?))
 }
 
 /// Inverse of [`SetColumnProperties`]: puts back properties that were
