@@ -4,6 +4,7 @@
 //! also renames it in the model's `PBI_QueryOrder` annotation (Power Query's
 //! query order); DAX and M text are rewritten by `pbi-session`.
 
+use super::culture::culture_snapshots;
 use super::layout::SetDiagramLayout;
 use super::perspective::perspective_snapshots;
 use super::snapshot::{ReplaceObjects, Snapshot};
@@ -14,7 +15,7 @@ use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
 use crate::names::{is_valid_object_name, names_eq};
 use crate::rewrite::Rename;
-use crate::semantic::{Model, PerspectiveMember, TableKind};
+use crate::semantic::{Model, PerspectiveMember, TableKind, TranslationKind};
 
 pub(super) fn validate_name(name: &str) -> Result<(), CommandError> {
     if is_valid_object_name(name) {
@@ -292,6 +293,9 @@ impl Command for RenameTable {
         items.extend(perspective_snapshots(model, |p| {
             p.rename_table(&old, &self.new_name)
         }));
+        items.extend(culture_snapshots(model, |c| {
+            c.rename_table(&old, &self.new_name)
+        }));
         items.extend(query_order(model, &old, &self.new_name));
         items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         let mut layout = doc.diagram_layout.clone();
@@ -488,6 +492,9 @@ impl Command for RenameColumn {
         items.extend(perspective_snapshots(model, |p| {
             p.rename_member(PerspectiveMember::Column, &table.name, &old, &self.new_name)
         }));
+        items.extend(culture_snapshots(model, |c| {
+            c.rename_member(TranslationKind::Column, &table.name, &old, &self.new_name)
+        }));
         items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         ReplaceObjects {
             label: self.label(),
@@ -532,7 +539,7 @@ impl Command for RenameMeasure {
         if old == self.new_name {
             return Ok(no_op(self.clone()));
         }
-        let perspectives = perspective_snapshots(model, |p| {
+        let mut perspectives = perspective_snapshots(model, |p| {
             p.rename_member(
                 PerspectiveMember::Measure,
                 &table.name,
@@ -540,6 +547,9 @@ impl Command for RenameMeasure {
                 &self.new_name,
             )
         });
+        perspectives.extend(culture_snapshots(model, |c| {
+            c.rename_member(TranslationKind::Measure, &table.name, &old, &self.new_name)
+        }));
         let rename = Rename::Measure {
             table: table.name.clone(),
             old,
@@ -626,6 +636,9 @@ impl Command for MoveMeasure {
         let mut report_items = report_snapshots(doc, std::slice::from_ref(&rename));
         report_items.extend(perspective_snapshots(model, |p| {
             p.move_measure(&source.name, &target.name, &measure.name)
+        }));
+        report_items.extend(culture_snapshots(model, |c| {
+            c.move_measure(&source.name, &target.name, &measure.name)
         }));
         let placed = PlaceMeasure {
             measure: self.measure,

@@ -20,6 +20,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use super::cultures::{TranslationOut, find_culture};
 use super::perspectives::{PerspectiveTableOut, find_perspective};
 use super::{BASE, DocParams, doc};
 use crate::command::{Category, Command, CommandMeta};
@@ -102,6 +103,15 @@ pub struct ViewAsOut {
     /// perspective.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub perspective_objects: Option<Vec<PerspectiveTableOut>>,
+    /// The culture whose translated captions the Data pane and the visuals
+    /// show (model spelling; absent when none). It restricts no query.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub culture: Option<String>,
+    /// The translations of culture, in file order (absent without a
+    /// culture): the Data pane shows an object's caption instead of its
+    /// name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translations: Option<Vec<TranslationOut>>,
 }
 
 /// Tables, columns and measures object-level security hides under a view.
@@ -139,6 +149,16 @@ impl ViewAsOut {
                         .map(PerspectiveTableOut::of)
                         .collect()
                 });
+                let translations = view.culture.as_deref().map(|name| {
+                    session
+                        .base_model()
+                        .culture(name)
+                        .map(pbi_model::Culture::translations)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(TranslationOut::of)
+                        .collect()
+                });
                 let pairs = |items: Vec<(String, String)>| {
                     items
                         .into_iter()
@@ -158,6 +178,8 @@ impl ViewAsOut {
                     }),
                     perspective: view.perspective,
                     perspective_objects,
+                    culture: view.culture,
+                    translations,
                 }
             }
             None => Self::default(),
@@ -283,6 +305,10 @@ pub struct SecurityViewAsParams {
     /// security, as in Analysis Services.
     #[serde(default)]
     pub perspective: Option<String>,
+    /// A culture (name, case-insensitive) whose translated captions the
+    /// Data pane and the visuals show. It restricts no query and no row.
+    #[serde(default)]
+    pub culture: Option<String>,
 }
 
 /// Rows of one table under the view.
@@ -359,7 +385,7 @@ impl Command for SecurityViewAs {
         CommandMeta {
             id: "security.viewAs",
             title: "View as roles",
-            summary: "Views the data as roles and/or a user (row-level security) and/or a perspective (lists its objects, not security); with none of them it stops. Visible rows per table.",
+            summary: "Views the data as roles and/or a user (row-level security), a perspective or a culture (translated captions; neither is security). None stops it.",
             category: Category::Data,
             mutates_document: true,
             examples: &[
@@ -371,6 +397,10 @@ impl Command for SecurityViewAs {
                 (
                     "Only a perspective's objects (no row filter)",
                     r#"{"docId": "d1", "roles": [], "perspective": "Store sales"}"#,
+                ),
+                (
+                    "Translated captions of a culture",
+                    r#"{"docId": "d1", "roles": [], "culture": "pt-PT"}"#,
                 ),
                 ("Stop viewing as", r#"{"docId": "d1", "roles": []}"#),
             ],
@@ -391,8 +421,15 @@ impl Command for SecurityViewAs {
             }
             _ => None,
         };
+        let culture = match p.culture.as_deref().map(str::trim) {
+            Some(name) if !name.is_empty() => {
+                let model = entry.session().base_model();
+                Some(find_culture(&model, name)?.name.clone())
+            }
+            _ => None,
+        };
         // Only roles and the user change what queries see; a perspective
-        // changes what is listed.
+        // changes what is listed, a culture the labels.
         let filters_data = |v: &ViewAs| {
             !v.roles.is_empty()
                 || v.user_name.is_some()
@@ -404,6 +441,7 @@ impl Command for SecurityViewAs {
             user_name,
             custom_data,
             perspective,
+            culture,
             ..ViewAs::default()
         };
         if view != ViewAs::default() {
@@ -414,9 +452,12 @@ impl Command for SecurityViewAs {
         let session = entry.session();
         let before = session.view_as();
         let was_filtering = before.as_ref().is_some_and(filters_data);
+        // Renders label the visuals in the culture: a change makes them
+        // stale too.
+        let relabels = before.as_ref().and_then(|v| v.culture.as_ref()) != view.culture.as_ref();
         if view == ViewAs::default() {
             session.clear_view_as();
-            if was_filtering {
+            if was_filtering || relabels {
                 entry.bump_generation();
             }
         } else {
@@ -425,8 +466,10 @@ impl Command for SecurityViewAs {
                     format!("applying the row filters of {}", view.roles.join(", "))
                 } else if filters_data(&view) {
                     "setting the effective user".to_owned()
-                } else {
+                } else if view.perspective.is_some() {
                     "showing a perspective".to_owned()
+                } else {
+                    "showing a culture".to_owned()
                 },
                 None,
             );
@@ -434,7 +477,7 @@ impl Command for SecurityViewAs {
             session
                 .set_view_as(view, ctx.cancel_token().child_token())
                 .await?;
-            if filtering || was_filtering {
+            if filtering || was_filtering || relabels {
                 entry.bump_generation();
             }
         }

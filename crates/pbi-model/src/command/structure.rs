@@ -6,6 +6,7 @@
 //! (`lineageTag`) come with the object: the session draws them before the
 //! command is built (ADR-0014), so undo and redo keep them.
 
+use super::culture::culture_snapshots;
 use super::edit::{SetColumnProperties, changed, swap};
 use super::perspective::{and_replace, perspective_snapshots};
 use super::rename::{
@@ -22,7 +23,7 @@ use crate::rewrite::renames_between;
 use crate::semantic::{
     Cardinality, Column, ColumnKind, ColumnRef, CrossFilter, Hierarchy, Level, Measure, Model,
     PartitionMode, PartitionSource, PerspectiveMember, Relationship, SecurityFilteringBehavior,
-    Table, TableKind, TablePermission,
+    Table, TableKind, TablePermission, TranslationKind,
 };
 
 /// Adds a measure to a table. The measure's `id` is ignored: it gets a fresh
@@ -87,9 +88,13 @@ impl Command for DeleteMeasure {
             .get(t)
             .and_then(|table| Some((table, table.measures.get(m)?)))
             .map(|(table, measure)| {
-                perspective_snapshots(model, |p| {
+                let mut items = perspective_snapshots(model, |p| {
                     p.remove_member(PerspectiveMember::Measure, &table.name, &measure.name)
-                })
+                });
+                items.extend(culture_snapshots(model, |c| {
+                    c.remove_member(TranslationKind::Measure, &table.name, &measure.name)
+                }));
+                items
             })
             .unwrap_or_default();
         let table = model_mut(doc)?
@@ -660,6 +665,9 @@ impl Command for DeleteColumn {
             .chain(perspective_snapshots(model, |p| {
                 p.remove_member(PerspectiveMember::Column, &table.name, &column.name)
             }))
+            .chain(culture_snapshots(model, |c| {
+                c.remove_member(TranslationKind::Column, &table.name, &column.name)
+            }))
             .collect();
         let secured = if roles.is_empty() {
             None
@@ -1029,11 +1037,16 @@ impl Command for DeleteTable {
         let names: Vec<String> = std::iter::once(table.name.clone())
             .chain(model.owned_local_date_tables(table, None))
             .collect();
-        let perspectives = perspective_snapshots(model, |p| {
+        let mut perspectives = perspective_snapshots(model, |p| {
             names
                 .iter()
                 .fold(false, |changed, n| p.remove_table(n) | changed)
         });
+        perspectives.extend(culture_snapshots(model, |c| {
+            names
+                .iter()
+                .fold(false, |changed, n| c.remove_table(n) | changed)
+        }));
         let model = model_mut(doc)?;
         let mut permissions = Vec::new();
         for role in &mut model.roles {
@@ -1635,11 +1648,16 @@ impl Command for SetTableDefinition {
             .filter(|c| new.column(&c.name).is_none())
             .map(|c| c.name.as_str())
             .collect();
-        let perspectives = perspective_snapshots(model, |p| {
+        let mut perspectives = perspective_snapshots(model, |p| {
             gone.iter().fold(false, |changed, c| {
                 p.remove_member(PerspectiveMember::Column, &old.name, c) | changed
             })
         });
+        perspectives.extend(culture_snapshots(model, |culture| {
+            gone.iter().fold(false, |changed, c| {
+                culture.remove_member(TranslationKind::Column, &old.name, c) | changed
+            })
+        }));
         let mut table = new.clone();
         for column in table.columns.iter_mut().filter(|c| !c.id.is_assigned()) {
             column.id = doc.ids.next_id();
@@ -1761,9 +1779,13 @@ impl Command for DeleteHierarchy {
             .get(t)
             .and_then(|table| Some((table, table.hierarchies.get(h)?)))
             .map(|(table, hierarchy)| {
-                perspective_snapshots(model, |p| {
+                let mut items = perspective_snapshots(model, |p| {
                     p.remove_member(PerspectiveMember::Hierarchy, &table.name, &hierarchy.name)
-                })
+                });
+                items.extend(culture_snapshots(model, |c| {
+                    c.remove_member(TranslationKind::Hierarchy, &table.name, &hierarchy.name)
+                }));
+                items
             })
             .unwrap_or_default();
         let table = model_mut(doc)?
@@ -2067,6 +2089,8 @@ impl Command for UpdateHierarchy {
         check_hierarchy(table, &new, id)?;
         let numbered = old.levels.iter().any(|l| l.ordinal.is_some());
         let (table_name, old_name) = (table.name.clone(), old.name.clone());
+        let old_levels: Vec<(ObjectId, String)> =
+            old.levels.iter().map(|l| (l.id, l.name.clone())).collect();
         let before = Model {
             tables: vec![Table {
                 id: table.id,
@@ -2099,8 +2123,36 @@ impl Command for UpdateHierarchy {
                 &new.name,
             )
         });
+        let cultures = culture_snapshots(model, |c| {
+            // Through placeholders, so that levels swapping names keep
+            // their own translations.
+            let mut changed = false;
+            let mut renamed = Vec::new();
+            for (i, (id, name)) in old_levels.iter().enumerate() {
+                match new.levels.iter().find(|l| l.id == *id) {
+                    Some(kept) if kept.name != *name => {
+                        let placeholder = format!("\u{0}level{i}");
+                        changed |= c.rename_level(&table_name, &old_name, name, &placeholder);
+                        renamed.push((placeholder, kept.name.as_str()));
+                    }
+                    Some(_) => {}
+                    None => changed |= c.remove_level(&table_name, &old_name, name),
+                }
+            }
+            for (placeholder, name) in renamed {
+                c.rename_level(&table_name, &old_name, &placeholder, name);
+            }
+            changed
+                | c.rename_member(
+                    TranslationKind::Hierarchy,
+                    &table_name,
+                    &old_name,
+                    &new.name,
+                )
+        });
         let mut items = vec![Snapshot::Hierarchy(new)];
         items.extend(perspectives);
+        items.extend(cultures);
         items.extend(report_snapshots(doc, &renames));
         ReplaceObjects { label, items }.apply(doc)
     }

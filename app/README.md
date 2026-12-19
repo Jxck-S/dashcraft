@@ -227,16 +227,21 @@ results and DTOs. Locations below refer to the Desktop shell above.
 - **Model view** diagram and **Manage relationships** (read-only list): relationships (`from * ⇄ 1 to`, cardinality, single / both direction icon,
   inactive dashed) and table cards with relationship keys marked.
 - **View as** (Modeling → Security, or Home → Security in the Model view; disabled without
-  roles and perspectives): the *View as roles* dialog (`components/ViewAsDialog.svelte`) lists the model's roles
+  roles, perspectives and cultures): the *View as roles* dialog (`components/ViewAsDialog.svelte`) lists the model's roles
   with their DAX table filters (`security.roles`); check roles and / or **Other user** (the
   `USERPRINCIPALNAME()` of dynamic roles) and / or pick a **Perspective** (the Data pane then lists only
-  its objects, `lib/perspectives.ts`; queries are not restricted), OK runs `security.viewAs` (a bad filter's error stays
+  its objects, `lib/perspectives.ts`; queries are not restricted) and / or a **Culture** (the Data pane and the
+  visuals show its captions, `lib/translations.ts`), OK runs `security.viewAs` (a bad filter's error stays
   in the dialog). While active a yellow *Now viewing as: …* bar offers **Stop viewing**; the
   canvas, grid, Measures panel and Data pane re-query (`dataVersion`). Never saved.
 - **Perspectives** (Modeling → Security; a DashCraft addition, Desktop has no perspective editor):
   `components/PerspectivesDialog.svelte` lists, creates, renames and deletes perspectives and sets
   their tables (all objects) or single columns, measures and hierarchies through
   `model.perspective.*`, one undo step per change (`scripts/app-checks/perspectives.mjs`).
+- **Translations** (Modeling → Security; a DashCraft addition, Desktop has no translation editor):
+  `components/TranslationsDialog.svelte` lists, adds and deletes cultures and edits the caption,
+  description and display folder of every object in a grid through `model.culture.*` and
+  `model.translation.set`, one undo step per change (`scripts/app-checks/translations.mjs`).
 - **Transform data** (read-only Power Query Editor): M partitions, shared M queries, parameters, DAX measures, calculated columns
   and calculated tables, filterable by name or text, in a read-only code view (monospace, line
   numbers, copy). No Monaco, to keep the bundle small.

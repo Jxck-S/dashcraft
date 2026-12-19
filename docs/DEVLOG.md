@@ -7,6 +7,36 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-19
 
+### Translations and cultures (M11.7)
+
+- **What**: `pbi-model` types a culture's translations (`semantic/translation.rs`: caption,
+  description and display folder of the model, tables, columns, measures, hierarchies and levels)
+  over the file's TMDL or TMSL shape (converted by `pbi-core` save; annotations, linguistic
+  metadata and other translations kept), with `CreateCulture`, `DeleteCulture` and
+  `SetCulture` commands (`command/culture.rs`); renames and deletes of tables, columns,
+  measures, hierarchies and levels update the translations (undo restores them). `pbi-ops`
+  `model.cultures`, `model.culture.create`/`delete`, `model.translation.set`; `security.viewAs`
+  takes a `culture` and reports `culture` and `translations` (`pbi-session` `ViewAs.culture`; not
+  security, queries unchanged); canvas, `render` and PDF relabel display names with the captions
+  (headers, axes, legends, card labels, auto titles, slicer headers; the aggregation prefix such
+  as *Sum of* stays English). App: Modeling → **Translations** (`TranslationsDialog.svelte`, an
+  editor grid, a DashCraft addition), View as offers a culture and the Data pane shows captions
+  and translated display folders (`app/src/lib/translations.ts`).
+- **Why**: DESKTOP-PLAN M11.7 and the GAPS §4 *Translations* row (1).
+- **Numbers**: 4 new commands (169 → 173). `crates/pbi-ops/tests/translations.rs` 4 tests (edits
+  with undo, validation and the saved TMDL; translations follow renames and deletes; every Acme
+  TMDL file byte-identical after adding and removing a culture; View as a culture reports its
+  captions and restricts nothing; canvas and `render.page` label fields with the captions); `pbi-model` +10 unit tests, `pbi-tmdl` +3
+  (`tests/translations.rs`), `pbi-session` +1, `pbi-tmsl` test extended; app unit tests 212 (+6
+  in `app/tests/translations.test.ts`); `scripts/app-checks/translations.mjs` 33/33,
+  `perspectives.mjs` 39/39 and `roles.mjs` 44/44 on Windows / WebView2. GAPS §4 Translations
+  1 → 4, §10 +1 row.
+- **Open against Desktop**: GT-4 (the TMDL Desktop's TMDL view or TOM writes for a new culture:
+  the `cultures/<name>.tmdl` layout, `ref cultureInfo` order in `model.tmdl`, blank lines); GT-2
+  (how the Desktop-hosted engine applies a culture's captions to clients). PBIX files'
+  translations are not read from the metadata tables yet; the Acme generator's second culture
+  (M11.7 acceptance 2) is still to come; synonyms are M11.8.
+
 ### Field parameters (M11.2)
 
 - **What**: `pbi-core` `field_parameter.rs`: read a field parameter (a calculated table whose

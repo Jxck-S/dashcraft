@@ -545,3 +545,56 @@ async fn perspectives_in_a_view_restrict_nothing_and_follow_edits() {
         (&["East".to_owned()][..], None)
     );
 }
+
+/// M11.7: a culture in a view restricts no query, follows renames of the
+/// culture and leaves the view when the culture is deleted.
+#[tokio::test(flavor = "multi_thread")]
+async fn cultures_in_a_view_restrict_nothing_and_follow_edits() {
+    let s = session("oneDirection").await;
+    let before = values(&s, &FilterSpec::new()).await;
+    let view = |culture: &str| ViewAs {
+        culture: Some(culture.to_owned()),
+        ..ViewAs::default()
+    };
+    let err = s
+        .set_view_as(view("pt-PT"), CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, SessionError::UnknownCulture(c) if c == "pt-PT"),
+        "{err}"
+    );
+    s.execute_document_command(pbi_model::CreateCulture {
+        culture: pbi_model::Culture {
+            name: "pt-PT".into(),
+            ..pbi_model::Culture::default()
+        },
+        index: None,
+    })
+    .await
+    .unwrap();
+    s.set_view_as(view("PT-pt"), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(s.view_as().unwrap().culture.as_deref(), Some("pt-PT"));
+    assert_eq!(values(&s, &FilterSpec::new()).await, before);
+
+    let mut renamed = s.model().culture("pt-PT").unwrap().clone();
+    renamed.name = "pt-BR".into();
+    s.execute_document_command(pbi_model::SetCulture {
+        culture: renamed,
+        label: "Rename culture".into(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(s.view_as().unwrap().culture.as_deref(), Some("pt-BR"));
+    s.undo_document_command().await.unwrap();
+    assert_eq!(s.view_as().unwrap().culture.as_deref(), Some("pt-PT"));
+
+    s.execute_document_command(pbi_model::DeleteCulture {
+        culture: s.model().culture("pt-PT").unwrap().id,
+    })
+    .await
+    .unwrap();
+    assert_eq!(s.view_as(), None);
+}

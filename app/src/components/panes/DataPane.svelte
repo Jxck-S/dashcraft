@@ -23,6 +23,8 @@
   import { compactCount, dataTypeLabel, tableState, tableTooltip } from '../../lib/data'
   import { nameTooltip, rangeIds, toggleId, treeTables, visibleFieldIds, type SelectedId, type TreeNode } from '../../lib/model'
   import type { MenuItem } from '../../lib/shell'
+  import { captionOf, captionTooltip, type Translations } from '../../lib/translations'
+  import type { TranslationKindOut } from '../../lib/ops'
 
   // Data pane (Desktop's field list): search, tables with their measures, columns and
   // hierarchies sorted by name in their display folders (`A\B` nests), hierarchies expanding to
@@ -31,6 +33,8 @@
   // the fields of the selected visual checked, table data chips, context menus (refresh, CSV,
   // quick queries, hierarchies), Ctrl/Shift+click multi-selection of fields and inline rename. A date
   // column with an auto date/time variation expands to its Date Hierarchy (Year, Quarter, Month, Day).
+  // Viewing as a culture (M11.7), objects show their translated captions (the name in the tooltip)
+  // in their translated display folders; renames, menus and field wells keep the names.
   let {
     tree,
     selected,
@@ -45,6 +49,7 @@
     current = null,
     contextItems,
     initialShowHidden = false,
+    translations = null,
   }: {
     tree: ModelTreeDto | null
     selected: SelectedId
@@ -67,6 +72,8 @@
     contextItems?: (target: DataTarget) => MenuItem[]
     /** Start with hidden objects shown (Model view), as Desktop does. */
     initialShowHidden?: boolean
+    /** The translations of the culture View as shows: captions instead of names. */
+    translations?: Translations | null
   } = $props()
 
   const statusByName = $derived(new Map(statuses.map((s) => [s.name, s])))
@@ -82,7 +89,7 @@
   /** Where a Shift+click range starts: the field clicked last. */
   let anchor: number | null = null
 
-  const rows = $derived(tree ? treeTables(tree, filter, showHidden) : [])
+  const rows = $derived(tree ? treeTables(tree, filter, showHidden, translations) : [])
   const searching = $derived(filter.trim() !== '')
   const startExpanded = $derived((tree?.tables.length ?? 0) <= 4)
   const hiddenCount = $derived(
@@ -174,6 +181,16 @@
     }
   }
 
+  /** The caption the culture View as shows gives an object, else its name. */
+  function shown(kind: TranslationKindOut, table: string | null, name: string, hierarchy: string | null = null): string {
+    return captionOf(translations, kind, table, name, hierarchy) ?? name
+  }
+
+  /** "Name: …" when the object shows a caption. */
+  function realName(kind: TranslationKindOut, table: string | null, name: string, hierarchy: string | null = null): string | null {
+    return captionTooltip(name, captionOf(translations, kind, table, name, hierarchy))
+  }
+
   const indent = (depth: number) => `${24 + depth * 16}px`
   const branchIndent = (depth: number) => `${2 + depth * 16}px`
 
@@ -197,13 +214,15 @@
     return null
   }
 
-  function fieldTooltip(f: TreeField): string {
+  function fieldTooltip(table: TableDto, f: TreeField): string {
+    const name = realName(f.kind, table.name, f.item.name)
     switch (f.kind) {
       case 'measure': {
         const value = values?.get(f.item.id)
         return nameTooltip(
           f.item.name,
           null,
+          name,
           'Measure (DAX)',
           value !== undefined ? `Value: ${value || '(Blank)'}` : null,
           f.item.formatString ? `Format: ${f.item.formatString}` : null,
@@ -211,11 +230,12 @@
         )
       }
       case 'hierarchy':
-        return nameTooltip(f.item.name, null, `Hierarchy: ${f.item.levels.map((l) => l.name).join(' › ')}`, f.item.displayFolder ? `Display folder: ${f.item.displayFolder}` : null, f.item.description)
+        return nameTooltip(f.item.name, null, name, `Hierarchy: ${f.item.levels.map((l) => shown('level', table.name, l.name, f.item.name)).join(' › ')}`, f.item.displayFolder ? `Display folder: ${f.item.displayFolder}` : null, f.item.description)
       case 'column':
         return nameTooltip(
           f.item.name,
           f.item.sourceColumn,
+          name,
           `${f.item.kind === 'calculated' ? 'Calculated column (DAX)' : 'Column'} · ${dataTypeLabel(f.item.dataType)}`,
           f.item.description,
         )
@@ -284,9 +304,9 @@
               <button class="twisty" class:open onclick={() => toggle(table)} aria-label={open ? 'Collapse' : 'Expand'}>
                 <Icon name="chevron" size={12} />
               </button>
-              <button class="label" title={nameTooltip(table.name, null, table.kind === 'calculatedTable' ? 'Calculated table (DAX)' : table.kind === 'remote' ? 'Remote table (not available offline)' : 'Table', table.description)} onclick={() => onselect(table.id)} ondblclick={() => toggle(table)}>
+              <button class="label" title={nameTooltip(table.name, null, realName('table', null, table.name), table.kind === 'calculatedTable' ? 'Calculated table (DAX)' : table.kind === 'remote' ? 'Remote table (not available offline)' : 'Table', table.description)} onclick={() => onselect(table.id)} ondblclick={() => toggle(table)}>
                 <Icon name={tableIcon(table)} size={16} />
-                <span class="name">{table.name}</span>
+                <span class="name">{shown('table', null, table.name)}</span>
                 {#if table.hidden}<Icon name="hidden" size={12} title="Hidden" />{/if}
               </button>
               {#if status}
@@ -359,12 +379,12 @@
             {@render renameField(h.name)}
           </span>
         {:else}
-          <button class="label" title={fieldTooltip(f)} onclick={(e) => clickField(e, h.id)} ondblclick={() => toggleHierarchy(h)}>
+          <button class="label" title={fieldTooltip(table, f)} onclick={(e) => clickField(e, h.id)} ondblclick={() => toggleHierarchy(h)}>
             {#if used}
               <span class="box" class:checked={isUsed} aria-hidden="true">{#if isUsed}<Icon name="check" size={10} />{/if}</span>
             {/if}
             <span class="ficon"><Icon name="hierarchy" size={16} /></span>
-            <span class="name">{h.name}</span>
+            <span class="name">{shown('hierarchy', table.name, h.name)}</span>
             {#if h.hidden}<Icon name="hidden" size={12} title="Hidden" />{/if}
           </button>
         {/if}
@@ -384,12 +404,12 @@
                   class:selected={selected === level.id}
                   class:hidden-item={h.hidden}
                   style:padding-left={indent(depth + 1)}
-                  title={nameTooltip(level.name, null, `Level of ${h.name}`, `Column: ${level.column}`)}
+                  title={nameTooltip(level.name, null, realName('level', table.name, level.name, h.name), `Level of ${shown('hierarchy', table.name, h.name)}`, `Column: ${level.column}`)}
                   onclick={() => onselect(level.id)}
                   oncontextmenu={(e) => openMenu(e, { kind: 'level', table, hierarchy: h, level })}
                 >
                   <span class="ficon"></span>
-                  <span class="name">{level.name}</span>
+                  <span class="name">{shown('level', table.name, level.name, h.name)}</span>
                 </button>
               {/if}
             </li>
@@ -407,12 +427,12 @@
         <button class="twisty" class:open={columnOpen} onclick={() => (openVariations[c.id] = !columnOpen)} aria-label={`${columnOpen ? 'Collapse' : 'Expand'} date hierarchy of ${c.name}`}>
           <Icon name="chevron" size={12} />
         </button>
-        <button class="label" title={fieldTooltip(f)} onclick={(e) => clickField(e, c.id)} ondblclick={() => (openVariations[c.id] = !columnOpen)}>
+        <button class="label" title={fieldTooltip(table, f)} onclick={(e) => clickField(e, c.id)} ondblclick={() => (openVariations[c.id] = !columnOpen)}>
           {#if used}
             <span class="box" class:checked={isUsed} aria-hidden="true">{#if isUsed}<Icon name="check" size={10} />{/if}</span>
           {/if}
           <span class="ficon">{#if icon}<Icon name={icon} size={16} />{/if}</span>
-          <span class="name">{c.name}</span>
+          <span class="name">{shown('column', table.name, c.name)}</span>
           {#if c.hidden}<Icon name="hidden" size={12} title="Hidden" />{/if}
         </button>
       </div>
@@ -456,7 +476,7 @@
         class:selected={isSelected(f.item.id)}
         class:hidden-item={f.item.hidden}
         style:padding-left={indent(depth)}
-        title={fieldTooltip(f)}
+        title={fieldTooltip(table, f)}
         onclick={(e) => clickField(e, f.item.id)}
         oncontextmenu={(e) => openMenu(e, { kind: 'field', table, field: f })}
       >
@@ -464,7 +484,7 @@
           <span class="box" class:checked={isUsed} aria-hidden="true">{#if isUsed}<Icon name="check" size={10} />{/if}</span>
         {/if}
         <span class="ficon">{#if icon}<Icon name={icon} size={16} />{/if}</span>
-        <span class="name">{f.item.name}</span>
+        <span class="name">{shown(f.kind, table.name, f.item.name)}</span>
         {#if f.item.hidden}<Icon name="hidden" size={12} title="Hidden" />{/if}
       </button>
     </li>

@@ -150,7 +150,7 @@ pub(super) fn find_perspective<'a>(
 
 /// The shape new members take in this model: the one its perspectives
 /// already use, else the one of the files it was read from.
-fn member_shape(model: &Model) -> MemberShape {
+pub(super) fn member_shape(model: &Model) -> MemberShape {
     if let Some(shape) = model.perspectives.iter().find_map(Perspective::shape) {
         return shape;
     }

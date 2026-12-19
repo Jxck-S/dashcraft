@@ -19,6 +19,10 @@
 //! then show only the perspective's tables, columns, measures and
 //! hierarchies. Perspectives are not security (as in Analysis Services):
 //! they restrict no query, so a perspective alone leaves the data as is.
+//!
+//! A view may name a culture too ([`ViewAs::culture`], M11.7): front ends
+//! and renders then show the culture's translated captions instead of the
+//! object names. Like a perspective it restricts no query.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -57,6 +61,11 @@ pub struct ViewAs {
     /// what is listed, never the data or the queries.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub perspective: Option<String>,
+    /// A culture (model culture name, e.g. `pt-PT`) whose translated
+    /// captions front ends and renders show. It changes labels only, never
+    /// the data or the queries.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub culture: Option<String>,
 }
 
 impl ViewAs {
@@ -246,12 +255,23 @@ impl ActiveView {
     }
 }
 
-/// `view` after a model edit from `old` to `new`: its roles and perspective
-/// follow renames (matched by object ID) and deleted ones leave it. `None`
-/// when the view had roles or a perspective and none is left, and no user is
-/// set (it stops).
+/// `view` after a model edit from `old` to `new`: its roles, perspective and
+/// culture follow renames (matched by object ID) and deleted ones leave it.
+/// `None` when the view had roles, a perspective or a culture and none is
+/// left, and no user is set (it stops).
 pub(crate) fn follow_roles(old: &Model, new: &Model, mut view: ViewAs) -> Option<ViewAs> {
-    let had_roles = !view.roles.is_empty() || view.perspective.is_some();
+    let had_roles = !view.roles.is_empty() || view.perspective.is_some() || view.culture.is_some();
+    view.culture = view
+        .culture
+        .take()
+        .and_then(|name| match old.culture(&name) {
+            Some(was) => new
+                .cultures
+                .iter()
+                .find(|c| c.id == was.id)
+                .map(|c| c.name.clone()),
+            None => Some(name),
+        });
     view.perspective = view
         .perspective
         .take()
@@ -280,6 +300,7 @@ pub(crate) fn follow_roles(old: &Model, new: &Model, mut view: ViewAs) -> Option
     let stopped = had_roles
         && view.roles.is_empty()
         && view.perspective.is_none()
+        && view.culture.is_none()
         && view.user_name.is_none()
         && view.user_object_id.is_none()
         && view.custom_data.is_none();
@@ -607,12 +628,14 @@ impl Session {
     /// row filters of `view.roles` (union over the roles; filters propagate
     /// along relationships in their security direction), and
     /// `USERPRINCIPALNAME()` & co. return `view`'s user. Replaces any
-    /// previous view. Roles and the perspective are matched
-    /// case-insensitively; the perspective restricts no query.
+    /// previous view. Roles, the perspective and the culture are matched
+    /// case-insensitively; the perspective and the culture restrict no
+    /// query.
     ///
     /// # Errors
     /// [`SessionError::UnknownRole`] for a role that is not in the model,
     /// [`SessionError::UnknownPerspective`] for a perspective that is not,
+    /// [`SessionError::UnknownCulture`] for a culture that is not,
     /// [`SessionError::RoleFilter`] when a role's filter expression cannot
     /// be evaluated (the previous view stays), [`SessionError::Cancelled`].
     pub async fn set_view_as(
@@ -634,6 +657,12 @@ impl Session {
                 .perspective(name)
                 .ok_or_else(|| SessionError::UnknownPerspective(name.clone()))?;
             *name = perspective.name.clone();
+        }
+        if let Some(name) = &mut view.culture {
+            let culture = model
+                .culture(name)
+                .ok_or_else(|| SessionError::UnknownCulture(name.clone()))?;
+            *name = culture.name.clone();
         }
         let _guard = self.refresh_lock().lock().await;
         let (base, session_model) = self.base_engine_and_model();

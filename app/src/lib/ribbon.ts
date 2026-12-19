@@ -89,6 +89,8 @@ export interface RibbonActions {
   manageRoles: () => void
   /** Modeling → Perspectives: the Perspectives dialog (create, rename, delete perspectives; their tables and members). */
   perspectives: () => void
+  /** Modeling → Translations: the Translations dialog (cultures; translated captions, descriptions and display folders). */
+  translations: () => void
   /** New column: a calculated column of `table`, written in the formula bar. */
   newColumn: (table: TableDto) => void
   /** New measure: a measure whose home table is `table`, written in the formula bar. */
@@ -157,7 +159,7 @@ export interface RibbonContext {
    * Row-level security and perspectives: the model's role and perspective counts (`null` until
    * known) and whether "View as" is active.
    */
-  security: { roles: number | null; perspectives: number | null; active: boolean; label: string }
+  security: { roles: number | null; perspectives: number | null; cultures?: number | null; active: boolean; label: string }
   /** The selected table when it is a field parameter (`model.fieldParameter.get`), else `null`. */
   fieldParameter: { tableId: number; name: string } | null
   act: RibbonActions
@@ -402,22 +404,24 @@ function enterData(ctx: RibbonContext) {
 }
 
 /**
- * Security: Manage roles (`security.role.*`), View as (row-level security and perspectives,
- * `security.viewAs`) and Perspectives (`model.perspective.*`; a DashCraft addition: Desktop has
- * no perspective editor).
+ * Security: Manage roles (`security.role.*`), View as (row-level security, perspectives and
+ * cultures, `security.viewAs`), Perspectives (`model.perspective.*`) and Translations
+ * (`model.culture.*`, `model.translation.set`); the last two are DashCraft additions: Desktop has
+ * no perspective or translation editor.
  */
 function security(ctx: RibbonContext): RibbonGroup {
   const { roles, perspectives, active, label } = ctx.security
+  const cultures = ctx.security.cultures ?? null
   const manage = ctx.hasBackend ? rolesBlocker(ctx.localModel) : 'Manage roles needs the desktop app'
-  const enabled = ctx.hasBackend && ctx.localModel && ((roles ?? 0) > 0 || (perspectives ?? 0) > 0)
+  const enabled = ctx.hasBackend && ctx.localModel && ((roles ?? 0) > 0 || (perspectives ?? 0) > 0 || (cultures ?? 0) > 0)
   const title = !ctx.hasBackend
     ? undefined
     : !ctx.localModel
       ? 'View as: needs a document with a local model'
       : roles == null
         ? 'View as: reading the roles…'
-        : roles === 0 && (perspectives ?? 0) === 0
-          ? 'View as: this model has no roles (row-level security) and no perspectives'
+        : roles === 0 && (perspectives ?? 0) === 0 && (cultures ?? 0) === 0
+          ? 'View as: this model has no roles (row-level security), perspectives or cultures'
           : active
             ? `View as roles: now viewing as ${label}. Change the roles or the user, or stop viewing`
             : 'View as roles: see the report and the data as members of security roles and / or another user (row-level security; nothing is saved)'
@@ -438,6 +442,15 @@ function security(ctx: RibbonContext): RibbonGroup {
           ? 'Perspectives: reading the perspectives…'
           : 'Perspectives: named subsets of the tables, columns, measures and hierarchies (View as one to see only its objects in the Data pane; not security)',
       onclick: ctx.act.perspectives,
+    }),
+    button('translations', 'Translations', 'language', {
+      enabled: manage === null && cultures != null,
+      title: manage
+        ? manage.replace('Manage roles', 'Translations')
+        : cultures == null
+          ? 'Translations: reading the cultures…'
+          : 'Translations: cultures with translated captions, descriptions and display folders (View as a culture to see its captions)',
+      onclick: ctx.act.translations,
     }),
   )
 }

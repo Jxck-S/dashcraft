@@ -5,6 +5,7 @@
 pub mod auto_date_time;
 pub mod calc_group;
 pub mod canvas;
+pub mod cultures;
 pub mod data;
 pub mod dax;
 pub mod edit;
@@ -106,6 +107,7 @@ pub fn catalog() -> Registry {
         .with::<inspect::ReportFilters>()
         .with::<security::SecurityRoles>()
         .with::<perspectives::ModelPerspectives>()
+        .with::<cultures::ModelCultures>()
         // edit
         .with::<edit::ModelSetMeasureExpression>()
         .with::<edit::ModelObjectRename>()
@@ -157,6 +159,9 @@ pub fn catalog() -> Registry {
         .with::<perspectives::ModelPerspectiveCreate>()
         .with::<perspectives::ModelPerspectiveUpdate>()
         .with::<perspectives::ModelPerspectiveDelete>()
+        .with::<cultures::ModelCultureCreate>()
+        .with::<cultures::ModelCultureDelete>()
+        .with::<cultures::ModelTranslationSet>()
         .with::<edit::ModelHierarchyCreate>()
         .with::<edit::ModelHierarchyDelete>()
         .with::<edit::ModelHierarchyUpdate>()
