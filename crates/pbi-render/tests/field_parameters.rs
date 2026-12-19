@@ -112,6 +112,29 @@ fn visual(name: &str, visual_type: &str, projections: Vec<pbi_model::Projection>
     }
 }
 
+/// `visual`'s `role` takes its projections `index..index + length` from
+/// `Metric`, as Desktop saves it.
+fn use_metric(visual: &mut Visual, role: &str, index: u64, length: u64) {
+    visual.extra.insert(
+        format!("queryState.{role}.fieldParameters"),
+        PropValue::Json(json!([{
+            "parameterExpr": {"Column": {"Expression": {"SourceRef": {"Entity": "Metric"}},
+                                         "Property": "Metric"}},
+            "index": index, "length": length
+        }])),
+    );
+}
+
+/// `Metric`'s fields as Desktop resolves them when saving with nothing
+/// selected.
+fn metric_fields(role: &str) -> Vec<pbi_model::Projection> {
+    let mut stores = projection(role, measure("Store Count"));
+    stores.display_name = Some("Stores".into());
+    let mut orders = projection(role, measure("Order Count"));
+    orders.display_name = Some("Orders".into());
+    vec![stores, orders]
+}
+
 /// A column chart by region whose `Y` comes from `Metric`, as Desktop saves
 /// it: the field resolved at save time plus a `fieldParameters` entry.
 fn desktop_chart() -> Visual {
@@ -122,14 +145,7 @@ fn desktop_chart() -> Visual {
         "clusteredColumnChart",
         vec![projection("Category", col("Stores", "Region")), y],
     );
-    chart.extra.insert(
-        "queryState.Y.fieldParameters".into(),
-        PropValue::Json(json!([{
-            "parameterExpr": {"Column": {"Expression": {"SourceRef": {"Entity": "Metric"}},
-                                         "Property": "Metric"}},
-            "index": 0, "length": 1
-        }])),
-    );
+    use_metric(&mut chart, "Y", 0, 1);
     chart
 }
 
@@ -309,4 +325,97 @@ fn summarized_export_data_uses_the_selected_fields() {
         .summarized_data(&report, page, chart, &state, &QueryLimits::default())
         .unwrap();
     assert_eq!(data.headers, ["Region", "Stores"]);
+}
+
+fn export_headers(
+    env: &QueryEnv,
+    report: &Report,
+    visual: &Visual,
+    metric: &[&str],
+) -> Vec<String> {
+    let page = &report.pages[0];
+    env.summarized_data(
+        report,
+        page,
+        visual,
+        &select("metric", metric),
+        &QueryLimits::default(),
+    )
+    .unwrap()
+    .headers
+}
+
+#[test]
+fn export_expands_a_desktop_field_parameter_once() {
+    let env = fp_env();
+    let report = report();
+
+    // Values = [Region, Metric's two fields, Staff Sum]: the fields after
+    // the parameter keep their place whatever is selected.
+    let mut values = vec![projection("Values", col("Stores", "Region"))];
+    values.extend(metric_fields("Values"));
+    values.push(projection("Values", measure("Staff Sum")));
+    let mut table = visual("fpTable", "tableEx", values);
+    use_metric(&mut table, "Values", 1, 2);
+    assert_eq!(
+        export_headers(&env, &report, &table, &["Orders"]),
+        ["Region", "Orders", "Staff Sum"]
+    );
+    assert_eq!(
+        export_headers(&env, &report, &table, &[]),
+        ["Region", "Stores", "Orders", "Staff Sum"]
+    );
+
+    // A matrix whose Values start with the parameter: the data table puts
+    // Rows first, and Region stays.
+    let mut matrix_fields = vec![projection("Rows", col("Stores", "Region"))];
+    matrix_fields.extend(metric_fields("Values"));
+    let mut matrix = visual("fpMatrix", "pivotTable", matrix_fields);
+    use_metric(&mut matrix, "Values", 0, 2);
+    assert_eq!(
+        export_headers(&env, &report, &matrix, &["Stores"]),
+        ["Region", "Stores"]
+    );
+    assert_eq!(
+        export_headers(&env, &report, &matrix, &[]),
+        ["Region", "Stores", "Orders"]
+    );
+}
+
+#[test]
+fn a_field_parameter_entry_out_of_range_is_ignored_with_a_warning() {
+    let env = fp_env();
+    let mut report = report();
+    let chart = report.pages[0]
+        .visuals
+        .iter_mut()
+        .find(|v| v.name == "chart")
+        .unwrap();
+
+    // An index past the role's fields (and past usize::MAX with the length):
+    // the saved field stays and the entry is reported.
+    use_metric(chart, "Y", u64::MAX, 2);
+    let dv = query(&env, &report, "chart", &select("metric", &["Stores"]));
+    let s = series(&dv);
+    assert_eq!(s.len(), 1);
+    assert_eq!(s[0].0, "Orders");
+    assert!(
+        dv.warnings
+            .iter()
+            .any(|w| w.message.contains("field parameter 'Metric' not applied")),
+        "{:?}",
+        dv.warnings
+    );
+
+    // A length past the role's end is cut to it.
+    let chart = report.pages[0]
+        .visuals
+        .iter_mut()
+        .find(|v| v.name == "chart")
+        .unwrap();
+    use_metric(chart, "Y", 0, u64::MAX);
+    let dv = query(&env, &report, "chart", &select("metric", &["Stores"]));
+    let s = series(&dv);
+    assert_eq!(s.len(), 1);
+    assert_eq!(s[0].0, "Stores");
 }

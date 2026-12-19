@@ -20,7 +20,11 @@
 //! the first replaced projection's `active` flag. Slicers are never
 //! expanded: a slicer on the display column lists the parameter's rows.
 //! When the parameter cannot be read, or a field is not in the model, the
-//! projection is left as it is (or the field skipped) with a warning.
+//! projection is left as it is (or the field skipped) with a warning; so is
+//! a `fieldParameters` entry whose `index` is past the role's projections
+//! (a `length` past them is cut to the role's end). The expanded visual
+//! has no `fieldParameters` entries left, so expanding it again changes
+//! nothing.
 
 use std::collections::HashMap;
 
@@ -81,10 +85,30 @@ fn parameter_of(model: &Model, table: &str, column: &str) -> Option<Columns> {
 /// One `fieldParameters` entry, or a projection of a parameter column.
 struct Use {
     role: String,
-    /// Position in the role's projections.
+    /// The role's projections `index..end` come from the parameter.
     index: usize,
-    length: usize,
+    end: usize,
     table: String,
+}
+
+impl Use {
+    fn covers(&self, role: &str, index: usize) -> bool {
+        self.role == role && (self.index..self.end).contains(&index)
+    }
+}
+
+/// The `extra` key of a role's `fieldParameters` entries.
+fn entries_key(role: &str) -> String {
+    format!("queryState.{role}.fieldParameters")
+}
+
+/// Removes every role's `fieldParameters` entries from `visual`: after its
+/// projections are expanded or moved to other roles (the data table), the
+/// entries' positions no longer match them.
+pub(crate) fn strip_entries(visual: &mut Visual) {
+    visual
+        .extra
+        .retain(|k, _| !(k.starts_with("queryState.") && k.ends_with(".fieldParameters")));
 }
 
 /// `parameterExpr` → `(entity, property)` of its column.
@@ -99,13 +123,16 @@ fn parameter_expr(value: &serde_json::Value) -> Option<(String, String)> {
     Some((entity.to_owned(), property.to_owned()))
 }
 
-fn uses(model: &Model, visual: &Visual) -> Vec<Use> {
+/// The visual's field-parameter uses, and a warning per `fieldParameters`
+/// entry whose range is outside the role's projections.
+fn uses(model: &Model, visual: &Visual) -> (Vec<Use>, Vec<QueryWarning>) {
     let mut out: Vec<Use> = Vec::new();
+    let mut warnings = Vec::new();
     for role in visual.roles() {
-        let key = format!("queryState.{role}.fieldParameters");
+        let count = visual.projections_for(role).count();
         let entries = visual
             .extra
-            .get(&key)
+            .get(&entries_key(role))
             .map(pbi_model::PropValue::to_json)
             .unwrap_or_default();
         for entry in entries.as_array().into_iter().flatten() {
@@ -122,10 +149,26 @@ fn uses(model: &Model, visual: &Visual) -> Vec<Use> {
                     .and_then(serde_json::Value::as_u64)
                     .and_then(|n| usize::try_from(n).ok())
             };
+            let index = number("index").unwrap_or(0);
+            let length = number("length").unwrap_or(1);
+            let end = index.checked_add(length).map(|end| end.min(count));
+            let Some(end) = end.filter(|&end| index < end) else {
+                warnings.push(
+                    QueryWarning::new(
+                        WarningScope::Visual,
+                        format!(
+                            "field parameter '{}' not applied: its position in {role} is outside the role's {count} field(s)",
+                            cols.table
+                        ),
+                    )
+                    .not_applied(),
+                );
+                continue;
+            };
             out.push(Use {
                 role: role.to_owned(),
-                index: number("index").unwrap_or(0),
-                length: number("length").unwrap_or(1),
+                index,
+                end,
                 table: cols.table,
             });
         }
@@ -133,23 +176,20 @@ fn uses(model: &Model, visual: &Visual) -> Vec<Use> {
             let FieldExpr::Column { entity, property } = &p.field else {
                 continue;
             };
-            let covered = out
-                .iter()
-                .any(|u| u.role == role && (u.index..u.index + u.length).contains(&index));
-            if covered {
+            if out.iter().any(|u| u.covers(role, index)) {
                 continue;
             }
             if let Some(cols) = parameter_of(model, entity, property) {
                 out.push(Use {
                     role: role.to_owned(),
                     index,
-                    length: 1,
+                    end: index.saturating_add(1),
                     table: cols.table,
                 });
             }
         }
     }
-    out
+    (out, warnings)
 }
 
 /// A selected field: its display name and field.
@@ -284,11 +324,10 @@ pub(crate) fn expand(
     if matches!(shape_of(visual), Shape::Slicer | Shape::Empty) {
         return None;
     }
-    let uses = uses(&env.model, visual);
-    if uses.is_empty() {
+    let (uses, mut warnings) = uses(&env.model, visual);
+    if uses.is_empty() && warnings.is_empty() {
         return None;
     }
-    let mut warnings = Vec::new();
     let mut cache: HashMap<String, Option<Vec<Selected>>> = HashMap::new();
     for u in &uses {
         if !cache.contains_key(&u.table) {
@@ -310,7 +349,7 @@ pub(crate) fn expand(
         let hit = uses
             .iter()
             .enumerate()
-            .find(|(_, u)| u.role == p.role && (u.index..u.index + u.length).contains(&index));
+            .find(|(_, u)| u.covers(&p.role, index));
         let Some((k, u)) = hit else {
             projections.push(p.clone());
             continue;
@@ -345,5 +384,8 @@ pub(crate) fn expand(
     }
     let mut out = visual.clone();
     out.projections = projections;
+    // The entries described the projections before expansion: expanding
+    // the result again (the data table, `query_visual`) must not re-apply them.
+    strip_entries(&mut out);
     Some((out, warnings))
 }
