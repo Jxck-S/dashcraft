@@ -59,7 +59,16 @@ export function snap(range: Slider, value: number): number {
   if (gap == null || !(gap > 0) || min == null || max == null) return value
   const last = Math.max(0, Math.floor((max - min) / gap + 1e-9))
   const k = Math.min(last, Math.max(0, Math.round((value - min) / gap)))
-  return Number((min + k * gap).toPrecision(12))
+  const places = Math.max(decimals(min), decimals(gap))
+  const v = min + k * gap
+  return places === 0 ? Math.round(v) : Number(v.toFixed(Math.min(places, 100)))
+}
+
+/** The fractional digits of `x` as written (`0.05` → 2, `1e-7` → 7). */
+function decimals(x: number): number {
+  const m = /^\d+(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(String(Math.abs(x)))
+  if (!m) return 0
+  return Math.max(0, (m[1]?.length ?? 0) - (m[2] ? Number(m[2]) : 0))
 }
 
 /** Page x of a handle at `value` on the track. */

@@ -189,6 +189,15 @@ pub fn validate(def: &WhatIfDefinition) -> Result<usize, WhatIfError> {
     {
         return err("the default is outside the range from the minimum to the maximum");
     }
+    if def.data_type == WhatIfDataType::Fixed && (def.increment * 1e4).round() == 0.0 {
+        return err("the increment must be at least 0.0001 (fixed decimal number)");
+    }
+    let quotient = (def.maximum - def.minimum) / def.increment;
+    if !quotient.is_finite() || quotient + 1.0 > MAX_VALUES as f64 {
+        return err(format!(
+            "the parameter would have more than {MAX_VALUES} values; at most {MAX_VALUES} are allowed (raise the increment)"
+        ));
+    }
     let count = def.value_count();
     if count > MAX_VALUES as f64 {
         return err(format!(
@@ -537,6 +546,14 @@ mod tests {
             (
                 def(WhatIfDataType::Whole, 0.0, 1_000_000.0, 1.0),
                 "at most 100000",
+            ),
+            (
+                def(WhatIfDataType::Decimal, -1e15, 1e15, 1e-300),
+                "at most 100000",
+            ),
+            (
+                def(WhatIfDataType::Fixed, 0.0, 1.0, 1e-300),
+                "at least 0.0001",
             ),
             (
                 WhatIfDefinition {
