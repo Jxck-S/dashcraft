@@ -824,7 +824,7 @@ impl Run {
 /// Plan nodes to run for `tables` (`None`: everything): each table and its
 /// own calculated columns.
 /// One row per calculation item of a calculation-group table.
-fn calculation_group_batch(table: &pbi_model::Table) -> Result<RecordBatch, String> {
+pub(crate) fn calculation_group_batch(table: &pbi_model::Table) -> Result<RecordBatch, String> {
     let group = table
         .effective_calculation_group()
         .ok_or_else(|| "the calculation group has no definition".to_owned())?;

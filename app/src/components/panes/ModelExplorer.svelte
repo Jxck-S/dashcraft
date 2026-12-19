@@ -5,18 +5,25 @@
   // The Data pane's Model tab in the Model view (Power BI Desktop's Model explorer): the semantic
   // model's calculation groups, cultures, expressions, functions, measures, perspectives,
   // relationships, roles and tables (`model.explorer`), each a collapsible section with its count.
-  // Selecting an object shows it in the Properties pane. Reloaded when the model changes.
+  // Selecting an object shows it in the Properties pane; selecting a calculation item also puts its
+  // expression in the formula bar (M11.1). Reloaded when the model changes.
   let {
     docId,
     version,
     selected,
     onselect,
+    selectedItem = null,
+    onselectitem,
   }: {
     docId: string
     /** Bumped when the model changes (edit, undo, redo): the tree is reloaded. */
     version: number
     selected: number | null
     onselect: (id: number) => void
+    /** The selected calculation item (items have no object id): its group's table and its name. */
+    selectedItem?: { tableId: number; name: string } | null
+    /** Selects a calculation item (formula bar and Properties pane); items are read-only without. */
+    onselectitem?: (tableId: number, name: string) => void
   } = $props()
 
   let explorer = $state.raw<ModelExplorerOut | null>(null)
@@ -134,8 +141,17 @@
                   {#if itemOpen}
                     <ul role="group">
                       {#each children as c, j (`${c.kind}/${c.id ?? c.name}/${j}`)}
-                        <li role="treeitem" aria-selected={c.id != null && selected === c.id}>
-                          <button class="item child" class:selected={c.id != null && selected === c.id} class:hidden-item={c.hidden} disabled={c.id == null} onclick={() => c.id != null && onselect(c.id)} title={c.name}>
+                        {@const calcItem = c.kind === 'calculationItem' && item.id != null && onselectitem ? item.id : null}
+                        {@const isSelected = c.id != null ? selected === c.id : calcItem != null && selectedItem?.tableId === calcItem && selectedItem.name === c.name}
+                        <li role="treeitem" aria-selected={isSelected}>
+                          <button
+                            class="item child"
+                            class:selected={isSelected}
+                            class:hidden-item={c.hidden}
+                            disabled={c.id == null && calcItem == null}
+                            onclick={() => (c.id != null ? onselect(c.id) : calcItem != null && onselectitem?.(calcItem, c.name))}
+                            title={calcItem != null ? `${c.name}: edit its expression in the formula bar, its properties in the Properties pane` : c.name}
+                          >
                             <Icon name={ICONS[c.kind] ?? 'data'} size={14} />
                             <span class="name">{c.name}</span>
                             {#if c.hidden}<Icon name="hidden" size={12} title="Hidden" />{/if}

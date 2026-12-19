@@ -4,6 +4,9 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ## [Unreleased]
 
+### Added
+- Calculation groups editor (DESKTOP-PLAN M11.1): `model.calcGroup.create`/`get`/`update` and `model.calcItem.create`/`update`/`delete`/`move` create groups in Power BI Desktop's shape (a `Name` column sorted by a hidden `Ordinal`, *Discourage implicit measures* turned on in the same undo step), edit precedence, selection expressions, items, their format string expressions and order, one undo step each, recalculated without a refresh and saved to TMDL and `model.bim`; Modeling → **Calculation group**, the Model explorer's items, the formula bar and the Properties pane edit them in the app.
+
 ## [0.6.0] — 2026-12-18 — Modeling core
 
 Completes the modeling core (DESKTOP-PLAN M10): calculated columns, measures and tables from the formula bar, typed from their DAX when no data is loaded; Enter data and Edit data; Mark as date table; Desktop's Formatting controls for measures and columns, dynamic format strings and KPIs; a measure's home table; hierarchy, nested folder and multi-select edits; Autodetect and data cardinality checks in the relationships editor; Model view layouts and the Model explorer; groups and bins; auto date/time; Table view editing and source-column type conversion; dependency-aware delete and the linter after edits. 19 new registry commands (149 in all). A rebuild test recreates the Acme Outfitters model through 76 registry commands, and perf scenario P25 adds a calculated column over 1M rows within its target.

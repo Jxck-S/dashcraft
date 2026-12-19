@@ -745,9 +745,10 @@ fn explorer(model: &Model) -> ModelExplorerOut {
             let group = t.calculation_group.as_ref()?;
             let mut it = item(Some(t.id.get()), &t.name, "calculationGroup");
             it.hidden = t.is_hidden;
-            it.children = group
-                .calculation_items
-                .iter()
+            let mut items: Vec<_> = group.calculation_items.iter().collect();
+            items.sort_by_key(|c| (c.ordinal.is_none(), c.ordinal));
+            it.children = items
+                .into_iter()
                 .map(|c| child(None, &c.name, "calculationItem", false))
                 .collect();
             Some(it)

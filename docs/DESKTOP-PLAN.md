@@ -1720,9 +1720,32 @@ function and use it in measures.
 
 **Scope**
 
-- [ ] **M11.1 Calculation groups editor.** Create groups and items, ordinal, precedence, format
+- [x] **M11.1 Calculation groups editor.** Create groups and items, ordinal, precedence, format
   string expressions, selection expressions (multiple or empty, no selection), the "discourage
   implicit measures" switch Desktop turns on with them.
+  *Progress:* `model.calcGroup.create` makes a group in Desktop's shape (a `Name` column, here
+  named as given, with `sourceColumn: Name` sorted by a hidden int64 `Ordinal`, partition
+  `= calculationGroup`, lineage tags from the injectable generator, the next free precedence, a
+  first item) and turns on `discourageImplicitMeasures` in the same undo step;
+  `model.calcGroup.get`/`update` (precedence, description, the multiple-or-empty and no-selection
+  expressions with their format string expressions, set or cleared) and
+  `model.calcItem.create`/`update`/`delete`/`move` (name, expression, description, format string
+  expression; ordinals renumbered 0..n on create, delete and move); delete a group with
+  `model.table.delete`. Duplicate item names and a precedence another group has are refused, DAX
+  parse errors kept with a warning as for measures; one undo step each with Desktop-like labels,
+  journaled, recalculated without a refresh (the group's rows are rebuilt and measures under its
+  items change at once), saved in place to TMDL and `model.bim`. Deleting Acme's `Time Calc` and
+  recreating it through the commands saves `Time Calc.tmdl` byte for byte and keeps the
+  `expected.json` calculation-group values (`crates/pbi-ops/tests/calc_groups.rs`). In the app,
+  Modeling and Model view Home → **Calculation group** creates one and opens its first item in
+  the formula bar (`Name = expression`, a rename and the new DAX as one undo step); the Model
+  explorer selects items; the Properties pane edits precedence, selection expressions and items
+  (add, move up and down, delete, format string expression) (`app/tests/calcGroups.test.ts`,
+  `scripts/app-checks/calc-groups.mjs`). Open against Desktop (GT-4): Desktop 2.159 saves items
+  without `ordinal` and the group without a partition, while we follow the committed example's
+  shape; the default names and precedence, the undo labels and whether Desktop refuses (rather
+  than warns about) a duplicate precedence are unverified; item renames do not follow into DAX
+  string literals or report filters on the item; GT-2 differential tests of edited groups.
 - [ ] **M11.2 Field parameters.** Create and edit (fields, order, display names), written as
   Desktop writes them; reports that use field parameters query the selected fields (reading
   support in `pbi-render`).

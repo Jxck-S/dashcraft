@@ -3,6 +3,7 @@
 //! them in catalog order.
 
 pub mod auto_date_time;
+pub mod calc_group;
 pub mod canvas;
 pub mod data;
 pub mod dax;
@@ -47,8 +48,11 @@ pub const SINCE_0_4_0: &str = "0.4.0";
 /// Version that added the commands registered after 0.4.0.
 pub const SINCE_0_5_0: &str = "0.5.0";
 
-/// Version that ships the commands added after 0.5.0 (unreleased).
+/// Version that added the commands registered after 0.5.0.
 pub const SINCE_0_6_0: &str = "0.6.0";
+
+/// Version that ships the commands added after 0.6.0 (unreleased).
+pub const SINCE_0_7_0: &str = "0.7.0";
 
 /// Defaults of [`CommandMeta`]: agent-safe, read-only, quick.
 pub(crate) const BASE: CommandMeta = CommandMeta {
@@ -130,6 +134,14 @@ pub fn catalog() -> Registry {
         .with::<group::ModelGroupCreate>()
         .with::<group::ModelGroupUpdate>()
         .with::<group::ModelGroupGet>()
+        .with::<calc_group::ModelCalcGroupCreate>()
+        .with::<calc_group::ModelCalcGroupUpdate>()
+        .with::<calc_group::ModelCalcGroupGet>()
+        .with::<calc_group::ModelCalcGroupDelete>()
+        .with::<calc_group::ModelCalcItemCreate>()
+        .with::<calc_group::ModelCalcItemUpdate>()
+        .with::<calc_group::ModelCalcItemDelete>()
+        .with::<calc_group::ModelCalcItemMove>()
         .with::<edit::ModelHierarchyCreate>()
         .with::<edit::ModelHierarchyDelete>()
         .with::<edit::ModelHierarchyUpdate>()

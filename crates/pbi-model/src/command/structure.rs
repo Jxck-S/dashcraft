@@ -1222,17 +1222,21 @@ pub(super) fn remove_lost_local_date_tables(
         .apply(doc)
 }
 
-/// Adds a calculated table or an import table loaded by one M query (an
-/// "Enter data" table). Its `id` and its columns' and partition's ids are
-/// ignored: the table gets a fresh one (see [`CreateTable::created_id`]) and
-/// its columns, then its partition, the next ones in order.
+/// Adds a calculated table, an import table loaded by one M query (an
+/// "Enter data" table) or a calculation group. Its `id` and its columns' and
+/// partition's ids are ignored: the table gets a fresh one (see
+/// [`CreateTable::created_id`]) and its columns, then its partition, the
+/// next ones in order.
 ///
 /// A calculated table has one partition with a DAX source and columns that
 /// come from the expression or are calculated; an M table one import
-/// partition with an M source and data columns. Neither has measures or
-/// hierarchies (add them with their own commands). The name must be valid
-/// and not used by another table nor, for an M table, by a shared M
-/// expression (queries share one namespace); the column names valid and
+/// partition with an M source and data columns; a calculation group (see
+/// [`super::SetCalculationGroup`]) a typed calculation group, one
+/// `calculationGroup` partition and data columns of the item names
+/// (`sourceColumn: Name`) and ordinals (`sourceColumn: Ordinal`). None has
+/// measures or hierarchies (add them with their own commands). The name must
+/// be valid and not used by another table nor, for an M table, by a shared
+/// M expression (queries share one namespace); the column names valid and
 /// unique. The caller computes the columns and their data types from the
 /// expression (the session does).
 #[derive(Debug, Clone, PartialEq)]
@@ -1247,6 +1251,29 @@ impl CreateTable {
     pub fn created_id(doc: &Document) -> ObjectId {
         doc.ids.peek()
     }
+}
+
+/// Whether `table` is a calculation-group table as Power BI Desktop creates
+/// one: a typed calculation group, one `calculationGroup` partition and a
+/// column of item names (`sourceColumn: Name`).
+fn is_calculation_group_table(table: &Table) -> bool {
+    table.calculation_group.is_some()
+        && matches!(
+            table.partitions.as_slice(),
+            [p] if matches!(&p.source, PartitionSource::Unknown { kind, .. } if kind.eq_ignore_ascii_case("calculationGroup"))
+        )
+        && table
+            .columns
+            .iter()
+            .filter(|c| matches!(&c.kind, ColumnKind::Data { source_column } if names_eq(source_column, "Name")))
+            .count()
+            == 1
+        && table
+            .columns
+            .iter()
+            .filter(|c| matches!(&c.kind, ColumnKind::Data { source_column } if names_eq(source_column, "Ordinal")))
+            .count()
+            <= 1
 }
 
 /// Whether `table` is an import table loaded by exactly one M partition.
@@ -1265,11 +1292,15 @@ impl Command for CreateTable {
             && new.calculation_group.is_none()
             && new.kind() == TableKind::CalculatedTable;
         let query = is_m_import_table(new);
-        if !calculated && !query {
+        let group = is_calculation_group_table(new);
+        if !calculated && !query && !group {
             return Err(CommandError::Rejected(
-                "only calculated tables and import tables of one M query can be created: one partition with a DAX or M expression"
+                "only calculated tables, import tables of one M query and calculation groups can be created: one partition with a DAX or M expression, or a calculationGroup partition"
                     .to_owned(),
             ));
+        }
+        if let Some(g) = new.calculation_group.as_deref() {
+            super::calc_group::check_group(model(doc)?, ObjectId::UNASSIGNED, g, None)?;
         }
         if !new.measures.is_empty() || !new.hierarchies.is_empty() {
             return Err(CommandError::Rejected(format!(
@@ -1311,6 +1342,15 @@ impl Command for CreateTable {
             if query && !matches!(column.kind, ColumnKind::Data { .. }) {
                 return Err(CommandError::Rejected(format!(
                     "column '{}': a new query table's columns come from its query; add calculated columns after the table",
+                    column.name
+                )));
+            }
+            if group
+                && !matches!(&column.kind, ColumnKind::Data { source_column }
+                    if names_eq(source_column, "Name") || names_eq(source_column, "Ordinal"))
+            {
+                return Err(CommandError::Rejected(format!(
+                    "column '{}': a calculation group's columns hold the item names (sourceColumn Name) and ordinals (sourceColumn Ordinal)",
                     column.name
                 )));
             }
