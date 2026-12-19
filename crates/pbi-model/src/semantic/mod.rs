@@ -18,6 +18,7 @@ mod model;
 mod perspective;
 mod relationship;
 mod table;
+mod translation;
 mod types;
 
 pub use auto_date::{
@@ -37,6 +38,7 @@ pub use relationship::{ColumnRef, Relationship};
 pub use table::{
     Column, ColumnKind, Hierarchy, Level, Measure, Partition, PartitionSource, Table, TableKind,
 };
+pub use translation::{ObjectTranslation, TranslationKind, TranslationProperty, TranslationTarget};
 pub use types::{
     Cardinality, CrossFilter, DataType, ExpressionKind, PartitionMode, SecurityFilteringBehavior,
     SummarizeBy,

@@ -1868,10 +1868,35 @@ function and use it in measures.
   view or TOM writes for a new perspective (member order, blank lines, `includeAll` with listed
   members); GT-2 for how the Desktop-hosted engine and Excel's *Analyze in Excel* field list treat a
   perspective (we only narrow the Data pane). Personalize visuals uses it in M20.10.
-- [ ] **M11.7 Translations and cultures.** Editor grid for captions, descriptions and display
+- [x] **M11.7 Translations and cultures.** Editor grid for captions, descriptions and display
   folders per culture; "view as culture" applies translated names in the Data pane and visuals.
   Desktop has no such editor (it relies on the TMDL view and external tools); this is a DashCraft
   addition on the same file format.
+  *Progress:* a culture's translations are typed in the model (`semantic/translation.rs`: caption,
+  description and display folder of the model, tables, columns, measures, hierarchies and levels,
+  as TOM's `ObjectTranslation`) over the file's own shape: TMDL `cultures/<name>.tmdl` with
+  `cultureInfo` → `translations` → `model Model` → `table` → `column`/`measure`/`hierarchy` →
+  `level`, and TMSL `cultures[].translations.model.tables[]` with `translatedCaption`,
+  `translatedDescription` and `translatedDisplayFolder`; unchanged files stay byte for byte,
+  annotations, linguistic metadata (M11.8) and perspective, role and KPI translations are kept,
+  and save converts the shape to the other format. `model.cultures` lists the cultures and the
+  translatable objects; `model.culture.create` (a BCP 47 language tag such as `pt-PT`),
+  `model.culture.delete` and `model.translation.set` (set or, blank, clear one property) are one
+  undo step each. Renames of tables, columns, measures, hierarchies and levels rename their
+  translations; deletes remove them and undo restores them; adding and removing a culture leaves
+  every Acme TMDL file byte-identical (`crates/pbi-ops/tests/translations.rs`). `security.viewAs`
+  takes a `culture`: it reports the captions and translated display folders for the Data pane
+  (names in the tooltip) and the canvas, `render.page` and PDF label fields with the captions
+  (table and matrix headers, axes, legends, card labels, auto titles, slicer headers, drill
+  labels); queries are unchanged (not security) and it combines with roles and a perspective.
+  Not translated: the aggregation prefix (*Sum of*), titles and text typed in the report, and the
+  auto date/time levels. App: Modeling → **Translations** (cultures list, Add, Delete, and a grid
+  of caption, description and display folder per object with search and filters) and a culture
+  choice in View as (`app/tests/translations.test.ts`, `scripts/app-checks/translations.mjs`).
+  Open: acceptance 2 (a second Acme culture with translated captions, generator work); PBIX
+  metadata (`ObjectTranslation`) is not read yet. Open against Desktop: GT-4 for the TMDL
+  Desktop's TMDL view or TOM writes for a new culture (file layout, `ref cultureInfo` order,
+  blank lines); GT-2 for how the Desktop-hosted engine applies a culture's captions.
 - [ ] **M11.8 Q&A linguistic schema.** Synonyms per object and the culture's linguistic metadata,
   edited and saved; used by the offline Q&A of M23.5 and its setup in M23.6.
 - [ ] **M11.9 User-defined functions.** Model functions created, edited and deleted (Model explorer

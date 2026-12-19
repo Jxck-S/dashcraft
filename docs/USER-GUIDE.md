@@ -155,12 +155,13 @@ File → **Save** (or Save as) keeps your applied slicer selections and the filt
 
 ## View as roles
 
-A model with row-level security roles can be viewed the way a member of those roles would see it, as with Power BI Desktop's **Modeling → View as** (also **Home → Security → View as** in the Model view). The button is disabled when the model has neither roles nor perspectives.
+A model with row-level security roles can be viewed the way a member of those roles would see it, as with Power BI Desktop's **Modeling → View as** (also **Home → Security → View as** in the Model view). The button is disabled when the model has no roles, perspectives or cultures.
 
 1. Click **View as**. The *View as roles* dialog lists every role with its table filters (DAX). Check one or more roles: a row is visible if any checked role allows it.
 2. For roles that filter by user (marked *per user*: they call `USERPRINCIPALNAME()`, `USERNAME()`, `USEROBJECTID()` or `CUSTOMDATA()`), check **Other user** and type the user principal name, for example `ann@contoso.com`. Other user without a role only sets the user.
 3. To see only a perspective's objects in the Data pane, pick it under **Perspective** (with or without roles; see [Perspectives](#perspectives)).
-4. Click **OK**. If a role's filter cannot be evaluated (a missing column, a DAX error), the dialog shows the error and nothing changes.
+4. To see the model in another language, pick a culture under **Culture**: the Data pane and the visuals show its translated captions (see [Translations](#translations)).
+5. Click **OK**. If a role's filter cannot be evaluated (a missing column, a DAX error), the dialog shows the error and nothing changes.
 
 While a view is active, a yellow bar says **Now viewing as: <roles>** (and the other user). The report canvas, the Table view grid, the Measures panel, the Data pane values and DAX queries all show only the allowed rows; filters follow relationships in their security direction, and `ALL()` cannot see past them. Refreshes, CSV loads and derived columns keep the view (if its filters then fail, every table shows empty and the bar says why). **Stop viewing** shows all rows again; **View as…** changes the roles or the user.
 
@@ -191,6 +192,15 @@ A perspective is a named subset of the model's tables, columns, measures and hie
 
 **View as** with a perspective shows only its objects in the Data pane (the yellow bar names it); **Stop viewing** shows them all again. A perspective is not security, as in Analysis Services: visuals, measures and DAX queries still see the whole model, and fields outside the perspective keep working. Scripts use `model.perspectives`, `model.perspective.create`, `model.perspective.update`, `model.perspective.delete` and `security.viewAs` with `perspective` ([COMMANDS.md](COMMANDS.md)).
 
+### Translations
+
+A culture holds the translated captions, descriptions and display folders of the model's objects in one language (Power BI shows them to report readers whose language matches). **Modeling → Translations** (also in the Model view's Home tab) adds, edits and deletes them. Power BI Desktop has no translation editor (translations are usually edited with Tabular Editor or in the TMDL view); this dialog is a DashCraft addition on the same file format.
+
+- Type a language tag such as `pt-PT` or `de-DE` under **Cultures** and press Enter or **Add**; an invalid or existing tag is refused under the field. **Delete** asks first, then removes the selected culture with its translations.
+- The grid lists the model, its tables and their columns, measures, hierarchies and levels with a **Caption**, **Description** and **Display folder** cell each (display folders for columns, measures and hierarchies). Type a translation and press Enter or leave the cell; a blank cell clears it; Esc puts the saved text back. **Search** filters by name or translation, **Without caption only** shows what is left to translate, **Show hidden** adds hidden objects.
+- Each change is one step you can undo. Renaming a table, column, measure, hierarchy or level renames its translations, deleting it removes them (undo puts them back). **Save** writes each culture to the project's `cultures` folder (or `model.bim`). Q&A linguistic metadata (synonyms) of a culture is kept as is.
+
+**View as** with a culture shows its captions in the Data pane (the name is in the tooltip; translated display folders group the fields) and in the visuals: table and matrix headers, axes, legends, card labels, automatic titles and slicer headers. The aggregation prefix (*Sum of*), titles and text typed in the report, and the automatic date hierarchy levels stay as they are. A culture is not security: values and queries are unchanged. Scripts use `model.cultures`, `model.culture.create`, `model.culture.delete`, `model.translation.set` and `security.viewAs` with `culture` ([COMMANDS.md](COMMANDS.md)).
 ## Parse people field
 
 Some sources export people pickers as Python-style lists, for example `[{'firstName': 'Ada', 'lastName': 'Lovelace', …}]`, quoted with `'` or `"`. To turn such a text column into readable names, right-click its header in the Table view (or Column tools → **Parse people field…**). A preview shows how many cells parse into names, how many stay unparsed or empty, and samples (raw → parsed). **Add** creates `<column> (parsed)` with `First Last; First Last` values.

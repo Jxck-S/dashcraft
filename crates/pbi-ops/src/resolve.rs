@@ -1,6 +1,8 @@
 //! Name resolution shared by the commands: reports, pages, visuals, tables,
 //! slicers; and report themes.
 
+use std::borrow::Cow;
+
 use pbi_model::{Bookmark, Document, Model, Page, Report, Visual, dax_column_ref, names_eq};
 use pbi_render::query::is_slicer_type;
 use pbi_render::theme::ThemeResolver;
@@ -211,6 +213,23 @@ pub fn table_name(model: &Model, name: &str) -> Result<String, OpError> {
 #[must_use]
 pub fn theme(session: &Session, report_index: usize) -> ThemeResolver {
     crate::canvas::report_theme(&session.opened(), report_index)
+}
+
+/// page with its fields labelled in the session's "view as" culture
+/// ([pbi_model::Culture::translate_page_labels]); borrowed when there is
+/// none or it translates none of them.
+#[must_use]
+pub fn culture_page<'a>(session: &Session, document: &Document, page: &'a Page) -> Cow<'a, Page> {
+    let culture = session.view_as().and_then(|v| v.culture);
+    let Some(c) = culture.and_then(|c| document.model.as_ref()?.culture(&c)) else {
+        return Cow::Borrowed(page);
+    };
+    let mut labelled = page.clone();
+    if c.translate_page_labels(&mut labelled) {
+        Cow::Owned(labelled)
+    } else {
+        Cow::Borrowed(page)
+    }
 }
 
 /// Labels a slicer answers to: its fields' display names, column names and

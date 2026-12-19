@@ -112,6 +112,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`report.filters`](#reportfilters) | A report's filters (plus a page's) translated to column filters, with the ones that cannot be applied (Top N, relative date…). | A |
 | [`security.roles`](#securityroles) | The model's row-level security roles (permission, DAX table filters, members, dynamic or not) and the current "View as" state. | A |
 | [`model.perspectives`](#modelperspectives) | The model's perspectives with their tables, columns, measures and hierarchies (a perspective lists objects; it is not security). | A |
+| [`model.cultures`](#modelcultures) | The model's cultures with their translated captions, descriptions and display folders, and the objects that can be translated. | A |
 | [`model.setMeasureExpression`](#modelsetmeasureexpression) | Replaces a measure's DAX expression as one undoable document edit. | M A |
 | [`model.object.rename`](#modelobjectrename) | Renames a table, column, measure or M query/parameter as one undoable edit; DAX, M and report references follow and loaded data is kept. dryRun previews it. | M A |
 | [`model.object.setDescription`](#modelobjectsetdescription) | Sets or clears the description of a table, column, measure or other model object as one undoable edit. | M A |
@@ -162,6 +163,9 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.perspective.create`](#modelperspectivecreate) | Adds a perspective: tables with all or selected columns, measures and hierarchies (a DashCraft addition; Desktop has no perspective editor). | M A |
 | [`model.perspective.update`](#modelperspectiveupdate) | Renames a perspective, changes its description or sets its tables, columns, measures and hierarchies in one undo step; "View as" follows a rename. | M A |
 | [`model.perspective.delete`](#modelperspectivedelete) | Deletes a perspective (undoable); it leaves an active "View as". | M A |
+| [`model.culture.create`](#modelculturecreate) | Adds a culture (a language such as pt-PT) to translate captions, descriptions and display folders into (a DashCraft addition; Desktop has no translation editor). | M A |
+| [`model.culture.delete`](#modelculturedelete) | Deletes a culture with its translations (undoable); it leaves an active "View as". | M A |
+| [`model.translation.set`](#modeltranslationset) | Sets or clears the translated caption, description and/or display folder of the model, a table, column, measure, hierarchy or level in a culture, in one undo step. | M A |
 | [`model.hierarchy.create`](#modelhierarchycreate) | Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. | M A |
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
 | [`model.hierarchy.update`](#modelhierarchyupdate) | Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. | M A |
@@ -199,7 +203,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`data.loadXlsx`](#dataloadxlsx) | Replaces a table's data with a sheet or table from an .xlsx workbook and recomputes what depends on it. | M L A |
 | [`data.addDerivedColumn`](#dataaddderivedcolumn) | Adds a session-only column (people parsing or a DAX expression), re-applied after every refresh; never saved to the model. | M A |
 | [`data.removeDerivedColumn`](#dataremovederivedcolumn) | Removes a session derived column from the table data and the session model. | M A |
-| [`security.viewAs`](#securityviewas) | Views the data as roles and/or a user (row-level security) and/or a perspective (lists its objects, not security); with none of them it stops. Visible rows per table. | M A |
+| [`security.viewAs`](#securityviewas) | Views the data as roles and/or a user (row-level security), a perspective or a culture (translated captions; neither is security). None stops it. | M A |
 | [`dax.query`](#daxquery) | Evaluates a DAX query (EVALUATE …) and returns columns and rows per result table; loads the data on first use. | L A |
 | [`dax.evaluateMeasure`](#daxevaluatemeasure) | One measure's value (raw and formatted, or ⚠ error with its DAX) under report/page and column filters. | A |
 | [`measures.values`](#measuresvalues) | Every measure's formatted value under optional report/page filters; failed measures show ⚠ and their DAX. | L A |
@@ -981,6 +985,30 @@ Examples:
 
 - Perspectives of d1: `{"docId":"d1"}`
 
+### `model.cultures`
+
+**Cultures and translations.** The model's cultures with their translated captions, descriptions and display folders, and the objects that can be translated.
+
+_agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id returned by `doc.open` (`d1`, …). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `defaultCulture`? | string \| null | The model's default culture (`culture` of the model), if set. |
+| `cultures` | CultureOut[] | The model's cultures with their translations, in model order. |
+| `objects` | TranslatableObjectOut[] | The objects that can be translated, in model order: the model, then each table with its columns, measures, hierarchies and levels. |
+
+Examples:
+
+- Cultures of d1: `{"docId":"d1"}`
+
 ### `model.measure.kpi.get`
 
 **Get a measure's KPI.** A measure's KPI: target, status (expression, thresholds, graphic) and trend.
@@ -1624,7 +1652,7 @@ Examples:
 
 ### `security.viewAs`
 
-**View as roles.** Views the data as roles and/or a user (row-level security) and/or a perspective (lists its objects, not security); with none of them it stops. Visible rows per table.
+**View as roles.** Views the data as roles and/or a user (row-level security), a perspective or a culture (translated captions; neither is security). None stops it.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -1637,6 +1665,7 @@ Parameters:
 | `userName` (optional) | string \| null | The effective user ("Other user"): what `USERPRINCIPALNAME()` and `USERNAME()` return, for dynamic roles. Without roles it only sets the user. |
 | `customData` (optional) | string \| null | What `CUSTOMDATA()` returns. |
 | `perspective` (optional) | string \| null | A perspective (name, case-insensitive) whose objects the Data pane lists. It restricts no query and no row: perspectives are not security, as in Analysis Services. |
+| `culture` (optional) | string \| null | A culture (name, case-insensitive) whose translated captions the Data pane and the visuals show. It restricts no query and no row. |
 
 Result:
 
@@ -1651,6 +1680,7 @@ Examples:
 - One role: `{"docId":"d1","roles":["East"]}`
 - A dynamic role as a user: `{"docId":"d1","roles":["Managers"],"userName":"ann@contoso.com"}`
 - Only a perspective's objects (no row filter): `{"docId":"d1","roles":[],"perspective":"Store sales"}`
+- Translated captions of a culture: `{"docId":"d1","roles":[],"culture":"pt-PT"}`
 - Stop viewing as: `{"docId":"d1","roles":[]}`
 
 ## Dax
@@ -5057,6 +5087,100 @@ Result:
 Examples:
 
 - Delete a perspective: `{"docId":"d1","perspective":"Store sales"}`
+
+### `model.culture.create`
+
+**Add a culture.** Adds a culture (a language such as pt-PT) to translate captions, descriptions and display folders into (a DashCraft addition; Desktop has no translation editor).
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` | string | The culture name: a language tag such as `pt-PT` or `de-DE`, not used by another culture. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `culture`? | CultureOut \| null | The culture after the edit (absent after `model.culture.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it drops a deleted culture). |
+
+Examples:
+
+- Portuguese (Portugal): `{"docId":"d1","name":"pt-PT"}`
+
+### `model.culture.delete`
+
+**Delete a culture.** Deletes a culture with its translations (undoable); it leaves an active "View as".
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `culture` | string | The culture to delete (its name, case-insensitive). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `culture`? | CultureOut \| null | The culture after the edit (absent after `model.culture.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it drops a deleted culture). |
+
+Examples:
+
+- Delete a culture: `{"docId":"d1","culture":"pt-PT"}`
+
+### `model.translation.set`
+
+**Set a translation.** Sets or clears the translated caption, description and/or display folder of the model, a table, column, measure, hierarchy or level in a culture, in one undo step.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `culture` | string | The culture (its name, case-insensitive). |
+| `table` (optional) | string \| null | The table, or the table of the column, measure, hierarchy or level. Absent: the model itself. |
+| `column` (optional) | string \| null | A column of `table`. |
+| `measure` (optional) | string \| null | A measure of `table`. |
+| `hierarchy` (optional) | string \| null | A hierarchy of `table` (with `level`: a level of it). |
+| `level` (optional) | string \| null | A level of `hierarchy`. |
+| `caption` (optional) | string \| null | The translated caption (`null` or empty clears it). |
+| `description` (optional) | string \| null | The translated description (`null` or empty clears it). |
+| `displayFolder` (optional) | string \| null | The translated display folder of a column, measure or hierarchy (`null` or empty clears it). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `culture`? | CultureOut \| null | The culture after the edit (absent after `model.culture.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it drops a deleted culture). |
+
+Examples:
+
+- Caption of a table: `{"docId":"d1","culture":"pt-PT","table":"Stores","caption":"Lojas"}`
+- Caption and display folder of a measure: `{"docId":"d1","culture":"pt-PT","table":"Orders","measure":"Total Sales","caption":"Vendas totais","displayFolder":"Vendas"}`
+- Clear a column caption: `{"docId":"d1","culture":"pt-PT","table":"Stores","column":"Region","caption":null}`
 
 ### `model.hierarchy.create`
 

@@ -574,6 +574,22 @@ fn features_map_rarer_objects() {
             .starts_with("<LinguisticSchema")
     );
     assert!(de.extra.contains_key("translations"));
+    assert_eq!(de.translation_shape(), Some(pbi_model::MemberShape::Tmsl));
+    let captions: Vec<(String, Option<String>)> = de
+        .translations()
+        .into_iter()
+        .map(|t| (t.target.label(), t.caption))
+        .collect();
+    assert_eq!(
+        captions,
+        [
+            ("table 'Sales'".to_owned(), Some("Umsätze".to_owned())),
+            (
+                "measure 'Sales'[Total Sales]".to_owned(),
+                Some("Gesamtumsatz".to_owned())
+            ),
+        ]
+    );
 
     let role = m.role("region managers").unwrap();
     assert_eq!(role.model_permission.as_deref(), Some("read"));

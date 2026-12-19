@@ -859,8 +859,9 @@ fn collect_column_entries(
     }
 }
 
-/// A culture (translations / linguistic schema). Translations stay opaque in
-/// `extra`.
+/// A culture (translations / linguistic schema). Translations stay in `extra`
+/// in their file shape; [`Culture::translations`] and
+/// [`Culture::set_translation`] read and edit them losslessly.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Culture {

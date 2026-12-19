@@ -17,6 +17,7 @@ import type {
   ReportDto,
   TableDto,
 } from './bindings.ts'
+import { captionOf, displayFolderOf, type Translations } from './translations.ts'
 
 /** A loaded document: the summary from `open_document` plus every pane's data. */
 export interface LoadedDocument {
@@ -78,7 +79,7 @@ export function folderPaths(displayFolder: string | null | undefined): string[][
  * the folders first, sorted by name, then the fields in their order. Folder names match ignoring
  * case; the first spelling is shown. A folder's `path` is its names joined with `\`.
  */
-export function folderTree(fields: TreeField[]): TreeNode[] {
+export function folderTree(fields: TreeField[], folderOf: (field: TreeField) => string | null | undefined = (f) => f.item.displayFolder): TreeNode[] {
   interface Folder {
     name: string
     path: string
@@ -87,7 +88,7 @@ export function folderTree(fields: TreeField[]): TreeNode[] {
   }
   const root: Folder = { name: '', path: '', folders: new Map(), fields: [] }
   for (const field of fields) {
-    const paths = folderPaths(field.item.displayFolder)
+    const paths = folderPaths(folderOf(field))
     if (paths.length === 0) root.fields.push(field)
     for (const parts of paths) {
       let at = root
@@ -139,24 +140,28 @@ export function rangeIds(order: readonly number[], anchor: number, id: number): 
 /**
  * Data-pane rows: tables with their measures, columns and hierarchies sorted by name (as Power
  * BI Desktop does) in their display folders, filtered by `query` (table, field or source-column
- * names, case-insensitive).
+ * names, case-insensitive). With the 	ranslations of the culture View as shows (M11.7), fields
+ * sort and match by their captions too and sit in their translated display folders.
  */
-export function treeTables(tree: ModelTreeDto, query: string, showHidden: boolean): TreeTable[] {
+export function treeTables(tree: ModelTreeDto, query: string, showHidden: boolean, translations: Translations | null = null): TreeTable[] {
   const q = query.trim().toLowerCase()
   const hit = (...names: Array<string | null | undefined>) => names.some((n) => n?.toLowerCase().includes(q))
   return tree.tables
     .filter((t) => showHidden || !t.hidden)
     .map((table) => {
-      const tableMatches = !q || hit(table.name)
+      const caption = (f: TreeField) => captionOf(translations, f.kind, table.name, f.item.name)
+      const shown = (f: TreeField) => caption(f) ?? f.item.name
+      const tableMatches = !q || hit(table.name, captionOf(translations, 'table', null, table.name))
       const fields: TreeField[] = [
         ...table.measures.map((item): TreeField => ({ kind: 'measure', item })),
         ...table.columns.filter((c) => c.kind !== 'rowNumber').map((item): TreeField => ({ kind: 'column', item })),
         ...table.hierarchies.map((item): TreeField => ({ kind: 'hierarchy', item })),
       ]
         .filter((f) => showHidden || !f.item.hidden)
-        .filter((f) => tableMatches || hit(f.item.name, f.kind === 'column' ? f.item.sourceColumn : null))
-        .sort(byName)
-      return { table, fields, nodes: folderTree(fields), tableMatches }
+        .filter((f) => tableMatches || hit(f.item.name, caption(f), f.kind === 'column' ? f.item.sourceColumn : null))
+        .sort(translations ? (a, b) => compareNames(shown(a), shown(b)) : byName)
+      const folderOf = (f: TreeField) => (translations ? (displayFolderOf(translations, f.kind, table.name, f.item.name) ?? f.item.displayFolder) : f.item.displayFolder)
+      return { table, fields, nodes: folderTree(fields, folderOf), tableMatches }
     })
     .filter((t) => t.tableMatches || t.fields.length > 0)
 }

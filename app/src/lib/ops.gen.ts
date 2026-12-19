@@ -1612,6 +1612,45 @@ export interface CsvParams {
   encoding?: string | null
 }
 
+export interface CultureCreateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The culture name: a language tag such as `pt-PT` or `de-DE`, not
+   * used by another culture.
+   */
+  name: string
+}
+
+export interface CultureDeleteParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The culture to delete (its name, case-insensitive). */
+  culture: string
+}
+
+/** Result of a culture or translation edit. */
+export interface CultureEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /** The culture after the edit (absent after `model.culture.delete`). */
+  culture?: CultureOut | null
+  /** The "View as" state after the edit (it drops a deleted culture). */
+  viewAs: ViewAsOut
+}
+
+/** A culture of the model. */
+export interface CultureOut {
+  /** The culture name, e.g. `pt-PT`. */
+  name: string
+  /** Its translated objects, in file order. */
+  translations: TranslationOut[]
+  /** It carries linguistic metadata (Q&A synonyms), kept as is. */
+  linguisticMetadata: boolean
+}
+
 /** A currency of the Currency dropdown. */
 export interface CurrencyOut {
   /** The culture (`de-DE`), the `currency` of a format. */
@@ -4920,6 +4959,18 @@ export interface MemberPositionOut {
   position: PositionOut
 }
 
+export interface ModelCulturesOut {
+  /** The model's default culture (`culture` of the model), if set. */
+  defaultCulture?: string | null
+  /** The model's cultures with their translations, in model order. */
+  cultures: CultureOut[]
+  /**
+   * The objects that can be translated, in model order: the model, then
+   * each table with its columns, measures, hierarchies and levels.
+   */
+  objects: TranslatableObjectOut[]
+}
+
 /** Result of `model.diagram`. */
 export interface ModelDiagramOut {
   /**
@@ -6505,6 +6556,11 @@ export interface SecurityViewAsParams {
    * security, as in Analysis Services.
    */
   perspective?: string | null
+  /**
+   * A culture (name, case-insensitive) whose translated captions the
+   * Data pane and the visuals show. It restricts no query and no row.
+   */
+  culture?: string | null
 }
 
 /** A selection expression of a calculation group. */
@@ -7178,6 +7234,67 @@ export interface TooltipPageOut {
   durationMs: number
 }
 
+/** An object of the model that can be translated. */
+export interface TranslatableObjectOut {
+  kind: TranslationKindOut
+  table?: string | null
+  hierarchy?: string | null
+  name: string
+  /** Hidden in report view (the object or its table). */
+  hidden?: boolean
+  /**
+   * It has a display folder to translate (columns, measures and
+   * hierarchies).
+   */
+  hasDisplayFolder: boolean
+}
+
+/** The kind of a translatable object. */
+export type TranslationKindOut = 'model' | 'table' | 'column' | 'measure' | 'hierarchy' | 'level'
+
+/** The translations of one object. */
+export interface TranslationOut {
+  kind: TranslationKindOut
+  /** The table of a column, measure, hierarchy or level. */
+  table?: string | null
+  /** The hierarchy of a level. */
+  hierarchy?: string | null
+  /** The object's name (the model's name for the model). */
+  name: string
+  caption?: string | null
+  description?: string | null
+  displayFolder?: string | null
+}
+
+export interface TranslationSetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The culture (its name, case-insensitive). */
+  culture: string
+  /**
+   * The table, or the table of the column, measure, hierarchy or level.
+   * Absent: the model itself.
+   */
+  table?: string | null
+  /** A column of `table`. */
+  column?: string | null
+  /** A measure of `table`. */
+  measure?: string | null
+  /** A hierarchy of `table` (with `level`: a level of it). */
+  hierarchy?: string | null
+  /** A level of `hierarchy`. */
+  level?: string | null
+  /** The translated caption (`null` or empty clears it). */
+  caption?: string | null
+  /** The translated description (`null` or empty clears it). */
+  description?: string | null
+  /**
+   * The translated display folder of a column, measure or hierarchy
+   * (`null` or empty clears it).
+   */
+  displayFolder?: string | null
+}
+
 /** A filter that could not be applied. */
 export interface UnsupportedFilterOut {
   name: string
@@ -7534,6 +7651,17 @@ export interface ViewAsOut {
    * perspective.
    */
   perspectiveObjects?: PerspectiveTableOut[] | null
+  /**
+   * The culture whose translated captions the Data pane and the visuals
+   * show (model spelling; absent when none). It restricts no query.
+   */
+  culture?: string | null
+  /**
+   * The translations of culture, in file order (absent without a
+   * culture): the Data pane shows an object's caption instead of its
+   * name.
+   */
+  translations?: TranslationOut[] | null
 }
 
 /** A viewport in CSS pixels. */
@@ -7810,6 +7938,8 @@ export interface OpsCommands {
   'security.roles': { params: DocParams; output: SecurityRolesOut }
   /** The model's perspectives with their tables, columns, measures and hierarchies (a perspective lists objects; it is not security). */
   'model.perspectives': { params: DocParams; output: ModelPerspectivesOut }
+  /** The model's cultures with their translated captions, descriptions and display folders, and the objects that can be translated. */
+  'model.cultures': { params: DocParams; output: ModelCulturesOut }
   /** Replaces a measure's DAX expression as one undoable document edit. */
   'model.setMeasureExpression': { params: SetMeasureExpressionParams; output: DocumentEditOut }
   /** Renames a table, column, measure or M query/parameter as one undoable edit; DAX, M and report references follow and loaded data is kept. dryRun previews it. */
@@ -7910,6 +8040,12 @@ export interface OpsCommands {
   'model.perspective.update': { params: PerspectiveUpdateParams; output: PerspectiveEditOut }
   /** Deletes a perspective (undoable); it leaves an active "View as". */
   'model.perspective.delete': { params: PerspectiveDeleteParams; output: PerspectiveEditOut }
+  /** Adds a culture (a language such as pt-PT) to translate captions, descriptions and display folders into (a DashCraft addition; Desktop has no translation editor). */
+  'model.culture.create': { params: CultureCreateParams; output: CultureEditOut }
+  /** Deletes a culture with its translations (undoable); it leaves an active "View as". */
+  'model.culture.delete': { params: CultureDeleteParams; output: CultureEditOut }
+  /** Sets or clears the translated caption, description and/or display folder of the model, a table, column, measure, hierarchy or level in a culture, in one undo step. */
+  'model.translation.set': { params: TranslationSetParams; output: CultureEditOut }
   /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
   'model.hierarchy.create': { params: CreateHierarchyParams; output: HierarchyCreateOut }
   /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
@@ -7984,7 +8120,7 @@ export interface OpsCommands {
   'data.addDerivedColumn': { params: DataAddDerivedColumnParams; output: DerivedColumnOut }
   /** Removes a session derived column from the table data and the session model. */
   'data.removeDerivedColumn': { params: DerivedRefParams; output: DerivedColumnOut }
-  /** Views the data as roles and/or a user (row-level security) and/or a perspective (lists its objects, not security); with none of them it stops. Visible rows per table. */
+  /** Views the data as roles and/or a user (row-level security), a perspective or a culture (translated captions; neither is security). None stops it. */
   'security.viewAs': { params: SecurityViewAsParams; output: SecurityViewAsOut }
   /** Evaluates a DAX query (EVALUATE …) and returns columns and rows per result table; loads the data on first use. */
   'dax.query': { params: DaxQueryParams; output: DaxQueryOut }
@@ -8147,6 +8283,7 @@ export const OPS_META = {
   'report.filters': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'security.roles': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.perspectives': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.cultures': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.setMeasureExpression': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.object.rename': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.object.setDescription': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -8197,6 +8334,9 @@ export const OPS_META = {
   'model.perspective.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.perspective.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.perspective.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.culture.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.culture.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.translation.set': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -8363,6 +8503,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     securityRoles: (params: DocParams, options?: O) => run('security.roles', params, options),
     /** The model's perspectives with their tables, columns, measures and hierarchies (a perspective lists objects; it is not security). */
     modelPerspectives: (params: DocParams, options?: O) => run('model.perspectives', params, options),
+    /** The model's cultures with their translated captions, descriptions and display folders, and the objects that can be translated. */
+    modelCultures: (params: DocParams, options?: O) => run('model.cultures', params, options),
     /** Replaces a measure's DAX expression as one undoable document edit. */
     modelSetMeasureExpression: (params: SetMeasureExpressionParams, options?: O) => run('model.setMeasureExpression', params, options),
     /** Renames a table, column, measure or M query/parameter as one undoable edit; DAX, M and report references follow and loaded data is kept. dryRun previews it. */
@@ -8463,6 +8605,12 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelPerspectiveUpdate: (params: PerspectiveUpdateParams, options?: O) => run('model.perspective.update', params, options),
     /** Deletes a perspective (undoable); it leaves an active "View as". */
     modelPerspectiveDelete: (params: PerspectiveDeleteParams, options?: O) => run('model.perspective.delete', params, options),
+    /** Adds a culture (a language such as pt-PT) to translate captions, descriptions and display folders into (a DashCraft addition; Desktop has no translation editor). */
+    modelCultureCreate: (params: CultureCreateParams, options?: O) => run('model.culture.create', params, options),
+    /** Deletes a culture with its translations (undoable); it leaves an active "View as". */
+    modelCultureDelete: (params: CultureDeleteParams, options?: O) => run('model.culture.delete', params, options),
+    /** Sets or clears the translated caption, description and/or display folder of the model, a table, column, measure, hierarchy or level in a culture, in one undo step. */
+    modelTranslationSet: (params: TranslationSetParams, options?: O) => run('model.translation.set', params, options),
     /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
     modelHierarchyCreate: (params: CreateHierarchyParams, options?: O) => run('model.hierarchy.create', params, options),
     /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
@@ -8537,7 +8685,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     dataAddDerivedColumn: (params: DataAddDerivedColumnParams, options?: O) => run('data.addDerivedColumn', params, options),
     /** Removes a session derived column from the table data and the session model. */
     dataRemoveDerivedColumn: (params: DerivedRefParams, options?: O) => run('data.removeDerivedColumn', params, options),
-    /** Views the data as roles and/or a user (row-level security) and/or a perspective (lists its objects, not security); with none of them it stops. Visible rows per table. */
+    /** Views the data as roles and/or a user (row-level security), a perspective or a culture (translated captions; neither is security). None stops it. */
     securityViewAs: (params: SecurityViewAsParams, options?: O) => run('security.viewAs', params, options),
     /** Evaluates a DAX query (EVALUATE …) and returns columns and rows per result table; loads the data on first use. */
     daxQuery: (params: DaxQueryParams, options?: O) => run('dax.query', params, options),

@@ -71,6 +71,7 @@ import {
   type SecurityRoleOut,
   type SecurityRolesOut,
   type PerspectiveOut,
+  type ModelCulturesOut,
   type SecurityViewAsOut,
   type SortOrder,
   type SourceParam,
@@ -689,13 +690,22 @@ export async function securityRoles(): Promise<Outcome<SecurityRoles>> {
  * Views the data as `roles` and / or the user `userName` (`security.viewAs`): every query of the
  * document (canvas, grid, measures, DAX) then sees only the rows the roles allow. With
  * `perspective` the Data pane lists only that perspective's objects (no query is restricted:
- * perspectives are not security). No roles, no user and no perspective stop viewing as.
+ * perspectives are not security). With `culture` the Data pane and the visuals show that
+ * culture's translated captions (M11.7; no query is restricted either). No roles, no user, no
+ * perspective and no culture stop viewing as.
  */
-export async function viewAs(roles: string[], userName: string | null, perspective: string | null = null): Promise<Outcome<ViewAsResult>> {
+export async function viewAs(roles: string[], userName: string | null, perspective: string | null = null, culture: string | null = null): Promise<Outcome<ViewAsResult>> {
   const doc = current?.docId
   if (!doc) return NO_DOCUMENT
   const user = userName?.trim() || null
-  return ops.securityViewAs({ docId: doc, roles, userName: user, perspective })
+  return ops.securityViewAs({ docId: doc, roles, userName: user, perspective, culture })
+}
+
+/** The model's cultures with their translations and the translatable objects (`model.cultures`; no data needed). */
+export async function cultures(): Promise<Outcome<ModelCulturesOut>> {
+  const doc = current?.docId
+  if (!doc) return NO_DOCUMENT
+  return ops.modelCultures({ docId: doc })
 }
 
 /** The model's perspectives (`model.perspectives`; no data needed). */

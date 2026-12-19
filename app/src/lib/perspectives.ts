@@ -148,11 +148,14 @@ export function perspectiveTree<T extends ModelTreeDto>(tree: T, viewAs: Pick<Vi
   return { ...tree, tables, relationships }
 }
 
-/** "East, West as bob@contoso.com · perspective 'Sales'": who and what the data is viewed as. */
-export function viewAsLabel(view: Pick<ViewAsOut, 'roles' | 'userName' | 'perspective'>): string {
+/**
+ * "East, West as bob@contoso.com · perspective 'Sales' · culture 'pt-PT'": who and what the data
+ * is viewed as.
+ */
+export function viewAsLabel(view: Pick<ViewAsOut, 'roles' | 'userName' | 'perspective' | 'culture'>): string {
   const roles = view.roles.join(', ')
   const who = view.userName ? (roles ? `${roles} as ${view.userName}` : view.userName) : roles
   const perspective = view.perspective ? `perspective '${view.perspective}'` : ''
-  if (who && perspective) return `${who} · ${perspective}`
-  return who || perspective || 'a user'
+  const culture = view.culture ? `culture '${view.culture}'` : ''
+  return [who, perspective, culture].filter(Boolean).join(' · ') || 'a user'
 }

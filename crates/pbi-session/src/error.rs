@@ -96,6 +96,9 @@ pub enum SessionError {
     /// A perspective name that is not in the model ("View as").
     #[error("perspective '{0}' is not in the model")]
     UnknownPerspective(String),
+    /// A culture name that is not in the model ("View as").
+    #[error("culture '{0}' is not in the model")]
+    UnknownCulture(String),
     /// A role's row filter expression could not be evaluated ("View as").
     #[error("role '{role}': the filter on '{table}' cannot be evaluated: {message}")]
     RoleFilter {

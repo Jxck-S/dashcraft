@@ -20,6 +20,7 @@
   import ViewAsDialog from './components/ViewAsDialog.svelte'
   import ManageRolesDialog from './components/ManageRolesDialog.svelte'
   import PerspectivesDialog from './components/PerspectivesDialog.svelte'
+  import TranslationsDialog from './components/TranslationsDialog.svelte'
   import DataPane, { fieldKey, type DataTarget } from './components/panes/DataPane.svelte'
   import ModelExplorer from './components/panes/ModelExplorer.svelte'
   import BookmarksPane from './components/panes/BookmarksPane.svelte'
@@ -76,10 +77,11 @@
   import { debounce, toProblems, type Problem } from './lib/problems'
   import { securedTree } from './lib/ols'
   import { perspectiveTree, viewAsLabel } from './lib/perspectives'
+  import { viewTranslations } from './lib/translations'
   import * as formats from './lib/formatString'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type CalcGroupOut, type DiagramOperation, type FieldParameterFieldParam, type FieldParameterOut, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelDiagramOut, type PerspectiveEditOut, type PerspectiveOut, type RelationshipEditParam, type RoleEditOut } from './lib/ops'
+  import { ops, type AiPreviewParams, type AiStatusOut, type CalcGroupOut, type CultureEditOut, type DateTableValidationOut, type DependentOut, type DiagramOperation, type FieldParameterFieldParam, type FieldParameterOut, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelCulturesOut, type ModelDiagramOut, type PerspectiveEditOut, type PerspectiveOut, type RelationshipEditParam, type RoleEditOut } from './lib/ops'
   import { buildRibbon, type FormatTarget, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
@@ -248,6 +250,9 @@
   let perspectivesOpen = $state(false)
   /** The model's perspectives (`model.perspectives`), `null` until read. */
   let perspectives = $state.raw<PerspectiveOut[] | null>(null)
+  let translationsOpen = $state(false)
+  /** The model's cultures and translatable objects (`model.cultures`), `null` until read. */
+  let cultures = $state.raw<ModelCulturesOut | null>(null)
   let stoppingViewAs = $state(false)
 
   // Opt-in AI (pbi-ai; off by default): status, Options → AI, the Explain pane, Suggest a measure
@@ -294,6 +299,8 @@
   // Under View as, the Data pane leaves out what the roles' object-level security hides (M11.5)
   // and, viewing a perspective, lists only its objects (M11.6).
   const tree = $derived(doc ? perspectiveTree(securedTree(doc.tree, security?.viewAs), security?.viewAs) : null)
+  // Viewing as a culture, it shows that culture's translated captions (M11.7).
+  const translations = $derived(viewTranslations(security?.viewAs))
   const dataTable = $derived(doc ? (doc.tree.tables.find((t) => t.id === lastTableId) ?? doc.tree.tables[0] ?? null) : null)
   const modelStatus = $derived(doc?.summary.modelStatus ?? null)
   const localModel = $derived(modelStatus?.availability === 'local')
@@ -514,7 +521,7 @@
         : null,
       ai: aiAvailability,
       formatCatalog,
-      security: { roles: security ? security.roles.length : null, perspectives: perspectives ? perspectives.length : null, active: viewing !== null, label: viewing ? viewAsLabel(viewing) : '' },
+      security: { roles: security ? security.roles.length : null, perspectives: perspectives ? perspectives.length : null, cultures: cultures ? cultures.cultures.length : null, active: viewing !== null, label: viewing ? viewAsLabel(viewing) : '' },
       fieldParameter,
       act: {
         refresh: () => void startRefresh(null),
@@ -546,6 +553,7 @@
         viewAs: () => (viewAsOpen = true),
         manageRoles: () => (manageRolesOpen = true),
         perspectives: () => (perspectivesOpen = true),
+        translations: () => (translationsOpen = true),
         newColumn: (t) => startNewColumn(t),
         newMeasure: (t) => startNewMeasure(t),
         newTable: () => startNewTable(),
@@ -769,6 +777,7 @@
     viewAsOpen = false
     manageRolesOpen = false
     perspectivesOpen = false
+    translationsOpen = false
     explainTarget = null
     suggestOpen = false
   }
@@ -796,6 +805,7 @@
     statuses = []
     security = null
     perspectives = null
+    cultures = null
     dataVersion += 1
     clearProblems()
     lintSoon.schedule()
@@ -860,6 +870,7 @@
     statuses = []
     security = null
     perspectives = null
+    cultures = null
     run = null
     refreshPanelOpen = false
     csvTarget = null
@@ -882,13 +893,14 @@
     if (result.ok) statuses = result.value
   }
 
-  /** The model's roles, perspectives and the "View as" state (`security.roles`, `model.perspectives`; no data needed). */
+  /** The model's roles, perspectives, cultures and the "View as" state (`security.roles`, `model.perspectives`, `model.cultures`; no data needed). */
   async function loadSecurity(docId = doc?.summary.docId) {
     if (!docId || !backend.hasBackend || doc?.summary.modelStatus.availability !== 'local') return
-    const [result, list] = await Promise.all([backend.securityRoles(), backend.perspectives()])
+    const [result, list, translated] = await Promise.all([backend.securityRoles(), backend.perspectives(), backend.cultures()])
     if (docId !== doc?.summary.docId) return
     security = result.ok ? result.value : null
     perspectives = list.ok ? list.value : null
+    cultures = translated.ok ? translated.value : null
   }
 
   async function loadDiagram(docId: string) {
@@ -1994,6 +2006,13 @@
     await afterEdit()
   }
 
+  /** Modeling → Translations applied a culture or translation edit (one undo step): a view of the culture follows at once. */
+  async function translationsChanged(result: CultureEditOut, message: string) {
+    status = { message, isError: false }
+    if (security) security = { ...security, viewAs: result.viewAs }
+    await afterEdit()
+  }
+
   async function stopViewAs() {
     if (stoppingViewAs) return
     stoppingViewAs = true
@@ -3037,6 +3056,7 @@
     {#key doc?.summary.docId}
       <DataPane
         {tree}
+        {translations}
         {selected}
         onselect={(id) => void select(id)}
         multi={multiSelected}
@@ -3080,16 +3100,19 @@
       role="status"
       title={viewing.roles.length > 0 || viewing.userName
         ? 'Every visual, table, measure and DAX query shows only the rows these roles allow (row-level security). Nothing is saved.'
-        : "The Data pane lists only the perspective's objects. Queries still see the whole model: a perspective is not security. Nothing is saved."}
+        : viewing.perspective
+          ? "The Data pane lists only the perspective's objects. Queries still see the whole model: a perspective is not security. Nothing is saved."
+          : "The Data pane and the visuals show the culture's translated captions. Every row is shown. Nothing is saved."}
     >
       <Icon name="viewAs" />
       <span>
-        <strong>Now viewing as: {viewing.roles.length > 0 ? viewing.roles.join(', ') : (viewing.userName ?? (viewing.perspective ? `perspective '${viewing.perspective}'` : 'no role'))}</strong>
+        <strong>Now viewing as: {viewing.roles.length > 0 ? viewing.roles.join(', ') : (viewing.userName ?? (viewing.perspective ? `perspective '${viewing.perspective}'` : viewing.culture ? `culture '${viewing.culture}'` : 'no role'))}</strong>
         {#if viewing.perspective && (viewing.roles.length > 0 || viewing.userName)}<span class="view-as-user">Perspective: {viewing.perspective}</span>{/if}
+        {#if viewing.culture && (viewing.roles.length > 0 || viewing.userName || viewing.perspective)}<span class="view-as-user">Culture: {viewing.culture}</span>{/if}
         {#if viewing.userName && viewing.roles.length > 0}<span class="view-as-user">Other user: <code>{viewing.userName}</code></span>{/if}
         {#if viewing.error}<span class="view-as-error">The role filters could not be applied, so every table is shown empty: {viewing.error}</span>{/if}
       </span>
-      <button class="bar-action" onclick={() => (viewAsOpen = true)} disabled={stoppingViewAs} title="Change the roles, the user or the perspective">
+      <button class="bar-action" onclick={() => (viewAsOpen = true)} disabled={stoppingViewAs} title="Change the roles, the user, the perspective or the culture">
         <Icon name="viewAs" size={14} />
         View as…
       </button>
@@ -3372,7 +3395,7 @@
   {/if}
 
   {#if viewAsOpen && doc && security}
-    <ViewAsDialog roles={security.roles} perspectives={perspectives ?? []} current={security.viewAs} onclose={() => (viewAsOpen = false)} onapplied={viewAsApplied} />
+    <ViewAsDialog roles={security.roles} perspectives={perspectives ?? []} cultures={cultures?.cultures ?? []} current={security.viewAs} onclose={() => (viewAsOpen = false)} onapplied={viewAsApplied} />
   {/if}
   {#if perspectivesOpen && doc && perspectives}
     <PerspectivesDialog
@@ -3382,6 +3405,9 @@
       onclose={() => (perspectivesOpen = false)}
       onchanged={(result, message) => void perspectivesChanged(result, message)}
     />
+  {/if}
+  {#if translationsOpen && doc && cultures}
+    <TranslationsDialog docId={doc.summary.docId} data={cultures} onclose={() => (translationsOpen = false)} onchanged={(result, message) => void translationsChanged(result, message)} />
   {/if}
   {#if manageRolesOpen && doc && security}
     <ManageRolesDialog docId={doc.summary.docId} roles={security.roles} tables={doc.tree.tables} onclose={() => (manageRolesOpen = false)} onchanged={(result, message) => void rolesChanged(result, message)} />

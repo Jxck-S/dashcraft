@@ -10,7 +10,7 @@ use crate::props::Annotation;
 use crate::query::Filter;
 use crate::report::{ReportMeasure, Visual};
 use crate::semantic::{
-    Column, Hierarchy, Measure, NamedExpression, Perspective, Relationship, Role, Table,
+    Column, Culture, Hierarchy, Measure, NamedExpression, Perspective, Relationship, Role, Table,
 };
 
 /// New value for one object (or object part), addressed by ID.
@@ -25,6 +25,7 @@ pub enum Snapshot {
     Expression(NamedExpression),
     Role(Role),
     Perspective(Perspective),
+    Culture(Culture),
     Visual(Visual),
     /// Report-level filter list of the report with this ID.
     ReportFilters {
@@ -60,6 +61,7 @@ impl Snapshot {
             Snapshot::Expression(x) => x.id,
             Snapshot::Role(x) => x.id,
             Snapshot::Perspective(x) => x.id,
+            Snapshot::Culture(x) => x.id,
             Snapshot::Visual(x) => x.id,
             Snapshot::ReportFilters { report, .. } | Snapshot::ReportMeasures { report, .. } => {
                 *report
@@ -79,6 +81,7 @@ impl Snapshot {
             Snapshot::Expression(_) => ObjectKind::Expression,
             Snapshot::Role(_) => ObjectKind::Role,
             Snapshot::Perspective(_) => ObjectKind::Perspective,
+            Snapshot::Culture(_) => ObjectKind::Culture,
             Snapshot::Visual(_) => ObjectKind::Visual,
             Snapshot::ReportFilters { .. } | Snapshot::ReportMeasures { .. } => ObjectKind::Report,
             Snapshot::PageFilters { .. } => ObjectKind::Page,
@@ -184,6 +187,10 @@ fn swap_in(doc: &mut Document, value: &mut Snapshot) -> Result<(), CommandError>
         (ObjectPath::Perspective { perspective }, Snapshot::Perspective(v)) => {
             let m = model_mut(doc)?;
             mem::swap(m.perspectives.get_mut(perspective).ok_or_else(missing)?, v);
+        }
+        (ObjectPath::Culture { culture }, Snapshot::Culture(v)) => {
+            let m = model_mut(doc)?;
+            mem::swap(m.cultures.get_mut(culture).ok_or_else(missing)?, v);
         }
         (
             ObjectPath::Visual {
@@ -293,6 +300,9 @@ fn diff_events(old: &Snapshot, new: &Snapshot, events: &mut Vec<ChangeEvent>) {
             named_event(a.id, &a.name, &b.name, a != b, events);
         }
         (Snapshot::Perspective(a), Snapshot::Perspective(b)) => {
+            named_event(a.id, &a.name, &b.name, a != b, events);
+        }
+        (Snapshot::Culture(a), Snapshot::Culture(b)) => {
             named_event(a.id, &a.name, &b.name, a != b, events);
         }
         (Snapshot::Visual(a), Snapshot::Visual(b)) => {
