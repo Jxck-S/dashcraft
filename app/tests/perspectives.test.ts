@@ -84,9 +84,24 @@ test('a change is one update replacing the membership', () => {
     docId: 'd1',
     perspective: 'Store view',
     tables: [
-      { table: 'Stores', includeAll: true },
-      { table: 'Orders', columns: ['Order Date'], measures: ['Total Sales'], hierarchies: [] },
+      { table: 'Stores', includeAll: true, columns: [], measures: [], hierarchies: [] },
+      { table: 'Orders', includeAll: false, columns: ['Order Date'], measures: ['Total Sales'], hierarchies: [] },
     ],
+  })
+})
+
+test('an include-all table keeps its listed members when another table changes', () => {
+  const listedToo = {
+    ...perspective,
+    tables: [{ table: 'Stores', includeAll: true, columns: ['Store Name'], measures: [], hierarchies: [] }, perspective.tables[1]],
+  } as typeof perspective
+  const m = setMember(membershipOf(listedToo), orders, 'columns', 'Store', true)
+  assert.deepEqual(membershipParams('d1', 'Store view', m).tables?.[0], {
+    table: 'Stores',
+    includeAll: true,
+    columns: ['Store Name'],
+    measures: [],
+    hierarchies: [],
   })
 })
 

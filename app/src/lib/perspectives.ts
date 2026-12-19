@@ -92,9 +92,13 @@ export function membershipParams(docId: string, perspective: string, membership:
   return {
     docId,
     perspective,
-    tables: membership.map((t) =>
-      t.includeAll ? { table: t.table, includeAll: true } : { table: t.table, columns: t.columns ?? [], measures: t.measures ?? [], hierarchies: t.hierarchies ?? [] },
-    ),
+    tables: membership.map((t) => ({
+      table: t.table,
+      includeAll: t.includeAll,
+      columns: t.columns ?? [],
+      measures: t.measures ?? [],
+      hierarchies: t.hierarchies ?? [],
+    })),
   }
 }
 
