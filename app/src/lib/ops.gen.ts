@@ -3609,6 +3609,18 @@ export interface FilterOut {
   howCreated?: string | null
 }
 
+/** One rule of the simple filter builder: `column operator values`. */
+export interface FilterRuleParam {
+  /** A column of the filtered table. */
+  column: string
+  operator: RuleOperator
+  /**
+   * The values compared with: text, numbers or booleans (none for
+   * `isBlank`/`isNotBlank`, one or more for `in`/`notIn`, else one).
+   */
+  values?: RuleValue[]
+}
+
 /** A filter specification: column filters (AND) plus what was not applied. */
 export interface FilterSpecOut {
   filters: ColumnFilterOut[]
@@ -6092,12 +6104,90 @@ export interface ResultColumnOut {
 /** Who wrote a chat message. */
 export type Role = 'system' | 'user' | 'assistant'
 
+export interface RoleCreateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The role name, not used by another role (default `Untitled`,
+   * numbered when taken).
+   */
+  name?: string | null
+  description?: string | null
+  /**
+   * `read` (default, as Power BI Desktop), `readRefresh`, `refresh`,
+   * `administrator` or `none`.
+   */
+  modelPermission?: string | null
+  /**
+   * Members as text (user or group names; usually assigned in the Power
+   * BI service).
+   */
+  members?: string[]
+  /** Table filters, one per table. */
+  tablePermissions?: TablePermissionParam[]
+}
+
+export interface RoleDeleteParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The role to delete (its name, case-insensitive). */
+  role: string
+}
+
+/** Result of a role edit. */
+export interface RoleEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * Problems that did not stop the edit (a filter whose DAX does not
+   * parse: "View as" with the role shows no rows until it is fixed);
+   * absent when none.
+   */
+  warnings?: string[]
+  /** The role after the edit (absent after `security.role.delete`). */
+  role?: SecurityRoleOut | null
+  /**
+   * The "View as" state after the edit (it follows renamed and deleted
+   * roles and applies changed filters at once).
+   */
+  viewAs: ViewAsOut
+}
+
 export interface RoleOut {
   name: string
   description?: string | null
   modelPermission?: string | null
   tablePermissions: TablePermissionOut[]
 }
+
+export interface RoleUpdateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The role to change (its name, case-insensitive). */
+  role: string
+  /** A new name, not used by another role (rename). */
+  name?: string | null
+  /** The description (`null` or empty clears it). */
+  description?: string | null
+  /** `read`, `readRefresh`, `refresh`, `administrator` or `none`. */
+  modelPermission?: string | null
+  /**
+   * The members as text, replacing the list (`[]` removes them all);
+   * kept members keep their member type and identity provider.
+   */
+  members?: string[] | null
+}
+
+/** How the rules of a filter combine. */
+export type RuleJoin = 'and' | 'or'
+
+/** A comparison of a filter rule. */
+export type RuleOperator = 'equals' | 'notEquals' | 'greaterThan' | 'greaterThanOrEqual' | 'lessThan' | 'lessThanOrEqual' | 'in' | 'notIn' | 'contains' | 'isBlank' | 'isNotBlank'
+
+/** A value of a filter rule. */
+export type RuleValue = string | number | boolean
 
 /** Scroll position and range of a table / matrix body or slicer list. */
 export interface ScrollOut {
@@ -6131,6 +6221,8 @@ export interface SecurityRoleOut {
    * usually assigned in the Power BI service).
    */
   members?: number | null
+  /** The members' names as text, in model order (absent when none). */
+  memberNames?: string[]
   /**
    * A filter calls `USERPRINCIPALNAME()`, `USERNAME()`, `USEROBJECTID()`
    * or `CUSTOMDATA()`: view it with a `userName` (Desktop's "Other
@@ -6251,6 +6343,27 @@ export interface SetPropertyParams {
    * (`{"metadata": "Sum(Sales.Amount)"}`).
    */
   selector?: JsonValue
+}
+
+export interface SetTablePermissionParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The role (its name, case-insensitive). */
+  role: string
+  /** The filtered table. */
+  table: string
+  /**
+   * The DAX row filter (a row is visible when it is TRUE); `null` or
+   * empty clears the table's filter. Give this or `rules`.
+   */
+  filterExpression?: string | null
+  /**
+   * Simple rules compiled to the DAX filter, instead of
+   * `filterExpression`.
+   */
+  rules?: FilterRuleParam[] | null
+  /** How `rules` combine (default `and`). */
+  ruleJoin?: RuleJoin | null
 }
 
 export interface SettingsSetOut {
@@ -6490,6 +6603,24 @@ export interface TablePermissionOut {
   table: string
   /** DAX row filter (omitted with `--no-expressions`). */
   filterExpression?: string | null
+}
+
+/** A table filter of a new role. */
+export interface TablePermissionParam {
+  /** The filtered table. */
+  table: string
+  /**
+   * The DAX row filter (a row is visible when it is TRUE). Give this or
+   * `rules`.
+   */
+  filterExpression?: string | null
+  /**
+   * Simple rules compiled to the DAX filter, instead of
+   * `filterExpression`.
+   */
+  rules?: FilterRuleParam[] | null
+  /** How `rules` combine (default `and`). */
+  ruleJoin?: RuleJoin | null
 }
 
 /** Where a table goes in a layout. */
@@ -7466,6 +7597,14 @@ export interface OpsCommands {
   'model.calcItem.delete': { params: CalcItemTargetParams; output: CalcGroupEditOut }
   /** Moves a calculation item to another position as one undoable edit and numbers the items again in order (the group's column sorts by them). */
   'model.calcItem.move': { params: MoveCalcItemParams; output: CalcGroupEditOut }
+  /** Adds a row-level security role (Modeling → Manage roles → New) with its table filters (DAX or simple rules) and members as text. */
+  'security.role.create': { params: RoleCreateParams; output: RoleEditOut }
+  /** Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename. */
+  'security.role.update': { params: RoleUpdateParams; output: RoleEditOut }
+  /** Deletes a row-level security role with its table filters (undoable); it leaves an active "View as". */
+  'security.role.delete': { params: RoleDeleteParams; output: RoleEditOut }
+  /** Sets or clears a role's DAX row filter on one table, given as DAX or as simple rules (column, operator, values) compiled to DAX; object-level security on the table is kept. */
+  'security.role.setTablePermission': { params: SetTablePermissionParams; output: RoleEditOut }
   /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
   'model.hierarchy.create': { params: CreateHierarchyParams; output: HierarchyCreateOut }
   /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
@@ -7741,6 +7880,10 @@ export const OPS_META = {
   'model.calcItem.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.calcItem.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.calcItem.move': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'security.role.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'security.role.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'security.role.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'security.role.setTablePermission': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -7983,6 +8126,14 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelCalcItemDelete: (params: CalcItemTargetParams, options?: O) => run('model.calcItem.delete', params, options),
     /** Moves a calculation item to another position as one undoable edit and numbers the items again in order (the group's column sorts by them). */
     modelCalcItemMove: (params: MoveCalcItemParams, options?: O) => run('model.calcItem.move', params, options),
+    /** Adds a row-level security role (Modeling → Manage roles → New) with its table filters (DAX or simple rules) and members as text. */
+    securityRoleCreate: (params: RoleCreateParams, options?: O) => run('security.role.create', params, options),
+    /** Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename. */
+    securityRoleUpdate: (params: RoleUpdateParams, options?: O) => run('security.role.update', params, options),
+    /** Deletes a row-level security role with its table filters (undoable); it leaves an active "View as". */
+    securityRoleDelete: (params: RoleDeleteParams, options?: O) => run('security.role.delete', params, options),
+    /** Sets or clears a role's DAX row filter on one table, given as DAX or as simple rules (column, operator, values) compiled to DAX; object-level security on the table is kept. */
+    securityRoleSetTablePermission: (params: SetTablePermissionParams, options?: O) => run('security.role.setTablePermission', params, options),
     /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
     modelHierarchyCreate: (params: CreateHierarchyParams, options?: O) => run('model.hierarchy.create', params, options),
     /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */

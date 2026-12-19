@@ -1751,9 +1751,38 @@ function and use it in measures.
   support in `pbi-render`).
 - [ ] **M11.3 Numeric range (what-if) parameters.** Table, value measure and slicer created in one
   transaction.
-- [ ] **M11.4 Roles and RLS editor.** Manage roles: create, rename, delete; table filters as DAX or
+- [x] **M11.4 Roles and RLS editor.** Manage roles: create, rename, delete; table filters as DAX or
   a simple rule builder; members kept as text; test with View as (exists). Role filters that read
   another secured table are evaluated under security, closing the gap in GAPS section 4.
+  *Progress:* `security.role.create` (name, default `Untitled` numbered when taken, description,
+  model permission `read` by default, members, table filters), `security.role.update` (rename,
+  description, model permission, members as a text list), `security.role.delete` and
+  `security.role.setTablePermission` (set or clear a table's DAX filter, or build it from rules
+  `{column, operator, values}` with `ruleJoin` and/or: `=`, `<>`, `>`, `>=`, `<`, `<=`, `IN`,
+  `NOT … IN`, `CONTAINSSTRING`, `ISBLANK`, `NOT ISBLANK`, compiled to `Table[Column] …` DAX).
+  Duplicate names are refused; a filter whose DAX does not parse is kept with a warning (View as
+  with the role shows no rows until it is fixed); clearing a filter keeps a permission that carries
+  object-level security or annotations. Members are typed (`Role::members`) over the model's own
+  shape: TMDL `member` objects and TMSL `members` keep their other properties (`memberType`,
+  `identityProvider`, …) and convert when a project is saved to the other format. One undo step
+  each with labels (`New role 'Untitled'`, `Rename role 'A' to 'B'`, `Edit filter of role 'R' on
+  'T'`), journaled; an active View as follows renamed and deleted roles and changed filters at
+  once. Saved in place to `roles/*.tmdl` (a renamed role's old file deleted, untouched files byte
+  for byte) and `model.bim`/PBIT `DataModelSchema`, object-level security and unknown fields kept;
+  recreating Acme's `Region West` from a rule saves byte for byte and keeps the `expected.json`
+  RLS values (`crates/pbi-ops/tests/roles.rs`). Engine: each role's filters are evaluated in
+  dependency order on the data secured by that role's filters on the tables they read (`RELATED`,
+  `LOOKUPVALUE`, `CALCULATE` or `FILTER` over another secured table), then roles are united; a
+  cycle between filters fails closed with `RoleFilterCycle`
+  (`crates/pbi-session/tests/security.rs`). In the app, Modeling → **Manage roles** lists roles
+  (New, Delete with a confirmation), tables (filtered ones marked) and the selected role's name,
+  description and members, with the filter built from rules or typed in a DAX editor
+  (`app/tests/roles.test.ts`, `scripts/app-checks/roles.mjs`). Open against Desktop: GT-4 for the
+  saved shape of new and edited roles (default name, the DAX Desktop's rule builder writes, member
+  shapes Desktop writes, undo labels), and GT-2 differential tests of cross-table and multi-role
+  results (we evaluate each role's filters under that role only, then unite; Desktop's behaviour
+  for a filter reading a table secured only by another checked role is unrecorded). Desktop's
+  dialog stages edits until Save; ours applies each one as an undo step.
 - [ ] **M11.5 Object-level security.** Table and column permissions per role; the engine hides
   secured objects from queries under the role (queries that reference them fail as Desktop's do)
   and the Data pane hides them under View as; editor in the roles dialog.

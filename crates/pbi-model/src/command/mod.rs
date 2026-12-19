@@ -20,6 +20,7 @@ mod layout;
 mod model_structure;
 mod rename;
 mod report;
+mod role;
 mod snapshot;
 mod structure;
 
@@ -44,6 +45,7 @@ pub use report::{
     AddPage, AddVisual, AddVisualField, ChangeVisualType, DeletePage, DeleteVisual,
     MoveVisualField, RemoveVisualField, RenamePage, is_valid_pbir_name,
 };
+pub use role::{CreateRole, DeleteRole, SetRole};
 pub use snapshot::{ReplaceObjects, Snapshot};
 pub use structure::{
     CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship, CreateTable, DeleteColumn,

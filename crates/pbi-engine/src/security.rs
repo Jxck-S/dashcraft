@@ -69,6 +69,25 @@ pub struct SecurityRole {
 }
 
 impl EngineSnapshot {
+    /// For every stored table (by case-folded name), the tables whose
+    /// security filters reach it: itself and the tables whose filters
+    /// propagate to it along active relationships in their security
+    /// direction ([`RelationshipGraph::for_security`]).
+    pub fn security_sources(&self) -> HashMap<String, Vec<String>> {
+        let storage = self.storage();
+        let graph: RelationshipGraph = self.graph().for_security(storage);
+        storage
+            .tables()
+            .map(|t| {
+                let sources = match graph.tree(t.name()) {
+                    Some(tree) => tree.nodes.iter().map(|n| n.table.clone()).collect(),
+                    None => vec![t.name().to_owned()],
+                };
+                (name_key(t.name()), sources)
+            })
+            .collect()
+    }
+
     /// The rows of every stored table (by case-folded name) a user in
     /// `roles` may see: per role, its filters restrict their tables and
     /// propagate on [`RelationshipGraph::for_security`]; the result is the

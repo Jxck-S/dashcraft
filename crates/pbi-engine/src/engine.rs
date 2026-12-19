@@ -89,11 +89,30 @@ impl Engine {
     /// # Errors
     /// A role filter on a table that does not exist.
     pub fn with_row_security(&self, roles: &[SecurityRole]) -> Result<Engine> {
+        self.with_row_security_except(roles, None)
+    }
+
+    /// [`Engine::with_row_security`], leaving table `unrestricted` (if any)
+    /// with all its rows: the data a role filter on that table is
+    /// evaluated against when it reads other secured tables (its rows stay
+    /// those of the unrestricted table, the others are filtered).
+    ///
+    /// # Errors
+    /// A role filter on a table that does not exist.
+    pub fn with_row_security_except(
+        &self,
+        roles: &[SecurityRole],
+        unrestricted: Option<&str>,
+    ) -> Result<Engine> {
         let masks = self.current.security_masks(roles)?;
         let mut storage = self.current.storage.clone();
         let mut changed: Vec<String> = Vec::new();
         let names: Vec<String> = storage.table_names().map(str::to_owned).collect();
+        let kept = unrestricted.map(name_key);
         for name in names {
+            if kept.as_deref() == Some(name_key(&name).as_str()) {
+                continue;
+            }
             let Some(mask) = masks.get(&name_key(&name)) else {
                 continue;
             };

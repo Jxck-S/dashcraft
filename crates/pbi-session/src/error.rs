@@ -103,6 +103,19 @@ pub enum SessionError {
         /// Why.
         message: String,
     },
+    /// A role's row filters read each other's tables in a cycle (the
+    /// filter on A reads secured table B, whose filter reads A), so none
+    /// of them can be evaluated under security ("View as" fails closed).
+    #[error(
+        "role '{role}': the filters on {} read each other's secured tables in a cycle",
+        tables.iter().map(|t| format!("'{t}'")).collect::<Vec<_>>().join(", ")
+    )]
+    RoleFilterCycle {
+        /// Role name.
+        role: String,
+        /// Tables whose filters form the cycle, in model order.
+        tables: Vec<String>,
+    },
     /// An `.xlsx` workbook or sheet/table could not be read or converted.
     #[error("cannot read XLSX{}: {reason}", item.as_deref().map_or_else(String::new, |n| format!(" '{n}'")))]
     Xlsx {

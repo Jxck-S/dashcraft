@@ -2,7 +2,8 @@
 //! the effective user (Power BI Desktop: Modeling → View as).
 //!
 //! [`Session::set_view_as`] evaluates each selected role's table filter
-//! expressions (DAX, row by row, on the unrestricted data) and builds a
+//! expressions (DAX, row by row; a filter that reads another table the role
+//! secures sees only that table's allowed rows) and builds a
 //! restricted copy of the engine ([`pbi_engine::Engine::with_row_security`]:
 //! filters propagate along relationships in their security direction; the
 //! rows a user sees are the union over the roles). From then on every query
@@ -14,11 +15,13 @@
 //! If a role filter cannot be evaluated after such a change, the view fails
 //! closed (every table empty) and [`Session::view_as_error`] says why.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use pbi_dax::EvalContext;
 use pbi_engine::{Engine, RoleFilter, SecurityContext, SecurityRole, UserIdentity};
-use pbi_model::{Diagnostic, Model};
+use pbi_model::names::name_key;
+use pbi_model::{Diagnostic, Model, Role};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
@@ -110,6 +113,33 @@ impl ActiveView {
     }
 }
 
+/// `view` after a model edit from `old` to `new`: its roles follow renames
+/// (matched by object ID) and deleted roles leave it. `None` when the view
+/// had roles and none is left, and no user is set (it stops).
+pub(crate) fn follow_roles(old: &Model, new: &Model, mut view: ViewAs) -> Option<ViewAs> {
+    let had_roles = !view.roles.is_empty();
+    let mut roles: Vec<String> = Vec::with_capacity(view.roles.len());
+    for name in &view.roles {
+        let renamed = match old.role(name) {
+            Some(role) => match new.roles.iter().find(|r| r.id == role.id) {
+                Some(now) => now.name.clone(),
+                None => continue,
+            },
+            None => name.clone(),
+        };
+        if !roles.contains(&renamed) {
+            roles.push(renamed);
+        }
+    }
+    view.roles = roles;
+    let stopped = had_roles
+        && view.roles.is_empty()
+        && view.user_name.is_none()
+        && view.user_object_id.is_none()
+        && view.custom_data.is_none();
+    (!stopped).then_some(view)
+}
+
 /// `base` with every table empty (a view whose filters cannot be applied).
 fn deny_all(base: &Engine, view: &ViewAs) -> Engine {
     let mut engine = base.clone();
@@ -121,6 +151,16 @@ fn deny_all(base: &Engine, view: &ViewAs) -> Engine {
 }
 
 /// Builds the restricted engine of `view` from the unrestricted `base`.
+///
+/// A role filter that reads another table with a filter of the same role
+/// (directly, or a table that filter reaches along relationships in their
+/// security direction; `RELATED`, `LOOKUPVALUE`, `CALCULATE`, `FILTER`, a
+/// measure, …) is evaluated under security: against the data restricted by
+/// those filters, its own table keeping all its rows. Filters are evaluated
+/// in dependency order; filters that read each other's tables in a cycle
+/// fail with [`SessionError::RoleFilterCycle`]. Each role is evaluated on
+/// its own (its filters see only its own security), then the rows the
+/// roles allow are united.
 fn secure(
     base: &Engine,
     model: &Model,
@@ -136,52 +176,142 @@ fn secure(
         return Ok(engine);
     }
     let model = Arc::new(model.clone());
-    let mut ctx = EvalContext::new(engine.snapshot(), Arc::clone(&model));
-    if let Some(token) = cancel {
-        ctx = ctx.with_cancellation_token(token.clone());
-    }
+    let sources = engine.snapshot().security_sources();
     let mut roles = Vec::with_capacity(view.roles.len());
     for name in &view.roles {
         let role = model
             .role(name)
             .ok_or_else(|| SessionError::UnknownRole(name.clone()))?;
-        let mut filters = Vec::new();
-        for permission in &role.table_permissions {
-            let Some(expression) = permission
-                .filter_expression
-                .as_deref()
-                .filter(|e| !e.trim().is_empty())
-            else {
-                continue;
-            };
-            let fail = |message: String| SessionError::RoleFilter {
-                role: role.name.clone(),
-                table: permission.table.clone(),
-                message,
-            };
-            if engine.table(&permission.table).is_err() {
-                return Err(fail("the table is not loaded".to_owned()));
-            }
-            let (rows, blank_row) = ctx
-                .evaluate_row_filter(&permission.table, expression)
-                .map_err(|e| match e {
-                    pbi_dax::DaxError::Cancelled => SessionError::Cancelled,
-                    other => fail(other.to_string()),
-                })?;
-            filters.push(RoleFilter {
-                table: permission.table.clone(),
-                rows,
-                blank_row,
-            });
-        }
         roles.push(SecurityRole {
             name: role.name.clone(),
-            filters,
+            filters: role_filters(&engine, &model, role, &sources, cancel)?,
         });
     }
     Ok(engine.with_row_security(&roles)?)
 }
 
+/// The filters of `role`, each evaluated under the role's other filters it
+/// depends on (see [`secure`]).
+fn role_filters(
+    engine: &Engine,
+    model: &Arc<Model>,
+    role: &Role,
+    sources: &HashMap<String, Vec<String>>,
+    cancel: Option<&CancellationToken>,
+) -> Result<Vec<RoleFilter>, SessionError> {
+    let fail = |table: &str, message: String| SessionError::RoleFilter {
+        role: role.name.clone(),
+        table: table.to_owned(),
+        message,
+    };
+    let mut items: Vec<(&str, &str)> = Vec::new();
+    for permission in &role.table_permissions {
+        let Some(expression) = permission
+            .filter_expression
+            .as_deref()
+            .filter(|e| !e.trim().is_empty())
+        else {
+            continue;
+        };
+        if engine.table(&permission.table).is_err() {
+            return Err(fail(
+                &permission.table,
+                "the table is not loaded".to_owned(),
+            ));
+        }
+        items.push((permission.table.as_str(), expression));
+    }
+    let deps: Vec<Vec<usize>> = items
+        .iter()
+        .map(|(table, expression)| filter_dependencies(model, table, expression, &items, sources))
+        .collect();
+    let mut done: Vec<Option<RoleFilter>> = vec![None; items.len()];
+    while done.iter().any(Option::is_none) {
+        let ready: Vec<usize> = (0..items.len())
+            .filter(|&i| done[i].is_none() && deps[i].iter().all(|&d| done[d].is_some()))
+            .collect();
+        if ready.is_empty() {
+            return Err(SessionError::RoleFilterCycle {
+                role: role.name.clone(),
+                tables: (0..items.len())
+                    .filter(|&i| done[i].is_none())
+                    .map(|i| items[i].0.to_owned())
+                    .collect(),
+            });
+        }
+        for i in ready {
+            let (table, expression) = items[i];
+            let snapshot = if deps[i].is_empty() {
+                engine.snapshot()
+            } else {
+                let under = SecurityRole {
+                    name: role.name.clone(),
+                    filters: deps[i].iter().filter_map(|&d| done[d].clone()).collect(),
+                };
+                engine
+                    .with_row_security_except(&[under], Some(table))?
+                    .snapshot()
+            };
+            let mut ctx = EvalContext::new(snapshot, Arc::clone(model));
+            if let Some(token) = cancel {
+                ctx = ctx.with_cancellation_token(token.clone());
+            }
+            let (rows, blank_row) =
+                ctx.evaluate_row_filter(table, expression)
+                    .map_err(|e| match e {
+                        pbi_dax::DaxError::Cancelled => SessionError::Cancelled,
+                        other => fail(table, other.to_string()),
+                    })?;
+            done[i] = Some(RoleFilter {
+                table: table.to_owned(),
+                rows,
+                blank_row,
+            });
+        }
+    }
+    Ok(done.into_iter().flatten().collect())
+}
+
+/// Indexes of the `items` (the role's filters) whose security reaches a
+/// table, other than its own, that the filter on `table` reads. A filter
+/// that does not parse depends on nothing (its evaluation reports the
+/// error).
+fn filter_dependencies(
+    model: &Model,
+    table: &str,
+    expression: &str,
+    items: &[(&str, &str)],
+    sources: &HashMap<String, Vec<String>>,
+) -> Vec<usize> {
+    let own = name_key(table);
+    let Ok(read) = pbi_dax::transitive_dependencies(model, Some(table), expression) else {
+        return Vec::new();
+    };
+    let mut reached: HashSet<String> = HashSet::new();
+    for dependency in &read {
+        let Some(read_table) = dependency.table().map(name_key) else {
+            continue;
+        };
+        if read_table == own {
+            continue;
+        }
+        match sources.get(&read_table) {
+            Some(from) => reached.extend(from.iter().map(|t| name_key(t))),
+            None => {
+                reached.insert(read_table);
+            }
+        }
+    }
+    items
+        .iter()
+        .enumerate()
+        .filter(|(_, (t, _))| {
+            let key = name_key(t);
+            key != own && reached.contains(&key)
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
 impl Session {
     /// Applies "View as": the rows every query sees are restricted by the
     /// row filters of `view.roles` (union over the roles; filters propagate

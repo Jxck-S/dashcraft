@@ -325,7 +325,10 @@ pub fn pbit_bytes(doc: &OpenedDocument) -> Result<Vec<u8>, CoreError> {
     format.encoding = pbi_tmsl::TextEncoding::Utf16Le;
     format.bom = false;
     let schema = pbi_tmsl::write_bytes(
-        &with_level_ordinals(crate::reader::model_for_writing(model)),
+        &with_level_ordinals(with_member_shape(
+            crate::reader::model_for_writing(model),
+            pbi_model::MemberShape::Tmsl,
+        )),
         &pbi_tmsl::WriteOptions {
             format,
             ..pbi_tmsl::WriteOptions::default()
@@ -714,7 +717,10 @@ fn write_model_tmdl(
     model: &Model,
     previous: Option<&[pbi_tmdl::TmdlFile]>,
 ) {
-    let model = crate::reader::model_for_writing(model);
+    let model = with_member_shape(
+        crate::reader::model_for_writing(model),
+        pbi_model::MemberShape::Tmdl,
+    );
     let files = match previous {
         Some(prev) => pbi_tmdl::write_model_preserving(&model, None, prev),
         None => pbi_tmdl::write_model(&model, None),
@@ -725,6 +731,16 @@ fn write_model_tmdl(
             text.into_bytes(),
         );
     }
+}
+
+/// `model` with its roles' members listed as the target format does (TMDL
+/// `member` objects or TMSL `members`): a model read from one format and
+/// written in the other.
+fn with_member_shape(mut model: Model, shape: pbi_model::MemberShape) -> Model {
+    for role in &mut model.roles {
+        role.convert_members(shape);
+    }
+    model
 }
 
 /// Copies every file under `from` in `container` to `to`.

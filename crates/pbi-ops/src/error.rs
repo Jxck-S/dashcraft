@@ -301,6 +301,12 @@ impl From<SessionError> for OpError {
                     "table": table,
                 }))
             }
+            SessionError::RoleFilterCycle { role, tables } => {
+                OpError::query(message).with_data(serde_json::json!({
+                    "role": role,
+                    "tables": tables,
+                }))
+            }
             SessionError::Csv { .. }
             | SessionError::Xlsx { .. }
             | SessionError::Query { .. }

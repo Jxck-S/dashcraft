@@ -150,6 +150,10 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.calcItem.update`](#modelcalcitemupdate) | Renames a calculation item or sets its expression, description or format string expression ("" clears) as one undoable edit; DAX that does not parse is kept with a warning. | M A |
 | [`model.calcItem.delete`](#modelcalcitemdelete) | Deletes a calculation item as one undoable edit and numbers the others again in order; the group's column loses the row at once. | M A |
 | [`model.calcItem.move`](#modelcalcitemmove) | Moves a calculation item to another position as one undoable edit and numbers the items again in order (the group's column sorts by them). | M A |
+| [`security.role.create`](#securityrolecreate) | Adds a row-level security role (Modeling → Manage roles → New) with its table filters (DAX or simple rules) and members as text. | M A |
+| [`security.role.update`](#securityroleupdate) | Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename. | M A |
+| [`security.role.delete`](#securityroledelete) | Deletes a row-level security role with its table filters (undoable); it leaves an active "View as". | M A |
+| [`security.role.setTablePermission`](#securityrolesettablepermission) | Sets or clears a role's DAX row filter on one table, given as DAX or as simple rules (column, operator, values) compiled to DAX; object-level security on the table is kept. | M A |
 | [`model.hierarchy.create`](#modelhierarchycreate) | Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. | M A |
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
 | [`model.hierarchy.update`](#modelhierarchyupdate) | Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. | M A |
@@ -4672,6 +4676,139 @@ Result:
 Examples:
 
 - First: `{"docId":"d1","table":"Time Calc","item":"YTD","index":0}`
+
+### `security.role.create`
+
+**Create a security role.** Adds a row-level security role (Modeling → Manage roles → New) with its table filters (DAX or simple rules) and members as text.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` (optional) | string \| null | The role name, not used by another role (default `Untitled`, numbered when taken). |
+| `description` (optional) | string \| null |  |
+| `modelPermission` (optional) | string \| null | `read` (default, as Power BI Desktop), `readRefresh`, `refresh`, `administrator` or `none`. |
+| `members` (optional) | string[] | Members as text (user or group names; usually assigned in the Power BI service). |
+| `tablePermissions` (optional) | TablePermissionParam[] | Table filters, one per table. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `warnings`? | string[] | Problems that did not stop the edit (a filter whose DAX does not parse: "View as" with the role shows no rows until it is fixed); absent when none. |
+| `role`? | SecurityRoleOut \| null | The role after the edit (absent after `security.role.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows renamed and deleted roles and applies changed filters at once). |
+
+Examples:
+
+- An empty role named Untitled: `{"docId":"d1"}`
+- A region role with a DAX filter: `{"docId":"d1","name":"Region East","tablePermissions":[{"table":"Stores","filterExpression":"Stores[Region] = \"East\""}]}`
+- A role built from rules: `{"docId":"d1","name":"Big stores","members":["ann@contoso.com"],"tablePermissions":[{"table":"Stores","rules":[{"column":"Region","operator":"in","values":["East","West"]}]}]}`
+
+### `security.role.update`
+
+**Change a security role.** Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `role` | string | The role to change (its name, case-insensitive). |
+| `name` (optional) | string \| null | A new name, not used by another role (rename). |
+| `description` (optional) | string \| null | The description (`null` or empty clears it). |
+| `modelPermission` (optional) | string \| null | `read`, `readRefresh`, `refresh`, `administrator` or `none`. |
+| `members` (optional) | string[] \| null | The members as text, replacing the list (`[]` removes them all); kept members keep their member type and identity provider. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `warnings`? | string[] | Problems that did not stop the edit (a filter whose DAX does not parse: "View as" with the role shows no rows until it is fixed); absent when none. |
+| `role`? | SecurityRoleOut \| null | The role after the edit (absent after `security.role.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows renamed and deleted roles and applies changed filters at once). |
+
+Examples:
+
+- Rename: `{"docId":"d1","role":"Untitled","name":"Region East"}`
+- Members and description: `{"docId":"d1","role":"Region East","description":"Eastern stores","members":["ann@contoso.com","East managers"]}`
+
+### `security.role.delete`
+
+**Delete a security role.** Deletes a row-level security role with its table filters (undoable); it leaves an active "View as".
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `role` | string | The role to delete (its name, case-insensitive). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `warnings`? | string[] | Problems that did not stop the edit (a filter whose DAX does not parse: "View as" with the role shows no rows until it is fixed); absent when none. |
+| `role`? | SecurityRoleOut \| null | The role after the edit (absent after `security.role.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows renamed and deleted roles and applies changed filters at once). |
+
+Examples:
+
+- Delete a role: `{"docId":"d1","role":"Region East"}`
+
+### `security.role.setTablePermission`
+
+**Set a role's table filter.** Sets or clears a role's DAX row filter on one table, given as DAX or as simple rules (column, operator, values) compiled to DAX; object-level security on the table is kept.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `role` | string | The role (its name, case-insensitive). |
+| `table` | string | The filtered table. |
+| `filterExpression` (optional) | string \| null | The DAX row filter (a row is visible when it is TRUE); `null` or empty clears the table's filter. Give this or `rules`. |
+| `rules` (optional) | FilterRuleParam[] \| null | Simple rules compiled to the DAX filter, instead of `filterExpression`. |
+| `ruleJoin` (optional) | `"and"` \| `"or"` \| null | How `rules` combine (default `and`). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `warnings`? | string[] | Problems that did not stop the edit (a filter whose DAX does not parse: "View as" with the role shows no rows until it is fixed); absent when none. |
+| `role`? | SecurityRoleOut \| null | The role after the edit (absent after `security.role.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows renamed and deleted roles and applies changed filters at once). |
+
+Examples:
+
+- A DAX filter: `{"docId":"d1","role":"Region East","table":"Stores","filterExpression":"Stores[Region] = \"East\""}`
+- Rules: `{"docId":"d1","role":"Region East","table":"Stores","rules":[{"column":"Region","operator":"equals","values":["East"]},{"column":"Store Name","operator":"isNotBlank"}]}`
+- Clear the filter: `{"docId":"d1","role":"Region East","table":"Stores","filterExpression":null}`
 
 ### `model.hierarchy.create`
 

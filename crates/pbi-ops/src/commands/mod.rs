@@ -23,6 +23,7 @@ pub mod pdf;
 pub mod recovery;
 pub mod render;
 pub mod report_edit;
+pub mod roles;
 pub mod security;
 pub mod tmdl;
 pub mod transform;
@@ -142,6 +143,10 @@ pub fn catalog() -> Registry {
         .with::<calc_group::ModelCalcItemUpdate>()
         .with::<calc_group::ModelCalcItemDelete>()
         .with::<calc_group::ModelCalcItemMove>()
+        .with::<roles::SecurityRoleCreate>()
+        .with::<roles::SecurityRoleUpdate>()
+        .with::<roles::SecurityRoleDelete>()
+        .with::<roles::SecurityRoleSetTablePermission>()
         .with::<edit::ModelHierarchyCreate>()
         .with::<edit::ModelHierarchyDelete>()
         .with::<edit::ModelHierarchyUpdate>()

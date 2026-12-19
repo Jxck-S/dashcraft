@@ -79,7 +79,23 @@ fn bim(security: &str) -> String {
     {{"name": "Self", "modelPermission": "read",
       "tablePermissions": [{{"name": "Customer", "filterExpression": "[Email] = USERPRINCIPALNAME()"}}]}},
     {{"name": "Broken", "modelPermission": "read",
-      "tablePermissions": [{{"name": "Customer", "filterExpression": "Customer[Nope] = 1"}}]}}
+      "tablePermissions": [{{"name": "Customer", "filterExpression": "Customer[Nope] = 1"}}]}},
+    {{"name": "East Customers", "modelPermission": "read",
+      "tablePermissions": [
+        {{"name": "Customer", "filterExpression": "NOT ISEMPTY(FILTER(Sales, Sales[Customer] = Customer[Customer]))"}},
+        {{"name": "Region", "filterExpression": "[Region] = \"East\""}}]}},
+    {{"name": "Big Regions", "modelPermission": "read",
+      "tablePermissions": [
+        {{"name": "Region", "filterExpression": "CALCULATE(SUM(Sales[Amount])) >= 12"}},
+        {{"name": "Sales", "filterExpression": "[Amount] > 5"}}]}},
+    {{"name": "Lookup", "modelPermission": "read",
+      "tablePermissions": [
+        {{"name": "Region", "filterExpression": "ISBLANK(LOOKUPVALUE(Customer[Email], Customer[Customer], \"C2\"))"}},
+        {{"name": "Customer", "filterExpression": "[Segment] = \"Retail\""}}]}},
+    {{"name": "Loop", "modelPermission": "read",
+      "tablePermissions": [
+        {{"name": "Region", "filterExpression": "COUNTROWS(Customer) > 0"}},
+        {{"name": "Customer", "filterExpression": "COUNTROWS(Region) > 0"}}]}}
   ]
 }}}}"##
     )
@@ -259,6 +275,50 @@ async fn unknown_roles_and_failing_filters_are_errors() {
     assert_eq!(s.view_as().unwrap().roles, ["East"]);
     assert_eq!(kpis(&s).await[0], "15");
     assert!(s.view_as_error().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn role_filters_reading_other_secured_tables_see_only_their_allowed_rows() {
+    let s = session("oneDirection").await;
+
+    // FILTER over Sales, which the role's Region filter restricts to East
+    // (rows 0 and 2: C1 and C2). Unrestricted, C3 has sales too.
+    s.set_effective_roles(&["East Customers"], None)
+        .await
+        .unwrap();
+    assert_eq!(kpis(&s).await, kpi(["15", "2", "2", "1", "15"]));
+
+    // CALCULATE over Sales restricted to amounts above 5: East keeps 10
+    // (below 12), West 20, North 7, and Region's blank row (the unmatched
+    // South sale) 100. Unrestricted, East would have 15.
+    s.set_effective_roles(&["Big Regions"], None).await.unwrap();
+    assert_eq!(kpis(&s).await, kpi(["120", "2", "3", "1", "120"]));
+
+    // LOOKUPVALUE over Customer restricted to Retail: C2 is not visible,
+    // so every region passes (unrestricted, none would).
+    s.set_effective_roles(&["Lookup"], None).await.unwrap();
+    let v = kpis(&s).await;
+    assert_eq!(v[3], "3");
+    assert_eq!(v[0], "40");
+
+    // Filters that read each other's tables fail with a typed error; the
+    // previous view stays.
+    let err = s.set_effective_roles(&["Loop"], None).await.unwrap_err();
+    match &err {
+        SessionError::RoleFilterCycle { role, tables } => {
+            assert_eq!(role, "Loop");
+            assert_eq!(tables, &["Region", "Customer"]);
+        }
+        other => panic!("expected a cycle error, got {other:?}"),
+    }
+    assert_eq!(s.view_as().unwrap().roles, ["Lookup"]);
+
+    // Each role is evaluated under its own filters, then united: East
+    // alone allows all three customers.
+    s.set_effective_roles(&["East Customers", "East"], None)
+        .await
+        .unwrap();
+    assert_eq!(kpis(&s).await[2], "3");
 }
 
 #[tokio::test(flavor = "multi_thread")]

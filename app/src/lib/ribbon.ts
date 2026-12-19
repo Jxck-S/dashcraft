@@ -7,6 +7,7 @@ import type { BlobMapDto, ColumnDto, MeasureDto, ReportThemeDto, TableDto } from
 import { dataTypeLabel } from './data'
 import { groupBlocker } from './groups'
 import { calcGroupBlocker } from './calcGroups'
+import { rolesBlocker } from './roles'
 import {
   DATA_CATEGORIES,
   DATA_TYPES,
@@ -83,6 +84,8 @@ export interface RibbonActions {
   aiOptions: () => void
   /** Modeling → View as: the "View as roles" dialog. */
   viewAs: () => void
+  /** Modeling → Manage roles: the "Manage roles" dialog (create, rename, delete roles; table filters; members). */
+  manageRoles: () => void
   /** New column: a calculated column of `table`, written in the formula bar. */
   newColumn: (table: TableDto) => void
   /** New measure: a measure whose home table is `table`, written in the formula bar. */
@@ -357,9 +360,10 @@ function enterData(ctx: RibbonContext) {
   })
 }
 
-/** Security: Manage roles (not available) and View as (row-level security, `security.viewAs`). */
+/** Security: Manage roles (`security.role.*`) and View as (row-level security, `security.viewAs`). */
 function security(ctx: RibbonContext): RibbonGroup {
   const { roles, active, label } = ctx.security
+  const manage = ctx.hasBackend ? rolesBlocker(ctx.localModel) : 'Manage roles needs the desktop app'
   const enabled = ctx.hasBackend && ctx.localModel && (roles ?? 0) > 0
   const title = !ctx.hasBackend
     ? undefined
@@ -375,7 +379,11 @@ function security(ctx: RibbonContext): RibbonGroup {
   return group(
     'security',
     'Security',
-    off('manage-roles', 'Manage roles', 'manageRoles'),
+    button('manage-roles', 'Manage roles', 'manageRoles', {
+      enabled: manage === null && roles != null,
+      title: manage ?? (roles == null ? 'Manage roles: reading the roles…' : 'Manage roles: create, rename and delete security roles and set their table filters (row-level security)'),
+      onclick: ctx.act.manageRoles,
+    }),
     button('view-as', 'View as', 'viewAs', { enabled, pressed: active, title, onclick: ctx.act.viewAs }),
   )
 }
