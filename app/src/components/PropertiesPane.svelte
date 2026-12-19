@@ -3,6 +3,7 @@
   import type { FormatControl, FormatFields } from '../lib/formatString'
   import type { CalcGroupOut } from '../lib/ops'
   import type { SelectionField, SelectionKind } from '../lib/calcGroups'
+  import type { SynonymField } from '../lib/synonyms'
 
   /** The editable properties of the selected measure, column, hierarchy or table (`model.*.update`). */
   export interface PropertyEdit {
@@ -28,6 +29,14 @@
     hierarchy?: HierarchyPropertyEdit
     /** A calculation group's precedence, selection expressions and items (M11.1). */
     calcGroup?: CalcGroupPropertyEdit
+    /** The Q&A synonyms of a table, column or measure per culture (M11.8). */
+    synonyms?: SynonymsPropertyEdit
+  }
+
+  /** The Synonyms fields: one per culture, each change one `model.synonyms.set` undo step. */
+  export interface SynonymsPropertyEdit {
+    fields: SynonymField[]
+    commit: (field: SynonymField, text: string) => Promise<string | null>
   }
 
   /** The selected calculation group's editor: every change is one `model.calcGroup.*` / `model.calcItem.*` undo step. */
@@ -233,6 +242,12 @@
             <PropertyField id="prop-name" label="Name" value={h.name} oncommit={(v) => h.rename(v)} />
           {/if}
           <PropertyField id="prop-description" label="Description" value={editing.description} multiline placeholder="Add a description" oncommit={(v) => editing.commit('description', v)} />
+          {#if editing.synonyms}
+            {@const syn = editing.synonyms}
+            {#each syn.fields as field (field.key)}
+              <PropertyField id={`prop-synonyms-${field.key}`} label={field.label} value={field.value} placeholder="Q&A terms, separated by commas" disabledReason={field.disabledReason} oncommit={(v) => syn.commit(field, v)} />
+            {/each}
+          {/if}
           {#if editing.homeTable}
             {@const home = editing.homeTable}
             <PropertyField id="prop-home-table" label="Home table" value={home.value} options={home.options} oncommit={(v) => home.commit(v)} />

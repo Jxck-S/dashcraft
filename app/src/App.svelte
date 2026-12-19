@@ -8,7 +8,8 @@
   import DropOverlay from './components/DropOverlay.svelte'
   import Icon from './components/Icon.svelte'
   import PowerQueryDialog from './components/PowerQueryDialog.svelte'
-  import PropertiesPane, { type CalcGroupPropertyEdit, type CalcItemField, type FormatPropertyEdit, type MultiPropertyEdit, type PropertyEdit } from './components/PropertiesPane.svelte'
+  import PropertiesPane, { type CalcGroupPropertyEdit, type CalcItemField, type FormatPropertyEdit, type MultiPropertyEdit, type PropertyEdit, type SynonymsPropertyEdit } from './components/PropertiesPane.svelte'
+  import { synonymFields, synonymsMessage, synonymsParams, type SynonymField, type SynonymObject } from './lib/synonyms'
   import RefreshPanel from './components/RefreshPanel.svelte'
   import RelationshipsDialog from './components/RelationshipsDialog.svelte'
   import DateTableDialog from './components/DateTableDialog.svelte'
@@ -83,7 +84,7 @@
   import * as formats from './lib/formatString'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut, type CalcGroupOut, type CreateWhatIfParams, type CultureEditOut, type DateTableValidationOut, type DependentOut, type DiagramOperation, type FieldParameterFieldParam, type FieldParameterOut, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelCulturesOut, type ModelDiagramOut, type PerspectiveEditOut, type PerspectiveOut, type RelationshipEditParam, type RoleEditOut } from './lib/ops'
+  import { ops, type AiPreviewParams, type AiStatusOut, type CalcGroupOut, type CreateWhatIfParams, type CultureEditOut, type DateTableValidationOut, type DependentOut, type DiagramOperation, type FieldParameterFieldParam, type FieldParameterOut, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelCulturesOut, type ModelDiagramOut, type ModelSynonymsOut, type PerspectiveEditOut, type PerspectiveOut, type RelationshipEditParam, type RoleEditOut } from './lib/ops'
   import { buildRibbon, type FormatTarget, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
@@ -257,6 +258,8 @@
   let translationsOpen = $state(false)
   /** The model's cultures and translatable objects (`model.cultures`), `null` until read. */
   let cultures = $state.raw<ModelCulturesOut | null>(null)
+  /** The model's Q&A synonyms per culture (`model.synonyms`), `null` until read. */
+  let synonyms = $state.raw<ModelSynonymsOut | null>(null)
   let stoppingViewAs = $state(false)
 
   // Opt-in AI (pbi-ai; off by default): status, Options → AI, the Explain pane, Suggest a measure
@@ -393,7 +396,8 @@
         ? { value: m.formatStringDefinition, commit: (text: string) => applyEdits([formats.formatExpressionEdit(m.id, text)], formats.formatLabel('measure', m.name, true)) }
         : undefined
       const kpi = { has: m.hasKpi, open: () => void openKpi(m) }
-      return { id: m.id, description: m.description, displayFolder: m.displayFolder, formatString: dynamic ? undefined : m.formatString, commit, homeTable, format, formatExpression, kpi }
+      const synonyms = synonymsEdit({ table: s.table.name, measure: m.name })
+      return { id: m.id, description: m.description, displayFolder: m.displayFolder, formatString: dynamic ? undefined : m.formatString, commit, homeTable, format, formatExpression, kpi, synonyms }
     }
     if (s.kind === 'column') {
       const c = s.column
@@ -410,12 +414,13 @@
         commit: (field: modeling.ColumnField, value: string) => applyEdits([modeling.columnPatch(c.id, field, value)], `Change the ${modeling.COLUMN_FIELD_NAMES[field]} of column '${c.name}'`),
       }
       const format = formatEdit({ kind: 'column', column: c }, { owner: { kind: 'column', dataType: c.dataType }, controls: c.format, formatString: c.formatString })
-      return { id: c.id, description: c.description, displayFolder: c.displayFolder, formatString: c.formatString, commit, column, format }
+      const synonyms = synonymsEdit({ table: s.table.name, column: c.name })
+      return { id: c.id, description: c.description, displayFolder: c.displayFolder, formatString: c.formatString, commit, column, format, synonyms }
     }
     const t = s.table
     const commit = (_field: PropertyField, value: string) => applyEdits([{ type: 'updateTable', tableId: t.id, description: value }], `Change the description of table '${t.name}'`)
     const group = t.kind === 'calculationGroup' && calcGroup?.tableId === t.id ? calcGroupEdit(calcGroup) : undefined
-    return { id: t.id, description: t.description, commit, calcGroup: group }
+    return { id: t.id, description: t.description, commit, calcGroup: group, synonyms: synonymsEdit({ table: t.name }) }
   })
 
   /** Applies a hierarchy action as one undo step (`null`: nothing to change). */
@@ -812,6 +817,7 @@
     security = null
     perspectives = null
     cultures = null
+    synonyms = null
     dataVersion += 1
     clearProblems()
     lintSoon.schedule()
@@ -877,6 +883,7 @@
     security = null
     perspectives = null
     cultures = null
+    synonyms = null
     run = null
     refreshPanelOpen = false
     csvTarget = null
@@ -899,14 +906,32 @@
     if (result.ok) statuses = result.value
   }
 
-  /** The model's roles, perspectives, cultures and the "View as" state (`security.roles`, `model.perspectives`, `model.cultures`; no data needed). */
+  /** The model's roles, perspectives, cultures, synonyms and the "View as" state (`security.roles`, `model.perspectives`, `model.cultures`, `model.synonyms`; no data needed). */
   async function loadSecurity(docId = doc?.summary.docId) {
     if (!docId || !backend.hasBackend || doc?.summary.modelStatus.availability !== 'local') return
-    const [result, list, translated] = await Promise.all([backend.securityRoles(), backend.perspectives(), backend.cultures()])
+    const [result, list, translated, terms] = await Promise.all([backend.securityRoles(), backend.perspectives(), backend.cultures(), backend.synonyms()])
     if (docId !== doc?.summary.docId) return
     security = result.ok ? result.value : null
     perspectives = list.ok ? list.value : null
     cultures = translated.ok ? translated.value : null
+    synonyms = terms.ok ? terms.value : null
+  }
+
+  /** The Properties pane's Synonyms fields of a table, column or measure (`model.synonyms.set`, one undo step each). */
+  function synonymsEdit(o: SynonymObject): SynonymsPropertyEdit | undefined {
+    const fields = synonymFields(synonyms, o)
+    if (fields.length === 0) return undefined
+    return { fields, commit: (field, text) => setSynonyms(o, field, text) }
+  }
+
+  async function setSynonyms(o: SynonymObject, field: SynonymField, text: string): Promise<string | null> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const params = synonymsParams(doc.summary.docId, field, o, text)
+    const result = await ops.modelSynonymsSet(params)
+    if (!result.ok) return result.error
+    status = { message: synonymsMessage(o, result.value.culture?.name ?? field.culture, result.value.synonyms.length), isError: false }
+    await afterEdit()
+    return null
   }
 
   async function loadDiagram(docId: string) {

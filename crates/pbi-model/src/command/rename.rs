@@ -294,7 +294,7 @@ impl Command for RenameTable {
             p.rename_table(&old, &self.new_name)
         }));
         items.extend(culture_snapshots(model, |c| {
-            c.rename_table(&old, &self.new_name)
+            c.rename_table(&old, &self.new_name) | c.rename_synonym_table(&old, &self.new_name)
         }));
         items.extend(query_order(model, &old, &self.new_name));
         items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
@@ -494,6 +494,7 @@ impl Command for RenameColumn {
         }));
         items.extend(culture_snapshots(model, |c| {
             c.rename_member(TranslationKind::Column, &table.name, &old, &self.new_name)
+                | c.rename_synonym_field(&table.name, &old, &self.new_name)
         }));
         items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         ReplaceObjects {
@@ -549,6 +550,7 @@ impl Command for RenameMeasure {
         });
         perspectives.extend(culture_snapshots(model, |c| {
             c.rename_member(TranslationKind::Measure, &table.name, &old, &self.new_name)
+                | c.rename_synonym_field(&table.name, &old, &self.new_name)
         }));
         let rename = Rename::Measure {
             table: table.name.clone(),
@@ -639,6 +641,7 @@ impl Command for MoveMeasure {
         }));
         report_items.extend(culture_snapshots(model, |c| {
             c.move_measure(&source.name, &target.name, &measure.name)
+                | c.move_synonym_field(&source.name, &target.name, &measure.name)
         }));
         let placed = PlaceMeasure {
             measure: self.measure,

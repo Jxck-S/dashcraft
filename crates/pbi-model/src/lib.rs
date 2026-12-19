@@ -32,6 +32,7 @@
 //! with camelCase JSON (used by `inspect --json` and the Tauri IPC). Default
 //! values are omitted when serializing and restored when deserializing.
 
+mod json_text;
 mod macros;
 mod serde_util;
 
@@ -63,7 +64,7 @@ pub use command::{
     SetCulture, SetDescription, SetDiagramLayout, SetDiscourageImplicitMeasures,
     SetFilterDefinition, SetMeasureExpression, SetMeasureProperties, SetPerspective,
     SetRelationshipProperties, SetRole, SetTableDefinition, SetVisualObjects, SetVisualPosition,
-    Snapshot, UpdateHierarchy, is_valid_culture_name, is_valid_pbir_name,
+    Snapshot, UpdateHierarchy, is_valid_culture_name, is_valid_pbir_name, synonym_target_exists,
     translation_target_exists,
 };
 pub use diagram::{Diagram, DiagramLayout, DiagramLayoutError, DiagramNode};
@@ -94,9 +95,11 @@ pub use rewrite::{Rename, renames_between};
 pub use semantic::{
     AutoDatePlan, AutoDateStyle, CalculationGroup, CalculationGroupExpression, CalculationItem,
     Cardinality, Column, ColumnKind, ColumnPermission, ColumnRef, CrossFilter, Culture, DataType,
-    Database, ExpressionKind, FieldKind, Hierarchy, HierarchyRef, KPI_MEMBERS, Kpi, Level, Measure,
-    MemberShape, MetadataPermission, Model, NamedExpression, ObjectTranslation, Partition,
-    PartitionMode, PartitionSource, Perspective, PerspectiveMember, PerspectiveTable, QueryGroup,
-    Relationship, Role, SecurityFilteringBehavior, SummarizeBy, Table, TableKind, TablePermission,
-    TranslationKind, TranslationProperty, TranslationTarget, Variation, plan_auto_date_time,
+    Database, ExpressionKind, FieldKind, Hierarchy, HierarchyRef, KPI_MEMBERS, Kpi, Level,
+    LinguisticSchema, MAX_SYNONYM_LEN, MAX_SYNONYMS, Measure, MemberShape, MetadataPermission,
+    Model, NamedExpression, ObjectTranslation, Partition, PartitionMode, PartitionSource,
+    Perspective, PerspectiveMember, PerspectiveTable, QueryGroup, Relationship, Role,
+    SecurityFilteringBehavior, SummarizeBy, SynonymEntity, SynonymError, SynonymTarget,
+    SynonymTerm, Table, TableKind, TablePermission, TranslationKind, TranslationProperty,
+    TranslationTarget, Variation, plan_auto_date_time,
 };

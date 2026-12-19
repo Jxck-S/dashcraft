@@ -5,7 +5,8 @@
   // (sort by column, summarize by, data category) or a check box (key). A single-line field
   // commits on Enter or when it loses focus; a multi-line one on Ctrl+Enter or focus loss; a list
   // or check box when it changes. Esc reverts. Empty text clears the property. A list or check
-  // box the registry refuses goes back to the property's value and shows the reason.
+  // box the registry refuses goes back to the property's value and shows the reason. A field with a
+  // disabledReason is read-only and says why.
   let {
     id,
     label,
@@ -120,10 +121,10 @@
       type="text"
       bind:value={draft}
       {placeholder}
-      readonly={saving}
+      readonly={saving || !!disabledReason}
       spellcheck="false"
       aria-invalid={!!error}
-      aria-describedby={error ? `${id}-error` : undefined}
+      aria-describedby={error ? `${id}-error` : disabledReason ? `${id}-reason` : undefined}
       title={`${label}: Enter or leave the field to apply, Esc to revert`}
       onkeydown={keydown}
       onblur={() => void commit()}

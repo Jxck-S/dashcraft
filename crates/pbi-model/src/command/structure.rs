@@ -93,6 +93,7 @@ impl Command for DeleteMeasure {
                 });
                 items.extend(culture_snapshots(model, |c| {
                     c.remove_member(TranslationKind::Measure, &table.name, &measure.name)
+                        | c.remove_synonym_field(&table.name, &measure.name)
                 }));
                 items
             })
@@ -667,6 +668,7 @@ impl Command for DeleteColumn {
             }))
             .chain(culture_snapshots(model, |c| {
                 c.remove_member(TranslationKind::Column, &table.name, &column.name)
+                    | c.remove_synonym_field(&table.name, &column.name)
             }))
             .collect();
         let secured = if roles.is_empty() {
@@ -1043,9 +1045,9 @@ impl Command for DeleteTable {
                 .fold(false, |changed, n| p.remove_table(n) | changed)
         });
         perspectives.extend(culture_snapshots(model, |c| {
-            names
-                .iter()
-                .fold(false, |changed, n| c.remove_table(n) | changed)
+            names.iter().fold(false, |changed, n| {
+                c.remove_table(n) | c.remove_synonym_table(n) | changed
+            })
         }));
         let model = model_mut(doc)?;
         let mut permissions = Vec::new();
@@ -1655,7 +1657,9 @@ impl Command for SetTableDefinition {
         });
         perspectives.extend(culture_snapshots(model, |culture| {
             gone.iter().fold(false, |changed, c| {
-                culture.remove_member(TranslationKind::Column, &old.name, c) | changed
+                culture.remove_member(TranslationKind::Column, &old.name, c)
+                    | culture.remove_synonym_field(&old.name, c)
+                    | changed
             })
         }));
         let mut table = new.clone();

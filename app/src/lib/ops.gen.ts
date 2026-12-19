@@ -1685,7 +1685,7 @@ export interface CultureOut {
   name: string
   /** Its translated objects, in file order. */
   translations: TranslationOut[]
-  /** It carries linguistic metadata (Q&A synonyms), kept as is. */
+  /** It carries linguistic metadata (Q&A synonyms, edited by\n    /// model.synonyms.set and kept as is otherwise). */
   linguisticMetadata: boolean
 }
 
@@ -5129,6 +5129,16 @@ export interface ModelStatusOut {
   description?: string | null
 }
 
+export interface ModelSynonymsOut {
+  /**
+   * The model's default culture (`culture` of the model), if set; the
+   * one `model.synonyms.set` edits when none is named.
+   */
+  defaultCulture?: string | null
+  /** The cultures' linguistic schemas, in model order. */
+  cultures: SynonymCultureOut[]
+}
+
 /** A model table with its loaded data. */
 export interface ModelTableOut {
   name: string
@@ -6914,6 +6924,108 @@ export interface SuggestionValue {
  */
 export type SummarizeByParam = 'none' | 'sum' | 'min' | 'max' | 'count' | 'average' | 'distinctCount'
 
+/** The linguistic schema of a culture. */
+export interface SynonymCultureOut {
+  /** The culture name, e.g. `en-US`. */
+  name: string
+  /**
+   * Synonyms can be edited: the culture has no linguistic metadata yet
+   * or JSON metadata (XML metadata is kept as is).
+   */
+  editable: boolean
+  /** The schema's `Version`. */
+  version?: string | null
+  /** The schema's `Language`. */
+  language?: string | null
+  /** The schema's entities, in order. */
+  entities: SynonymEntityOut[]
+}
+
+/** An entity of a culture's linguistic schema. */
+export interface SynonymEntityOut {
+  /** The entity's key in the schema (e.g. `orders.amount`). */
+  key: string
+  /**
+   * What the binding names in the model; absent when the model has no
+   * such table, column or measure, or for other bindings (hierarchy
+   * levels, filtered entities).
+   */
+  kind?: SynonymKindOut | null
+  /** The bound table. */
+  table?: string | null
+  /** The bound column or measure. */
+  field?: string | null
+  state?: string | null
+  /** Every term, in order. */
+  terms: SynonymTermOut[]
+  /** The terms Q&A uses (neither suggested nor deleted), in order. */
+  synonyms: string[]
+}
+
+/** The kind of object an entity binds to. */
+export type SynonymKindOut = 'table' | 'column' | 'measure'
+
+/** A term of an entity. */
+export interface SynonymTermOut {
+  term: string
+  /**
+   * `Generated`, `Authored`, `Suggested` or `Deleted` (absent when the
+   * schema gives none).
+   */
+  state?: string | null
+  weight?: number | null
+}
+
+/** Result of `model.synonyms.set`. */
+export interface SynonymsEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The culture was added by this edit (the default culture was
+   * missing).
+   */
+  createdCulture?: boolean
+  /** The object's synonyms after the edit. */
+  synonyms: string[]
+  /** The culture's linguistic schema after the edit. */
+  culture?: SynonymCultureOut | null
+}
+
+export interface SynonymsParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * Only this culture (its name, case-insensitive); absent: every
+   * culture.
+   */
+  culture?: string | null
+}
+
+export interface SynonymsSetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The culture (its name, case-insensitive). Absent: the model's
+   * default culture (`en-US` when it has none), added in the same undo
+   * step when the model does not have it yet.
+   */
+  culture?: string | null
+  /** The table, or the table of the column or measure. */
+  table: string
+  /** A column of `table`. */
+  column?: string | null
+  /** A measure of `table`. */
+  measure?: string | null
+  /**
+   * The synonyms Q&A should use for the object, in order (an empty list
+   * removes them all). Blank and repeated (ignoring case) ones are
+   * ignored; at most 256 of at most 512 characters.
+   */
+  synonyms: string[]
+}
+
 /** Result of `model.table.create`. */
 export interface TableCreateOut {
   changed: boolean
@@ -8080,6 +8192,8 @@ export interface OpsCommands {
   'model.perspectives': { params: DocParams; output: ModelPerspectivesOut }
   /** The model's cultures with their translated captions, descriptions and display folders, and the objects that can be translated. */
   'model.cultures': { params: DocParams; output: ModelCulturesOut }
+  /** The Q&A synonyms of tables, columns and measures per culture: the entities of each culture's linguistic schema with their terms and states. */
+  'model.synonyms': { params: SynonymsParams; output: ModelSynonymsOut }
   /** Replaces a measure's DAX expression as one undoable document edit. */
   'model.setMeasureExpression': { params: SetMeasureExpressionParams; output: DocumentEditOut }
   /** Renames a table, column, measure or M query/parameter as one undoable edit; DAX, M and report references follow and loaded data is kept. dryRun previews it. */
@@ -8192,6 +8306,8 @@ export interface OpsCommands {
   'model.culture.delete': { params: CultureDeleteParams; output: CultureEditOut }
   /** Sets or clears the translated caption, description and/or display folder of the model, a table, column, measure, hierarchy or level in a culture, in one undo step. */
   'model.translation.set': { params: TranslationSetParams; output: CultureEditOut }
+  /** Sets the Q&A synonyms of a table, column or measure in a culture's linguistic schema (the default culture when none is named), in one undo step; other terms and the rest of the schema are kept. */
+  'model.synonyms.set': { params: SynonymsSetParams; output: SynonymsEditOut }
   /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
   'model.hierarchy.create': { params: CreateHierarchyParams; output: HierarchyCreateOut }
   /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
@@ -8430,6 +8546,7 @@ export const OPS_META = {
   'security.roles': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.perspectives': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.cultures': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.synonyms': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.setMeasureExpression': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.object.rename': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.object.setDescription': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -8486,6 +8603,7 @@ export const OPS_META = {
   'model.culture.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.culture.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.translation.set': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.synonyms.set': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -8654,6 +8772,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelPerspectives: (params: DocParams, options?: O) => run('model.perspectives', params, options),
     /** The model's cultures with their translated captions, descriptions and display folders, and the objects that can be translated. */
     modelCultures: (params: DocParams, options?: O) => run('model.cultures', params, options),
+    /** The Q&A synonyms of tables, columns and measures per culture: the entities of each culture's linguistic schema with their terms and states. */
+    modelSynonyms: (params: SynonymsParams, options?: O) => run('model.synonyms', params, options),
     /** Replaces a measure's DAX expression as one undoable document edit. */
     modelSetMeasureExpression: (params: SetMeasureExpressionParams, options?: O) => run('model.setMeasureExpression', params, options),
     /** Renames a table, column, measure or M query/parameter as one undoable edit; DAX, M and report references follow and loaded data is kept. dryRun previews it. */
@@ -8766,6 +8886,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelCultureDelete: (params: CultureDeleteParams, options?: O) => run('model.culture.delete', params, options),
     /** Sets or clears the translated caption, description and/or display folder of the model, a table, column, measure, hierarchy or level in a culture, in one undo step. */
     modelTranslationSet: (params: TranslationSetParams, options?: O) => run('model.translation.set', params, options),
+    /** Sets the Q&A synonyms of a table, column or measure in a culture's linguistic schema (the default culture when none is named), in one undo step; other terms and the rest of the schema are kept. */
+    modelSynonymsSet: (params: SynonymsSetParams, options?: O) => run('model.synonyms.set', params, options),
     /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
     modelHierarchyCreate: (params: CreateHierarchyParams, options?: O) => run('model.hierarchy.create', params, options),
     /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */

@@ -9,7 +9,7 @@ use super::{Applied, ChangeEvent, Command, CommandError, expect_kind, model, mod
 use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
 use crate::names::names_eq;
-use crate::semantic::{Culture, Model, TranslationKind, TranslationTarget};
+use crate::semantic::{Culture, Model, SynonymTarget, TranslationKind, TranslationTarget};
 
 /// Whether `name` is a culture name (a BCP 47 language tag such as `en-US`,
 /// `pt-PT`, `zh-Hans-CN`): hyphen-separated ASCII letter or digit
@@ -47,7 +47,8 @@ pub fn translation_target_exists(model: &Model, target: &TranslationTarget) -> b
 /// Checks `culture` against `model`, where `id` is the culture it replaces
 /// (unassigned for a new one) and `previous` its current value: a valid
 /// culture name no other culture uses, and every translation that is new
-/// or changed naming an object of the model.
+/// or changed naming an object of the model, and so every new or changed
+/// synonym entity.
 fn check_culture(
     model: &Model,
     id: ObjectId,
@@ -83,7 +84,33 @@ fn check_culture(
             t.target.label()
         )));
     }
+    let before = previous.map(Culture::synonym_entities).unwrap_or_default();
+    for e in culture.synonym_entities() {
+        let Some(target) = &e.target else {
+            continue;
+        };
+        if before.contains(&e) || synonym_target_exists(model, target) {
+            continue;
+        }
+        return Err(CommandError::Rejected(format!(
+            "culture '{}': the model has no {} for synonyms",
+            culture.name,
+            target.label()
+        )));
+    }
     Ok(())
+}
+
+/// Whether `model` has the table, or the column, measure or hierarchy of
+/// it, that a linguistic-schema entity binds to.
+#[must_use]
+pub fn synonym_target_exists(model: &Model, target: &SynonymTarget) -> bool {
+    model
+        .table(&target.table)
+        .is_some_and(|t| match &target.field {
+            None => true,
+            Some(f) => t.column(f).is_some() || t.measure(f).is_some() || t.hierarchy(f).is_some(),
+        })
 }
 
 /// Snapshots of the cultures `edit` changes (it returns whether it did),
@@ -680,5 +707,125 @@ mod tests {
             );
             check(&mut doc, DeleteTable { table }, &[]);
         }
+    }
+
+    #[test]
+    fn renames_and_deletes_keep_synonyms_in_step_and_undo_exactly() {
+        use crate::command::{
+            DeleteColumn, DeleteMeasure, DeleteTable, MoveMeasure, RenameColumn, RenameMeasure,
+            RenameTable,
+        };
+        let mut doc = sample_document();
+        let mut c = Culture {
+            name: "en-US".into(),
+            ..Culture::default()
+        };
+        for (target, term) in [
+            (SynonymTarget::table("Stores"), "shops"),
+            (SynonymTarget::field("Stores", "Sales Status"), "status"),
+            (SynonymTarget::field("Stores", "Store Count"), "outlets"),
+        ] {
+            c.set_synonyms(&target, &[term.to_owned()], MemberShape::Tmdl)
+                .unwrap();
+        }
+        CreateCulture {
+            culture: c,
+            index: None,
+        }
+        .apply(&mut doc)
+        .unwrap();
+        let targets = |doc: &Document| -> Vec<String> {
+            cultures(doc)[0]
+                .synonym_entities()
+                .iter()
+                .filter_map(|e| e.target.as_ref().map(SynonymTarget::label))
+                .collect()
+        };
+        let run = |doc: &mut Document, command: Box<dyn Command>, expected: &[&str]| {
+            let before = doc.clone();
+            let mut history = History::new();
+            history.execute_boxed(doc, command).unwrap();
+            assert_eq!(targets(doc), expected);
+            history.undo(doc).unwrap();
+            assert_eq!(doc.model, before.model);
+        };
+        let table = id_of(&doc, "Stores", None);
+        let column = id_of(
+            &doc,
+            "Stores",
+            Some((TranslationKind::Column, "Sales Status")),
+        );
+        let measure = id_of(
+            &doc,
+            "Stores",
+            Some((TranslationKind::Measure, "Store Count")),
+        );
+        let unknown = id_of(&doc, "Unknown Store Orders", None);
+        let all = [
+            "table 'Stores'",
+            "'Stores'[Sales Status]",
+            "'Stores'[Store Count]",
+        ];
+        run(
+            &mut doc,
+            Box::new(RenameTable {
+                table,
+                new_name: "Shops".into(),
+            }),
+            &[
+                "table 'Shops'",
+                "'Shops'[Sales Status]",
+                "'Shops'[Store Count]",
+            ],
+        );
+        run(
+            &mut doc,
+            Box::new(RenameColumn {
+                column,
+                new_name: "Area".into(),
+            }),
+            &[all[0], "'Stores'[Area]", all[2]],
+        );
+        run(
+            &mut doc,
+            Box::new(RenameMeasure {
+                measure,
+                new_name: "Outlets".into(),
+            }),
+            &[all[0], all[1], "'Stores'[Outlets]"],
+        );
+        run(
+            &mut doc,
+            Box::new(MoveMeasure {
+                measure,
+                table: unknown,
+                index: None,
+            }),
+            &[all[0], all[1], "'Unknown Store Orders'[Store Count]"],
+        );
+        run(&mut doc, Box::new(DeleteMeasure { measure }), &all[..2]);
+        run(
+            &mut doc,
+            Box::new(DeleteColumn { column }),
+            &[all[0], all[2]],
+        );
+        run(&mut doc, Box::new(DeleteTable { table }), &[]);
+
+        // A new entity must bind an object of the model.
+        let mut missing = cultures(&doc)[0].clone();
+        missing
+            .set_synonyms(
+                &SynonymTarget::field("Stores", "Nope"),
+                &["x".to_owned()],
+                MemberShape::Tmdl,
+            )
+            .unwrap();
+        let err = SetCulture {
+            culture: missing,
+            label: "Edit synonyms".into(),
+        }
+        .apply(&mut doc)
+        .unwrap_err();
+        assert!(matches!(err, CommandError::Rejected(_)), "{err:?}");
     }
 }

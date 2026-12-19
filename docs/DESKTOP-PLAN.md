@@ -55,7 +55,7 @@ there; this table is an orientation, not a claim that every remaining gap has be
 | Registry, MCP, AI | `pbi-ops` with 149 core commands plus 9 opt-in AI commands; CLI, RPC, MCP and app adapters; undoable model/report editing and save commands. Broader editing and agent-client verification remain | 3.4 |
 | App UX | Desktop-style shell and interactive Report/Table/Model/DAX/TMDL views; report pages and visuals are editable, and the core modeling editors (M10) are complete. Advanced modeling, most of the Format pane and Power Query editing remain | 2.3 |
 | Platform and packaging | CI on macOS, Windows, Linux; dmg, msi, nsis, AppImage, deb; unsigned; no auto-update | 2.7 |
-| Security and fuzzing | No `unsafe`, bounded readers and containers, 21 fuzz targets, `cargo-deny` and hardened CI; the legal review of ADR-0003 and further security gaps remain | 3.3 |
+| Security and fuzzing | No `unsafe`, bounded readers and containers, 22 fuzz targets, `cargo-deny` and hardened CI; the legal review of ADR-0003 and further security gaps remain | 3.3 |
 
 The M6 editing foundation is exposed through the registry and app: model edits, undo/redo,
 revisioned state, PBIP save and Save As, plus report-page and visual authoring. M10 (modeling
@@ -1926,8 +1926,35 @@ function and use it in measures.
   metadata (`ObjectTranslation`) is not read yet. Open against Desktop: GT-4 for the TMDL
   Desktop's TMDL view or TOM writes for a new culture (file layout, `ref cultureInfo` order,
   blank lines); GT-2 for how the Desktop-hosted engine applies a culture's captions.
-- [ ] **M11.8 Q&A linguistic schema.** Synonyms per object and the culture's linguistic metadata,
+- [x] **M11.8 Q&A linguistic schema.** Synonyms per object and the culture's linguistic metadata,
   edited and saved; used by the offline Q&A of M23.5 and its setup in M23.6.
+  *Progress:* a culture's `linguisticMetadata` (Desktop's Q&A schema: `Version`, `Language`,
+  `Entities` keyed by names such as `orders.total_sales` with a `Definition.Binding` to a
+  `ConceptualEntity` and optional `ConceptualProperty`, `State`, and `Terms` of
+  `{ "<term>": { "State": "Authored"|"Generated"|"Suggested"|"Deleted", "Weight": … } }`) is read
+  into a typed synonyms view (`semantic/linguistic.rs`) with bounded parsing (32 MiB, depth 127,
+  4 M nodes; 256 synonyms of at most 512 characters per object; fuzz target `linguistic`) and
+  edited in the text (`json_text.rs`): only the touched entity's `Terms` change, so key order,
+  unknown keys, number spellings, phrasings, relationships and other entities stay as written and
+  unchanged metadata stays byte-identical, in TMDL (`linguisticMetadata` with `contentType: json`)
+  and TMSL (`linguisticMetadata.content` object). Setting synonyms keeps the wanted terms Desktop
+  generated, makes wanted suggested or deleted ones `Authored`, marks generated terms no longer
+  wanted `Deleted` (Desktop's way of rejecting a generated term), removes dropped authored ones
+  and leaves other suggestions as they are; new terms and new entities are
+  `Authored`. XML linguistic metadata (older files) is read-only (Unsupported). `model.synonyms`
+  lists each culture's entities and synonyms; `model.synonyms.set` sets or clears the synonyms of
+  a table, column or measure in one culture as one undo step, adding the model's default culture
+  (else en-US) in the same step when the model has none. Renames keep the entity keys and rewrite
+  the bindings (Desktop's keys are derived names that it does not need to match); deletes of
+  tables, columns and measures remove the bound entities, and undo restores them; adding and
+  removing synonyms leaves every Acme TMDL file byte-identical and a Desktop-shaped schema is
+  edited losslessly (`crates/pbi-ops/tests/synonyms.rs`). App: the Properties pane has a
+  **Synonyms** field per culture for the selected table, column or measure, as Desktop's Model
+  view Properties pane (`app/tests/synonyms.test.ts`, `scripts/app-checks/synonyms.mjs`).
+  Open: hierarchy and level synonyms, phrasings and the rest of Q&A setup (M23.6). Open against
+  Desktop: GT-4 for the JSON Desktop writes for authored terms and new entities (key form,
+  collisions, `Weight`), whether it re-keys entities on rename, and how it cleans up the schema's
+  relationships and phrasings on delete.
 - [ ] **M11.9 User-defined functions.** Model functions created, edited and deleted (Model explorer
   node, TMDL); evaluation semantics completed in M13.2.
 - [ ] **M11.10 Model settings.** Discourage implicit measures, compatibility level (raise only, with

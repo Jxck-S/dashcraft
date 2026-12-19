@@ -72,6 +72,7 @@ import {
   type SecurityRolesOut,
   type PerspectiveOut,
   type ModelCulturesOut,
+  type ModelSynonymsOut,
   type SecurityViewAsOut,
   type SortOrder,
   type SourceParam,
@@ -706,6 +707,13 @@ export async function cultures(): Promise<Outcome<ModelCulturesOut>> {
   const doc = current?.docId
   if (!doc) return NO_DOCUMENT
   return ops.modelCultures({ docId: doc })
+}
+
+/** The model's Q&A synonyms per culture (`model.synonyms`; no data needed). */
+export async function synonyms(): Promise<Outcome<ModelSynonymsOut>> {
+  const doc = current?.docId
+  if (!doc) return NO_DOCUMENT
+  return ops.modelSynonyms({ docId: doc })
 }
 
 /** The model's perspectives (`model.perspectives`; no data needed). */

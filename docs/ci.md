@@ -347,6 +347,7 @@ is where real bugs show up.
 | `zip_container` | `ZipContainer` with `Limits::strict()`: raw ZIPs, or `arbitrary`-built archives with hostile names | only normalized relative paths; sorted and unique; sizes within limits; reads return the declared size; escaping lookups fail |
 | `detect` | `pbi_core::detect::detect_bytes` | |
 | `open_bytes` | `pbi_core::open_bytes` (strict limits), `inspect_json`, `pbip_files`, `pbit_bytes` | a PBIT written from an opened document opens again |
+| `linguistic` | `pbi_model::Culture` Q&A linguistic schema (synonyms): the metadata text read as a typed view, synonyms set on up to five objects, renames and deletes | never panics; an edit of editable metadata keeps it editable and leaves the object with the requested synonyms; an edit that changes nothing leaves the text byte-identical; XML or broken metadata is never edited |
 | `people` | `pbi_session::transforms::people` | unparsed text is the trimmed input; names trimmed and non-empty |
 | `locale_parse` | `pbi_locale` number, date and time parsers, case mapping, comparison and digit grouping; the first byte picks the culture | parsed dates and times valid; numbers finite unless non-finite values are allowed; comparisons reflexive and antisymmetric |
 | `parquet` | `pbi_m::validate_parquet` + `Parquet.Document` under tight limits | no panic or `MError::Internal` |

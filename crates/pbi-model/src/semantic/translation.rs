@@ -486,6 +486,7 @@ impl Culture {
     /// and their order: a model read from TMSL written as TMDL (or the
     /// reverse) stores them as the target format does.
     pub fn convert_shape(&mut self, shape: MemberShape) {
+        self.convert_linguistic_shape(shape);
         let Some(current) = self.translation_shape() else {
             return;
         };
