@@ -142,6 +142,14 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.group.create`](#modelgroupcreate) | Adds a group column: named lists of values (with an optional Other group) or bins by size or count of a number or date column; one undoable edit. | M A |
 | [`model.group.update`](#modelgroupupdate) | Redefines a group or bin column (its groups, Other group, bin size or count) and optionally renames it, as one undoable edit. | M A |
 | [`model.group.get`](#modelgroupget) | Returns a group or bin column's definition, or a column's distinct values, range and suggested bin size for a new group. | A |
+| [`model.calcGroup.create`](#modelcalcgroupcreate) | Adds a calculation group in Power BI Desktop's shape (Name column sorted by a hidden Ordinal) with its items; turns on discourage implicit measures in the same undo step. | M A |
+| [`model.calcGroup.update`](#modelcalcgroupupdate) | Sets a calculation group's precedence, description and selection expressions (multiple or empty, no selection; null clears) as one undoable edit. | M A |
+| [`model.calcGroup.get`](#modelcalcgroupget) | A calculation group's column, precedence, items (with their expressions, ordinals and format string expressions) and selection expressions. | A |
+| [`model.calcGroup.delete`](#modelcalcgroupdelete) | Deletes a calculation group with its items as one undoable edit and lists what referred to it; dryRun only lists them. Discourage implicit measures stays on, as in Desktop. | M A |
+| [`model.calcItem.create`](#modelcalcitemcreate) | Adds a calculation item as one undoable edit and renumbers the items; the group's column has the row at once. DAX that does not parse is kept with a warning. | M A |
+| [`model.calcItem.update`](#modelcalcitemupdate) | Renames a calculation item or sets its expression, description or format string expression ("" clears) as one undoable edit; DAX that does not parse is kept with a warning. | M A |
+| [`model.calcItem.delete`](#modelcalcitemdelete) | Deletes a calculation item as one undoable edit and numbers the others again in order; the group's column loses the row at once. | M A |
+| [`model.calcItem.move`](#modelcalcitemmove) | Moves a calculation item to another position as one undoable edit and numbers the items again in order (the group's column sorts by them). | M A |
 | [`model.hierarchy.create`](#modelhierarchycreate) | Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. | M A |
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
 | [`model.hierarchy.update`](#modelhierarchyupdate) | Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. | M A |
@@ -1115,6 +1123,38 @@ Examples:
 
 - Read a group: `{"docId":"d1","table":"Products","column":"Category (groups)"}`
 - Values of a column to group: `{"docId":"d1","table":"Products","column":"Category"}`
+
+### `model.calcGroup.get`
+
+**Calculation group.** A calculation group's column, precedence, items (with their expressions, ordinals and format string expressions) and selection expressions.
+
+_agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The calculation group's table name. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `tableId` | integer |  |
+| `name` | string | The table's name. |
+| `description`? | string \| null | The table's description. |
+| `column`? | string \| null | The column holding the items' names. |
+| `precedence` | integer | Higher applies first (outermost) when several groups apply to a measure; unique in the model. |
+| `items` | CalcItemOut[] | The items, in order. |
+| `multipleOrEmptySelectionExpression`? | SelectionExpressionParam \| null | Applied when several items, or none that exists, are selected. |
+| `noSelectionExpression`? | SelectionExpressionParam \| null | Applied when the group's column is not filtered. |
+| `discourageImplicitMeasures` | boolean | The model's "discourage implicit measures" option (on with a calculation group). |
+
+Examples:
+
+- Time calculations: `{"docId":"d1","table":"Time Calc"}`
 
 ### `model.dependencies`
 
@@ -4389,6 +4429,249 @@ Examples:
 
 - Change the bin size: `{"docId":"d1","table":"Products","column":"List Price (bins)","binSize":250}`
 - Rename a group column: `{"docId":"d1","table":"Products","column":"Category (groups)","name":"Category Group"}`
+
+### `model.calcGroup.create`
+
+**Create a calculation group.** Adds a calculation group in Power BI Desktop's shape (Name column sorted by a hidden Ordinal) with its items; turns on discourage implicit measures in the same undo step.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` (optional) | string \| null | The table name, not used by another table (default `Calculation group`, numbered when taken). |
+| `column` (optional) | string \| null | The name of the column holding the items' names (default `Name`). |
+| `precedence` (optional) | integer \| null | Higher applies first when several groups apply to a measure; each group needs its own (default: one more than the model's highest, 0 for the first group). |
+| `description` (optional) | string \| null | The table's description. |
+| `items` (optional) | CalcItemParam[] \| null | The items, in order (default: one `Calculation item` returning `SELECTEDMEASURE()`, as Power BI Desktop creates; `[]` for none). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit (DAX that does not parse: the item returns an error until it is fixed); absent when none. |
+| `group` | CalcGroupOut | The group after the edit. |
+
+Examples:
+
+- A group with Desktop's first item: `{"docId":"d1"}`
+- Time calculations: `{"docId":"d1","name":"Time Calc","column":"Time Calculation","precedence":10,"items":[{"name":"Current","expression":"SELECTEDMEASURE()"},{"name":"YTD","expression":"CALCULATE(SELECTEDMEASURE(), DATESYTD('Date'[Date]))"}]}`
+
+### `model.calcGroup.update`
+
+**Change a calculation group.** Sets a calculation group's precedence, description and selection expressions (multiple or empty, no selection; null clears) as one undoable edit.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The calculation group's table name. |
+| `precedence` (optional) | integer \| null | Unique in the model. |
+| `description` (optional) | string \| null | The table's description (`""` clears it). |
+| `multipleOrEmptySelectionExpression` (optional) | SelectionExpressionParam \| null | Applied when several items, or none that exists, are selected (`null` clears it). |
+| `noSelectionExpression` (optional) | SelectionExpressionParam \| null | Applied when the group's column is not filtered (`null` clears it). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit (DAX that does not parse: the item returns an error until it is fixed); absent when none. |
+| `group` | CalcGroupOut | The group after the edit. |
+
+Examples:
+
+- Precedence: `{"docId":"d1","table":"Time Calc","precedence":20}`
+- Blank when several items are selected: `{"docId":"d1","table":"Time Calc","multipleOrEmptySelectionExpression":{"expression":"BLANK()"}}`
+- Clear the no-selection expression: `{"docId":"d1","table":"Time Calc","noSelectionExpression":null}`
+
+### `model.calcGroup.delete`
+
+**Delete a calculation group.** Deletes a calculation group with its items as one undoable edit and lists what referred to it; dryRun only lists them. Discourage implicit measures stays on, as in Desktop.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The calculation group's table name. |
+| `dryRun` (optional) | boolean | Only list what refers to the group (DAX, report fields and filters on its column); the document is unchanged. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
+| `objectId` | integer |  |
+| `kind` | string | `column`, `table` or `hierarchy`. |
+| `table` | string | The table, or the column's or hierarchy's table. |
+| `name` | string |  |
+| `dryRun` | boolean |  |
+| `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed, nor is what is in `removed`. |
+| `removed` | string[] | What is deleted with the object: for a table, the relationships that join it and the role row filters on it; for a column, the relationships on it, its hierarchy levels (and a hierarchy left without levels) and other columns' sort by it (see `requiresCascade`); for both, the auto date/time local date tables of the date columns (with their relationships), which need no cascade. |
+| `requiresCascade` | boolean | `model.column.delete`: the column can only go with `cascade`, which also deletes what `removed` lists. |
+| `warnings` | string[] | References that cannot be confirmed (DAX that does not parse, ambiguous unqualified names, M queries naming a table). |
+
+Examples:
+
+- What a delete breaks: `{"docId":"d1","table":"Time Calc","dryRun":true}`
+- Delete: `{"docId":"d1","table":"Time Calc"}`
+
+### `model.calcItem.create`
+
+**Create a calculation item.** Adds a calculation item as one undoable edit and renumbers the items; the group's column has the row at once. DAX that does not parse is kept with a warning.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The calculation group's table name. |
+| `name` | string | The item's name, unique in the group. |
+| `expression` | string | The DAX expression; `SELECTEDMEASURE()` is the measure it applies to. |
+| `description` (optional) | string \| null |  |
+| `formatStringDefinition` (optional) | string \| null | A DAX expression returning the format string of the item's results. |
+| `index` (optional) | integer \| null | Its position, 0 first (default: last). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit (DAX that does not parse: the item returns an error until it is fixed); absent when none. |
+| `group` | CalcGroupOut | The group after the edit. |
+
+Examples:
+
+- Prior year: `{"docId":"d1","table":"Time Calc","name":"PY","expression":"CALCULATE(SELECTEDMEASURE(), SAMEPERIODLASTYEAR('Date'[Date]))"}`
+
+### `model.calcItem.update`
+
+**Change a calculation item.** Renames a calculation item or sets its expression, description or format string expression ("" clears) as one undoable edit; DAX that does not parse is kept with a warning.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The calculation group's table name. |
+| `item` | string | The item's current name. |
+| `name` (optional) | string \| null | A new name, unique in the group. DAX and report filters naming the item's old value are not rewritten. |
+| `expression` (optional) | string \| null |  |
+| `description` (optional) | string \| null | `""` clears it. |
+| `formatStringDefinition` (optional) | string \| null | A DAX expression returning the format string of the item's results (`""` clears it). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit (DAX that does not parse: the item returns an error until it is fixed); absent when none. |
+| `group` | CalcGroupOut | The group after the edit. |
+
+Examples:
+
+- Expression: `{"docId":"d1","table":"Time Calc","item":"YTD","expression":"CALCULATE(SELECTEDMEASURE(), DATESYTD('Date'[Date], \"6/30\"))"}`
+- Dynamic format string: `{"docId":"d1","table":"Time Calc","item":"YoY %","formatStringDefinition":"\"0.0%\""}`
+
+### `model.calcItem.delete`
+
+**Delete a calculation item.** Deletes a calculation item as one undoable edit and numbers the others again in order; the group's column loses the row at once.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The calculation group's table name. |
+| `item` | string | The item's name. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit (DAX that does not parse: the item returns an error until it is fixed); absent when none. |
+| `group` | CalcGroupOut | The group after the edit. |
+
+Examples:
+
+- Delete: `{"docId":"d1","table":"Time Calc","item":"PY"}`
+
+### `model.calcItem.move`
+
+**Move a calculation item.** Moves a calculation item to another position as one undoable edit and numbers the items again in order (the group's column sorts by them).
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The calculation group's table name. |
+| `item` | string | The item's name. |
+| `index` | integer | Its new position, 0 first (past the end: last). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit (DAX that does not parse: the item returns an error until it is fixed); absent when none. |
+| `group` | CalcGroupOut | The group after the edit. |
+
+Examples:
+
+- First: `{"docId":"d1","table":"Time Calc","item":"YTD","index":0}`
 
 ### `model.hierarchy.create`
 

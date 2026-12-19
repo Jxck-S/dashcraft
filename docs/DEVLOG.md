@@ -7,6 +7,44 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-18
 
+### Calculation groups editor (M11.1)
+
+- **What**: `pbi-model` `SetCalculationGroup` (a group's precedence, description, selection
+  expressions and items as one undoable command with its label; `check_group` refuses duplicate
+  item names) and `SetDiscourageImplicitMeasures`; `CreateTable` accepts calculation-group tables.
+  `pbi-session` recalculation rebuilds a calculation-group table's rows (`calculation_group_batch`)
+  when its items change, so measures under its items change without a refresh. `pbi-ops`
+  `commands/calc_group.rs`: `model.calcGroup.create` (Desktop's shape: a `Name` column with
+  `sourceColumn: Name` sorted by a hidden int64 `Ordinal`, partition `= calculationGroup`, lineage
+  tags from the injectable generator, the next free precedence, a first item; turns on
+  `discourageImplicitMeasures` in the same undo step), `model.calcGroup.get`/`update`
+  (precedence, description, multiple-or-empty and no-selection expressions with their format
+  string expressions, set or cleared) and `model.calcItem.create`/`update`/`delete`/`move`
+  (ordinals renumbered on create, delete and move); a precedence another group has is refused,
+  DAX parse errors are kept with a warning, every edit is journaled and saved in place (TMDL and
+  `model.bim`); groups are deleted with `model.table.delete`. App: Modeling and Model view Home →
+  **Calculation group**, calculation items selectable in the Model explorer and edited in the
+  formula bar (`Name = expression`), the Properties pane's group editor (precedence, selection
+  expressions, items: add, move, delete, name, expression, format string expression,
+  description); helpers in `app/src/lib/calcGroups.ts`; `scripts/app-checks/calc-groups.mjs`.
+- **Why**: DESKTOP-PLAN M11.1, the first step of M11 (advanced modeling), and the GAPS §10
+  modeling rows.
+- **Numbers**: 8 new commands (149 → 157). `crates/pbi-ops/tests/calc_groups.rs` 3 tests:
+  acceptance criterion 1 (Acme `Time Calc` deleted and recreated through the commands saves
+  `Time Calc.tmdl` byte for byte, the `expected.json` calculation-group values pass before and
+  after a reopen), Desktop's shape with *Discourage implicit measures* and its undo, and items
+  created, changed, moved and deleted without a refresh with undo/redo, refusals, PBIP save and
+  reopen and a PBIT (`model.bim`) round trip; unit tests in `pbi-model` (2) and `pbi-ops` (1);
+  `cargo test -p pbi-ops` all pass; app unit tests 180 → 186 (`app/tests/calcGroups.test.ts`);
+  `calc-groups.mjs` (port 9354) 29/29 checks, `new-measure-table.mjs` 37/37, `model-view.mjs`
+  42/42, `date-table.mjs` 40/40.
+- **Open against Desktop (GT-4)**: Desktop 2.159 saves items without `ordinal` and the group
+  without a partition (the commands follow the committed example's shape); the default names,
+  the default precedence (highest + 1), the undo labels and whether Desktop refuses a duplicate
+  precedence are unverified; item renames do not follow into report filters or DAX string
+  literals; *Discourage implicit measures* stays on after the group is deleted; GT-2 differential
+  tests of edited groups.
+
 ### Release v0.6.0
 
 - **What**: version 0.6.0 (`scripts/set-version.sh`: `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`,

@@ -317,6 +317,100 @@ export interface CacheOut {
   modified?: string | null
 }
 
+/** Result of a calculation group or item edit. */
+export interface CalcGroupEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The calculated tables and columns the edit recomputed over the
+   * loaded data, in order (absent when none).
+   */
+  recalculated?: RecalculatedOut[]
+  /**
+   * Problems that did not stop the edit (DAX that does not parse: the
+   * item returns an error until it is fixed); absent when none.
+   */
+  warnings?: string[]
+  /** The group after the edit. */
+  group: CalcGroupOut
+}
+
+/**
+ * A calculation group: its table, column, precedence, items and selection
+ * expressions.
+ */
+export interface CalcGroupOut {
+  tableId: number
+  /** The table's name. */
+  name: string
+  /** The table's description. */
+  description?: string | null
+  /** The column holding the items' names. */
+  column?: string | null
+  /**
+   * Higher applies first (outermost) when several groups apply to a
+   * measure; unique in the model.
+   */
+  precedence: number
+  /** The items, in order. */
+  items: CalcItemOut[]
+  /** Applied when several items, or none that exists, are selected. */
+  multipleOrEmptySelectionExpression?: SelectionExpressionParam | null
+  /** Applied when the group's column is not filtered. */
+  noSelectionExpression?: SelectionExpressionParam | null
+  /**
+   * The model's "discourage implicit measures" option (on with a
+   * calculation group).
+   */
+  discourageImplicitMeasures: boolean
+}
+
+export interface CalcGroupTargetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The calculation group's table name. */
+  table?: string | null
+}
+
+/** A calculation item. */
+export interface CalcItemOut {
+  name: string
+  expression: string
+  /** Its position in the group's column sort order (absent when unset). */
+  ordinal?: number | null
+  description?: string | null
+  formatStringDefinition?: string | null
+}
+
+/** A calculation item to create. */
+export interface CalcItemParam {
+  /** The item's name: a value of the group's column, unique in the group. */
+  name: string
+  /** The DAX expression; `SELECTEDMEASURE()` is the measure it applies to. */
+  expression: string
+  description?: string | null
+  /**
+   * A DAX expression returning the format string of the item's results
+   * (dynamic format string).
+   */
+  formatStringDefinition?: string | null
+}
+
+export interface CalcItemTargetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The calculation group's table name. */
+  table?: string | null
+  /** The item's name. */
+  item: string
+}
+
 /** What was called (part of every capability result). */
 export interface CallInfo {
   capability: Capability
@@ -1277,6 +1371,49 @@ export interface Counts {
   infos: number
 }
 
+export interface CreateCalcGroupParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The table name, not used by another table (default `Calculation
+   * group`, numbered when taken).
+   */
+  name?: string | null
+  /** The name of the column holding the items' names (default `Name`). */
+  column?: string | null
+  /**
+   * Higher applies first when several groups apply to a measure; each
+   * group needs its own (default: one more than the model's highest, 0
+   * for the first group).
+   */
+  precedence?: number | null
+  /** The table's description. */
+  description?: string | null
+  /**
+   * The items, in order (default: one `Calculation item` returning
+   * `SELECTEDMEASURE()`, as Power BI Desktop creates; `[]` for none).
+   */
+  items?: CalcItemParam[] | null
+}
+
+export interface CreateCalcItemParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The calculation group's table name. */
+  table?: string | null
+  /** The item's name, unique in the group. */
+  name: string
+  /** The DAX expression; `SELECTEDMEASURE()` is the measure it applies to. */
+  expression: string
+  description?: string | null
+  /** A DAX expression returning the format string of the item's results. */
+  formatStringDefinition?: string | null
+  /** Its position, 0 first (default: last). */
+  index?: number | null
+}
+
 export interface CreateColumnParams {
   /** The document id from `doc.open` (`d1`, …). */
   docId: string
@@ -2088,6 +2225,20 @@ export interface DaxTokensParams {
   docId?: string | null
   /** The DAX text. */
   text: string
+}
+
+export interface DeleteCalcGroupParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The calculation group's table name. */
+  table?: string | null
+  /**
+   * Only list what refers to the group (DAX, report fields and filters on
+   * its column); the document is unchanged.
+   */
+  dryRun?: boolean
 }
 
 export interface DeleteColumnParams {
@@ -4772,6 +4923,19 @@ export interface ModelTablesOut {
   tables: ModelTableOut[]
 }
 
+export interface MoveCalcItemParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The calculation group's table name. */
+  table?: string | null
+  /** The item's name. */
+  item: string
+  /** Its new position, 0 first (past the end: last). */
+  index: number
+}
+
 /** Result of `model.measure.move`. */
 export interface MoveMeasureOut {
   changed: boolean
@@ -6013,6 +6177,15 @@ export interface SecurityViewAsParams {
   customData?: string | null
 }
 
+/** A selection expression of a calculation group. */
+export interface SelectionExpressionParam {
+  /** The DAX expression; `SELECTEDMEASURE()` is the measure. */
+  expression: string
+  /** A DAX expression returning the format string of its results. */
+  formatStringDefinition?: string | null
+  description?: string | null
+}
+
 /** Kind of a Filters pane selection card. */
 export type SelectionKind = 'slicer' | 'crossFilter' | 'drillthrough'
 
@@ -6626,6 +6799,50 @@ export interface UnsupportedFilterOut {
   reason: string
 }
 
+export interface UpdateCalcGroupParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The calculation group's table name. */
+  table?: string | null
+  /** Unique in the model. */
+  precedence?: number | null
+  /** The table's description (`""` clears it). */
+  description?: string | null
+  /**
+   * Applied when several items, or none that exists, are selected
+   * (`null` clears it).
+   */
+  multipleOrEmptySelectionExpression?: SelectionExpressionParam | null
+  /** Applied when the group's column is not filtered (`null` clears it). */
+  noSelectionExpression?: SelectionExpressionParam | null
+}
+
+export interface UpdateCalcItemParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The calculation group's table name. */
+  table?: string | null
+  /** The item's current name. */
+  item: string
+  /**
+   * A new name, unique in the group. DAX and report filters naming the
+   * item's old value are not rewritten.
+   */
+  name?: string | null
+  expression?: string | null
+  /** `""` clears it. */
+  description?: string | null
+  /**
+   * A DAX expression returning the format string of the item's results
+   * (`""` clears it).
+   */
+  formatStringDefinition?: string | null
+}
+
 export interface UpdateColumnParams {
   /** The document id from `doc.open` (`d1`, …). */
   docId: string
@@ -7230,6 +7447,22 @@ export interface OpsCommands {
   'model.group.update': { params: UpdateGroupParams; output: GroupOut }
   /** Returns a group or bin column's definition, or a column's distinct values, range and suggested bin size for a new group. */
   'model.group.get': { params: GetGroupParams; output: GroupGetOut }
+  /** Adds a calculation group in Power BI Desktop's shape (Name column sorted by a hidden Ordinal) with its items; turns on discourage implicit measures in the same undo step. */
+  'model.calcGroup.create': { params: CreateCalcGroupParams; output: CalcGroupEditOut }
+  /** Sets a calculation group's precedence, description and selection expressions (multiple or empty, no selection; null clears) as one undoable edit. */
+  'model.calcGroup.update': { params: UpdateCalcGroupParams; output: CalcGroupEditOut }
+  /** A calculation group's column, precedence, items (with their expressions, ordinals and format string expressions) and selection expressions. */
+  'model.calcGroup.get': { params: CalcGroupTargetParams; output: CalcGroupOut }
+  /** Deletes a calculation group with its items as one undoable edit and lists what referred to it; dryRun only lists them. Discourage implicit measures stays on, as in Desktop. */
+  'model.calcGroup.delete': { params: DeleteCalcGroupParams; output: ObjectDeleteOut }
+  /** Adds a calculation item as one undoable edit and renumbers the items; the group's column has the row at once. DAX that does not parse is kept with a warning. */
+  'model.calcItem.create': { params: CreateCalcItemParams; output: CalcGroupEditOut }
+  /** Renames a calculation item or sets its expression, description or format string expression ("" clears) as one undoable edit; DAX that does not parse is kept with a warning. */
+  'model.calcItem.update': { params: UpdateCalcItemParams; output: CalcGroupEditOut }
+  /** Deletes a calculation item as one undoable edit and numbers the others again in order; the group's column loses the row at once. */
+  'model.calcItem.delete': { params: CalcItemTargetParams; output: CalcGroupEditOut }
+  /** Moves a calculation item to another position as one undoable edit and numbers the items again in order (the group's column sorts by them). */
+  'model.calcItem.move': { params: MoveCalcItemParams; output: CalcGroupEditOut }
   /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
   'model.hierarchy.create': { params: CreateHierarchyParams; output: HierarchyCreateOut }
   /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
@@ -7497,6 +7730,14 @@ export const OPS_META = {
   'model.group.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.group.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.group.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcGroup.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcGroup.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcGroup.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcGroup.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcItem.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcItem.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcItem.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcItem.move': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -7723,6 +7964,22 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelGroupUpdate: (params: UpdateGroupParams, options?: O) => run('model.group.update', params, options),
     /** Returns a group or bin column's definition, or a column's distinct values, range and suggested bin size for a new group. */
     modelGroupGet: (params: GetGroupParams, options?: O) => run('model.group.get', params, options),
+    /** Adds a calculation group in Power BI Desktop's shape (Name column sorted by a hidden Ordinal) with its items; turns on discourage implicit measures in the same undo step. */
+    modelCalcGroupCreate: (params: CreateCalcGroupParams, options?: O) => run('model.calcGroup.create', params, options),
+    /** Sets a calculation group's precedence, description and selection expressions (multiple or empty, no selection; null clears) as one undoable edit. */
+    modelCalcGroupUpdate: (params: UpdateCalcGroupParams, options?: O) => run('model.calcGroup.update', params, options),
+    /** A calculation group's column, precedence, items (with their expressions, ordinals and format string expressions) and selection expressions. */
+    modelCalcGroupGet: (params: CalcGroupTargetParams, options?: O) => run('model.calcGroup.get', params, options),
+    /** Deletes a calculation group with its items as one undoable edit and lists what referred to it; dryRun only lists them. Discourage implicit measures stays on, as in Desktop. */
+    modelCalcGroupDelete: (params: DeleteCalcGroupParams, options?: O) => run('model.calcGroup.delete', params, options),
+    /** Adds a calculation item as one undoable edit and renumbers the items; the group's column has the row at once. DAX that does not parse is kept with a warning. */
+    modelCalcItemCreate: (params: CreateCalcItemParams, options?: O) => run('model.calcItem.create', params, options),
+    /** Renames a calculation item or sets its expression, description or format string expression ("" clears) as one undoable edit; DAX that does not parse is kept with a warning. */
+    modelCalcItemUpdate: (params: UpdateCalcItemParams, options?: O) => run('model.calcItem.update', params, options),
+    /** Deletes a calculation item as one undoable edit and numbers the others again in order; the group's column loses the row at once. */
+    modelCalcItemDelete: (params: CalcItemTargetParams, options?: O) => run('model.calcItem.delete', params, options),
+    /** Moves a calculation item to another position as one undoable edit and numbers the items again in order (the group's column sorts by them). */
+    modelCalcItemMove: (params: MoveCalcItemParams, options?: O) => run('model.calcItem.move', params, options),
     /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
     modelHierarchyCreate: (params: CreateHierarchyParams, options?: O) => run('model.hierarchy.create', params, options),
     /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */

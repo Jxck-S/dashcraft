@@ -8,7 +8,7 @@
   import DropOverlay from './components/DropOverlay.svelte'
   import Icon from './components/Icon.svelte'
   import PowerQueryDialog from './components/PowerQueryDialog.svelte'
-  import PropertiesPane, { type FormatPropertyEdit, type MultiPropertyEdit, type PropertyEdit } from './components/PropertiesPane.svelte'
+  import PropertiesPane, { type CalcGroupPropertyEdit, type CalcItemField, type FormatPropertyEdit, type MultiPropertyEdit, type PropertyEdit } from './components/PropertiesPane.svelte'
   import RefreshPanel from './components/RefreshPanel.svelte'
   import RelationshipsDialog from './components/RelationshipsDialog.svelte'
   import DateTableDialog from './components/DateTableDialog.svelte'
@@ -68,12 +68,13 @@
   import * as enterData from './lib/enterData'
   import * as tableview from './lib/tableview'
   import * as groups from './lib/groups'
+  import * as calcGroups from './lib/calcGroups'
   import { columnDeleteBlocker, relationshipName, type DeleteKind, type DeletionCheck } from './lib/deletion'
   import { debounce, toProblems, type Problem } from './lib/problems'
   import * as formats from './lib/formatString'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type DiagramOperation, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelDiagramOut, type RelationshipEditParam } from './lib/ops'
+  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type CalcGroupOut, type DiagramOperation, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelDiagramOut, type RelationshipEditParam } from './lib/ops'
   import { buildRibbon, type FormatTarget, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
@@ -205,8 +206,11 @@
   /** The delete confirmation waiting for the user (M10.1): the dry run's answer. */
   let deletion = $state.raw<{ check: DeletionCheck; resolve: (confirmed: boolean) => void } | null>(null)
 
-  /** The formula bar's object: a measure, a calculated column or a calculated table, or a new one not created yet. */
-  type Formula = { id: number; target: 'measure' | 'column' | 'table' | 'new'; name: string; expression: string; kind: string; formatStringDefinition?: string | null }
+  /** The formula bar's object: a measure, a calculated column, a calculated table or a calculation item (`id`: its group's table), or a new one not created yet. */
+  type Formula = { id: number; target: 'measure' | 'column' | 'table' | 'calcItem' | 'new'; name: string; expression: string; kind: string; formatStringDefinition?: string | null }
+  /** The selected calculation group (`model.calcGroup.get`) and calculation item (M11.1); items have no object id. */
+  let calcGroup = $state.raw<CalcGroupOut | null>(null)
+  let calcItem = $state.raw<{ tableId: number; name: string } | null>(null)
   /**
    * New column, New measure or New table: what to create, its home table (not for a table) and its
    * starting name, until the formula bar commits (`model.column.create`, `model.measure.create`,
@@ -311,6 +315,11 @@
   })
 
   const formula = $derived.by((): Formula | null => {
+    // A calculation item is edited in the formula bar of the Model view too (Desktop).
+    const item = calcItem && calcGroup?.tableId === calcItem.tableId ? calcGroup.items.find((i) => i.name === calcItem?.name) : undefined
+    if (item && calcGroup && !newObject && (activeView === 'model' || activeView === 'report' || activeView === 'table')) {
+      return { id: calcGroup.tableId, target: 'calcItem', name: item.name, expression: item.expression, kind: 'Calculation item' }
+    }
     if (activeView !== 'report' && activeView !== 'table') return null
     // Negative ids: a new object never shares a model object's formula bar instance.
     if (newObject) return { id: -newObject.key, target: 'new', name: newObject.name, expression: '', kind: NEW_OBJECT_KINDS[newObject.kind] }
@@ -378,7 +387,8 @@
     }
     const t = s.table
     const commit = (_field: PropertyField, value: string) => applyEdits([{ type: 'updateTable', tableId: t.id, description: value }], `Change the description of table '${t.name}'`)
-    return { id: t.id, description: t.description, commit }
+    const group = t.kind === 'calculationGroup' && calcGroup?.tableId === t.id ? calcGroupEdit(calcGroup) : undefined
+    return { id: t.id, description: t.description, commit, calcGroup: group }
   })
 
   /** Applies a hierarchy action as one undo step (`null`: nothing to change). */
@@ -526,6 +536,7 @@
         newColumn: (t) => startNewColumn(t),
         newMeasure: (t) => startNewMeasure(t),
         newTable: () => startNewTable(),
+        newCalcGroup: () => void newCalcGroup(),
         enterData: () => startEnterData(),
         moveMeasure: (m, table) =>
           void moveMeasure(m, table).then((error) => {
@@ -708,6 +719,8 @@
   function resetViews() {
     selected = null
     newObject = null
+    calcItem = null
+    calcGroup = null
     multiSelected = []
     renaming = null
     lastTableId = null
@@ -1168,6 +1181,7 @@
     const f = formula
     if (!f) return 'Select a measure, calculated column or calculated table first.'
     if (f.target === 'new') return commitNewObject(text)
+    if (f.target === 'calcItem') return commitCalcItemFormula(f, text)
     const parsed = editing.parseFormula(text)
     if (!parsed.ok) return parsed.error
     const before = editing.parseFormula(editing.formulaText(f.name, f.expression))
@@ -1456,6 +1470,137 @@
     newObject = null
     await afterEdit()
     return null
+  }
+
+  // The selected calculation group's items and expressions (`model.calcGroup.get`), again after
+  // every edit, undo and redo; an item selection that no longer exists is dropped.
+  const calcGroupTableId = $derived(selection?.kind === 'table' && selection.table.kind === 'calculationGroup' ? selection.table.id : null)
+  $effect(() => {
+    const tableId = calcGroupTableId
+    const docId = doc?.summary.docId
+    void history?.revision
+    if (tableId == null || !docId || !localModel) {
+      calcGroup = null
+      return
+    }
+    let stale = false
+    void ops.modelCalcGroupGet({ docId, tableId }, { latest: 'calc-group' }).then((result) => {
+      if (stale) return
+      calcGroup = result.ok ? result.value : null
+      const item = calcItem
+      if (item && (!calcGroup || calcGroup.tableId !== item.tableId || !calcGroup.items.some((i) => i.name === item.name))) calcItem = null
+    })
+    return () => {
+      stale = true
+    }
+  })
+
+  /** Selects a calculation item (Model explorer, Properties pane): its group's properties, its expression in the formula bar. */
+  async function selectCalcItem(tableId: number, name: string) {
+    newObject = null
+    if (selected !== tableId) await select(tableId)
+    calcItem = { tableId, name }
+  }
+
+  type CalcEditResult = Awaited<ReturnType<typeof ops.modelCalcItemUpdate>>
+
+  /**
+   * Runs one calculation group or item edit (one undo step), shows the group it returns and its
+   * warnings; `item` selects that item afterwards (`null` none, `undefined` keeps the selection).
+   */
+  async function calcEdit(label: string, run: (docId: string) => Promise<CalcEditResult>, item?: string | null): Promise<string | null> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const docId = doc.summary.docId
+    const result = await run(docId)
+    if (!result.ok) return result.error
+    if (docId !== doc?.summary.docId) return null
+    const group = result.value.group
+    calcGroup = group
+    if (item !== undefined) calcItem = item === null ? null : { tableId: group.tableId, name: item }
+    status = { message: label, isError: false }
+    const warnings = result.value.warnings ?? []
+    if (warnings.length > 0) toast('warning', `${label}.${warnings.map((w) => ` Note: ${w}.`).join('')}`)
+    await afterEdit()
+    return null
+  }
+
+  const CALC_ITEM_FIELDS: Record<CalcItemField, string> = { name: 'name', expression: 'expression', description: 'description', formatStringDefinition: 'format string expression' }
+
+  /** The Properties pane's calculation group editor: precedence, selection expressions and items. */
+  function calcGroupEdit(g: CalcGroupOut): CalcGroupPropertyEdit {
+    const target = { tableId: g.tableId }
+    const done = Promise.resolve(null)
+    return {
+      group: g,
+      selectedItem: calcItem?.tableId === g.tableId ? calcItem.name : null,
+      selectItem: (name) => (calcItem = name === null ? null : { tableId: g.tableId, name }),
+      setPrecedence: (text) => {
+        const parsed = calcGroups.parsePrecedence(text)
+        if (!parsed.ok) return Promise.resolve(parsed.error)
+        if (parsed.value === g.precedence) return done
+        return calcEdit(calcGroups.groupLabel(g, 'precedence'), (docId) => ops.modelCalcGroupUpdate({ docId, ...target, precedence: parsed.value }))
+      },
+      setSelection: (kind, field, text) => {
+        const change = calcGroups.selectionChange(g[kind], field, text)
+        if (!change.ok) return Promise.resolve(change.error)
+        const what = calcGroups.SELECTION_LABELS[kind].toLowerCase()
+        return calcEdit(calcGroups.groupLabel(g, field === 'expression' ? what : `${what}'s format string`), (docId) => ops.modelCalcGroupUpdate({ docId, ...target, [kind]: change.value }))
+      },
+      newItem: () => {
+        const name = calcGroups.nextItemName(g.items)
+        return calcEdit(`New calculation item '${name}'`, (docId) => ops.modelCalcItemCreate({ docId, ...target, name, expression: calcGroups.NEW_ITEM_EXPRESSION }), name)
+      },
+      updateItem: (item, field, value) => {
+        if (field === 'name' && value.trim() === '') return Promise.resolve('Enter a name.')
+        if (field === 'expression' && value.trim() === '') return Promise.resolve('Write the DAX expression.')
+        const next = field === 'name' ? value.trim() : value
+        const label = field === 'name' ? `Rename calculation item '${item}'` : `Change the ${CALC_ITEM_FIELDS[field]} of calculation item '${item}'`
+        const keep = field === 'name' && calcItem?.name === item ? next : undefined
+        return calcEdit(label, (docId) => ops.modelCalcItemUpdate({ docId, ...target, item, [field]: next }), keep)
+      },
+      moveItem: (item, delta) => {
+        const index = calcGroups.moveIndex(g.items, item, delta)
+        return index === null ? done : calcEdit(`Move calculation item '${item}'`, (docId) => ops.modelCalcItemMove({ docId, ...target, item, index }))
+      },
+      deleteItem: (item) => calcEdit(`Delete calculation item '${item}'`, (docId) => ops.modelCalcItemDelete({ docId, ...target, item }), calcItem?.name === item ? null : undefined),
+    }
+  }
+
+  /** The formula bar of a calculation item: `Name = expression` renames it and sets its DAX as one undo step. */
+  function commitCalcItemFormula(f: Formula, text: string): Promise<string | null> {
+    const parsed = editing.parseFormula(text)
+    if (!parsed.ok) return Promise.resolve(parsed.error)
+    const before = editing.parseFormula(editing.formulaText(f.name, f.expression))
+    const patch = calcGroups.itemFormulaPatch({ name: f.name, expression: before.ok ? before.expression : f.expression }, parsed.name, parsed.expression)
+    if (patch.name === undefined && patch.expression === undefined) return Promise.resolve(null)
+    const keep = patch.name ?? f.name
+    return calcEdit(calcGroups.itemFormulaLabel(f.name, patch), (docId) => ops.modelCalcItemUpdate({ docId, tableId: f.id, item: f.name, ...patch }), keep)
+  }
+
+  /** Modeling → Calculation group: creates one (one undo step), then shows it in the Model view with its first item in the formula bar. */
+  async function newCalcGroup() {
+    const blocker = calcGroups.calcGroupBlocker(canEdit)
+    if (blocker || !doc) {
+      fail(blocker ?? 'Open a document first.')
+      return
+    }
+    const docId = doc.summary.docId
+    const result = await ops.modelCalcGroupCreate({ docId })
+    if (!result.ok) {
+      fail(result.error)
+      return
+    }
+    if (docId !== doc?.summary.docId) return
+    const g = result.value.group
+    status = { message: `New calculation group '${g.name}'`, isError: false }
+    calcGroup = g
+    newObject = null
+    await afterEdit()
+    setView('model')
+    dataPaneTab = 'model'
+    await select(g.tableId)
+    const first = g.items[0]
+    calcItem = first ? { tableId: g.tableId, name: first.name } : null
   }
 
   /** The New group / Edit groups menu item of a column (`null` for columns that cannot be grouped). */
@@ -1884,6 +2029,7 @@
 
   async function select(id: number) {
     selected = id
+    if (calcItem && calcItem.tableId !== id) calcItem = null
     multiSelected = []
     // Selecting another object drops a new column, measure or table that was not committed.
     newObject = null
@@ -2790,7 +2936,7 @@
     header={activeView === 'model' ? dataPaneTabs : undefined}
   >
     {#if activeView === 'model' && dataPaneTab === 'model' && doc}
-      <ModelExplorer docId={doc.summary.docId} version={history?.revision ?? 0} {selected} onselect={(id) => void select(id)} />
+      <ModelExplorer docId={doc.summary.docId} version={history?.revision ?? 0} {selected} onselect={(id) => void select(id)} selectedItem={calcItem} onselectitem={(tableId, name) => void selectCalcItem(tableId, name)} />
     {:else}
     {#key doc?.summary.docId}
       <DataPane
@@ -2896,7 +3042,7 @@
   {/if}
 
   {#if formula}
-    {#key formula.id}
+    {#key `${formula.target}/${formula.id}/${formula.target === 'calcItem' ? formula.name : ''}`}
       <FormulaBar
         name={formula.name}
         expression={formulaFormat ? (formula.formatStringDefinition ?? '') : formula.expression}

@@ -13,6 +13,7 @@
 //!   stay valid across renames and reorders.
 //! - Report what changed as [`ChangeEvent`]s so a UI can refresh.
 
+mod calc_group;
 mod edit;
 mod history;
 mod layout;
@@ -30,6 +31,7 @@ use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
 use crate::semantic::Model;
 
+pub use calc_group::{SetCalculationGroup, SetDiscourageImplicitMeasures};
 pub use edit::{
     MarkAsDateTable, MoveVisual, SetColumnProperties, SetDescription, SetFilterDefinition,
     SetMeasureExpression, SetMeasureProperties, SetVisualObjects, SetVisualPosition,

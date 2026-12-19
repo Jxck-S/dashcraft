@@ -6,6 +6,7 @@
 import type { BlobMapDto, ColumnDto, MeasureDto, ReportThemeDto, TableDto } from './bindings'
 import { dataTypeLabel } from './data'
 import { groupBlocker } from './groups'
+import { calcGroupBlocker } from './calcGroups'
 import {
   DATA_CATEGORIES,
   DATA_TYPES,
@@ -88,6 +89,8 @@ export interface RibbonActions {
   newMeasure: (table: TableDto) => void
   /** New table: a calculated table, written in the formula bar. */
   newTable: () => void
+  /** Calculation group: a new calculation group, shown in the Model view with its first item in the formula bar. */
+  newCalcGroup: () => void
   /** Enter data: the Create Table dialog (a static table typed or pasted in). */
   enterData: () => void
   /** Measure tools → Home table: moves `measure` to the table named `table`. */
@@ -204,7 +207,8 @@ function queries(ctx: RibbonContext): RibbonGroup {
 
 /** Home → Calculations: New measure and Quick measure (not available). */
 function calculations(ctx: RibbonContext): RibbonGroup {
-  return group('calculations', 'Calculations', newMeasure(ctx), off('quick-measure', 'Quick measure', 'quickMeasure'))
+  const quick = off('quick-measure', 'Quick measure', 'quickMeasure')
+  return ctx.view === 'model' ? group('calculations', 'Calculations', newMeasure(ctx), quick, calcGroup(ctx)) : group('calculations', 'Calculations', newMeasure(ctx), quick)
 }
 
 /**
@@ -289,6 +293,16 @@ function newTable(ctx: RibbonContext) {
     enabled: blocker === null,
     title: blocker ?? 'Add a calculated table: write its DAX table expression in the formula bar',
     onclick: ctx.act.newTable,
+  })
+}
+
+/** Calculation group (Modeling, Model view Home): a new calculation group with one item (M11.1). */
+function calcGroup(ctx: RibbonContext) {
+  const blocker = calcGroupBlocker(ctx.hasBackend && ctx.localModel)
+  return button('calculation-group', 'Calculation group', 'calcGroup', {
+    enabled: blocker === null,
+    title: blocker ?? 'Add a calculation group: items that change how measures calculate (time intelligence, currency); turns on Discourage implicit measures',
+    onclick: ctx.act.newCalcGroup,
   })
 }
 
@@ -453,7 +467,7 @@ function modelingTab(ctx: RibbonContext): RibbonTab {
         off('quick-measure', 'Quick measure', 'quickMeasure'),
         newColumn(ctx),
         newTable(ctx),
-        off('calculation-group', 'Calculation group', 'calcGroup'),
+        calcGroup(ctx),
       ),
       aiGroup(ctx, selectedMeasure(ctx)),
       group('parameters', 'Parameters', off('new-parameter', 'New parameter', 'newParameter')),

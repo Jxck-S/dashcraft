@@ -19,7 +19,10 @@
 //! A table loaded by a self-contained "Enter data" query (its rows are in
 //! the query, see [`pbi_core::enter_data`]) is evaluated again when the edit
 //! creates it or changes its query or data columns, even if no other data
-//! is loaded: its query reads nothing outside the model.
+//! is loaded: its query reads nothing outside the model. So are the rows of
+//! a calculation group (one per item) when the edit creates it or changes
+//! its items' names, order or ordinals; the items' expressions need nothing
+//! (queries evaluate them on the current model).
 //!
 //! Renames alone invalidate nothing (expressions are compared after the
 //! renames are applied). Measures need no recalculation: queries evaluate
@@ -50,7 +53,7 @@ use crate::derived::{self, DerivedEntry, Failure, data_type_of, synthetic_column
 use crate::edit::ModelRenames;
 use crate::refresh::mquery::{data_columns, evaluate_table};
 use crate::refresh::plan::{Node, Plan, Source, node_label};
-use crate::refresh::{dax_status, m_status, millis, plain_error};
+use crate::refresh::{calculation_group_batch, dax_status, m_status, millis, plain_error};
 use crate::report::{ColumnRefresh, Recalculated, RefreshKind, TableRefresh, TableStatus};
 
 /// What an edit changed that calculated tables and columns may depend on.
@@ -63,6 +66,9 @@ pub(crate) struct Changes {
     created: HashSet<ObjectId>,
     /// "Enter data" tables whose query or data columns changed.
     queries: HashSet<ObjectId>,
+    /// Calculation-group tables the edit created or whose rows (the items'
+    /// names, order and ordinals) or columns changed.
+    groups: HashSet<ObjectId>,
     /// Measures (name keys, new spelling) whose expression changed.
     measures: HashSet<String>,
     relationships: bool,
@@ -107,6 +113,11 @@ impl Changes {
                         out.queries.insert(table.id);
                     }
                 }
+            }
+            if table.kind() == TableKind::CalculationGroup
+                && before.is_none_or(|b| group_rows(b) != group_rows(table))
+            {
+                out.groups.insert(table.id);
             }
             if table.kind() == TableKind::CalculatedTable {
                 match before {
@@ -181,6 +192,7 @@ impl Changes {
         self.calc.is_empty()
             && self.created.is_empty()
             && self.queries.is_empty()
+            && self.groups.is_empty()
             && self.measures.is_empty()
             && !self.relationships
             && self.date_tables.is_empty()
@@ -209,6 +221,31 @@ fn single_query(table: &Table) -> Option<&str> {
         },
         _ => None,
     }
+}
+
+/// What the rows of a calculation-group table are built from: its columns
+/// and its items' names and ordinals, in order.
+type GroupRows = (
+    Vec<(String, ColumnKind, DataType)>,
+    Vec<(String, Option<i64>)>,
+);
+
+fn group_rows(table: &Table) -> GroupRows {
+    let columns = table
+        .columns
+        .iter()
+        .map(|c| (c.name.clone(), c.kind.clone(), c.data_type.clone()))
+        .collect();
+    let items = table
+        .effective_calculation_group()
+        .map(|g| {
+            g.calculation_items
+                .iter()
+                .map(|i| (i.name.clone(), i.ordinal))
+                .collect()
+        })
+        .unwrap_or_default();
+    (columns, items)
 }
 
 /// The source column and data type of each data column of `table`.
@@ -428,9 +465,21 @@ impl Run<'_> {
         }
     }
 
-    /// Computes and stores a calculated table or column, or evaluates an
-    /// "Enter data" table's query.
+    /// Computes and stores a calculated table or column, evaluates an
+    /// "Enter data" table's query, or builds a calculation group's rows.
     fn compute(&mut self, node: Node) -> Result<(), TableStatus> {
+        if let Node::Table(i) = node
+            && let Some(Source::CalculationGroup) = self.plan.sources.get(i)
+        {
+            let Some(table) = self.new.tables.get(i) else {
+                return Ok(());
+            };
+            let batch = calculation_group_batch(table).map_err(|e| plain_error(e, false))?;
+            return self
+                .engine
+                .load_table(&table.name, batch)
+                .map_err(|e| plain_error(format!("cannot store the table: {e}"), false));
+        }
         if let Node::Table(i) = node
             && let Some(Source::M(exprs)) = self.plan.sources.get(i)
         {
@@ -552,6 +601,7 @@ pub(crate) fn recalculate(
         if matches!(node, Node::Table(_)) && !calc_table {
             if let Some((id, home, _)) = node_definition(new, node)
                 && (changes.queries.contains(&id)
+                    || changes.groups.contains(&id)
                     || (changes.created.contains(&id)
                         && !tables.contains_key(&name_key(&home.name))))
             {
@@ -671,7 +721,7 @@ pub(crate) fn recalculate(
         let report = match node {
             Node::Table(i) => match run.plan.sources.get(i) {
                 Some(Source::Calculated) if data_loaded => true,
-                Some(Source::M(_)) if is_direct => true,
+                Some(Source::M(_) | Source::CalculationGroup) if is_direct => true,
                 _ => continue,
             },
             Node::Column(..) => match run.engine.table(&home.name) {
