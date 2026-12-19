@@ -153,11 +153,12 @@ File → **Save** (or Save as) keeps your applied slicer selections and the filt
 
 ## View as roles
 
-A model with row-level security roles can be viewed the way a member of those roles would see it, as with Power BI Desktop's **Modeling → View as** (also **Home → Security → View as** in the Model view). The button is disabled when the model has no roles.
+A model with row-level security roles can be viewed the way a member of those roles would see it, as with Power BI Desktop's **Modeling → View as** (also **Home → Security → View as** in the Model view). The button is disabled when the model has neither roles nor perspectives.
 
 1. Click **View as**. The *View as roles* dialog lists every role with its table filters (DAX). Check one or more roles: a row is visible if any checked role allows it.
 2. For roles that filter by user (marked *per user*: they call `USERPRINCIPALNAME()`, `USERNAME()`, `USEROBJECTID()` or `CUSTOMDATA()`), check **Other user** and type the user principal name, for example `ann@contoso.com`. Other user without a role only sets the user.
-3. Click **OK**. If a role's filter cannot be evaluated (a missing column, a DAX error), the dialog shows the error and nothing changes.
+3. To see only a perspective's objects in the Data pane, pick it under **Perspective** (with or without roles; see [Perspectives](#perspectives)).
+4. Click **OK**. If a role's filter cannot be evaluated (a missing column, a DAX error), the dialog shows the error and nothing changes.
 
 While a view is active, a yellow bar says **Now viewing as: <roles>** (and the other user). The report canvas, the Table view grid, the Measures panel, the Data pane values and DAX queries all show only the allowed rows; filters follow relationships in their security direction, and `ALL()` cannot see past them. Refreshes, CSV loads and derived columns keep the view (if its filters then fail, every table shows empty and the bar says why). **Stop viewing** shows all rows again; **View as…** changes the roles or the user.
 
@@ -177,6 +178,16 @@ A role's filter can read another table that the role also filters, for example a
 - **Description** and **Members** (one per line) are kept in the file as text; members are usually assigned in the Power BI service, and DashCraft does not look them up.
 
 Each change is one step you can undo (Ctrl+Z), and an active View as follows it at once: a renamed role stays viewed, a deleted one leaves the view. **Save** writes the roles to the project's `roles` folder (or `model.bim`). Scripts use `security.role.create`, `security.role.update`, `security.role.delete` and `security.role.setTablePermission` ([COMMANDS.md](COMMANDS.md)). `security.role.setObjectPermission` sets object-level security.
+
+### Perspectives
+
+A perspective is a named subset of the model's tables, columns, measures and hierarchies, for a simpler field list. **Modeling → Perspectives** (also in the Model view's Home tab) creates and edits them. Power BI Desktop has no perspective editor (perspectives are usually edited with Tabular Editor or in the TMDL view); this dialog is a DashCraft addition on the same file format.
+
+- **New** adds a perspective named *Perspective* (*Perspective 2*, … when taken); type its name in **Name** and press Enter to rename it, and add a **Description** if you like. **Delete** asks first.
+- Check a table to put all its objects in the perspective, also those added to the table later. Expand a table (the arrow before it, or Enter/Space on it) to check single columns, measures and hierarchies; the table's checkbox then shows a mixed state.
+- Each change is one step you can undo. Renaming a table, column, measure or hierarchy renames it in every perspective, deleting it removes it there (undo puts it back). **Save** writes the perspectives to the project's `perspectives` folder (or `model.bim`).
+
+**View as** with a perspective shows only its objects in the Data pane (the yellow bar names it); **Stop viewing** shows them all again. A perspective is not security, as in Analysis Services: visuals, measures and DAX queries still see the whole model, and fields outside the perspective keep working. Scripts use `model.perspectives`, `model.perspective.create`, `model.perspective.update`, `model.perspective.delete` and `security.viewAs` with `perspective` ([COMMANDS.md](COMMANDS.md)).
 
 ## Parse people field
 

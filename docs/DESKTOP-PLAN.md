@@ -1812,8 +1812,29 @@ function and use it in measures.
   Desktop's exact error text (*The column … cannot be found or may not be used in this
   expression*) and exact relationship-chain rule, and View as with an RLS role and an OLS role;
   GT-4 for the shape Tabular Editor or Desktop's TMDL view writes for new permissions.
-- [ ] **M11.6 Perspectives.** Editor (tables, columns, measures, hierarchies); the Data pane can be
+- [x] **M11.6 Perspectives.** Editor (tables, columns, measures, hierarchies); the Data pane can be
   filtered by a perspective; used by personalize visuals (M20.10).
+  *Progress:* `Perspective` types its membership (`PerspectiveTable`: `includeAll` and the
+  `PerspectiveColumn`/`PerspectiveMeasure`/`PerspectiveHierarchy` members, as in TOM) over the
+  file's own shape: TMDL `perspectiveTable`/`perspectiveColumn`/`perspectiveMeasure`/
+  `perspectiveHierarchy`/`includeAll` and TMSL `perspectives[].tables[].columns[].name` etc.;
+  unchanged files stay byte for byte, unknown properties are kept, and save converts the shape to
+  the other format. The PBIX metadata reader reads the `Perspective*` tables ([MS-SSAS-T]).
+  `model.perspectives` lists them; `model.perspective.create` (default name *Perspective*),
+  `model.perspective.update` (rename, description, membership: per table all objects, also
+  later ones, or chosen columns, measures and hierarchies) and `model.perspective.delete` are one
+  undo step each. Renames of tables, columns, measures and hierarchies rename the
+  members; deletes remove them and undo restores them (`pbi-model` command tests,
+  `crates/pbi-ops/tests/perspectives.rs`); adding and removing a perspective leaves every Acme
+  TMDL file byte-identical. `security.viewAs` takes a `perspective`: it reports
+  `perspectiveObjects` for the Data pane and restricts no query (row counts, measures and DAX
+  unchanged; a perspective is not security, as in Analysis Services); it combines with roles.
+  App: Modeling → **Perspectives** (a DashCraft addition: Desktop has no perspective editor;
+  Tabular Editor has one) and a perspective choice in View as (`app/tests/perspectives.test.ts`,
+  `scripts/app-checks/perspectives.mjs`). Open against Desktop: GT-4 for the TMDL Desktop's TMDL
+  view or TOM writes for a new perspective (member order, blank lines, `includeAll` with listed
+  members); GT-2 for how the Desktop-hosted engine and Excel's *Analyze in Excel* field list treat a
+  perspective (we only narrow the Data pane). Personalize visuals uses it in M20.10.
 - [ ] **M11.7 Translations and cultures.** Editor grid for captions, descriptions and display
   folders per culture; "view as culture" applies translated names in the Data pane and visuals.
   Desktop has no such editor (it relies on the TMDL view and external tools); this is a DashCraft

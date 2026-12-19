@@ -5,6 +5,7 @@
 //! query order); DAX and M text are rewritten by `pbi-session`.
 
 use super::layout::SetDiagramLayout;
+use super::perspective::perspective_snapshots;
 use super::snapshot::{ReplaceObjects, Snapshot};
 use super::{
     Applied, ChangeEvent, Command, CommandError, CommandGroup, expect_kind, model, model_mut,
@@ -13,7 +14,7 @@ use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
 use crate::names::{is_valid_object_name, names_eq};
 use crate::rewrite::Rename;
-use crate::semantic::{Model, TableKind};
+use crate::semantic::{Model, PerspectiveMember, TableKind};
 
 pub(super) fn validate_name(name: &str) -> Result<(), CommandError> {
     if is_valid_object_name(name) {
@@ -288,6 +289,9 @@ impl Command for RenameTable {
                 items.push(Snapshot::Role(role));
             }
         }
+        items.extend(perspective_snapshots(model, |p| {
+            p.rename_table(&old, &self.new_name)
+        }));
         items.extend(query_order(model, &old, &self.new_name));
         items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         let mut layout = doc.diagram_layout.clone();
@@ -481,6 +485,9 @@ impl Command for RenameColumn {
                 items.push(Snapshot::Role(role));
             }
         }
+        items.extend(perspective_snapshots(model, |p| {
+            p.rename_member(PerspectiveMember::Column, &table.name, &old, &self.new_name)
+        }));
         items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         ReplaceObjects {
             label: self.label(),
@@ -525,6 +532,14 @@ impl Command for RenameMeasure {
         if old == self.new_name {
             return Ok(no_op(self.clone()));
         }
+        let perspectives = perspective_snapshots(model, |p| {
+            p.rename_member(
+                PerspectiveMember::Measure,
+                &table.name,
+                &old,
+                &self.new_name,
+            )
+        });
         let rename = Rename::Measure {
             table: table.name.clone(),
             old,
@@ -533,6 +548,7 @@ impl Command for RenameMeasure {
         let mut renamed = measure.clone();
         renamed.name.clone_from(&self.new_name);
         let mut items = vec![Snapshot::Measure(renamed)];
+        items.extend(perspectives);
         items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         ReplaceObjects {
             label: self.label(),
@@ -607,7 +623,10 @@ impl Command for MoveMeasure {
             old: source.name.clone(),
             new: target.name.clone(),
         };
-        let report_items = report_snapshots(doc, std::slice::from_ref(&rename));
+        let mut report_items = report_snapshots(doc, std::slice::from_ref(&rename));
+        report_items.extend(perspective_snapshots(model, |p| {
+            p.move_measure(&source.name, &target.name, &measure.name)
+        }));
         let placed = PlaceMeasure {
             measure: self.measure,
             table: self.table,

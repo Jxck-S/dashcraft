@@ -20,6 +20,7 @@ pub mod meta;
 pub mod model_view;
 pub mod number_format;
 pub mod pdf;
+pub mod perspectives;
 pub mod recovery;
 pub mod render;
 pub mod report_edit;
@@ -103,6 +104,7 @@ pub fn catalog() -> Registry {
         .with::<inspect::ReportVisuals>()
         .with::<inspect::ReportFilters>()
         .with::<security::SecurityRoles>()
+        .with::<perspectives::ModelPerspectives>()
         // edit
         .with::<edit::ModelSetMeasureExpression>()
         .with::<edit::ModelObjectRename>()
@@ -148,6 +150,9 @@ pub fn catalog() -> Registry {
         .with::<roles::SecurityRoleDelete>()
         .with::<roles::SecurityRoleSetTablePermission>()
         .with::<roles::SecurityRoleSetObjectPermission>()
+        .with::<perspectives::ModelPerspectiveCreate>()
+        .with::<perspectives::ModelPerspectiveUpdate>()
+        .with::<perspectives::ModelPerspectiveDelete>()
         .with::<edit::ModelHierarchyCreate>()
         .with::<edit::ModelHierarchyDelete>()
         .with::<edit::ModelHierarchyUpdate>()

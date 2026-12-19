@@ -39,6 +39,11 @@ CREATE TABLE TablePermission (ID INTEGER, RoleID INTEGER, TableID INTEGER, Filte
     MetadataPermission INTEGER);
 CREATE TABLE ColumnPermission (ID INTEGER, TablePermissionID INTEGER, ColumnID INTEGER,
     MetadataPermission INTEGER);
+CREATE TABLE Perspective (ID INTEGER, Name TEXT, Description TEXT);
+CREATE TABLE PerspectiveTable (ID INTEGER, PerspectiveID INTEGER, TableID INTEGER, IncludeAll INTEGER);
+CREATE TABLE PerspectiveColumn (ID INTEGER, PerspectiveTableID INTEGER, ColumnID INTEGER);
+CREATE TABLE PerspectiveMeasure (ID INTEGER, PerspectiveTableID INTEGER, MeasureID INTEGER);
+CREATE TABLE PerspectiveHierarchy (ID INTEGER, PerspectiveTableID INTEGER, HierarchyID INTEGER);
 CREATE TABLE CalculationGroup (ID INTEGER, TableID INTEGER, Precedence INTEGER);
 CREATE TABLE CalculationItem (ID INTEGER, CalculationGroupID INTEGER, Name TEXT, Expression TEXT,
     Ordinal INTEGER);
@@ -113,6 +118,11 @@ INSERT INTO TablePermission VALUES (101, 100, 10, '[Amount] > 0', 0), (106, 100,
 INSERT INTO ColumnPermission VALUES
     (102, 101, 12, 1), (103, 101, 13, 2), (104, 101, 14, 0), (105, 101, 32, 1), (107, 101, 999, 1),
     (108, 999, 12, 1);
+INSERT INTO Perspective VALUES (120, 'Sales view', 'Sales figures'), (121, 'Empty', NULL);
+INSERT INTO PerspectiveTable VALUES (122, 120, 10, 0), (123, 120, 30, 1), (124, 120, 999, 1);
+INSERT INTO PerspectiveColumn VALUES (125, 122, 12), (126, 122, 13), (127, 122, 32), (128, 122, 999);
+INSERT INTO PerspectiveMeasure VALUES (129, 122, 15), (130, 999, 17);
+INSERT INTO PerspectiveHierarchy VALUES (131, 122, 90);
 INSERT INTO CalculationGroup VALUES (111, 110, 5);
 INSERT INTO CalculationItem VALUES (112, 111, 'YTD', 'TOTALYTD(1)', 1), (113, 111, 'Current', 'SELECTEDMEASURE()', 0);
 INSERT INTO StorageFolder VALUES (200, 'Sales & Co (10).tbl'), (201, 'Sales & Co (10).tbl\20.prt');
@@ -379,6 +389,32 @@ fn maps_relationships_expressions_and_roles() {
     assert!(!permission.hides_table());
     assert!(role.table_permissions[1].hides_table());
     assert!(role.table_permissions[1].column_permissions().is_empty());
+
+    // Perspectives: tables (IncludeAll) and their own columns, measures and
+    // hierarchies; members of other tables and unknown IDs are dropped.
+    let names: Vec<_> = model.perspectives.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Sales view", "Empty"]);
+    let sales = &model.perspectives[0];
+    assert_eq!(sales.description.as_deref(), Some("Sales figures"));
+    assert_eq!(sales.shape(), Some(pbi_model::MemberShape::Tmdl));
+    assert_eq!(
+        sales.tables(),
+        [
+            pbi_model::PerspectiveTable {
+                table: "Sales & Co".into(),
+                include_all: false,
+                columns: vec!["Amount".into(), "Label".into()],
+                measures: vec!["Total".into()],
+                hierarchies: vec!["H1".into()],
+            },
+            pbi_model::PerspectiveTable {
+                table: "Calc".into(),
+                include_all: true,
+                ..pbi_model::PerspectiveTable::default()
+            },
+        ]
+    );
+    assert!(model.perspectives[1].tables().is_empty());
 }
 
 #[test]

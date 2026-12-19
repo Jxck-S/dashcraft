@@ -70,6 +70,7 @@ import {
   type ResultColumnOut,
   type SecurityRoleOut,
   type SecurityRolesOut,
+  type PerspectiveOut,
   type SecurityViewAsOut,
   type SortOrder,
   type SourceParam,
@@ -686,14 +687,22 @@ export async function securityRoles(): Promise<Outcome<SecurityRoles>> {
 
 /**
  * Views the data as `roles` and / or the user `userName` (`security.viewAs`): every query of the
- * document (canvas, grid, measures, DAX) then sees only the rows the roles allow. No roles and no
- * user stop viewing as.
+ * document (canvas, grid, measures, DAX) then sees only the rows the roles allow. With
+ * `perspective` the Data pane lists only that perspective's objects (no query is restricted:
+ * perspectives are not security). No roles, no user and no perspective stop viewing as.
  */
-export async function viewAs(roles: string[], userName: string | null): Promise<Outcome<ViewAsResult>> {
+export async function viewAs(roles: string[], userName: string | null, perspective: string | null = null): Promise<Outcome<ViewAsResult>> {
   const doc = current?.docId
   if (!doc) return NO_DOCUMENT
   const user = userName?.trim() || null
-  return ops.securityViewAs({ docId: doc, roles, userName: user })
+  return ops.securityViewAs({ docId: doc, roles, userName: user, perspective })
+}
+
+/** The model's perspectives (`model.perspectives`; no data needed). */
+export async function perspectives(): Promise<Outcome<PerspectiveOut[]>> {
+  const doc = current?.docId
+  if (!doc) return NO_DOCUMENT
+  return map(await ops.modelPerspectives({ docId: doc }), (r) => r.perspectives)
 }
 
 // ---------------------------------------------------------------------------

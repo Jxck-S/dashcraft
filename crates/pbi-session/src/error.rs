@@ -93,6 +93,9 @@ pub enum SessionError {
     /// A role name that is not in the model ("View as").
     #[error("role '{0}' is not in the model")]
     UnknownRole(String),
+    /// A perspective name that is not in the model ("View as").
+    #[error("perspective '{0}' is not in the model")]
+    UnknownPerspective(String),
     /// A role's row filter expression could not be evaluated ("View as").
     #[error("role '{role}': the filter on '{table}' cannot be evaluated: {message}")]
     RoleFilter {

@@ -15,6 +15,7 @@ mod calc_group;
 mod expression;
 mod kpi;
 mod model;
+mod perspective;
 mod relationship;
 mod table;
 mod types;
@@ -29,8 +30,9 @@ pub use expression::{NamedExpression, parse_m_record, split_m_meta};
 pub use kpi::{KPI_MEMBERS, Kpi};
 pub use model::{
     ColumnPermission, Culture, Database, FieldKind, MemberShape, MetadataPermission, Model,
-    Perspective, QueryGroup, Role, TablePermission,
+    QueryGroup, Role, TablePermission,
 };
+pub use perspective::{Perspective, PerspectiveMember, PerspectiveTable};
 pub use relationship::{ColumnRef, Relationship};
 pub use table::{
     Column, ColumnKind, Hierarchy, Level, Measure, Partition, PartitionSource, Table, TableKind,

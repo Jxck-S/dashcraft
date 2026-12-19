@@ -9,7 +9,9 @@ use crate::ids::ObjectId;
 use crate::props::Annotation;
 use crate::query::Filter;
 use crate::report::{ReportMeasure, Visual};
-use crate::semantic::{Column, Hierarchy, Measure, NamedExpression, Relationship, Role, Table};
+use crate::semantic::{
+    Column, Hierarchy, Measure, NamedExpression, Perspective, Relationship, Role, Table,
+};
 
 /// New value for one object (or object part), addressed by ID.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,6 +24,7 @@ pub enum Snapshot {
     Relationship(Relationship),
     Expression(NamedExpression),
     Role(Role),
+    Perspective(Perspective),
     Visual(Visual),
     /// Report-level filter list of the report with this ID.
     ReportFilters {
@@ -56,6 +59,7 @@ impl Snapshot {
             Snapshot::Relationship(x) => x.id,
             Snapshot::Expression(x) => x.id,
             Snapshot::Role(x) => x.id,
+            Snapshot::Perspective(x) => x.id,
             Snapshot::Visual(x) => x.id,
             Snapshot::ReportFilters { report, .. } | Snapshot::ReportMeasures { report, .. } => {
                 *report
@@ -74,6 +78,7 @@ impl Snapshot {
             Snapshot::Relationship(_) => ObjectKind::Relationship,
             Snapshot::Expression(_) => ObjectKind::Expression,
             Snapshot::Role(_) => ObjectKind::Role,
+            Snapshot::Perspective(_) => ObjectKind::Perspective,
             Snapshot::Visual(_) => ObjectKind::Visual,
             Snapshot::ReportFilters { .. } | Snapshot::ReportMeasures { .. } => ObjectKind::Report,
             Snapshot::PageFilters { .. } => ObjectKind::Page,
@@ -175,6 +180,10 @@ fn swap_in(doc: &mut Document, value: &mut Snapshot) -> Result<(), CommandError>
         }
         (ObjectPath::Role { role }, Snapshot::Role(v)) => {
             mem::swap(model_mut(doc)?.roles.get_mut(role).ok_or_else(missing)?, v);
+        }
+        (ObjectPath::Perspective { perspective }, Snapshot::Perspective(v)) => {
+            let m = model_mut(doc)?;
+            mem::swap(m.perspectives.get_mut(perspective).ok_or_else(missing)?, v);
         }
         (
             ObjectPath::Visual {
@@ -281,6 +290,9 @@ fn diff_events(old: &Snapshot, new: &Snapshot, events: &mut Vec<ChangeEvent>) {
             named_event(a.id, &a.name, &b.name, a != b, events);
         }
         (Snapshot::Role(a), Snapshot::Role(b)) => {
+            named_event(a.id, &a.name, &b.name, a != b, events);
+        }
+        (Snapshot::Perspective(a), Snapshot::Perspective(b)) => {
             named_event(a.id, &a.name, &b.name, a != b, events);
         }
         (Snapshot::Visual(a), Snapshot::Visual(b)) => {

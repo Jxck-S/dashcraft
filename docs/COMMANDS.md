@@ -111,6 +111,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`report.visuals`](#reportvisuals) | The visuals of a page: type, title, position, bound fields and visual filters. | A |
 | [`report.filters`](#reportfilters) | A report's filters (plus a page's) translated to column filters, with the ones that cannot be applied (Top N, relative date…). | A |
 | [`security.roles`](#securityroles) | The model's row-level security roles (permission, DAX table filters, members, dynamic or not) and the current "View as" state. | A |
+| [`model.perspectives`](#modelperspectives) | The model's perspectives with their tables, columns, measures and hierarchies (a perspective lists objects; it is not security). | A |
 | [`model.setMeasureExpression`](#modelsetmeasureexpression) | Replaces a measure's DAX expression as one undoable document edit. | M A |
 | [`model.object.rename`](#modelobjectrename) | Renames a table, column, measure or M query/parameter as one undoable edit; DAX, M and report references follow and loaded data is kept. dryRun previews it. | M A |
 | [`model.object.setDescription`](#modelobjectsetdescription) | Sets or clears the description of a table, column, measure or other model object as one undoable edit. | M A |
@@ -155,6 +156,9 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`security.role.delete`](#securityroledelete) | Deletes a row-level security role with its table filters (undoable); it leaves an active "View as". | M A |
 | [`security.role.setTablePermission`](#securityrolesettablepermission) | Sets or clears a role's DAX row filter on one table, given as DAX or as simple rules (column, operator, values) compiled to DAX; object-level security on the table is kept. | M A |
 | [`security.role.setObjectPermission`](#securityrolesetobjectpermission) | Hides a table or columns from a role's users (object-level security, metadataPermission none) or shows them again (read or default); the table's row filter is kept. | M A |
+| [`model.perspective.create`](#modelperspectivecreate) | Adds a perspective: tables with all or selected columns, measures and hierarchies (a DashCraft addition; Desktop has no perspective editor). | M A |
+| [`model.perspective.update`](#modelperspectiveupdate) | Renames a perspective, changes its description or sets its tables, columns, measures and hierarchies in one undo step; "View as" follows a rename. | M A |
+| [`model.perspective.delete`](#modelperspectivedelete) | Deletes a perspective (undoable); it leaves an active "View as". | M A |
 | [`model.hierarchy.create`](#modelhierarchycreate) | Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. | M A |
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
 | [`model.hierarchy.update`](#modelhierarchyupdate) | Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. | M A |
@@ -192,7 +196,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`data.loadXlsx`](#dataloadxlsx) | Replaces a table's data with a sheet or table from an .xlsx workbook and recomputes what depends on it. | M L A |
 | [`data.addDerivedColumn`](#dataaddderivedcolumn) | Adds a session-only column (people parsing or a DAX expression), re-applied after every refresh; never saved to the model. | M A |
 | [`data.removeDerivedColumn`](#dataremovederivedcolumn) | Removes a session derived column from the table data and the session model. | M A |
-| [`security.viewAs`](#securityviewas) | Views the data as security roles and/or a user (row-level security, union of roles); empty roles and no user stop it. Visible rows per table. | M A |
+| [`security.viewAs`](#securityviewas) | Views the data as roles and/or a user (row-level security) and/or a perspective (lists its objects, not security); with none of them it stops. Visible rows per table. | M A |
 | [`dax.query`](#daxquery) | Evaluates a DAX query (EVALUATE …) and returns columns and rows per result table; loads the data on first use. | L A |
 | [`dax.evaluateMeasure`](#daxevaluatemeasure) | One measure's value (raw and formatted, or ⚠ error with its DAX) under report/page and column filters. | A |
 | [`measures.values`](#measuresvalues) | Every measure's formatted value under optional report/page filters; failed measures show ⚠ and their DAX. | L A |
@@ -952,6 +956,28 @@ Examples:
 
 - Roles of d1: `{"docId":"d1"}`
 
+### `model.perspectives`
+
+**Perspectives.** The model's perspectives with their tables, columns, measures and hierarchies (a perspective lists objects; it is not security).
+
+_agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id returned by `doc.open` (`d1`, …). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `perspectives` | PerspectiveOut[] | The model's perspectives, in model order. |
+
+Examples:
+
+- Perspectives of d1: `{"docId":"d1"}`
+
 ### `model.measure.kpi.get`
 
 **Get a measure's KPI.** A measure's KPI: target, status (expression, thresholds, graphic) and trend.
@@ -1565,7 +1591,7 @@ Examples:
 
 ### `security.viewAs`
 
-**View as roles.** Views the data as security roles and/or a user (row-level security, union of roles); empty roles and no user stop it. Visible rows per table.
+**View as roles.** Views the data as roles and/or a user (row-level security) and/or a perspective (lists its objects, not security); with none of them it stops. Visible rows per table.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -1574,9 +1600,10 @@ Parameters:
 | Field | Type | Description |
 |---|---|---|
 | `docId` | string | The document id from `doc.open` (`d1`, …). |
-| `roles` | string[] | Roles whose row filters apply (role names, case-insensitive); a row is visible if any role allows it. Empty with no `userName` and no `customData`: stop viewing as (all rows again). |
+| `roles` | string[] | Roles whose row filters apply (role names, case-insensitive); a row is visible if any role allows it. Empty with no `userName`, no `customData` and no `perspective`: stop viewing as (all rows again). |
 | `userName` (optional) | string \| null | The effective user ("Other user"): what `USERPRINCIPALNAME()` and `USERNAME()` return, for dynamic roles. Without roles it only sets the user. |
 | `customData` (optional) | string \| null | What `CUSTOMDATA()` returns. |
+| `perspective` (optional) | string \| null | A perspective (name, case-insensitive) whose objects the Data pane lists. It restricts no query and no row: perspectives are not security, as in Analysis Services. |
 
 Result:
 
@@ -1590,6 +1617,7 @@ Examples:
 
 - One role: `{"docId":"d1","roles":["East"]}`
 - A dynamic role as a user: `{"docId":"d1","roles":["Managers"],"userName":"ann@contoso.com"}`
+- Only a perspective's objects (no row filter): `{"docId":"d1","roles":[],"perspective":"Store sales"}`
 - Stop viewing as: `{"docId":"d1","roles":[]}`
 
 ## Dax
@@ -4844,6 +4872,97 @@ Examples:
 - Hide a column: `{"docId":"d1","role":"Auditor","table":"Customers","columnPermissions":[{"column":"Email","metadataPermission":"none"}]}`
 - Hide a table: `{"docId":"d1","role":"Auditor","table":"Web Sessions","metadataPermission":"none"}`
 - Show them again: `{"docId":"d1","role":"Auditor","table":"Customers","metadataPermission":"default","columnPermissions":[{"column":"Email","metadataPermission":"default"}]}`
+
+### `model.perspective.create`
+
+**Create a perspective.** Adds a perspective: tables with all or selected columns, measures and hierarchies (a DashCraft addition; Desktop has no perspective editor).
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` (optional) | string \| null | The perspective name, not used by another perspective (default `Perspective`, numbered when taken). |
+| `description` (optional) | string \| null |  |
+| `tables` (optional) | PerspectiveTableParam[] | Its tables, each with all its objects or selected ones. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `perspective`? | PerspectiveOut \| null | The perspective after the edit (absent after `model.perspective.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows a renamed perspective and drops a deleted one). |
+
+Examples:
+
+- An empty perspective: `{"docId":"d1"}`
+- Store sales: `{"docId":"d1","name":"Store sales","tables":[{"table":"Stores","includeAll":true},{"table":"Orders","measures":["Total Sales"]}]}`
+
+### `model.perspective.update`
+
+**Change a perspective.** Renames a perspective, changes its description or sets its tables, columns, measures and hierarchies in one undo step; "View as" follows a rename.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `perspective` | string | The perspective to change (its name, case-insensitive). |
+| `name` (optional) | string \| null | A new name, not used by another perspective (rename). |
+| `description` (optional) | string \| null | The description (`null` or empty clears it). |
+| `tables` (optional) | PerspectiveTableParam[] \| null | The membership, replacing it (`[]` empties the perspective); kept tables and members keep their annotations and unknown properties. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `perspective`? | PerspectiveOut \| null | The perspective after the edit (absent after `model.perspective.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows a renamed perspective and drops a deleted one). |
+
+Examples:
+
+- Rename: `{"docId":"d1","perspective":"Perspective","name":"Store sales"}`
+- Set the membership: `{"docId":"d1","perspective":"Store sales","tables":[{"table":"Stores","columns":["Store Name","Region"],"hierarchies":["Geography"]}]}`
+
+### `model.perspective.delete`
+
+**Delete a perspective.** Deletes a perspective (undoable); it leaves an active "View as".
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `perspective` | string | The perspective to delete (its name, case-insensitive). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `perspective`? | PerspectiveOut \| null | The perspective after the edit (absent after `model.perspective.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows a renamed perspective and drops a deleted one). |
+
+Examples:
+
+- Delete a perspective: `{"docId":"d1","perspective":"Store sales"}`
 
 ### `model.hierarchy.create`
 

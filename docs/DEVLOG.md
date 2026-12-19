@@ -7,6 +7,33 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-19
 
+### Perspectives (M11.6)
+
+- **What**: `pbi-model` types perspective membership (`semantic/perspective.rs`:
+  `PerspectiveTable` with `includeAll` and column, measure and hierarchy members) over the file's
+  TMDL or TMSL shape (converted by `pbi-core` save), with `CreatePerspective`,
+  `DeletePerspective` and `SetPerspective` commands; table, column, measure and hierarchy
+  renames and deletes update the members (undo restores them). `pbi-vertipaq` reads the PBIX
+  `Perspective*` metadata tables. `pbi-ops` `model.perspectives` and
+  `model.perspective.create`/`update`/`delete`; `security.viewAs` takes a `perspective` and
+  reports `perspectiveObjects` (`pbi-session` `ViewAs.perspective`; not security, queries
+  unchanged). App: Modeling → **Perspectives** (`PerspectivesDialog.svelte`, a DashCraft
+  addition), View as offers a perspective and the Data pane lists only its objects
+  (`app/src/lib/perspectives.ts`).
+- **Why**: DESKTOP-PLAN M11.6 and the GAPS §4 *Translations, perspectives* row (1).
+- **Numbers**: 4 new commands (162 → 166). `crates/pbi-ops/tests/perspectives.rs` 3 tests (edits
+  with undo and validation; members follow renames and deletes with the exact saved TMDL; every
+  Acme TMDL file byte-identical after adding and removing a perspective; View as a perspective
+  keeps row counts, measures and DAX unchanged, combines with Region West and follows a rename);
+  `pbi-model` +9 unit tests; `pbi-tmdl`, `pbi-tmsl`, `pbi-core`, `pbi-session` +1 each,
+  `pbi-vertipaq` metadata test extended; app unit tests 205 (+6 in
+  `app/tests/perspectives.test.ts`); `scripts/app-checks/perspectives.mjs` 39/39 on Windows /
+  WebView2. GAPS §4 Perspectives 1 → 4 (split from Translations; §4 average 3.7), §10 +1 row.
+- **Open against Desktop**: GT-4 (the TMDL Desktop's TMDL view or TOM writes for a new
+  perspective: member order, blank lines, `includeAll` with listed members); GT-2 (how the
+  engine Desktop hosts exposes a perspective to clients). `roles.mjs` (M11.5) fails its
+  *Ctrl+Z brings it back* step: its expected undo labels miss *Edit object security …*.
+
 ### Object-level security (M11.5)
 
 - **What**: `pbi-model` types object-level security on `TablePermission` (`MetadataPermission`,

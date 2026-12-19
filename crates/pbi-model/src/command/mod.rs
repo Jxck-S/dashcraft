@@ -18,6 +18,7 @@ mod edit;
 mod history;
 mod layout;
 mod model_structure;
+mod perspective;
 mod rename;
 mod report;
 mod role;
@@ -40,6 +41,7 @@ pub use edit::{
 pub use history::{History, HistoryResult};
 pub use layout::SetDiagramLayout;
 pub use model_structure::ReplaceModelStructure;
+pub use perspective::{CreatePerspective, DeletePerspective, SetPerspective};
 pub use rename::{MoveMeasure, RenameColumn, RenameExpression, RenameMeasure, RenameTable};
 pub use report::{
     AddPage, AddVisual, AddVisualField, ChangeVisualType, DeletePage, DeleteVisual,

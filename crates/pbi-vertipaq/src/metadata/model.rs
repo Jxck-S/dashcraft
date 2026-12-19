@@ -17,9 +17,9 @@ use std::collections::HashMap;
 
 use pbi_model::{
     Annotation, Cardinality, Column, ColumnKind, ColumnRef, Culture, ExpressionKind, Hierarchy,
-    Level, Measure, Model, NamedExpression, Origin, Partition, PartitionSource, Perspective,
-    PropValue, PropertyBag, QueryGroup, RawObject, Relationship, Role, Table, TablePermission,
-    tmdl_name,
+    Level, Measure, MemberShape, Model, NamedExpression, Origin, Partition, PartitionSource,
+    Perspective, PerspectiveTable, PropValue, PropertyBag, QueryGroup, RawObject, Relationship,
+    Role, Table, TablePermission, tmdl_name,
 };
 
 use super::ModelOptions;
@@ -46,6 +46,10 @@ pub(crate) struct Catalog {
     pub cultures: Rows,
     pub linguistic_metadata: Rows,
     pub perspectives: Rows,
+    pub perspective_tables: Rows,
+    pub perspective_columns: Rows,
+    pub perspective_measures: Rows,
+    pub perspective_hierarchies: Rows,
     pub variations: Rows,
     pub calculation_groups: Rows,
     pub calculation_items: Rows,
@@ -267,16 +271,7 @@ impl<'a> Mapper<'a> {
             .collect();
         model.roles = self.roles();
         model.cultures = self.cultures();
-        model.perspectives = cat
-            .perspectives
-            .iter()
-            .map(|row| Perspective {
-                name: row.string("Name").unwrap_or_default(),
-                description: row.string("Description"),
-                annotations: self.annotations(object_type::PERSPECTIVE, row.id()),
-                ..Perspective::default()
-            })
-            .collect();
+        model.perspectives = self.perspectives();
         model
     }
 
@@ -954,6 +949,82 @@ impl<'a> Mapper<'a> {
                     );
                 }
                 expression
+            })
+            .collect()
+    }
+
+    /// The perspectives with their membership ([MS-SSAS-T]
+    /// `PerspectiveTable` (PerspectiveID, TableID, IncludeAll) and
+    /// `PerspectiveColumn`/`PerspectiveMeasure`/`PerspectiveHierarchy`
+    /// (PerspectiveTableID and the member's ID)), in TMDL shape.
+    fn perspectives(&self) -> Vec<Perspective> {
+        let tables_by_perspective = group_by(&self.cat.perspective_tables, "PerspectiveID");
+        // Perspective table ID → member names, each a member of the
+        // perspective table's own table (by `names`: ID → (table ID, name)).
+        let table_of: HashMap<i64, Option<i64>> = self
+            .cat
+            .perspective_tables
+            .iter()
+            .map(|pt| (pt.id(), pt.i64("TableID")))
+            .collect();
+        let members =
+            |rows: &Rows, id_column: &str, names: &dyn Fn(i64) -> Option<(i64, String)>| {
+                let mut map: HashMap<i64, Vec<String>> = HashMap::new();
+                for row in rows.iter() {
+                    let Some(pt) = row.i64("PerspectiveTableID") else {
+                        continue;
+                    };
+                    if let Some((table, name)) = row.i64(id_column).and_then(names)
+                        && table_of.get(&pt).copied().flatten() == Some(table)
+                    {
+                        map.entry(pt).or_default().push(name);
+                    }
+                }
+                map
+            };
+        let named = |rows: &Rows, id: i64| {
+            let row = rows.by_id(id)?;
+            Some((row.i64("TableID")?, row.string("Name")?))
+        };
+        let columns = members(&self.cat.perspective_columns, "ColumnID", &|id| {
+            self.column_names.get(&id).cloned()
+        });
+        let measures = members(&self.cat.perspective_measures, "MeasureID", &|id| {
+            named(&self.cat.measures, id)
+        });
+        let hierarchies = members(&self.cat.perspective_hierarchies, "HierarchyID", &|id| {
+            named(&self.cat.hierarchies, id)
+        });
+        self.cat
+            .perspectives
+            .iter()
+            .map(|row| {
+                let tables: Vec<PerspectiveTable> = tables_by_perspective
+                    .get(&row.id())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|pt| {
+                        let id = pt.id();
+                        let list = |map: &HashMap<i64, Vec<String>>| {
+                            map.get(&id).cloned().unwrap_or_default()
+                        };
+                        Some(PerspectiveTable {
+                            table: self.table_name(pt.i64("TableID"))?.to_owned(),
+                            include_all: pt.flag("IncludeAll"),
+                            columns: list(&columns),
+                            measures: list(&measures),
+                            hierarchies: list(&hierarchies),
+                        })
+                    })
+                    .collect();
+                let mut perspective = Perspective {
+                    name: row.string("Name").unwrap_or_default(),
+                    description: row.string("Description"),
+                    annotations: self.annotations(object_type::PERSPECTIVE, row.id()),
+                    ..Perspective::default()
+                };
+                perspective.set_tables(&tables, MemberShape::Tmdl);
+                perspective
             })
             .collect()
     }

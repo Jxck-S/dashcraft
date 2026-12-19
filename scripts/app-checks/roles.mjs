@@ -145,7 +145,7 @@ try {
   await closeRoles()
   await evaluate(`document.activeElement?.blur(), true`)
   await key('z', 'KeyZ', 90, CTRL)
-  check('Ctrl+Z brings it back', await waitFor(`${qatUndo}.includes('Edit role') || ${qatUndo}.includes('Edit filter') || ${qatUndo}.includes('Rename role')`, 10000), await evaluate(qatUndo))
+  check('Ctrl+Z brings it back', await waitFor(`${qatUndo}.includes('Edit role') || ${qatUndo}.includes('Edit filter') || ${qatUndo}.includes('Rename role') || ${qatUndo}.includes('Edit object security')`, 10000), await evaluate(qatUndo))
   check('Manage roles lists it again', (await openRoles()) && (await waitFor(`${roles}.includes('Region East')`, 10000)), JSON.stringify(await evaluate(roles)))
   await closeRoles()
 

@@ -86,6 +86,8 @@ export interface RibbonActions {
   viewAs: () => void
   /** Modeling → Manage roles: the "Manage roles" dialog (create, rename, delete roles; table filters; members). */
   manageRoles: () => void
+  /** Modeling → Perspectives: the Perspectives dialog (create, rename, delete perspectives; their tables and members). */
+  perspectives: () => void
   /** New column: a calculated column of `table`, written in the formula bar. */
   newColumn: (table: TableDto) => void
   /** New measure: a measure whose home table is `table`, written in the formula bar. */
@@ -146,8 +148,11 @@ export interface RibbonContext {
   ai: { ready: boolean; reason: string | null }
   /** The currencies and date/time formats of the Formatting controls (`model.format.catalog`; `null` until loaded). */
   formatCatalog: FormatCatalog | null
-  /** Row-level security: the model's role count (`null` until known) and whether "View as" is active. */
-  security: { roles: number | null; active: boolean; label: string }
+  /**
+   * Row-level security and perspectives: the model's role and perspective counts (`null` until
+   * known) and whether "View as" is active.
+   */
+  security: { roles: number | null; perspectives: number | null; active: boolean; label: string }
   act: RibbonActions
 }
 
@@ -360,19 +365,23 @@ function enterData(ctx: RibbonContext) {
   })
 }
 
-/** Security: Manage roles (`security.role.*`) and View as (row-level security, `security.viewAs`). */
+/**
+ * Security: Manage roles (`security.role.*`), View as (row-level security and perspectives,
+ * `security.viewAs`) and Perspectives (`model.perspective.*`; a DashCraft addition: Desktop has
+ * no perspective editor).
+ */
 function security(ctx: RibbonContext): RibbonGroup {
-  const { roles, active, label } = ctx.security
+  const { roles, perspectives, active, label } = ctx.security
   const manage = ctx.hasBackend ? rolesBlocker(ctx.localModel) : 'Manage roles needs the desktop app'
-  const enabled = ctx.hasBackend && ctx.localModel && (roles ?? 0) > 0
+  const enabled = ctx.hasBackend && ctx.localModel && ((roles ?? 0) > 0 || (perspectives ?? 0) > 0)
   const title = !ctx.hasBackend
     ? undefined
     : !ctx.localModel
       ? 'View as: needs a document with a local model'
       : roles == null
         ? 'View as: reading the roles…'
-        : roles === 0
-          ? 'View as: this model has no roles (row-level security)'
+        : roles === 0 && (perspectives ?? 0) === 0
+          ? 'View as: this model has no roles (row-level security) and no perspectives'
           : active
             ? `View as roles: now viewing as ${label}. Change the roles or the user, or stop viewing`
             : 'View as roles: see the report and the data as members of security roles and / or another user (row-level security; nothing is saved)'
@@ -385,6 +394,15 @@ function security(ctx: RibbonContext): RibbonGroup {
       onclick: ctx.act.manageRoles,
     }),
     button('view-as', 'View as', 'viewAs', { enabled, pressed: active, title, onclick: ctx.act.viewAs }),
+    button('perspectives', 'Perspectives', 'perspectives', {
+      enabled: manage === null && perspectives != null,
+      title: manage
+        ? manage.replace('Manage roles', 'Perspectives')
+        : perspectives == null
+          ? 'Perspectives: reading the perspectives…'
+          : 'Perspectives: named subsets of the tables, columns, measures and hierarchies (View as one to see only its objects in the Data pane; not security)',
+      onclick: ctx.act.perspectives,
+    }),
   )
 }
 

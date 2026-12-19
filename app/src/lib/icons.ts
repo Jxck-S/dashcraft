@@ -111,6 +111,7 @@ export const ICONS = {
   pageRefresh: 'arrow_sync_circle',
   manageRoles: 'people_team',
   viewAs: 'person_key',
+  perspectives: 'eye',
   qnaSetup: 'chat_settings',
   language: 'local_language',
   linguisticSchema: 'text_grammar_settings',
