@@ -290,6 +290,7 @@ impl From<SessionError> for OpError {
             | SessionError::UnknownColumn { .. }
             | SessionError::UnknownMeasure(_)
             | SessionError::UnknownRole(_)
+            | SessionError::UnknownPerspective(_)
             | SessionError::NoCache => OpError::not_found(message),
             SessionError::InvalidFilter(_) | SessionError::Derived { .. } => {
                 OpError::invalid_params(message)

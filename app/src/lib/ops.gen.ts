@@ -4912,6 +4912,11 @@ export interface ModelParams {
   includeExpressions?: boolean | null
 }
 
+export interface ModelPerspectivesOut {
+  /** The model's perspectives, in model order. */
+  perspectives: PerspectiveOut[]
+}
+
 /**
  * A relationship with its stable id (for `model.relationship.delete` and
  * `model.dependencies`).
@@ -5356,6 +5361,98 @@ export interface PersistStateParams {
   docId: string
   /** Report: name (exact, case-insensitive, or a unique part) or 1-based index. Default: the first report. */
   report?: string | null
+}
+
+export interface PerspectiveCreateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The perspective name, not used by another perspective (default
+   * `Perspective`, numbered when taken).
+   */
+  name?: string | null
+  description?: string | null
+  /** Its tables, each with all its objects or selected ones. */
+  tables?: PerspectiveTableParam[]
+}
+
+export interface PerspectiveDeleteParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The perspective to delete (its name, case-insensitive). */
+  perspective: string
+}
+
+/** Result of a perspective edit. */
+export interface PerspectiveEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The perspective after the edit (absent after
+   * `model.perspective.delete`).
+   */
+  perspective?: PerspectiveOut | null
+  /**
+   * The "View as" state after the edit (it follows a renamed
+   * perspective and drops a deleted one).
+   */
+  viewAs: ViewAsOut
+}
+
+/** A perspective of the model. */
+export interface PerspectiveOut {
+  name: string
+  description?: string | null
+  /** Its tables and members as listed, in order. */
+  tables: PerspectiveTableOut[]
+}
+
+/** One table of a perspective with its members. */
+export interface PerspectiveTableOut {
+  table: string
+  /**
+   * Every column, measure and hierarchy of the table is in the
+   * perspective, also those added later.
+   */
+  includeAll: boolean
+  columns: string[]
+  measures: string[]
+  hierarchies: string[]
+}
+
+/** One table of a perspective with its members. */
+export interface PerspectiveTableParam {
+  /** The table (case-insensitive). */
+  table: string
+  /**
+   * Every column, measure and hierarchy of the table, also those added
+   * later.
+   */
+  includeAll?: boolean
+  /** Selected columns of the table. */
+  columns?: string[]
+  /** Selected measures of the table. */
+  measures?: string[]
+  /** Selected hierarchies of the table. */
+  hierarchies?: string[]
+}
+
+export interface PerspectiveUpdateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The perspective to change (its name, case-insensitive). */
+  perspective: string
+  /** A new name, not used by another perspective (rename). */
+  name?: string | null
+  /** The description (`null` or empty clears it). */
+  description?: string | null
+  /**
+   * The membership, replacing it (`[]` empties the perspective); kept
+   * tables and members keep their annotations and unknown properties.
+   */
+  tables?: PerspectiveTableParam[] | null
 }
 
 export interface PositionOut {
@@ -6306,8 +6403,8 @@ export interface SecurityViewAsParams {
   docId: string
   /**
    * Roles whose row filters apply (role names, case-insensitive); a row
-   * is visible if any role allows it. Empty with no `userName` and no
-   * `customData`: stop viewing as (all rows again).
+   * is visible if any role allows it. Empty with no `userName`, no
+   * `customData` and no `perspective`: stop viewing as (all rows again).
    */
   roles: string[]
   /**
@@ -6318,6 +6415,12 @@ export interface SecurityViewAsParams {
   userName?: string | null
   /** What `CUSTOMDATA()` returns. */
   customData?: string | null
+  /**
+   * A perspective (name, case-insensitive) whose objects the Data pane
+   * lists. It restricts no query and no row: perspectives are not
+   * security, as in Analysis Services.
+   */
+  perspective?: string | null
 }
 
 /** A selection expression of a calculation group. */
@@ -7298,7 +7401,7 @@ export interface ValidateRelationshipParams {
 export interface ViewAsOut {
   /**
    * A view is applied: queries see only the rows `roles` allow, as
-   * `userName`.
+   * `userName`, and/or the Data pane lists only `perspective`'s objects.
    */
   active: boolean
   /** The roles applied (model spelling); empty when only a user is set. */
@@ -7319,6 +7422,18 @@ export interface ViewAsOut {
    * leaves them out.
    */
   hiddenObjects?: HiddenObjectsOut | null
+  /**
+   * The perspective the view shows (model spelling; absent when none).
+   * It restricts no query: perspectives are not security.
+   */
+  perspective?: string | null
+  /**
+   * The objects of `perspective` that exist in the model, in model order
+   * (a table including all lists all its columns, measures and
+   * hierarchies): the Data pane lists only these. Absent without a
+   * perspective.
+   */
+  perspectiveObjects?: PerspectiveTableOut[] | null
 }
 
 /** A viewport in CSS pixels. */
@@ -7593,6 +7708,8 @@ export interface OpsCommands {
   'report.filters': { params: ReportFiltersParams; output: ReportFiltersOut }
   /** The model's row-level security roles (permission, DAX table filters, members, dynamic or not) and the current "View as" state. */
   'security.roles': { params: DocParams; output: SecurityRolesOut }
+  /** The model's perspectives with their tables, columns, measures and hierarchies (a perspective lists objects; it is not security). */
+  'model.perspectives': { params: DocParams; output: ModelPerspectivesOut }
   /** Replaces a measure's DAX expression as one undoable document edit. */
   'model.setMeasureExpression': { params: SetMeasureExpressionParams; output: DocumentEditOut }
   /** Renames a table, column, measure or M query/parameter as one undoable edit; DAX, M and report references follow and loaded data is kept. dryRun previews it. */
@@ -7681,6 +7798,12 @@ export interface OpsCommands {
   'security.role.setTablePermission': { params: SetTablePermissionParams; output: RoleEditOut }
   /** Hides a table or columns from a role's users (object-level security, metadataPermission none) or shows them again (read or default); the table's row filter is kept. */
   'security.role.setObjectPermission': { params: SetObjectPermissionParams; output: RoleEditOut }
+  /** Adds a perspective: tables with all or selected columns, measures and hierarchies (a DashCraft addition; Desktop has no perspective editor). */
+  'model.perspective.create': { params: PerspectiveCreateParams; output: PerspectiveEditOut }
+  /** Renames a perspective, changes its description or sets its tables, columns, measures and hierarchies in one undo step; "View as" follows a rename. */
+  'model.perspective.update': { params: PerspectiveUpdateParams; output: PerspectiveEditOut }
+  /** Deletes a perspective (undoable); it leaves an active "View as". */
+  'model.perspective.delete': { params: PerspectiveDeleteParams; output: PerspectiveEditOut }
   /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
   'model.hierarchy.create': { params: CreateHierarchyParams; output: HierarchyCreateOut }
   /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
@@ -7755,7 +7878,7 @@ export interface OpsCommands {
   'data.addDerivedColumn': { params: DataAddDerivedColumnParams; output: DerivedColumnOut }
   /** Removes a session derived column from the table data and the session model. */
   'data.removeDerivedColumn': { params: DerivedRefParams; output: DerivedColumnOut }
-  /** Views the data as security roles and/or a user (row-level security, union of roles); empty roles and no user stop it. Visible rows per table. */
+  /** Views the data as roles and/or a user (row-level security) and/or a perspective (lists its objects, not security); with none of them it stops. Visible rows per table. */
   'security.viewAs': { params: SecurityViewAsParams; output: SecurityViewAsOut }
   /** Evaluates a DAX query (EVALUATE …) and returns columns and rows per result table; loads the data on first use. */
   'dax.query': { params: DaxQueryParams; output: DaxQueryOut }
@@ -7917,6 +8040,7 @@ export const OPS_META = {
   'report.visuals': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'report.filters': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'security.roles': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.perspectives': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.setMeasureExpression': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.object.rename': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.object.setDescription': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -7961,6 +8085,9 @@ export const OPS_META = {
   'security.role.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'security.role.setTablePermission': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'security.role.setObjectPermission': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.perspective.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.perspective.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.perspective.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -8125,6 +8252,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     reportFilters: (params: ReportFiltersParams, options?: O) => run('report.filters', params, options),
     /** The model's row-level security roles (permission, DAX table filters, members, dynamic or not) and the current "View as" state. */
     securityRoles: (params: DocParams, options?: O) => run('security.roles', params, options),
+    /** The model's perspectives with their tables, columns, measures and hierarchies (a perspective lists objects; it is not security). */
+    modelPerspectives: (params: DocParams, options?: O) => run('model.perspectives', params, options),
     /** Replaces a measure's DAX expression as one undoable document edit. */
     modelSetMeasureExpression: (params: SetMeasureExpressionParams, options?: O) => run('model.setMeasureExpression', params, options),
     /** Renames a table, column, measure or M query/parameter as one undoable edit; DAX, M and report references follow and loaded data is kept. dryRun previews it. */
@@ -8213,6 +8342,12 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     securityRoleSetTablePermission: (params: SetTablePermissionParams, options?: O) => run('security.role.setTablePermission', params, options),
     /** Hides a table or columns from a role's users (object-level security, metadataPermission none) or shows them again (read or default); the table's row filter is kept. */
     securityRoleSetObjectPermission: (params: SetObjectPermissionParams, options?: O) => run('security.role.setObjectPermission', params, options),
+    /** Adds a perspective: tables with all or selected columns, measures and hierarchies (a DashCraft addition; Desktop has no perspective editor). */
+    modelPerspectiveCreate: (params: PerspectiveCreateParams, options?: O) => run('model.perspective.create', params, options),
+    /** Renames a perspective, changes its description or sets its tables, columns, measures and hierarchies in one undo step; "View as" follows a rename. */
+    modelPerspectiveUpdate: (params: PerspectiveUpdateParams, options?: O) => run('model.perspective.update', params, options),
+    /** Deletes a perspective (undoable); it leaves an active "View as". */
+    modelPerspectiveDelete: (params: PerspectiveDeleteParams, options?: O) => run('model.perspective.delete', params, options),
     /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
     modelHierarchyCreate: (params: CreateHierarchyParams, options?: O) => run('model.hierarchy.create', params, options),
     /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
@@ -8287,7 +8422,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     dataAddDerivedColumn: (params: DataAddDerivedColumnParams, options?: O) => run('data.addDerivedColumn', params, options),
     /** Removes a session derived column from the table data and the session model. */
     dataRemoveDerivedColumn: (params: DerivedRefParams, options?: O) => run('data.removeDerivedColumn', params, options),
-    /** Views the data as security roles and/or a user (row-level security, union of roles); empty roles and no user stop it. Visible rows per table. */
+    /** Views the data as roles and/or a user (row-level security) and/or a perspective (lists its objects, not security); with none of them it stops. Visible rows per table. */
     securityViewAs: (params: SecurityViewAsParams, options?: O) => run('security.viewAs', params, options),
     /** Evaluates a DAX query (EVALUATE …) and returns columns and rows per result table; loads the data on first use. */
     daxQuery: (params: DaxQueryParams, options?: O) => run('dax.query', params, options),

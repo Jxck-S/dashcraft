@@ -7,6 +7,7 @@
 //! command is built (ADR-0014), so undo and redo keep them.
 
 use super::edit::{SetColumnProperties, changed, swap};
+use super::perspective::{and_replace, perspective_snapshots};
 use super::rename::{
     check_measure_name, check_report_measures, query_name_conflict, report_snapshots, validate_name,
 };
@@ -20,8 +21,8 @@ use crate::names::{dax_column_ref, names_eq};
 use crate::rewrite::renames_between;
 use crate::semantic::{
     Cardinality, Column, ColumnKind, ColumnRef, CrossFilter, Hierarchy, Level, Measure, Model,
-    PartitionMode, PartitionSource, Relationship, SecurityFilteringBehavior, Table, TableKind,
-    TablePermission,
+    PartitionMode, PartitionSource, PerspectiveMember, Relationship, SecurityFilteringBehavior,
+    Table, TableKind, TablePermission,
 };
 
 /// Adds a measure to a table. The measure's `id` is ignored: it gets a fresh
@@ -80,6 +81,17 @@ impl Command for DeleteMeasure {
         else {
             return Err(CommandError::NotFound(self.measure));
         };
+        let model = model(doc)?;
+        let perspectives = model
+            .tables
+            .get(t)
+            .and_then(|table| Some((table, table.measures.get(m)?)))
+            .map(|(table, measure)| {
+                perspective_snapshots(model, |p| {
+                    p.remove_member(PerspectiveMember::Measure, &table.name, &measure.name)
+                })
+            })
+            .unwrap_or_default();
         let table = model_mut(doc)?
             .tables
             .get_mut(t)
@@ -88,14 +100,15 @@ impl Command for DeleteMeasure {
             return Err(CommandError::NotFound(self.measure));
         }
         let measure = table.measures.remove(m);
-        Ok(Applied::new(
+        let applied = Applied::new(
             RestoreMeasure {
                 table: table.id,
                 measure,
                 index: m,
             },
             vec![ChangeEvent::ObjectRemoved { id: self.measure }],
-        ))
+        );
+        and_replace(doc, self.label(), applied, perspectives)
     }
 
     fn label(&self) -> String {
@@ -629,7 +642,8 @@ impl Command for DeleteColumn {
             )));
         }
         let table_id = table.id;
-        // Object-level security of the column goes with it.
+        // Object-level security and perspective membership of the column go
+        // with it.
         let roles: Vec<Snapshot> = model
             .roles
             .iter()
@@ -643,6 +657,9 @@ impl Command for DeleteColumn {
                 }
                 changed.then_some(Snapshot::Role(role))
             })
+            .chain(perspective_snapshots(model, |p| {
+                p.remove_member(PerspectiveMember::Column, &table.name, &column.name)
+            }))
             .collect();
         let secured = if roles.is_empty() {
             None
@@ -1012,6 +1029,11 @@ impl Command for DeleteTable {
         let names: Vec<String> = std::iter::once(table.name.clone())
             .chain(model.owned_local_date_tables(table, None))
             .collect();
+        let perspectives = perspective_snapshots(model, |p| {
+            names
+                .iter()
+                .fold(false, |changed, n| p.remove_table(n) | changed)
+        });
         let model = model_mut(doc)?;
         let mut permissions = Vec::new();
         for role in &mut model.roles {
@@ -1037,7 +1059,7 @@ impl Command for DeleteTable {
             )
             .map(|id| ChangeEvent::ObjectRemoved { id })
             .collect();
-        Ok(Applied::new(
+        let applied = Applied::new(
             RestoreTable {
                 table: self.table,
                 tables,
@@ -1045,7 +1067,8 @@ impl Command for DeleteTable {
                 permissions,
             },
             events,
-        ))
+        );
+        and_replace(doc, self.label(), applied, perspectives)
     }
 
     fn label(&self) -> String {
@@ -1605,6 +1628,18 @@ impl Command for SetTableDefinition {
                 retyped.push((column.id, lost));
             }
         }
+        // The perspectives drop the columns the table no longer has.
+        let gone: Vec<&str> = old
+            .columns
+            .iter()
+            .filter(|c| new.column(&c.name).is_none())
+            .map(|c| c.name.as_str())
+            .collect();
+        let perspectives = perspective_snapshots(model, |p| {
+            gone.iter().fold(false, |changed, c| {
+                p.remove_member(PerspectiveMember::Column, &old.name, c) | changed
+            })
+        });
         let mut table = new.clone();
         for column in table.columns.iter_mut().filter(|c| !c.id.is_assigned()) {
             column.id = doc.ids.next_id();
@@ -1614,9 +1649,11 @@ impl Command for SetTableDefinition {
                 column.remove_variations_to(lost);
             }
         }
+        let mut items = vec![Snapshot::Table(table)];
+        items.extend(perspectives);
         let replace = ReplaceObjects {
             label: self.label(),
-            items: vec![Snapshot::Table(table)],
+            items,
         };
         if local_date_tables.is_empty() {
             return replace.apply(doc);
@@ -1718,6 +1755,17 @@ impl Command for DeleteHierarchy {
         else {
             return Err(CommandError::NotFound(self.hierarchy));
         };
+        let model = model(doc)?;
+        let perspectives = model
+            .tables
+            .get(t)
+            .and_then(|table| Some((table, table.hierarchies.get(h)?)))
+            .map(|(table, hierarchy)| {
+                perspective_snapshots(model, |p| {
+                    p.remove_member(PerspectiveMember::Hierarchy, &table.name, &hierarchy.name)
+                })
+            })
+            .unwrap_or_default();
         let table = model_mut(doc)?
             .tables
             .get_mut(t)
@@ -1726,14 +1774,15 @@ impl Command for DeleteHierarchy {
             return Err(CommandError::NotFound(self.hierarchy));
         }
         let hierarchy = table.hierarchies.remove(h);
-        Ok(Applied::new(
+        let applied = Applied::new(
             RestoreHierarchy {
                 table: table.id,
                 hierarchy,
                 index: h,
             },
             vec![ChangeEvent::ObjectRemoved { id: self.hierarchy }],
-        ))
+        );
+        and_replace(doc, self.label(), applied, perspectives)
     }
 
     fn label(&self) -> String {
@@ -2017,6 +2066,7 @@ impl Command for UpdateHierarchy {
         }
         check_hierarchy(table, &new, id)?;
         let numbered = old.levels.iter().any(|l| l.ordinal.is_some());
+        let (table_name, old_name) = (table.name.clone(), old.name.clone());
         let before = Model {
             tables: vec![Table {
                 id: table.id,
@@ -2040,7 +2090,17 @@ impl Command for UpdateHierarchy {
         }
         let renames = renames_between(&before, &after);
         let label = self.label();
+        let model = model(doc)?;
+        let perspectives = perspective_snapshots(model, |p| {
+            p.rename_member(
+                PerspectiveMember::Hierarchy,
+                &table_name,
+                &old_name,
+                &new.name,
+            )
+        });
         let mut items = vec![Snapshot::Hierarchy(new)];
+        items.extend(perspectives);
         items.extend(report_snapshots(doc, &renames));
         ReplaceObjects { label, items }.apply(doc)
     }

@@ -18,6 +18,7 @@
   import Toasts, { type Toast } from './components/Toasts.svelte'
   import ViewAsDialog from './components/ViewAsDialog.svelte'
   import ManageRolesDialog from './components/ManageRolesDialog.svelte'
+  import PerspectivesDialog from './components/PerspectivesDialog.svelte'
   import DataPane, { fieldKey, type DataTarget } from './components/panes/DataPane.svelte'
   import ModelExplorer from './components/panes/ModelExplorer.svelte'
   import BookmarksPane from './components/panes/BookmarksPane.svelte'
@@ -61,7 +62,6 @@
     TableStatus,
     TmdlViewDto,
     ViewAsResult,
-    ViewAsState,
   } from './lib/backend'
   import { applyProgress, applyReport, newRun, runProgress, stopRun, type RefreshRun } from './lib/data'
   import * as editing from './lib/editing'
@@ -73,10 +73,11 @@
   import { columnDeleteBlocker, relationshipName, type DeleteKind, type DeletionCheck } from './lib/deletion'
   import { debounce, toProblems, type Problem } from './lib/problems'
   import { securedTree } from './lib/ols'
+  import { perspectiveTree, viewAsLabel } from './lib/perspectives'
   import * as formats from './lib/formatString'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type CalcGroupOut, type DiagramOperation, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelDiagramOut, type RelationshipEditParam, type RoleEditOut } from './lib/ops'
+  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type CalcGroupOut, type DiagramOperation, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelDiagramOut, type PerspectiveEditOut, type PerspectiveOut, type RelationshipEditParam, type RoleEditOut } from './lib/ops'
   import { buildRibbon, type FormatTarget, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
@@ -237,6 +238,9 @@
   let security = $state.raw<SecurityRoles | null>(null)
   let viewAsOpen = $state(false)
   let manageRolesOpen = $state(false)
+  let perspectivesOpen = $state(false)
+  /** The model's perspectives (`model.perspectives`), `null` until read. */
+  let perspectives = $state.raw<PerspectiveOut[] | null>(null)
   let stoppingViewAs = $state(false)
 
   // Opt-in AI (pbi-ai; off by default): status, Options → AI, the Explain pane, Suggest a measure
@@ -280,8 +284,9 @@
   // ---------------------------------------------------------------------------------------------
 
   const owners = $derived(doc ? ownerTables(doc.tree) : new Map<number, TableDto>())
-  // Under View as, the Data pane leaves out what the roles' object-level security hides (M11.5).
-  const tree = $derived(doc ? securedTree(doc.tree, security?.viewAs) : null)
+  // Under View as, the Data pane leaves out what the roles' object-level security hides (M11.5)
+  // and, viewing a perspective, lists only its objects (M11.6).
+  const tree = $derived(doc ? perspectiveTree(securedTree(doc.tree, security?.viewAs), security?.viewAs) : null)
   const dataTable = $derived(doc ? (doc.tree.tables.find((t) => t.id === lastTableId) ?? doc.tree.tables[0] ?? null) : null)
   const modelStatus = $derived(doc?.summary.modelStatus ?? null)
   const localModel = $derived(modelStatus?.availability === 'local')
@@ -468,12 +473,6 @@
 
   const measureExplain = $derived(selection?.kind === 'measure' ? explainAction(selection.measure, selection.table) : null)
 
-  /** "East, West as bob@contoso.com": who the data is viewed as. */
-  function viewAsLabel(view: ViewAsState): string {
-    const roles = view.roles.join(', ')
-    if (view.userName) return roles ? `${roles} as ${view.userName}` : view.userName
-    return roles || 'a user'
-  }
 
   const viewing = $derived(security?.viewAs.active ? security.viewAs : null)
 
@@ -508,7 +507,7 @@
         : null,
       ai: aiAvailability,
       formatCatalog,
-      security: { roles: security ? security.roles.length : null, active: viewing !== null, label: viewing ? viewAsLabel(viewing) : '' },
+      security: { roles: security ? security.roles.length : null, perspectives: perspectives ? perspectives.length : null, active: viewing !== null, label: viewing ? viewAsLabel(viewing) : '' },
       act: {
         refresh: () => void startRefresh(null),
         transformData: () => (powerQuery = { initial: null }),
@@ -538,6 +537,7 @@
         aiOptions: () => openAiOptions(),
         viewAs: () => (viewAsOpen = true),
         manageRoles: () => (manageRolesOpen = true),
+        perspectives: () => (perspectivesOpen = true),
         newColumn: (t) => startNewColumn(t),
         newMeasure: (t) => startNewMeasure(t),
         newTable: () => startNewTable(),
@@ -756,6 +756,7 @@
     groupDialog = null
     viewAsOpen = false
     manageRolesOpen = false
+    perspectivesOpen = false
     explainTarget = null
     suggestOpen = false
   }
@@ -782,6 +783,7 @@
     backstage = null
     statuses = []
     security = null
+    perspectives = null
     dataVersion += 1
     clearProblems()
     lintSoon.schedule()
@@ -845,6 +847,7 @@
     clearProblems()
     statuses = []
     security = null
+    perspectives = null
     run = null
     refreshPanelOpen = false
     csvTarget = null
@@ -867,11 +870,13 @@
     if (result.ok) statuses = result.value
   }
 
-  /** The model's roles and the "View as" state (`security.roles`; no data needed). */
+  /** The model's roles, perspectives and the "View as" state (`security.roles`, `model.perspectives`; no data needed). */
   async function loadSecurity(docId = doc?.summary.docId) {
     if (!docId || !backend.hasBackend || doc?.summary.modelStatus.availability !== 'local') return
-    const result = await backend.securityRoles()
-    if (docId === doc?.summary.docId) security = result.ok ? result.value : null
+    const [result, list] = await Promise.all([backend.securityRoles(), backend.perspectives()])
+    if (docId !== doc?.summary.docId) return
+    security = result.ok ? result.value : null
+    perspectives = list.ok ? list.value : null
   }
 
   async function loadDiagram(docId: string) {
@@ -1899,13 +1904,20 @@
     viewAsOpen = false
     if (security) security = { ...security, viewAs: result.viewAs }
     const view = result.viewAs
-    status = { message: view.active ? `Now viewing as ${viewAsLabel(view)}` : 'Stopped viewing as roles: all rows are shown again', isError: false }
+    status = { message: view.active ? `Now viewing as ${viewAsLabel(view)}` : 'Stopped viewing as: all rows and objects are shown again', isError: false }
     toast('info', status.message)
     void dataChanged()
   }
 
   /** Modeling → Manage roles applied a role edit (one undo step): an active view follows it at once. */
   async function rolesChanged(result: RoleEditOut, message: string) {
+    status = { message, isError: false }
+    if (security) security = { ...security, viewAs: result.viewAs }
+    await afterEdit()
+  }
+
+  /** Modeling → Perspectives applied a perspective edit (one undo step): a view of it follows at once. */
+  async function perspectivesChanged(result: PerspectiveEditOut, message: string) {
     status = { message, isError: false }
     if (security) security = { ...security, viewAs: result.viewAs }
     await afterEdit()
@@ -2992,14 +3004,21 @@
     </div>
   {/if}
   {#if viewing && doc}
-    <div class="bar view-as" role="status" title="Every visual, table, measure and DAX query shows only the rows these roles allow (row-level security). Nothing is saved.">
+    <div
+      class="bar view-as"
+      role="status"
+      title={viewing.roles.length > 0 || viewing.userName
+        ? 'Every visual, table, measure and DAX query shows only the rows these roles allow (row-level security). Nothing is saved.'
+        : "The Data pane lists only the perspective's objects. Queries still see the whole model: a perspective is not security. Nothing is saved."}
+    >
       <Icon name="viewAs" />
       <span>
-        <strong>Now viewing as: {viewing.roles.length > 0 ? viewing.roles.join(', ') : (viewing.userName ?? 'no role')}</strong>
+        <strong>Now viewing as: {viewing.roles.length > 0 ? viewing.roles.join(', ') : (viewing.userName ?? (viewing.perspective ? `perspective '${viewing.perspective}'` : 'no role'))}</strong>
+        {#if viewing.perspective && (viewing.roles.length > 0 || viewing.userName)}<span class="view-as-user">Perspective: {viewing.perspective}</span>{/if}
         {#if viewing.userName && viewing.roles.length > 0}<span class="view-as-user">Other user: <code>{viewing.userName}</code></span>{/if}
         {#if viewing.error}<span class="view-as-error">The role filters could not be applied, so every table is shown empty: {viewing.error}</span>{/if}
       </span>
-      <button class="bar-action" onclick={() => (viewAsOpen = true)} disabled={stoppingViewAs} title="Change the roles or the user">
+      <button class="bar-action" onclick={() => (viewAsOpen = true)} disabled={stoppingViewAs} title="Change the roles, the user or the perspective">
         <Icon name="viewAs" size={14} />
         View as…
       </button>
@@ -3282,7 +3301,16 @@
   {/if}
 
   {#if viewAsOpen && doc && security}
-    <ViewAsDialog roles={security.roles} current={security.viewAs} onclose={() => (viewAsOpen = false)} onapplied={viewAsApplied} />
+    <ViewAsDialog roles={security.roles} perspectives={perspectives ?? []} current={security.viewAs} onclose={() => (viewAsOpen = false)} onapplied={viewAsApplied} />
+  {/if}
+  {#if perspectivesOpen && doc && perspectives}
+    <PerspectivesDialog
+      docId={doc.summary.docId}
+      {perspectives}
+      tables={doc.tree.tables}
+      onclose={() => (perspectivesOpen = false)}
+      onchanged={(result, message) => void perspectivesChanged(result, message)}
+    />
   {/if}
   {#if manageRolesOpen && doc && security}
     <ManageRolesDialog docId={doc.summary.docId} roles={security.roles} tables={doc.tree.tables} onclose={() => (manageRolesOpen = false)} onchanged={(result, message) => void rolesChanged(result, message)} />

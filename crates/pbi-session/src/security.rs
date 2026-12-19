@@ -14,6 +14,11 @@
 //! derived columns work on the unrestricted data and re-apply the view.
 //! If a role filter cannot be evaluated after such a change, the view fails
 //! closed (every table empty) and [`Session::view_as_error`] says why.
+//!
+//! A view may also name a perspective ([`ViewAs::perspective`]): front ends
+//! then show only the perspective's tables, columns, measures and
+//! hierarchies. Perspectives are not security (as in Analysis Services):
+//! they restrict no query, so a perspective alone leaves the data as is.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -48,6 +53,10 @@ pub struct ViewAs {
     /// `CUSTOMDATA()`; BLANK when `None`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub custom_data: Option<String>,
+    /// A perspective (model name) whose objects front ends show. It filters
+    /// what is listed, never the data or the queries.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub perspective: Option<String>,
 }
 
 impl ViewAs {
@@ -237,11 +246,23 @@ impl ActiveView {
     }
 }
 
-/// `view` after a model edit from `old` to `new`: its roles follow renames
-/// (matched by object ID) and deleted roles leave it. `None` when the view
-/// had roles and none is left, and no user is set (it stops).
+/// `view` after a model edit from `old` to `new`: its roles and perspective
+/// follow renames (matched by object ID) and deleted ones leave it. `None`
+/// when the view had roles or a perspective and none is left, and no user is
+/// set (it stops).
 pub(crate) fn follow_roles(old: &Model, new: &Model, mut view: ViewAs) -> Option<ViewAs> {
-    let had_roles = !view.roles.is_empty();
+    let had_roles = !view.roles.is_empty() || view.perspective.is_some();
+    view.perspective = view
+        .perspective
+        .take()
+        .and_then(|name| match old.perspective(&name) {
+            Some(was) => new
+                .perspectives
+                .iter()
+                .find(|p| p.id == was.id)
+                .map(|p| p.name.clone()),
+            None => Some(name),
+        });
     let mut roles: Vec<String> = Vec::with_capacity(view.roles.len());
     for name in &view.roles {
         let renamed = match old.role(name) {
@@ -258,6 +279,7 @@ pub(crate) fn follow_roles(old: &Model, new: &Model, mut view: ViewAs) -> Option
     view.roles = roles;
     let stopped = had_roles
         && view.roles.is_empty()
+        && view.perspective.is_none()
         && view.user_name.is_none()
         && view.user_object_id.is_none()
         && view.custom_data.is_none();
@@ -585,10 +607,12 @@ impl Session {
     /// row filters of `view.roles` (union over the roles; filters propagate
     /// along relationships in their security direction), and
     /// `USERPRINCIPALNAME()` & co. return `view`'s user. Replaces any
-    /// previous view. Roles are matched case-insensitively.
+    /// previous view. Roles and the perspective are matched
+    /// case-insensitively; the perspective restricts no query.
     ///
     /// # Errors
     /// [`SessionError::UnknownRole`] for a role that is not in the model,
+    /// [`SessionError::UnknownPerspective`] for a perspective that is not,
     /// [`SessionError::RoleFilter`] when a role's filter expression cannot
     /// be evaluated (the previous view stays), [`SessionError::Cancelled`].
     pub async fn set_view_as(
@@ -604,6 +628,12 @@ impl Session {
                 .role(name)
                 .ok_or_else(|| SessionError::UnknownRole(name.clone()))?;
             *name = role.name.clone();
+        }
+        if let Some(name) = &mut view.perspective {
+            let perspective = model
+                .perspective(name)
+                .ok_or_else(|| SessionError::UnknownPerspective(name.clone()))?;
+            *name = perspective.name.clone();
         }
         let _guard = self.refresh_lock().lock().await;
         let (base, session_model) = self.base_engine_and_model();

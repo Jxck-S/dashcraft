@@ -7,6 +7,9 @@
 //! allow, as the given user (`pbi_session::Session::set_view_as`), and the
 //! tables, columns and measures the roles' object-level security hides do
 //! not exist for them.
+//! A view may also name a perspective (M11.6): the Data pane then lists only
+//! the perspective's objects (`perspectiveObjects`). Perspectives are not
+//! security, as in Analysis Services: they restrict no query.
 //! Applying or clearing it bumps the document's data generation; the canvas
 //! re-queries because its cached results are keyed by the engine snapshot,
 //! which the view replaces.
@@ -17,6 +20,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use super::perspectives::{PerspectiveTableOut, find_perspective};
 use super::{BASE, DocParams, doc};
 use crate::command::{Category, Command, CommandMeta};
 use crate::ctx::Ctx;
@@ -68,7 +72,7 @@ pub struct SecurityRoleOut {
 #[serde(rename_all = "camelCase")]
 pub struct ViewAsOut {
     /// A view is applied: queries see only the rows `roles` allow, as
-    /// `userName`.
+    /// `userName`, and/or the Data pane lists only `perspective`'s objects.
     pub active: bool,
     /// The roles applied (model spelling); empty when only a user is set.
     pub roles: Vec<String>,
@@ -88,6 +92,16 @@ pub struct ViewAsOut {
     /// leaves them out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden_objects: Option<HiddenObjectsOut>,
+    /// The perspective the view shows (model spelling; absent when none).
+    /// It restricts no query: perspectives are not security.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perspective: Option<String>,
+    /// The objects of `perspective` that exist in the model, in model order
+    /// (a table including all lists all its columns, measures and
+    /// hierarchies): the Data pane lists only these. Absent without a
+    /// perspective.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perspective_objects: Option<Vec<PerspectiveTableOut>>,
 }
 
 /// Tables, columns and measures object-level security hides under a view.
@@ -115,6 +129,16 @@ impl ViewAsOut {
         match session.view_as() {
             Some(view) => {
                 let hidden = session.view_as_hidden_objects();
+                let perspective_objects = view.perspective.as_deref().map(|name| {
+                    let model = session.base_model();
+                    model
+                        .perspective(name)
+                        .map(|p| p.resolve(&model))
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(PerspectiveTableOut::of)
+                        .collect()
+                });
                 let pairs = |items: Vec<(String, String)>| {
                     items
                         .into_iter()
@@ -132,6 +156,8 @@ impl ViewAsOut {
                         columns: pairs(hidden.columns),
                         measures: pairs(hidden.measures),
                     }),
+                    perspective: view.perspective,
+                    perspective_objects,
                 }
             }
             None => Self::default(),
@@ -241,8 +267,8 @@ pub struct SecurityViewAsParams {
     /// The document id from `doc.open` (`d1`, …).
     pub doc_id: String,
     /// Roles whose row filters apply (role names, case-insensitive); a row
-    /// is visible if any role allows it. Empty with no `userName` and no
-    /// `customData`: stop viewing as (all rows again).
+    /// is visible if any role allows it. Empty with no `userName`, no
+    /// `customData` and no `perspective`: stop viewing as (all rows again).
     pub roles: Vec<String>,
     /// The effective user ("Other user"): what `USERPRINCIPALNAME()` and
     /// `USERNAME()` return, for dynamic roles. Without roles it only sets
@@ -252,6 +278,11 @@ pub struct SecurityViewAsParams {
     /// What `CUSTOMDATA()` returns.
     #[serde(default)]
     pub custom_data: Option<String>,
+    /// A perspective (name, case-insensitive) whose objects the Data pane
+    /// lists. It restricts no query and no row: perspectives are not
+    /// security, as in Analysis Services.
+    #[serde(default)]
+    pub perspective: Option<String>,
 }
 
 /// Rows of one table under the view.
@@ -328,7 +359,7 @@ impl Command for SecurityViewAs {
         CommandMeta {
             id: "security.viewAs",
             title: "View as roles",
-            summary: "Views the data as security roles and/or a user (row-level security, union of roles); empty roles and no user stop it. Visible rows per table.",
+            summary: "Views the data as roles and/or a user (row-level security) and/or a perspective (lists its objects, not security); with none of them it stops. Visible rows per table.",
             category: Category::Data,
             mutates_document: true,
             examples: &[
@@ -336,6 +367,10 @@ impl Command for SecurityViewAs {
                 (
                     "A dynamic role as a user",
                     r#"{"docId": "d1", "roles": ["Managers"], "userName": "ann@contoso.com"}"#,
+                ),
+                (
+                    "Only a perspective's objects (no row filter)",
+                    r#"{"docId": "d1", "roles": [], "perspective": "Store sales"}"#,
                 ),
                 ("Stop viewing as", r#"{"docId": "d1", "roles": []}"#),
             ],
@@ -349,34 +384,59 @@ impl Command for SecurityViewAs {
         let roles = resolve_roles(&entry.session().base_model().roles, &p.roles)?;
         let user_name = identity("userName", p.user_name)?;
         let custom_data = identity("customData", p.custom_data)?;
-        // Role filters are evaluated on the data: load it first (autoRefresh).
-        entry.ensure_loaded(ctx).await?;
+        let perspective = match p.perspective.as_deref().map(str::trim) {
+            Some(name) if !name.is_empty() => {
+                let model = entry.session().base_model();
+                Some(find_perspective(&model, name)?.name.clone())
+            }
+            _ => None,
+        };
+        // Only roles and the user change what queries see; a perspective
+        // changes what is listed.
+        let filters_data = |v: &ViewAs| {
+            !v.roles.is_empty()
+                || v.user_name.is_some()
+                || v.user_object_id.is_some()
+                || v.custom_data.is_some()
+        };
+        let view = ViewAs {
+            roles,
+            user_name,
+            custom_data,
+            perspective,
+            ..ViewAs::default()
+        };
+        if view != ViewAs::default() {
+            // Role filters are evaluated on the data and the result lists
+            // the visible rows: load it first (autoRefresh).
+            entry.ensure_loaded(ctx).await?;
+        }
         let session = entry.session();
         let before = session.view_as();
-        if roles.is_empty() && user_name.is_none() && custom_data.is_none() {
+        let was_filtering = before.as_ref().is_some_and(filters_data);
+        if view == ViewAs::default() {
             session.clear_view_as();
-            if before.is_some() {
+            if was_filtering {
                 entry.bump_generation();
             }
         } else {
             ctx.progress(
-                if roles.is_empty() {
+                if !view.roles.is_empty() {
+                    format!("applying the row filters of {}", view.roles.join(", "))
+                } else if filters_data(&view) {
                     "setting the effective user".to_owned()
                 } else {
-                    format!("applying the row filters of {}", roles.join(", "))
+                    "showing a perspective".to_owned()
                 },
                 None,
             );
-            let view = ViewAs {
-                roles,
-                user_name,
-                custom_data,
-                ..ViewAs::default()
-            };
+            let filtering = filters_data(&view);
             session
                 .set_view_as(view, ctx.cancel_token().child_token())
                 .await?;
-            entry.bump_generation();
+            if filtering || was_filtering {
+                entry.bump_generation();
+            }
         }
         let hidden = session.view_as_hidden_objects();
         let tables = session

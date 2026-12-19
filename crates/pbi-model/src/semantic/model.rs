@@ -4,6 +4,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use super::expression::NamedExpression;
+use super::perspective::Perspective;
 use super::relationship::{ColumnRef, Relationship};
 use super::table::{Column, Measure, Table};
 use crate::ids::ObjectId;
@@ -869,20 +870,6 @@ pub struct Culture {
     /// Linguistic metadata JSON text, verbatim.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub linguistic_metadata: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub annotations: Vec<Annotation>,
-    #[serde(skip_serializing_if = "IndexMap::is_empty")]
-    pub extra: PropertyBag,
-}
-
-/// A perspective. Its table/column/measure membership stays opaque in `extra`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Perspective {
-    pub id: ObjectId,
-    pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub annotations: Vec<Annotation>,
     #[serde(skip_serializing_if = "IndexMap::is_empty")]

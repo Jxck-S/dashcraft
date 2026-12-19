@@ -270,6 +270,51 @@ fn edits_round_trip_and_unknown_content_is_preserved() {
     assert!(text.contains("\tcolumn 'Order Date'\n"));
 }
 
+/// M11.6: perspective membership reads as typed tables, an edit writes
+/// TOM's `perspectiveTable` shape, and putting it back writes the file
+/// byte-identical.
+#[test]
+fn perspective_membership_is_typed_and_edits_round_trip() {
+    use pbi_model::{MemberShape, PerspectiveTable};
+    let path = "perspectives/Sales View.tmdl";
+    let original = files().into_iter().find(|(p, _)| p == path).unwrap().1;
+    let mut loaded = load();
+    let before = loaded.model.perspectives[0].tables();
+    assert_eq!(
+        before,
+        [PerspectiveTable {
+            table: "Sales".into(),
+            measures: vec!["Sales Amount".into()],
+            ..PerspectiveTable::default()
+        }]
+    );
+    let edited = [
+        PerspectiveTable {
+            table: "Sales".into(),
+            columns: vec!["Amount".into()],
+            measures: vec!["Sales Amount".into(), "YTD".into()],
+            ..PerspectiveTable::default()
+        },
+        PerspectiveTable {
+            table: "Calendar".into(),
+            include_all: true,
+            ..PerspectiveTable::default()
+        },
+    ];
+    loaded.model.perspectives[0].set_tables(&edited, MemberShape::Tmsl);
+    let written = loaded.write();
+    let text = &written.iter().find(|(p, _)| p == path).unwrap().1;
+    assert_eq!(
+        text,
+        "perspective 'Sales View'\n\n\tperspectiveTable Sales\n\n\t\tperspectiveColumn Amount\n\n\t\tperspectiveMeasure 'Sales Amount'\n\n\t\tperspectiveMeasure YTD\n\n\tperspectiveTable Calendar\n\t\tincludeAll\n"
+    );
+    let reloaded = load_model(&written).unwrap();
+    assert_eq!(reloaded.model.perspectives[0].tables(), edited);
+
+    loaded.model.perspectives[0].set_tables(&before, MemberShape::Tmdl);
+    let written = loaded.write();
+    assert_eq!(written.iter().find(|(p, _)| p == path).unwrap().1, original);
+}
 #[test]
 fn spans_point_at_source_positions() {
     let file = parse_file("tables/Sales.tmdl", FILES[5].1).unwrap();

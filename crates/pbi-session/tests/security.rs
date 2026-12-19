@@ -103,6 +103,9 @@ fn bim(security: &str) -> String {
         "columnPermissions": [{{"name": "Email", "metadataPermission": "none"}}]}}]}},
     {{"name": "No Region", "modelPermission": "read",
       "tablePermissions": [{{"name": "Region", "metadataPermission": "none"}}]}}
+  ],
+  "perspectives": [
+    {{"name": "Sales Only", "tables": [{{"name": "Sales", "measures": [{{"name": "Total"}}]}}]}}
   ]
 }}}}"##
     )
@@ -461,4 +464,84 @@ async fn object_level_security_hides_columns_tables_and_dependent_measures() {
     s.clear_view_as();
     assert!(s.view_as_hidden_objects().is_empty());
     assert_eq!(values(&s, &FilterSpec::new()).await, before);
+}
+
+/// M11.6: a perspective in a view restricts no query (perspectives are not
+/// security), follows renames of the perspective and leaves the view when
+/// the perspective is deleted.
+#[tokio::test(flavor = "multi_thread")]
+async fn perspectives_in_a_view_restrict_nothing_and_follow_edits() {
+    let s = session("oneDirection").await;
+    let before = values(&s, &FilterSpec::new()).await;
+    let view = |perspective: &str| ViewAs {
+        perspective: Some(perspective.to_owned()),
+        ..ViewAs::default()
+    };
+    let err = s
+        .set_view_as(view("Nope"), CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, SessionError::UnknownPerspective(p) if p == "Nope"),
+        "{err}"
+    );
+    s.set_view_as(view("sales only"), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        s.view_as().unwrap().perspective.as_deref(),
+        Some("Sales Only")
+    );
+    assert!(s.view_as_hidden_objects().is_empty());
+    assert_eq!(values(&s, &FilterSpec::new()).await, before);
+    assert_eq!(
+        query_error(&s, "EVALUATE VALUES(Customer[Email])").await,
+        None
+    );
+
+    let mut renamed = s.model().perspective("Sales Only").unwrap().clone();
+    renamed.name = "Sales View".into();
+    s.execute_document_command(pbi_model::SetPerspective {
+        perspective: renamed,
+        label: "Rename perspective".into(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        s.view_as().unwrap().perspective.as_deref(),
+        Some("Sales View")
+    );
+    s.undo_document_command().await.unwrap();
+    assert_eq!(
+        s.view_as().unwrap().perspective.as_deref(),
+        Some("Sales Only")
+    );
+
+    // Deleting the view's only object stops it; with roles it stays.
+    s.execute_document_command(pbi_model::DeletePerspective {
+        perspective: s.model().perspective("Sales Only").unwrap().id,
+    })
+    .await
+    .unwrap();
+    assert_eq!(s.view_as(), None);
+    s.undo_document_command().await.unwrap();
+    s.set_view_as(
+        ViewAs {
+            roles: vec!["East".into()],
+            ..view("Sales Only")
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    s.execute_document_command(pbi_model::DeletePerspective {
+        perspective: s.model().perspective("Sales Only").unwrap().id,
+    })
+    .await
+    .unwrap();
+    let left = s.view_as().unwrap();
+    assert_eq!(
+        (left.roles.as_slice(), left.perspective),
+        (&["East".to_owned()][..], None)
+    );
 }

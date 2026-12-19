@@ -1225,6 +1225,75 @@ fn edited_model_rewrites_only_the_edited_file() {
     );
 }
 
+/// M11.6: a perspective's membership converts between TMDL's
+/// `perspectiveTable` children and TMSL's `tables` when the format changes.
+#[test]
+fn perspective_membership_converts_across_formats() {
+    use pbi_model::{MemberShape, Perspective, PerspectiveTable};
+    let mut opened = open(&example(""));
+    let tables = [
+        PerspectiveTable {
+            table: "Stores".into(),
+            columns: vec!["Store Name".into()],
+            measures: vec!["Store Count".into()],
+            ..PerspectiveTable::default()
+        },
+        PerspectiveTable {
+            table: "Products".into(),
+            include_all: true,
+            ..PerspectiveTable::default()
+        },
+    ];
+    let mut perspective = Perspective {
+        name: "Store view".into(),
+        ..Perspective::default()
+    };
+    perspective.set_tables(&tables, MemberShape::Tmdl);
+    let model = opened.document.model.as_mut().unwrap();
+    model.perspectives.push(perspective);
+    let dir = tmp_dir();
+    let pbit = dir.path().join("Perspective.pbit");
+    export_pbit(&opened, &pbit).unwrap();
+
+    let zip = pbi_core::container::ZipContainer::from_bytes(
+        std::fs::read(&pbit).unwrap(),
+        Default::default(),
+    )
+    .unwrap();
+    use pbi_core::container::Container;
+    let schema: Value =
+        serde_json::from_str(&zip.read_text("DataModelSchema").unwrap().text).unwrap();
+    assert_eq!(
+        schema["model"]["perspectives"][0]["tables"],
+        serde_json::json!([
+            {
+                "name": "Stores",
+                "columns": [{"name": "Store Name"}],
+                "measures": [{"name": "Store Count"}]
+            },
+            {"name": "Products", "includeAll": true}
+        ])
+    );
+    let again = open(&pbit);
+    let model = again.document.model.as_ref().unwrap();
+    assert_eq!(model.perspective("Store view").unwrap().tables(), tables);
+
+    let out = dir.path().join("from-pbit");
+    save_as_pbip(&again, &out, &SaveOptions::default()).unwrap();
+    let written = files_under(&out);
+    let (_, bytes) = written
+        .iter()
+        .find(|(p, _)| p.ends_with("/definition/perspectives/Store view.tmdl"))
+        .unwrap();
+    let text = String::from_utf8_lossy(bytes);
+    assert!(
+        text.contains("\tperspectiveTable Stores\n") && text.contains("\t\tincludeAll\n"),
+        "{text}"
+    );
+    let project = open(&out);
+    let model = project.document.model.as_ref().unwrap();
+    assert_eq!(model.perspective("Store view").unwrap().tables(), tables);
+}
 #[test]
 fn pbit_export_round_trip() {
     let opened = open(&example(""));

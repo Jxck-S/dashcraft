@@ -678,6 +678,52 @@ fn edits_win_over_shadows() {
     assert_eq!(out["model"]["tables"][1]["isHidden"], json!(true));
 }
 
+/// M11.6: perspective membership reads as typed tables, an edit writes
+/// TOM's `tables` shape, and putting it back writes the file byte-identical.
+#[test]
+fn perspective_membership_is_typed_and_edits_round_trip() {
+    use pbi_model::{MemberShape, PerspectiveTable};
+    let text = data("features.bim");
+    let loaded = read_bim(&text).unwrap();
+    let mut model = loaded.model.clone();
+    let before = model.perspectives[0].tables();
+    assert_eq!(
+        before,
+        [PerspectiveTable {
+            table: "Sales".into(),
+            columns: vec!["Amount".into()],
+            measures: vec!["Total Sales".into()],
+            hierarchies: vec!["Calendar".into()],
+            ..PerspectiveTable::default()
+        }]
+    );
+    let edited = [
+        PerspectiveTable {
+            table: "Sales".into(),
+            measures: vec!["Total Sales".into()],
+            ..PerspectiveTable::default()
+        },
+        PerspectiveTable {
+            table: "Legacy".into(),
+            include_all: true,
+            ..PerspectiveTable::default()
+        },
+    ];
+    model.perspectives[0].set_tables(&edited, MemberShape::Tmdl);
+    let out = to_json(&model, &loaded.write_options());
+    assert_eq!(
+        out["model"]["perspectives"][0]["tables"],
+        json!([
+            {"name": "Sales", "measures": [{"name": "Total Sales"}]},
+            {"name": "Legacy", "includeAll": true}
+        ])
+    );
+    let reread = read_bim(&write_text(&model, &loaded.write_options())).unwrap();
+    assert_eq!(reread.model.perspectives[0].tables(), edited);
+
+    model.perspectives[0].set_tables(&before, MemberShape::Tmsl);
+    assert_eq!(write_text(&model, &loaded.write_options()), text);
+}
 /// M10.2: unmarking a date table drops the table's `dataCategory` and the
 /// date column's `isKey`; marking it again writes them where Desktop does.
 #[test]
