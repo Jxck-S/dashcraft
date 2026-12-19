@@ -80,10 +80,26 @@ export type RuleDraft = { column: string; operator: RuleOperator; value: string 
 
 const NUMERIC = new Set(['int64', 'double', 'decimal', 'currency', 'number', 'integer'])
 
-/** A typed value as JSON for a column of `dataType` (numbers and booleans for such columns, else text). */
+const DATE_TYPES = new Set(['datetime', 'date', 'time', 'datetimezone'])
+/** `YYYY-MM-DD`, optionally with a time `THH:MM[:SS]` (the server checks the calendar). */
+const DATE_TEXT = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?)?$/
+
+/** What a value of `dataType` must look like, for messages. */
+function expected(dataType: string): string {
+  const type = dataType.toLowerCase()
+  if (type === 'boolean') return 'TRUE or FALSE'
+  if (DATE_TYPES.has(type)) return 'a date (YYYY-MM-DD)'
+  return 'a number'
+}
+
+/**
+ * A typed value as JSON for a column of `dataType`: numbers and booleans for such columns, dates
+ * as `YYYY-MM-DD[THH:MM:SS]` text, else text.
+ */
 function typedValue(text: string, dataType: string | undefined): string | number | boolean | null {
   const t = text.trim()
   const type = (dataType ?? '').toLowerCase()
+  if (DATE_TYPES.has(type)) return DATE_TEXT.test(t) ? t : null
   if (NUMERIC.has(type)) {
     const n = Number(t)
     return t !== '' && Number.isFinite(n) ? n : null
@@ -94,6 +110,13 @@ function typedValue(text: string, dataType: string | undefined): string | number
     return null
   }
   return text
+}
+
+/** The placeholder of a rule's value field. */
+export function valuePlaceholder(operator: RuleOperator, dataType: string | undefined): string {
+  const date = operator !== 'contains' && DATE_TYPES.has((dataType ?? '').toLowerCase())
+  if (arity(operator) === 'many') return date ? 'Dates (YYYY-MM-DD), separated by commas' : 'Values, separated by commas'
+  return date ? 'YYYY-MM-DD' : 'Value'
 }
 
 /**
@@ -113,8 +136,9 @@ export function ruleParams(drafts: readonly RuleDraft[], columns: readonly { nam
     if (a !== 0 && texts.length === 0) return { error: `Enter a value${n}` }
     const values: (string | number | boolean)[] = []
     for (const text of texts) {
-      const v = typedValue(a === 'many' ? text.trim() : text, column.dataType)
-      if (v === null) return { error: `'${text.trim()}' is not ${column.dataType.toLowerCase() === 'boolean' ? 'TRUE or FALSE' : 'a number'}${n}` }
+      // `contains` compares text, whatever the column's type.
+      const v = d.operator === 'contains' ? text : typedValue(a === 'many' ? text.trim() : text, column.dataType)
+      if (v === null) return { error: `'${text.trim()}' is not ${expected(column.dataType)}${n}` }
       values.push(v)
     }
     rules.push({ column: d.column, operator: d.operator, values })

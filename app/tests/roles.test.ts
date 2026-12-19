@@ -70,6 +70,22 @@ test('rules become typed values for their column', () => {
   })
 })
 
+test('date rules send ISO text and contains sends text', () => {
+  const withDate = [...columns, { name: 'Opened', dataType: 'dateTime' }]
+  assert.deepEqual(ruleParams([{ column: 'Opened', operator: 'greaterThan', value: ' 2024-01-01 ' }], withDate), {
+    rules: [{ column: 'Opened', operator: 'greaterThan', values: ['2024-01-01'] }],
+  })
+  assert.deepEqual(ruleParams([{ column: 'Opened', operator: 'in', value: '2024-01-01, 2024-06-30T12:30' }], withDate), {
+    rules: [{ column: 'Opened', operator: 'in', values: ['2024-01-01', '2024-06-30T12:30'] }],
+  })
+  assert.deepEqual(ruleParams([{ column: 'Opened', operator: 'equals', value: '1/2/2024' }], withDate), {
+    error: "'1/2/2024' is not a date (YYYY-MM-DD)",
+  })
+  assert.deepEqual(ruleParams([{ column: 'StoreKey', operator: 'contains', value: '12' }], withDate), {
+    rules: [{ column: 'StoreKey', operator: 'contains', values: ['12'] }],
+  })
+})
+
 test('rules report the first problem', () => {
   assert.deepEqual(ruleParams([], columns), { error: 'Add a rule' })
   assert.deepEqual(ruleParams([{ column: 'Missing', operator: 'equals', value: 'x' }], columns), { error: 'Choose a column' })

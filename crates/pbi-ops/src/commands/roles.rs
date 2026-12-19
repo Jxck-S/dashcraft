@@ -16,8 +16,8 @@
 
 use pbi_model::names::{dax_column_ref, dax_string_literal};
 use pbi_model::{
-    CreateRole, DeleteRole, Document, MemberShape, Model, ObjectId, Role, SetRole, TablePermission,
-    names_eq,
+    Column, CreateRole, DataType, DeleteRole, Document, MemberShape, Model, ObjectId, Role,
+    SetRole, TablePermission, names_eq,
 };
 use pbi_session::dax_syntax_error;
 use schemars::JsonSchema;
@@ -88,8 +88,13 @@ pub struct FilterRuleParam {
     /// A column of the filtered table.
     pub column: String,
     pub operator: RuleOperator,
-    /// The values compared with: text, numbers or booleans (none for
-    /// `isBlank`/`isNotBlank`, one or more for `in`/`notIn`, else one).
+    /// The values compared with, typed by the column's data type: numbers
+    /// (or numeric text) for numeric columns, booleans (or `"true"`/`"false"`)
+    /// for true/false columns, dates as text `YYYY-MM-DD` (optionally with a
+    /// time, `YYYY-MM-DDTHH:MM:SS`; compiled to `DATE(…)` and `TIME(…)`) for
+    /// date/time columns, text otherwise and for `contains`. None for
+    /// `isBlank`/`isNotBlank`, one or more for `in`/`notIn`, else one. A
+    /// value that does not fit the column is refused.
     #[serde(default)]
     #[schemars(with = "Vec<RuleValue>")]
     pub values: Vec<serde_json::Value>,
@@ -221,7 +226,7 @@ fn member_shape(model: &Model, role: &Role) -> MemberShape {
     }
 }
 
-/// The DAX literal of a rule value.
+/// The DAX literal of a rule value of unknown type (as given).
 fn dax_value(value: &serde_json::Value) -> Result<String, OpError> {
     match value {
         serde_json::Value::String(s) => Ok(dax_string_literal(s)),
@@ -231,6 +236,146 @@ fn dax_value(value: &serde_json::Value) -> Result<String, OpError> {
         other => Err(OpError::invalid_params(format!(
             "a rule value must be text, a number or a boolean, not {other}"
         ))),
+    }
+}
+
+/// A rule value that does not fit its column's data type.
+fn bad_value(column: &Column, value: &serde_json::Value, expected: &str) -> OpError {
+    let shown = match value {
+        serde_json::Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    OpError::invalid_params(format!(
+        "'{shown}' is not {expected} (column '{}' is {})",
+        column.name,
+        column.data_type.as_str()
+    ))
+    .with_data(serde_json::json!({
+        "column": column.name,
+        "dataType": column.data_type.as_str(),
+        "value": value,
+    }))
+}
+
+/// `(hour, minute, second)`.
+type TimeParts = (u32, u32, u32);
+/// `(year, month, day, time)`.
+type DateTimeParts = (u32, u32, u32, Option<TimeParts>);
+
+/// A date (`YYYY-MM-DD`) with an optional time (`THH:MM[:SS]` or
+/// ` HH:MM[:SS]`).
+fn parse_date_time(text: &str) -> Option<DateTimeParts> {
+    fn number(part: &str, len: usize) -> Option<u32> {
+        (part.len() == len && part.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| part.parse().ok())
+            .flatten()
+    }
+    let text = text.trim();
+    let (date, time) = match text.find(['T', ' ']) {
+        Some(i) => (text.get(..i)?, Some(text.get(i + 1..)?)),
+        None => (text, None),
+    };
+    let mut d = date.split('-');
+    let (year, month, day) = (
+        number(d.next()?, 4)?,
+        number(d.next()?, 2)?,
+        number(d.next()?, 2)?,
+    );
+    if d.next().is_some() || year == 0 || !(1..=12).contains(&month) {
+        return None;
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if !(1..=days).contains(&day) {
+        return None;
+    }
+    let time = match time {
+        None => None,
+        Some(t) => {
+            let mut p = t.split(':');
+            let hour = number(p.next()?, 2)?;
+            let minute = number(p.next()?, 2)?;
+            let second = match p.next() {
+                Some(s) => number(s, 2)?,
+                None => 0,
+            };
+            if p.next().is_some() || hour > 23 || minute > 59 || second > 59 {
+                return None;
+            }
+            Some((hour, minute, second))
+        }
+    };
+    Some((year, month, day, time))
+}
+
+/// The DAX literal of a rule value for `column`, typed by its data type:
+/// numbers for numeric columns (numeric text accepted), `TRUE()`/`FALSE()`
+/// for booleans, `DATE(…)` (`+ TIME(…)`) for dates, text otherwise.
+fn typed_value(column: &Column, value: &serde_json::Value) -> Result<String, OpError> {
+    use serde_json::Value;
+    match column.data_type {
+        DataType::Int64 | DataType::Double | DataType::Decimal => {
+            let n = match value {
+                Value::Number(n) => n.as_f64(),
+                Value::String(s) => s.trim().parse::<f64>().ok(),
+                _ => None,
+            };
+            match (value, n.filter(|n| n.is_finite())) {
+                (Value::Number(i), Some(_)) if i.is_i64() || i.is_u64() => Ok(i.to_string()),
+                (_, Some(n)) => Ok(n.to_string()),
+                (_, None) => Err(bad_value(column, value, "a number")),
+            }
+        }
+        DataType::Boolean => match value {
+            Value::Bool(true) => Ok("TRUE()".to_owned()),
+            Value::Bool(false) => Ok("FALSE()".to_owned()),
+            Value::String(s) if s.trim().eq_ignore_ascii_case("true") => Ok("TRUE()".to_owned()),
+            Value::String(s) if s.trim().eq_ignore_ascii_case("false") => Ok("FALSE()".to_owned()),
+            _ => Err(bad_value(column, value, "TRUE or FALSE")),
+        },
+        DataType::DateTime => {
+            let parsed = match value {
+                Value::String(s) => parse_date_time(s),
+                _ => None,
+            };
+            match parsed {
+                Some((y, m, d, None | Some((0, 0, 0)))) => Ok(format!("DATE({y}, {m}, {d})")),
+                Some((y, m, d, Some((h, mi, s)))) => {
+                    Ok(format!("DATE({y}, {m}, {d}) + TIME({h}, {mi}, {s})"))
+                }
+                None => Err(bad_value(
+                    column,
+                    value,
+                    "a date (YYYY-MM-DD, optionally with a time THH:MM:SS)",
+                )),
+            }
+        }
+        DataType::String => match value {
+            Value::String(s) => Ok(dax_string_literal(s)),
+            Value::Number(n) if n.as_f64().is_some_and(f64::is_finite) => {
+                Ok(dax_string_literal(&n.to_string()))
+            }
+            _ => Err(bad_value(column, value, "text")),
+        },
+        DataType::Binary | DataType::Variant | DataType::Automatic | DataType::Unknown(_) => {
+            dax_value(value)
+        }
+    }
+}
+
+/// The text literal of a `contains` value (any scalar, as text).
+fn text_value(column: &Column, value: &serde_json::Value) -> Result<String, OpError> {
+    match value {
+        serde_json::Value::String(s) => Ok(dax_string_literal(s)),
+        serde_json::Value::Number(n) if n.as_f64().is_some_and(f64::is_finite) => {
+            Ok(dax_string_literal(&n.to_string()))
+        }
+        _ => Err(bad_value(column, value, "text")),
     }
 }
 
@@ -260,10 +405,14 @@ pub(crate) fn compile_rules(
                 ))
             })?;
         let reference = dax_column_ref(&t.name, &column.name);
+        let literal = match rule.operator {
+            RuleOperator::Contains => text_value,
+            _ => typed_value,
+        };
         let values = rule
             .values
             .iter()
-            .map(dax_value)
+            .map(|v| literal(column, v))
             .collect::<Result<Vec<_>, _>>()?;
         let one = || -> Result<&String, OpError> {
             match values.as_slice() {
@@ -865,6 +1014,79 @@ mod tests {
                 serde_json::json!([null])
             ))
             .is_err()
+        );
+    }
+
+    #[test]
+    fn rule_values_are_typed_by_the_column() {
+        let mut m = model();
+        m.tables[0].columns.extend([
+            pbi_model::Column::data("Opened", pbi_model::DataType::DateTime),
+            pbi_model::Column::data("Active", pbi_model::DataType::Boolean),
+        ]);
+        let one = |column: &str, op, values| {
+            compile_rules(&m, "Stores", &[rule(column, op, values)], RuleJoin::And)
+        };
+        let gt = RuleOperator::GreaterThan;
+        let eq = RuleOperator::Equals;
+        assert_eq!(
+            one("Opened", gt, serde_json::json!(["2024-01-01"])).unwrap(),
+            "Stores[Opened] > DATE(2024, 1, 1)"
+        );
+        assert_eq!(
+            one("Opened", gt, serde_json::json!(["2024-02-29T13:05"])).unwrap(),
+            "Stores[Opened] > DATE(2024, 2, 29) + TIME(13, 5, 0)"
+        );
+        assert_eq!(
+            one("Opened", gt, serde_json::json!([" 2024-03-01 00:00:00 "])).unwrap(),
+            "Stores[Opened] > DATE(2024, 3, 1)"
+        );
+        assert_eq!(
+            one(
+                "Opened",
+                RuleOperator::In,
+                serde_json::json!(["2024-01-01", "2024-12-31"])
+            )
+            .unwrap(),
+            "Stores[Opened] IN {DATE(2024, 1, 1), DATE(2024, 12, 31)}"
+        );
+        for bad in [
+            serde_json::json!(["2023-02-29"]),
+            serde_json::json!(["2024-13-01"]),
+            serde_json::json!(["2024-1-1"]),
+            serde_json::json!(["01/02/2024"]),
+            serde_json::json!(["2024-01-01T24:00"]),
+            serde_json::json!(["tomorrow"]),
+            serde_json::json!([20240101]),
+        ] {
+            let e = one("Opened", gt, bad.clone()).unwrap_err();
+            assert_eq!(e.code, crate::OpErrorCode::InvalidParams, "{bad}");
+            assert!(e.message.contains("is not a date"), "{bad}: {}", e.message);
+        }
+        assert_eq!(
+            one("Size", gt, serde_json::json!([" 10 "])).unwrap(),
+            "Stores[Size] > 10"
+        );
+        assert_eq!(
+            one("Size", gt, serde_json::json!(["-2.5"])).unwrap(),
+            "Stores[Size] > -2.5"
+        );
+        assert!(one("Size", gt, serde_json::json!(["ten"])).is_err());
+        assert!(one("Size", gt, serde_json::json!([true])).is_err());
+        assert_eq!(
+            one("Active", eq, serde_json::json!(["True"])).unwrap(),
+            "Stores[Active] = TRUE()"
+        );
+        assert!(one("Active", eq, serde_json::json!(["yes"])).is_err());
+        assert!(one("Active", eq, serde_json::json!([1])).is_err());
+        assert_eq!(
+            one("Region", eq, serde_json::json!([7])).unwrap(),
+            "Stores[Region] = \"7\""
+        );
+        assert!(one("Region", eq, serde_json::json!([false])).is_err());
+        assert_eq!(
+            one("Size", RuleOperator::Contains, serde_json::json!([1])).unwrap(),
+            "CONTAINSSTRING(Stores[Size], \"1\")"
         );
     }
 }

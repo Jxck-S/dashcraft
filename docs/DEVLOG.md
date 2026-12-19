@@ -35,6 +35,12 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   member shapes, undo labels) and GT-2 (cross-table and multi-role results: each role sees only
   its own security in the tables it reads, then roles are united); Desktop stages the dialog's
   edits until Save, ours apply one by one; object-level security is M11.5.
+- **Review fixes**: rule values are typed by the column's data type on the server: dates
+  (`YYYY-MM-DD`, optionally with a time) compile to `DATE(…)` (`+ TIME(…)`), numbers and
+  booleans are checked, and a value that does not fit its column is refused with
+  `invalidParams` instead of compiling to a text comparison that fails every View as;
+  `contains` compares text. The dialog checks dates the same way (`roles.rs` unit test,
+  `date_rules_filter_by_date`, `app/tests/roles.test.ts` +1).
 
 ### Calculation groups editor (M11.1)
 

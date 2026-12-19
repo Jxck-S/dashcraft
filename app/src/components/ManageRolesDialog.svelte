@@ -4,7 +4,7 @@
   import Modal from './Modal.svelte'
   import type { TableDto } from '../lib/bindings'
   import { ops, type RoleEditOut, type RuleJoin, type RuleOperator, type SecurityRoleOut } from '../lib/ops'
-  import { OPERATORS, arity, filterOf, formatMembers, membersChanged, parseMembers, roleNameError, ruleParams, type RuleDraft } from '../lib/roles'
+  import { OPERATORS, arity, filterOf, formatMembers, membersChanged, parseMembers, roleNameError, ruleParams, valuePlaceholder, type RuleDraft } from '../lib/roles'
   import { plural } from '../lib/format'
 
   // Modeling → Manage roles: Power BI Desktop's "Manage security roles" dialog (M11.4). Roles on
@@ -317,7 +317,7 @@
                         value={d.value}
                         oninput={(e) => setDraft(i, { value: e.currentTarget.value })}
                         onkeydown={(e) => enter(e, () => void applyFilter())}
-                        placeholder={arity(d.operator) === 'many' ? 'Values, separated by commas' : 'Value'}
+                        placeholder={valuePlaceholder(d.operator, columns.find((c) => c.name === d.column)?.dataType)}
                         disabled={busy}
                       />
                     {/if}

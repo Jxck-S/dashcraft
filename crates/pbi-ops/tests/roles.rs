@@ -752,3 +752,86 @@ async fn acme_region_west_is_recreated_byte_identical() {
         }
     }
 }
+
+/// Rules on a date column compile to `DATE(…)` (`+ TIME(…)`) and "View as"
+/// shows the rows of those dates (counted by the dates as text); a date
+/// that does not exist is refused and changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn date_rules_filter_by_date() {
+    let (Some(acme), Some(map)) = (fixture(ACME), fixture(BLOB_MAP)) else {
+        return;
+    };
+
+    let dir = tmp_dir("pbi-ops-roles-dates-");
+    copy_dir(&acme, dir.path());
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": dir.path().join("AcmeOutfitters.pbip"),
+                     "blobMap": s(&map), "source": "query"}))
+        .await;
+    // The expected counts, by the dates as text (before any role applies).
+    let count = |since: &'static str, until: &'static str| {
+        let r = &r;
+        let doc = doc.clone();
+        async move {
+            let q = format!(
+                "EVALUATE ROW(\"n\", COUNTROWS(FILTER(Orders, VAR d = FORMAT(Orders[Order Date], \"yyyy-MM-dd\") RETURN d >= \"{since}\" && d <= \"{until}\")))"
+            );
+            let out = r.run("dax.query", json!({"docId": doc, "query": q})).await;
+            out["tables"][0]["rows"][0][0].as_i64().unwrap()
+        }
+    };
+    let all = rows(&r, &doc, "Orders").await;
+    let recent = count("2025-07-01", "9999-12-31").await;
+    let early = count("0001-01-01", "2024-01-15").await;
+    assert!(
+        0 < early && early < recent && recent < all,
+        "{early} {recent} {all}"
+    );
+    let out = r
+        .run(
+            "security.role.create",
+            json!({"docId": doc, "name": "Recent", "tablePermissions": [{"table": "Orders",
+                   "rules": [{"column": "Order Date", "operator": "greaterThanOrEqual",
+                              "values": ["2025-07-01"]}]}]}),
+        )
+        .await;
+    assert!(out.get("warnings").is_none(), "{out}");
+    assert_eq!(
+        out["role"]["tablePermissions"][0]["filterExpression"],
+        "Orders[Order Date] >= DATE(2025, 7, 1)"
+    );
+    let view = r
+        .run(
+            "security.viewAs",
+            json!({"docId": doc, "roles": ["Recent"]}),
+        )
+        .await;
+    assert_eq!(table(&view, "Orders")["rows"], recent);
+
+    r.run(
+        "security.role.setTablePermission",
+        json!({"docId": doc, "role": "Recent", "table": "Orders",
+               "rules": [{"column": "Order Date", "operator": "lessThan",
+                          "values": ["2024-01-15T12:00:00"]}]}),
+    )
+    .await;
+    assert_eq!(rows(&r, &doc, "Orders").await, early);
+
+    let e = r
+        .try_run(
+            "security.role.setTablePermission",
+            json!({"docId": doc, "role": "Recent", "table": "Orders",
+                   "rules": [{"column": "Order Date", "operator": "equals", "values": ["2025-02-30"]}]}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, OpErrorCode::InvalidParams);
+    assert!(e.message.contains("is not a date"), "{}", e.message);
+    assert_eq!(
+        model(&r, &doc).role("Recent").unwrap().table_permissions[0]
+            .filter_expression
+            .as_deref(),
+        Some("Orders[Order Date] < DATE(2024, 1, 15) + TIME(12, 0, 0)")
+    );
+}

@@ -3615,8 +3615,13 @@ export interface FilterRuleParam {
   column: string
   operator: RuleOperator
   /**
-   * The values compared with: text, numbers or booleans (none for
-   * `isBlank`/`isNotBlank`, one or more for `in`/`notIn`, else one).
+   * The values compared with, typed by the column's data type: numbers
+   * (or numeric text) for numeric columns, booleans (or `"true"`/`"false"`)
+   * for true/false columns, dates as text `YYYY-MM-DD` (optionally with a
+   * time, `YYYY-MM-DDTHH:MM:SS`; compiled to `DATE(…)` and `TIME(…)`) for
+   * date/time columns, text otherwise and for `contains`. None for
+   * `isBlank`/`isNotBlank`, one or more for `in`/`notIn`, else one. A
+   * value that does not fit the column is refused.
    */
   values?: RuleValue[]
 }
