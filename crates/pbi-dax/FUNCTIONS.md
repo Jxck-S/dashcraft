@@ -375,7 +375,7 @@ table, as in Power BI. Periods are whole days; fiscal years via
 | `EXCEPT` | supported | |
 | `ROW` | supported | |
 | `DATATABLE` | supported | |
-| `GENERATESERIES` | supported | |
+| `GENERATESERIES` | supported | `start + k × increment` without drift: decimal steps give exact values (`0.1`, `0.2`, …) and the end is kept when reached (M11.3) |
 
 ## Window functions
 

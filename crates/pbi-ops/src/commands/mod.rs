@@ -30,6 +30,7 @@ pub mod roles;
 pub mod security;
 pub mod tmdl;
 pub mod transform;
+pub mod what_if;
 pub mod workspace;
 
 use std::sync::Arc;
@@ -151,6 +152,9 @@ pub fn catalog() -> Registry {
         .with::<field_parameter::ModelFieldParameterCreate>()
         .with::<field_parameter::ModelFieldParameterUpdate>()
         .with::<field_parameter::ModelFieldParameterGet>()
+        .with::<what_if::ModelWhatIfCreate>()
+        .with::<what_if::ModelWhatIfUpdate>()
+        .with::<what_if::ModelWhatIfGet>()
         .with::<roles::SecurityRoleCreate>()
         .with::<roles::SecurityRoleUpdate>()
         .with::<roles::SecurityRoleDelete>()

@@ -1414,6 +1414,29 @@ fn keepfilters(_: &Interp<'_>, _: &Env, args: &[Expr]) -> R {
     ))
 }
 
+/// Digits after the decimal point of `v`'s shortest spelling (`None` when it
+/// needs an exponent or more than 15).
+fn decimal_places(v: f64) -> Option<i32> {
+    let text = format!("{v}");
+    if text.contains(['e', 'E']) || !v.is_finite() {
+        return None;
+    }
+    let digits = text.split_once('.').map_or(0, |(_, f)| f.len());
+    i32::try_from(digits).ok().filter(|d| *d <= 15)
+}
+
+/// `v` rounded to `decimals` places (unchanged for `None`).
+fn round_to(v: f64, decimals: Option<i32>) -> f64 {
+    match decimals {
+        Some(d) => {
+            let scale = 10f64.powi(d);
+            let rounded = (v * scale).round() / scale;
+            if rounded.is_finite() { rounded } else { v }
+        }
+        None => v,
+    }
+}
+
 fn generateseries(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("GENERATESERIES", args, 2, 3)?;
     let start = ops::to_numeric(&i.scalar(env, arg("GENERATESERIES", args, 0)?)?)?;
@@ -1438,7 +1461,9 @@ fn generateseries(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
             "the increment must be positive",
         ));
     }
-    let count = ((e - s) / st).floor() + 1.0;
+    // The tolerance keeps the end of a decimal series whose quotient lands
+    // just below a whole number (`(0.3 - 0) / 0.1` = 2.9999999999999996).
+    let count = ((e - s) / st + 1e-9).floor() + 1.0;
     if count > MAX_GENERATED_ROWS as f64 {
         return Err(DaxError::evaluation(
             "GENERATESERIES: the result is too large",
@@ -1450,16 +1475,29 @@ fn generateseries(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         0
     };
     i.charge_bytes(count.saturating_mul(super::super::budget::estimate_row_bytes(1, &[])))?;
-    let ints = matches!((&start, &step), (Value::Integer(_), Value::Integer(_)));
+    // Whole numbers and fixed decimals add exactly; doubles are computed as
+    // `start + k × step`, rounded to the decimals of the start and the step,
+    // so that `GENERATESERIES(0, 1, 0.05)` holds 0.15, not
+    // 0.15000000000000002.
+    let exact = matches!(
+        (&start, &step),
+        (
+            Value::Integer(_) | Value::Decimal(_),
+            Value::Integer(_) | Value::Decimal(_)
+        )
+    );
+    let decimals = decimal_places(s)
+        .zip(decimal_places(st))
+        .map(|(a, b)| a.max(b));
     let mut rows = Vec::with_capacity(count);
     let mut current = start.clone();
-    for _ in 0..count {
-        rows.push(vec![current.clone()]);
-        current = if ints {
-            ops::arith(crate::syntax::BinaryOp::Add, &current, &step)?
+    for k in 0..count {
+        if exact {
+            rows.push(vec![current.clone()]);
+            current = ops::arith(crate::syntax::BinaryOp::Add, &current, &step)?;
         } else {
-            Value::Double(ops::to_f64(&current)?.unwrap_or(0.0) + st)
-        };
+            rows.push(vec![Value::Double(round_to(s + k as f64 * st, decimals))]);
+        }
     }
     tbl(
         i,

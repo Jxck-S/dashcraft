@@ -101,6 +101,8 @@ export interface RibbonActions {
   newCalcGroup: () => void
   /** New parameter → Fields: the Parameters dialog for a new field parameter (M11.2). */
   newFieldParameter: () => void
+  /** New parameter → Numeric range: the Parameters dialog for a what-if parameter (M11.3). */
+  newWhatIf: () => void
   /** Edit the selected field parameter's fields in the Parameters dialog. */
   editFieldParameter: (tableId: number) => void
   /** Enter data: the Create Table dialog (a static table typed or pasted in). */
@@ -323,7 +325,7 @@ function calcGroup(ctx: RibbonContext) {
   })
 }
 
-/** New parameter (Modeling): Numeric range (not yet) and Fields, a field parameter (M11.2); edits the selected one. */
+/** New parameter (Modeling): Numeric range, a what-if parameter (M11.3), and Fields, a field parameter (M11.2); edits the selected field parameter. */
 function newParameter(ctx: RibbonContext) {
   const blocker = fieldParameterBlocker(ctx.hasBackend && ctx.localModel)
   const fp = ctx.fieldParameter
@@ -331,7 +333,13 @@ function newParameter(ctx: RibbonContext) {
     enabled: blocker === null,
     title: blocker ?? 'New parameter: a numeric range or fields report readers can switch',
     menu: [
-      { label: 'Numeric range', icon: 'newParameter', enabled: false, title: 'Not available in DashCraft (yet)', onclick: () => {} },
+      {
+        label: 'Numeric range',
+        icon: 'newParameter',
+        enabled: blocker === null,
+        title: blocker ?? 'Add a what-if parameter: a range of numbers, a measure returning the selected one and a slider',
+        onclick: ctx.act.newWhatIf,
+      },
       {
         label: 'Fields',
         icon: 'newParameter',

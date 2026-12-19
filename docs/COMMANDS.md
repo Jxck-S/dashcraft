@@ -155,6 +155,9 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.fieldParameter.create`](#modelfieldparametercreate) | Adds a field parameter (Modeling → New parameter → Fields) in Power BI Desktop's shape: a calculated table of NAMEOF references with display names and an order, computed at once; one undo step. | M A |
 | [`model.fieldParameter.update`](#modelfieldparameterupdate) | Sets a field parameter's fields (which, their order and display names) and description as one undoable edit; the table is computed again at once, its columns and lineage tags kept. | M A |
 | [`model.fieldParameter.get`](#modelfieldparameterget) | A field parameter's columns and fields in order: display name, table, measure or column, and order. | A |
+| [`model.whatIf.create`](#modelwhatifcreate) | Adds a what-if parameter in Power BI Desktop's shape: a GENERATESERIES table, a `<Name> Value` measure and optionally a single value slider on a page; one undo step. | M A |
+| [`model.whatIf.update`](#modelwhatifupdate) | Sets a what-if parameter's data type, range, increment, default and description as one undo step; the table is computed again, columns and lineage tags kept. | M A |
+| [`model.whatIf.get`](#modelwhatifget) | A what-if parameter's column, measure, data type, range, increment, default and value count. | A |
 | [`security.role.create`](#securityrolecreate) | Adds a row-level security role (Modeling → Manage roles → New) with its table filters (DAX or simple rules) and members as text. | M A |
 | [`security.role.update`](#securityroleupdate) | Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename. | M A |
 | [`security.role.delete`](#securityroledelete) | Deletes a row-level security role with its table filters (undoable); it leaves an active "View as". | M A |
@@ -230,7 +233,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`canvas.click`](#canvasclick) | Applies a click on a hit region (slicer item, data point, button, dropdown) and returns the re-rendered page and any button action. | M L A |
 | [`canvas.scroll`](#canvasscroll) | Scrolls a table, matrix or slicer list by a delta (clamped to its range) and returns the re-rendered page. | M A |
 | [`canvas.setSlicer`](#canvassetslicer) | Replaces a slicer's selection by value (no hit ids needed) and returns the re-rendered page. | M L A |
-| [`canvas.setRange`](#canvassetrange) | Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day) and returns the re-rendered page. | M L A |
+| [`canvas.setRange`](#canvassetrange) | Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day), or a single value slider to the value `low`, and returns the re-rendered page. | M L A |
 | [`canvas.setRelativeDate`](#canvassetrelativedate) | Filters a date slicer to a relative period ("Last 3 months", "This year", "Next 2 hours") of the session clock and returns the re-rendered page. | M L A |
 | [`canvas.focus`](#canvasfocus) | Shows one visual filling the page (focus mode), optionally with its data as a table below it; without a visual goes back to the report. | M L A |
 | [`canvas.showAsTable`](#canvasshowastable) | Shows a visual with its data as a table below it, filling the page (focus mode); without a visual goes back to the report. | M L A |
@@ -1247,6 +1250,41 @@ Result:
 Examples:
 
 - Sales metric: `{"docId":"d1","table":"Sales Metric"}`
+
+### `model.whatIf.get`
+
+**What-if parameter.** A what-if parameter's column, measure, data type, range, increment, default and value count.
+
+_agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The what-if parameter's table name. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `tableId` | integer |  |
+| `name` | string | The table's name. |
+| `description`? | string \| null |  |
+| `column` | string | The value column (the one to put on a slicer). |
+| `measure`? | string \| null | The measure returning the selected value (absent when the model has none). |
+| `measureTable`? | string \| null | The measure's home table. |
+| `dataType` | `"whole"` \| `"decimal"` \| `"fixed"` | The data type of a what-if parameter. |
+| `minimum` | number |  |
+| `maximum` | number |  |
+| `increment` | number |  |
+| `default`? | number \| null | The measure's value when no single value is selected (absent: blank). |
+| `valueCount` | integer | How many values the table holds. |
+
+Examples:
+
+- Discount: `{"docId":"d1","table":"Discount"}`
 
 ### `model.dependencies`
 
@@ -2512,7 +2550,7 @@ Examples:
 
 ### `canvas.setRange`
 
-**Set a range slicer.** Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day) and returns the re-rendered page.
+**Set a range slicer.** Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day), or a single value slider to the value `low`, and returns the re-rendered page.
 
 _mutates the document, long-running, agent-safe; since 0.3.0._
 
@@ -4829,6 +4867,83 @@ Result:
 Examples:
 
 - Reorder and rename: `{"docId":"d1","table":"Sales Metric","fields":[{"table":"Orders","field":"Units Sold","displayName":"Units"},{"table":"Orders","field":"Total Sales","displayName":"Sales"}]}`
+
+### `model.whatIf.create`
+
+**Create a what-if parameter.** Adds a what-if parameter in Power BI Desktop's shape: a GENERATESERIES table, a `<Name> Value` measure and optionally a single value slider on a page; one undo step.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` (optional) | string \| null | The table name, not used by another table (default `Parameter`, numbered when taken); also the column's name. The measure is `<name> Value`. |
+| `dataType` (optional) | `"whole"` \| `"decimal"` \| `"fixed"` | Whole (default), decimal or fixed decimal number. |
+| `minimum` | number | The first value. |
+| `maximum` | number | The last value (kept when the increment reaches it exactly). |
+| `increment` | number | The gap between two values (greater than 0). |
+| `default` (optional) | number \| null | The measure's value when no single value is selected (between the minimum and the maximum; absent: blank). The slider starts on it. |
+| `addSlicer` (optional) | boolean | Also add a single value slider on the parameter to a report page (Desktop's "Add slicer to this page"). |
+| `report` (optional) | string \| null | The slider's report (default: the first). |
+| `page` (optional) | string \| null | The slider's page (name, display name or position; default: the active page). |
+| `description` (optional) | string \| null | The table's description. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `parameter` | WhatIfOut | The parameter after the edit. |
+| `slicer`? | WhatIfSlicerOut \| null | The single value slider `model.whatIf.create` added. |
+| `warnings`? | string[] | Notes that did not stop the edit (more values than Power BI Desktop shows in a slicer); absent when none. |
+
+Examples:
+
+- A discount from 0 to 50 % in steps of 5, with a slider: `{"docId":"d1","name":"Discount","minimum":0,"maximum":50,"increment":5,"default":10,"addSlicer":true}`
+
+### `model.whatIf.update`
+
+**Change a what-if parameter.** Sets a what-if parameter's data type, range, increment, default and description as one undo step; the table is computed again, columns and lineage tags kept.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The what-if parameter's table name. |
+| `dataType` (optional) | `"whole"` \| `"decimal"` \| `"fixed"` \| null | The new data type (default: unchanged). |
+| `minimum` (optional) | number \| null |  |
+| `maximum` (optional) | number \| null |  |
+| `increment` (optional) | number \| null |  |
+| `default` (optional) | number \| null | The new default. |
+| `clearDefault` (optional) | boolean | Remove the default (the measure returns blank without a single selection). |
+| `description` (optional) | string \| null | The table's description (`""` clears it). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `parameter` | WhatIfOut | The parameter after the edit. |
+| `slicer`? | WhatIfSlicerOut \| null | The single value slider `model.whatIf.create` added. |
+| `warnings`? | string[] | Notes that did not stop the edit (more values than Power BI Desktop shows in a slicer); absent when none. |
+
+Examples:
+
+- Widen the range: `{"docId":"d1","table":"Discount","maximum":80,"default":20}`
 
 ### `security.role.create`
 

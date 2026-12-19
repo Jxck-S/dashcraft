@@ -7,6 +7,32 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-19
 
+### Numeric range (what-if) parameters (M11.3)
+
+- **What**: `pbi-core` `what_if.rs`: a what-if parameter's definition (whole, decimal or fixed
+  decimal; minimum, maximum, increment, default), validation, Desktop's shape (calculated
+  table `GENERATESERIES(…)`, column `<Name>` `[Value]` with `ParameterMetadata`, measure
+  `<Name> Value = SELECTEDVALUE(…)` on the table), read back and redefinition. `pbi-ops`
+  `commands/what_if.rs`: `model.whatIf.create` (table, measure and an optional single value
+  slider on a page in one `CommandGroup`, one undo step), `model.whatIf.update`,
+  `model.whatIf.get`. `pbi-dax`: `GENERATESERIES` computes `start + k × increment` (exact
+  decimals, the end kept). `pbi-render`: slicer mode `Single` (one box and handle, a step from
+  the values). `pbi-ops` canvas: `canvas.setRange` filters single sliders with `column =
+  value`; a page's newly saved slicer selection becomes the canvas state (an added slider
+  starts at its default). App: Modeling → **New parameter → Numeric range**
+  (`NumericRangeDialog.svelte`, `app/src/lib/whatIf.ts`), single sliders snap to the step;
+  `scripts/app-checks/what-if.mjs`.
+- **Why**: DESKTOP-PLAN M11.3 and the M11 outcome "add a what-if parameter".
+- **Numbers**: 3 new commands (173 → 176). `crates/pbi-ops/tests/what_if.rs` 3 tests (slider
+  0 / 25 / 50 / cleared drive a measure: 1830 / 1372.5 / 915 / default; exact TMDL with and
+  without lineage tags; validation, naming, update, undo/redo); 5 new `GENERATESERIES` cases;
+  `app/tests/whatIf.test.ts` 6 tests; `what-if.mjs` 24 checks and `field-parameters.mjs` 24
+  checks pass on Windows. Open against Desktop (GT-4): `ParameterMetadata`,
+  partition and measure placement, `CURRENCY` arguments, slider geometry and mode literal,
+  Desktop's value cap; GT-2 for decimal `GENERATESERIES`. Open: before the first refresh the
+  new table has no rows (calculated tables are computed with the data), so the slider is empty
+  until a refresh; Desktop fills it at once.
+
 ### Translations and cultures (M11.7)
 
 - **What**: `pbi-model` types a culture's translations (`semantic/translation.rs`: caption,

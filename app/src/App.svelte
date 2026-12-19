@@ -15,6 +15,7 @@
   import EnterDataDialog from './components/EnterDataDialog.svelte'
   import GroupDialog from './components/GroupDialog.svelte'
   import FieldParameterDialog from './components/FieldParameterDialog.svelte'
+  import NumericRangeDialog from './components/NumericRangeDialog.svelte'
   import KpiDialog from './components/KpiDialog.svelte'
   import Toasts, { type Toast } from './components/Toasts.svelte'
   import ViewAsDialog from './components/ViewAsDialog.svelte'
@@ -73,6 +74,7 @@
   import * as groups from './lib/groups'
   import * as calcGroups from './lib/calcGroups'
   import * as fieldParameters from './lib/fieldParameters'
+  import * as whatIf from './lib/whatIf'
   import { columnDeleteBlocker, relationshipName, type DeleteKind, type DeletionCheck } from './lib/deletion'
   import { debounce, toProblems, type Problem } from './lib/problems'
   import { securedTree } from './lib/ols'
@@ -81,7 +83,7 @@
   import * as formats from './lib/formatString'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut, type CalcGroupOut, type CultureEditOut, type DateTableValidationOut, type DependentOut, type DiagramOperation, type FieldParameterFieldParam, type FieldParameterOut, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelCulturesOut, type ModelDiagramOut, type PerspectiveEditOut, type PerspectiveOut, type RelationshipEditParam, type RoleEditOut } from './lib/ops'
+  import { ops, type AiPreviewParams, type AiStatusOut, type CalcGroupOut, type CreateWhatIfParams, type CultureEditOut, type DateTableValidationOut, type DependentOut, type DiagramOperation, type FieldParameterFieldParam, type FieldParameterOut, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelCulturesOut, type ModelDiagramOut, type PerspectiveEditOut, type PerspectiveOut, type RelationshipEditParam, type RoleEditOut } from './lib/ops'
   import { buildRibbon, type FormatTarget, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
@@ -199,6 +201,8 @@
   /** Modeling → New parameter → Fields: the Parameters dialog, for a new field parameter (`info` null) or an existing one (M11.2). */
   let fieldParamDialog = $state.raw<{ key: number; info: FieldParameterOut | null } | null>(null)
   let fieldParamSeq = 0
+  /** Modeling → New parameter → Numeric range: the dialog (`key` remounts it). */
+  let whatIfDialog = $state.raw<{ key: number; page: { report: string; page: string; displayName: string } | null } | null>(null)
   /** The selected (or Table view) table when it is a field parameter (`model.fieldParameter.get`). */
   let fieldParameter = $state.raw<{ tableId: number; name: string } | null>(null)
   /** The KPI dialog: the measure and its KPI (`model.measure.kpi.get`). */
@@ -559,6 +563,7 @@
         newTable: () => startNewTable(),
         newCalcGroup: () => void newCalcGroup(),
         newFieldParameter: () => void openFieldParameter(null),
+        newWhatIf: openWhatIf,
         editFieldParameter: (tableId) => void openFieldParameter(tableId),
         enterData: () => startEnterData(),
         moveMeasure: (m, table) =>
@@ -773,6 +778,7 @@
     enterDataDialog = null
     groupDialog = null
     fieldParamDialog = null
+    whatIfDialog = null
     fieldParameter = null
     viewAsOpen = false
     manageRolesOpen = false
@@ -1560,6 +1566,34 @@
     if (docId !== doc?.summary.docId) return null
     const p = result.value.parameter
     status = { message: info === null ? `New field parameter '${p.name}'` : `Edit field parameter '${p.name}'`, isError: false }
+    newObject = null
+    await afterEdit()
+    await select(p.tableId)
+    return null
+  }
+
+  /** Modeling → New parameter → Numeric range: the Parameters dialog; in the Report view it can add a slider to the page shown. */
+  function openWhatIf() {
+    const blocker = whatIf.whatIfBlocker(canEdit)
+    if (blocker || !doc) {
+      fail(blocker ?? 'Open a document first.')
+      return
+    }
+    const target = activeView === 'report' && report && page ? { report: report.name, page: page.name, displayName: page.displayName } : null
+    whatIfDialog = { key: ++fieldParamSeq, page: target }
+  }
+
+  /** Create in the numeric range dialog: the table, measure and slider in one undo step, then selects the table. */
+  async function applyWhatIf(target: { report: string; page: string } | null, params: Omit<CreateWhatIfParams, 'docId'>): Promise<string | null> {
+    if (!doc || !canEdit) return 'This document cannot be edited: it has no local model.'
+    const docId = doc.summary.docId
+    const addSlicer = params.addSlicer === true && target !== null
+    const result = await ops.modelWhatIfCreate({ ...params, docId, addSlicer, report: addSlicer ? target?.report : null, page: addSlicer ? target?.page : null })
+    if (!result.ok) return result.error
+    if (docId !== doc?.summary.docId) return null
+    const p = result.value.parameter
+    const warning = result.value.warnings?.[0]
+    status = { message: warning ? `New what-if parameter '${p.name}': ${warning}` : `New what-if parameter '${p.name}'`, isError: false }
     newObject = null
     await afterEdit()
     await select(p.tableId)
@@ -3493,6 +3527,19 @@
         tables={doc.tree.tables}
         apply={(name, fields) => applyFieldParameter(fp.info, name, fields)}
         onclose={() => (fieldParamDialog = null)}
+      />
+    {/key}
+  {/if}
+
+  {#if whatIfDialog && doc}
+    {@const wi = whatIfDialog}
+    {#key wi.key}
+      <NumericRangeDialog
+        tables={doc.tree.tables.map((t) => t.name)}
+        measures={doc.tree.tables.flatMap((t) => t.measures.map((m) => m.name))}
+        page={wi.page?.displayName ?? null}
+        apply={(params) => applyWhatIf(wi.page, params)}
+        onclose={() => (whatIfDialog = null)}
       />
     {/key}
   {/if}

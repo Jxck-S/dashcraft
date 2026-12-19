@@ -1782,8 +1782,37 @@ function and use it in measures.
   (`report.visual.addField` binds the display column), *Add slicer to this page*, drill
   hierarchies through a parameter on a chart's axis; GT-2 differential tests of parameter
   queries.
-- [ ] **M11.3 Numeric range (what-if) parameters.** Table, value measure and slicer created in one
+- [x] **M11.3 Numeric range (what-if) parameters.** Table, value measure and slicer created in one
   transaction.
+  *Progress:* `model.whatIf.create` (name, default `Parameter` numbered when the table or its
+  `<Name> Value` measure is taken; data type whole, decimal or fixed decimal; minimum, maximum,
+  increment, optional default; description) adds, as one undo step, a calculated table
+  `<Name>` whose partition is `GENERATESERIES(min, max, increment)` (fixed decimals as
+  `CURRENCY(…)`), its column `<Name>` (`[Value]`, int64 with `formatString: 0`, double or
+  decimal, `summarizeBy: none`, `extendedProperty ParameterMetadata = {"version":0}`), the
+  measure `<Name> Value = SELECTEDVALUE('<Name>'[<Name>], default)` on that table and, with
+  `addSlicer` (Desktop's *Add slicer to this page*), a single value slider (`mode 'Single'`) on
+  the chosen page whose saved selection is the default; lineage tags come from the injectable
+  generator. `model.whatIf.update` rewrites the range, data type, default and description
+  (columns, tags and unknown properties kept); `model.whatIf.get` reads one; delete with
+  `model.table.delete`. Refused: minimum above maximum, an increment of 0 or less, a default
+  outside the range, fractional whole numbers, more than four decimals in a fixed decimal,
+  magnitudes above 1E15 and more than 100,000 values; above 1,000 values a warning says
+  Desktop's slicer samples them (`crates/pbi-ops/tests/what_if.rs`,
+  `crates/pbi-core/src/what_if.rs`). `GENERATESERIES` now computes `start + k × increment`
+  without drift (`GENERATESERIES(0, 1, 0.1)` has 11 exact values); the renderer draws single
+  value sliders with one handle and the canvas filters them with `column = value`
+  (`canvas.setRange` with a step), so measures using `[<Name> Value]` follow the slider. In the
+  app, Modeling → **New parameter → Numeric range** opens the Parameters dialog (Desktop's
+  defaults: whole numbers 0 to 20 by 1; *Add slicer to this page* in the Report view); the
+  canvas slider snaps to the increment (`app/tests/whatIf.test.ts`,
+  `scripts/app-checks/what-if.mjs`). Open against Desktop (GT-4): `ParameterMetadata`
+  `{"version":0}` and the partition and measure placement (the Regional Sales sample's what-if
+  table, saved by an older Desktop, has a hidden `Blank` column and a GUID partition name),
+  `CURRENCY` arguments and no format string for decimal and fixed parameters, the slider's
+  position, size and `'Single'` mode literal, the default name and undo label, whether
+  Desktop allows a default outside the range, the 100,000 value cap (Desktop's own limit is
+  unknown), and `GENERATESERIES`'s rounding of decimal steps (GT-2).
 - [x] **M11.4 Roles and RLS editor.** Manage roles: create, rename, delete; table filters as DAX or
   a simple rule builder; members kept as text; test with View as (exists). Role filters that read
   another secured table are evaluated under security, closing the gap in GAPS section 4.

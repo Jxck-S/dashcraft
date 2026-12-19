@@ -372,7 +372,7 @@ impl Command for CanvasSetRange {
         CommandMeta {
             id: "canvas.setRange",
             title: "Set a range slicer",
-            summary: "Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day) and returns the re-rendered page.",
+            summary: "Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day), or a single value slider to the value `low`, and returns the re-rendered page.",
             long_running: true,
             examples: &[
                 (
