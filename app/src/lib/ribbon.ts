@@ -7,6 +7,7 @@ import type { BlobMapDto, ColumnDto, MeasureDto, ReportThemeDto, TableDto } from
 import { dataTypeLabel } from './data'
 import { groupBlocker } from './groups'
 import { calcGroupBlocker } from './calcGroups'
+import { fieldParameterBlocker } from './fieldParameters'
 import { rolesBlocker } from './roles'
 import {
   DATA_CATEGORIES,
@@ -96,6 +97,10 @@ export interface RibbonActions {
   newTable: () => void
   /** Calculation group: a new calculation group, shown in the Model view with its first item in the formula bar. */
   newCalcGroup: () => void
+  /** New parameter → Fields: the Parameters dialog for a new field parameter (M11.2). */
+  newFieldParameter: () => void
+  /** Edit the selected field parameter's fields in the Parameters dialog. */
+  editFieldParameter: (tableId: number) => void
   /** Enter data: the Create Table dialog (a static table typed or pasted in). */
   enterData: () => void
   /** Measure tools → Home table: moves `measure` to the table named `table`. */
@@ -153,6 +158,8 @@ export interface RibbonContext {
    * known) and whether "View as" is active.
    */
   security: { roles: number | null; perspectives: number | null; active: boolean; label: string }
+  /** The selected table when it is a field parameter (`model.fieldParameter.get`), else `null`. */
+  fieldParameter: { tableId: number; name: string } | null
   act: RibbonActions
 }
 
@@ -311,6 +318,35 @@ function calcGroup(ctx: RibbonContext) {
     enabled: blocker === null,
     title: blocker ?? 'Add a calculation group: items that change how measures calculate (time intelligence, currency); turns on Discourage implicit measures',
     onclick: ctx.act.newCalcGroup,
+  })
+}
+
+/** New parameter (Modeling): Numeric range (not yet) and Fields, a field parameter (M11.2); edits the selected one. */
+function newParameter(ctx: RibbonContext) {
+  const blocker = fieldParameterBlocker(ctx.hasBackend && ctx.localModel)
+  const fp = ctx.fieldParameter
+  return button('new-parameter', 'New parameter', 'newParameter', {
+    enabled: blocker === null,
+    title: blocker ?? 'New parameter: a numeric range or fields report readers can switch',
+    menu: [
+      { label: 'Numeric range', icon: 'newParameter', enabled: false, title: 'Not available in DashCraft (yet)', onclick: () => {} },
+      {
+        label: 'Fields',
+        icon: 'newParameter',
+        enabled: blocker === null,
+        title: blocker ?? 'Add a field parameter: pick measures or columns, their order and display names',
+        onclick: ctx.act.newFieldParameter,
+      },
+      {
+        label: fp ? `Edit fields of '${fp.name}'` : 'Edit fields',
+        icon: 'settings',
+        enabled: blocker === null && fp !== null,
+        title: blocker ?? (fp ? `Change the fields, order and display names of '${fp.name}'` : 'Select a field parameter in the Data pane first'),
+        onclick: () => {
+          if (fp) ctx.act.editFieldParameter(fp.tableId)
+        },
+      },
+    ],
   })
 }
 
@@ -496,7 +532,7 @@ function modelingTab(ctx: RibbonContext): RibbonTab {
         calcGroup(ctx),
       ),
       aiGroup(ctx, selectedMeasure(ctx)),
-      group('parameters', 'Parameters', off('new-parameter', 'New parameter', 'newParameter')),
+      group('parameters', 'Parameters', newParameter(ctx)),
       group('page-refresh', 'Page refresh', off('change-detection', 'Change detection', 'pageRefresh')),
       security(ctx),
       group(
@@ -798,6 +834,20 @@ function tableTools(ctx: RibbonContext, t: TableDto): RibbonTab {
     group('relationships', 'Relationships', manageRelationships(ctx)),
     group('calculations', 'Calculations', newMeasure(ctx, t), off('quick-measure', 'Quick measure', 'quickMeasure'), newColumn(ctx, t), newTable(ctx)),
   ]
+  const fp = ctx.fieldParameter
+  if (fp && fp.tableId === t.id) {
+    groups.push(
+      group(
+        'field-parameter',
+        'Field parameter',
+        button('edit-field-parameter', 'Edit fields', 'newParameter', {
+          enabled: ctx.canEdit,
+          title: ctx.canEdit ? `Change the fields, order and display names of '${fp.name}'` : READ_ONLY,
+          onclick: () => ctx.act.editFieldParameter(fp.tableId),
+        }),
+      ),
+    )
+  }
   if (ctx.view === 'table') {
     const remote = t.kind === 'remote'
     groups.push(

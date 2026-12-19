@@ -2674,6 +2674,41 @@ def rls_expectations(e: Engine, tables: dict, targets: list[dict]) -> list[dict]
     return out
 
 
+FIELD_PARAMETER = ("Sales Metric", [("Total Sales", "Orders", "Total Sales"),
+                                     ("Units Sold", "Orders", "Units Sold")])
+
+
+def field_parameter_expectations(e: Engine, tables: dict, reports: list[Report]) -> dict:
+    """A field parameter switching a column chart's value between Total Sales and Units Sold
+    (M11.2): not in the committed model; tests create it with model.fieldParameter.create."""
+    name, fields = FIELD_PARAMETER
+    overview = next(r for r in reports if r.key == "overview")
+    base = _report_ctx(overview)
+    regions = sorted({s["Region"] for s in tables["Stores"]})
+
+    def by_region(measures: list[str]) -> list[dict]:
+        out = []
+        for region in regions:
+            c = ctx_plus(base, "Stores", "Region", region)
+            out.append({"Region": region, **{m: e.value(m, c) for m in measures}})
+        return out
+
+    selections = [{"selected": [d], "fields": [d], "rows": by_region([m])} for d, _, m in fields]
+    selections.append({"selected": [], "fields": [d for d, _, _ in fields],
+                       "rows": by_region([m for _, _, m in fields])})
+    return {
+        "table": name, "displayColumn": name, "fieldsColumn": f"{name} Fields",
+        "orderColumn": f"{name} Order",
+        "fields": [{"displayName": d, "table": t, "field": m} for d, t, m in fields],
+        "report": overview.name,
+        "context": f"{overview.name}: report filters; a clusteredColumnChart with Stores[Region] on the axis "
+                   f"and '{name}'[{name}] as the value; a slicer on '{name}'[{name}] selects the fields "
+                   "(nothing selected: all of them, in order)",
+        "category": {"table": "Stores", "column": "Region"},
+        "selections": selections,
+    }
+
+
 def build_expected(e: Engine, tables: dict, targets: list[dict], reports: list[Report], raw: dict,
                    targets_raw: list) -> dict:
     row_counts = {
@@ -2731,6 +2766,7 @@ def build_expected(e: Engine, tables: dict, targets: list[dict], reports: list[R
             "context": "Acme Outfitters - Overview, page Time Intelligence: report filter + Year Month = 2025-06",
             "month": "2025-06", "items": ci,
         },
+        "fieldParameter": field_parameter_expectations(e, tables, reports),
         "rls": rls_expectations(e, tables, targets),
         "unrelatedReportFilter": {
             "report": online.name, "filter": online.filters[1].describe(),
@@ -2992,6 +3028,17 @@ def write_expected_md(out: Path, exp: dict) -> None:
     lines += ["## Calculation group", "", f"`'{cg['table']}'[{cg['column']}]` applied to [{cg['measure']}]; "
               + cg["context"] + ".", "",
               md_table(["Item", "Expected"], [[k, v["formatted"]] for k, v in cg["items"].items()]), ""]
+    fp = exp["fieldParameter"]
+    lines += ["## Field parameter", "",
+              f"`'{fp['table']}'` lists " + ", ".join(f"[{f['field']}]" for f in fp["fields"])
+              + f" (not in the committed model; created by the tests). {fp['context']}.", ""]
+    measures = [f["field"] for f in fp["fields"]]
+    rows = []
+    for sel in fp["selections"]:
+        label = ", ".join(sel["selected"]) or "nothing (all)"
+        for r in sel["rows"]:
+            rows.append([label, r["Region"], *[r[m]["formatted"] if m in r else "" for m in measures]])
+    lines += [md_table(["Selected", "Region", *measures], rows), ""]
     lines += ["## Row-level security", "",
               "Roles filter `Stores`; the filter reaches Orders, Returns (one-to-one, security both directions)",
               "and Targets (many-to-many on Region). Customers are not filtered: the Orders-Customers relationship",

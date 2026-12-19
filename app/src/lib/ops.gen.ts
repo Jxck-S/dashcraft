@@ -1459,6 +1459,20 @@ export interface CreateColumnParams {
   isHidden?: boolean
 }
 
+export interface CreateFieldParameterParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The table name, not used by another table (default `Parameter`,
+   * numbered when taken); also the display column's name.
+   */
+  name?: string | null
+  /** The measures and columns, in order (at least one). */
+  fields: FieldParameterFieldParam[]
+  /** The table's description. */
+  description?: string | null
+}
+
 export interface CreateGroupParams {
   /** The document id from `doc.open` (`d1`, …). */
   docId: string
@@ -3576,6 +3590,76 @@ export interface FieldOut {
   nativeQueryRef?: string | null
   /** User-renamed label shown instead of the field name. */
   displayName?: string | null
+}
+
+/** Result of a field-parameter edit. */
+export interface FieldParameterEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The calculated tables and columns the edit recomputed over the
+   * loaded data, in order (absent when none).
+   */
+  recalculated?: RecalculatedOut[]
+  /** The field parameter after the edit. */
+  parameter: FieldParameterOut
+}
+
+/** A field of a field parameter. */
+export interface FieldParameterFieldOut {
+  /** The name shown in slicers and visuals. */
+  displayName: string
+  /** The measure's home table or the column's table. */
+  table: string
+  /** The measure or column name. */
+  field: string
+  /** `measure` or `column`; absent when the model has no such field. */
+  kind?: string | null
+  /** The sort order (0, 1, … for parameters made here). */
+  order: number
+}
+
+/** A field of a field parameter to create or set. */
+export interface FieldParameterFieldParam {
+  /**
+   * The measure's or column's table (optional for a measure: measure
+   * names are unique in the model).
+   */
+  table?: string | null
+  /** The measure or column name. */
+  field: string
+  /**
+   * The name shown in slicers and visuals (default: the field's name);
+   * unique in the parameter.
+   */
+  displayName?: string | null
+}
+
+/** A field parameter: its table, columns and fields. */
+export interface FieldParameterOut {
+  tableId: number
+  /** The table's name. */
+  name: string
+  description?: string | null
+  /** The display column (the one to put on visuals and slicers). */
+  displayColumn: string
+  /** The hidden column holding the fields' `NAMEOF` references. */
+  fieldsColumn: string
+  /** The hidden order column (absent when the table has none). */
+  orderColumn?: string | null
+  /** The fields in order. */
+  fields: FieldParameterFieldOut[]
+}
+
+export interface FieldParameterTargetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The field parameter's table name. */
+  table?: string | null
 }
 
 /** A field reference (column, measure, aggregation, hierarchy level, …). */
@@ -7228,6 +7312,22 @@ export interface UpdateEnterDataParams {
   rows?: Array<Array<string | null>>
 }
 
+export interface UpdateFieldParameterParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The field parameter's table name. */
+  table?: string | null
+  /**
+   * The new fields, in order (at least one): they replace the
+   * parameter's, numbered 0, 1, ….
+   */
+  fields?: FieldParameterFieldParam[] | null
+  /** The table's description (`""` clears it). */
+  description?: string | null
+}
+
 export interface UpdateGroupParams {
   /** The document id from `doc.open` (`d1`, …). */
   docId: string
@@ -7788,6 +7888,12 @@ export interface OpsCommands {
   'model.calcItem.delete': { params: CalcItemTargetParams; output: CalcGroupEditOut }
   /** Moves a calculation item to another position as one undoable edit and numbers the items again in order (the group's column sorts by them). */
   'model.calcItem.move': { params: MoveCalcItemParams; output: CalcGroupEditOut }
+  /** Adds a field parameter (Modeling → New parameter → Fields) in Power BI Desktop's shape: a calculated table of NAMEOF references with display names and an order, computed at once; one undo step. */
+  'model.fieldParameter.create': { params: CreateFieldParameterParams; output: FieldParameterEditOut }
+  /** Sets a field parameter's fields (which, their order and display names) and description as one undoable edit; the table is computed again at once, its columns and lineage tags kept. */
+  'model.fieldParameter.update': { params: UpdateFieldParameterParams; output: FieldParameterEditOut }
+  /** A field parameter's columns and fields in order: display name, table, measure or column, and order. */
+  'model.fieldParameter.get': { params: FieldParameterTargetParams; output: FieldParameterOut }
   /** Adds a row-level security role (Modeling → Manage roles → New) with its table filters (DAX or simple rules) and members as text. */
   'security.role.create': { params: RoleCreateParams; output: RoleEditOut }
   /** Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename. */
@@ -8080,6 +8186,9 @@ export const OPS_META = {
   'model.calcItem.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.calcItem.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.calcItem.move': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.fieldParameter.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.fieldParameter.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.fieldParameter.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'security.role.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'security.role.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'security.role.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -8332,6 +8441,12 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelCalcItemDelete: (params: CalcItemTargetParams, options?: O) => run('model.calcItem.delete', params, options),
     /** Moves a calculation item to another position as one undoable edit and numbers the items again in order (the group's column sorts by them). */
     modelCalcItemMove: (params: MoveCalcItemParams, options?: O) => run('model.calcItem.move', params, options),
+    /** Adds a field parameter (Modeling → New parameter → Fields) in Power BI Desktop's shape: a calculated table of NAMEOF references with display names and an order, computed at once; one undo step. */
+    modelFieldParameterCreate: (params: CreateFieldParameterParams, options?: O) => run('model.fieldParameter.create', params, options),
+    /** Sets a field parameter's fields (which, their order and display names) and description as one undoable edit; the table is computed again at once, its columns and lineage tags kept. */
+    modelFieldParameterUpdate: (params: UpdateFieldParameterParams, options?: O) => run('model.fieldParameter.update', params, options),
+    /** A field parameter's columns and fields in order: display name, table, measure or column, and order. */
+    modelFieldParameterGet: (params: FieldParameterTargetParams, options?: O) => run('model.fieldParameter.get', params, options),
     /** Adds a row-level security role (Modeling → Manage roles → New) with its table filters (DAX or simple rules) and members as text. */
     securityRoleCreate: (params: RoleCreateParams, options?: O) => run('security.role.create', params, options),
     /** Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename. */

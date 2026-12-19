@@ -7,6 +7,34 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-19
 
+### Field parameters (M11.2)
+
+- **What**: `pbi-core` `field_parameter.rs`: read a field parameter (a calculated table whose
+  display column's `relatedColumnDetails` groups by a column of the same table; fields from the
+  partition's `NAMEOF` rows), build one in Desktop's shape (display `[Value1]`, hidden
+  `<Name> Fields` `[Value2]` with `ParameterMetadata`, hidden int64 `<Name> Order` `[Value3]`,
+  `= calculated` partition, injectable lineage tags) and redefine its rows keeping columns and
+  lineage tags. `pbi-ops` `commands/field_parameter.rs`: `model.fieldParameter.create`, `get`,
+  `update` over the generic `CreateTable` / `ReplaceObjects` document commands (one undo step,
+  journaled, recalculated without a refresh, saved in place; delete with `model.table.delete`).
+  `pbi-render` `query/field_param.rs`: a role using a parameter (Desktop's
+  `queryState.<role>.fieldParameters`, or the display column bound directly) is replaced by the
+  fields of the parameter rows visible in the visual's filter context, in order, with display
+  names; also in `export.visualData`. `pbi-dax` needed nothing (`NAMEOF` and table constructors
+  were there). Acme generator `fieldParameter` case (*Sales Metric*: Total Sales / Units Sold by
+  region, per selection) in `expected.json`, `EXPECTED.md` and `check_acme.py`. App: Modeling →
+  **New parameter → Fields** / **Edit fields** (`FieldParameterDialog.svelte`,
+  `app/src/lib/fieldParameters.ts`), `scripts/app-checks/field-parameters.mjs`.
+- **Why**: DESKTOP-PLAN M11.2 and acceptance criterion 2 (field parameter part).
+- **Numbers**: 3 new commands (166 → 169). `crates/pbi-ops/tests/field_parameters.rs` 2
+  tests (Acme case end to end: create, slicer per selection, `export.visualData` values equal to
+  `expected.json`, exact TMDL, PBIT round trip; default names, validation, update/undo/redo,
+  delete), `crates/pbi-render/tests/field_parameters.rs` 4, `pbi-core` unit tests 6;
+  `check_acme.py` 462 passed, 0 failed; app node tests 201 (6 new).
+- **Open**: GT-4 items listed under M11.2 in DESKTOP-PLAN (column names, `ParameterMetadata`,
+  `PBI_Id`, default name, undo labels, slicer column, matrix `active`); authoring Desktop's
+  resolved projections; *Add slicer to this page*; GT-2 cases.
+
 ### Perspectives (M11.6)
 
 - **What**: `pbi-model` types perspective membership (`semantic/perspective.rs`:

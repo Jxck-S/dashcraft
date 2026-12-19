@@ -10,6 +10,7 @@ pub mod dax;
 pub mod edit;
 pub mod enter_data;
 pub mod export;
+pub mod field_parameter;
 pub mod format;
 pub mod group;
 pub mod inspect;
@@ -145,6 +146,9 @@ pub fn catalog() -> Registry {
         .with::<calc_group::ModelCalcItemUpdate>()
         .with::<calc_group::ModelCalcItemDelete>()
         .with::<calc_group::ModelCalcItemMove>()
+        .with::<field_parameter::ModelFieldParameterCreate>()
+        .with::<field_parameter::ModelFieldParameterUpdate>()
+        .with::<field_parameter::ModelFieldParameterGet>()
         .with::<roles::SecurityRoleCreate>()
         .with::<roles::SecurityRoleUpdate>()
         .with::<roles::SecurityRoleDelete>()

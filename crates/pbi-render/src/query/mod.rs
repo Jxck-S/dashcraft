@@ -44,6 +44,14 @@
 //!    Filters on tables without a relationship path to a measure's tables
 //!    have no effect on it (engine propagation), so a measure over a table
 //!    without relationships ignores a filter on any other table.
+//!
+//!    **Field parameters** (M11.2): a projection that uses a field
+//!    parameter (Desktop's `queryState.<role>.fieldParameters`, or the
+//!    parameter's display column bound directly) is then replaced by the
+//!    fields the parameter's rows visible in that filter context name, in
+//!    the order column's order, labelled with their display names; nothing
+//!    selected means every field. Slicers are not expanded (see
+//!    `field_param`).
 //! 2. **Query**: `EVALUATE SUMMARIZECOLUMNS(<group columns>, "v0", <value>,
 //!    …)` (or `ROW(…)` without group columns) with the filter context as the
 //!    outer filter. Values are measures (`'Orders'[Total Sales]`) or
@@ -157,6 +165,7 @@ pub mod drill;
 pub mod drillthrough;
 mod exec;
 pub mod export;
+mod field_param;
 pub mod filter;
 pub mod interaction;
 pub mod persist;
