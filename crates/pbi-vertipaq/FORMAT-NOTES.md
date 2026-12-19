@@ -265,7 +265,7 @@ rusqlite's `column_names()` panics on non-UTF-8 names in a corrupt schema).
 
 The tables mirror the TOM / `TMSCHEMA_*` rowsets: `Model`, `Table`, `Column`, `Measure`,
 `Partition`, `Relationship`, `Expression`, `QueryGroup`, `Hierarchy`, `Level`,
-`Annotation` (`ObjectType`, `ObjectID`), `Role`, `TablePermission`, `Culture`,
+`Annotation` (`ObjectType`, `ObjectID`), `Role`, `TablePermission`, `ColumnPermission`, `Culture`,
 `LinguisticMetadata`, `Perspective`, `Variation`, `CalculationGroup`, `CalculationItem`,
 `FormatStringDefinition`, `DetailRowsDefinition`, `KPI`, `DataSource`, ... Codes are the
 TOM enumeration values (verified against the Learn API reference):

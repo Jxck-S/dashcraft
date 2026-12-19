@@ -154,6 +154,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`security.role.update`](#securityroleupdate) | Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename. | M A |
 | [`security.role.delete`](#securityroledelete) | Deletes a row-level security role with its table filters (undoable); it leaves an active "View as". | M A |
 | [`security.role.setTablePermission`](#securityrolesettablepermission) | Sets or clears a role's DAX row filter on one table, given as DAX or as simple rules (column, operator, values) compiled to DAX; object-level security on the table is kept. | M A |
+| [`security.role.setObjectPermission`](#securityrolesetobjectpermission) | Hides a table or columns from a role's users (object-level security, metadataPermission none) or shows them again (read or default); the table's row filter is kept. | M A |
 | [`model.hierarchy.create`](#modelhierarchycreate) | Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. | M A |
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
 | [`model.hierarchy.update`](#modelhierarchyupdate) | Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. | M A |
@@ -1582,7 +1583,7 @@ Result:
 | Field | Type | Description |
 |---|---|---|
 | `viewAs` | ViewAsOut | The view now in effect. |
-| `tables` | VisibleTableOut[] | Visible rows per table, in model order. |
+| `tables` | VisibleTableOut[] | Visible rows per table, in model order (without the tables object-level security hides). |
 | `generation` | integer | Data generation after the change (bumped when the view changed: cached results and renders are stale). |
 
 Examples:
@@ -4809,6 +4810,40 @@ Examples:
 - A DAX filter: `{"docId":"d1","role":"Region East","table":"Stores","filterExpression":"Stores[Region] = \"East\""}`
 - Rules: `{"docId":"d1","role":"Region East","table":"Stores","rules":[{"column":"Region","operator":"equals","values":["East"]},{"column":"Store Name","operator":"isNotBlank"}]}`
 - Clear the filter: `{"docId":"d1","role":"Region East","table":"Stores","filterExpression":null}`
+
+### `security.role.setObjectPermission`
+
+**Set a role's object-level security.** Hides a table or columns from a role's users (object-level security, metadataPermission none) or shows them again (read or default); the table's row filter is kept.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `role` | string | The role (its name, case-insensitive). |
+| `table` | string | The secured table. |
+| `metadataPermission` (optional) | `"none"` \| `"read"` \| `"default"` \| null | The table's object-level security (absent: unchanged). |
+| `columnPermissions` (optional) | ColumnPermissionParam[] | Column settings to apply, in order (others unchanged). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `warnings`? | string[] | Problems that did not stop the edit (a filter whose DAX does not parse: "View as" with the role shows no rows until it is fixed); absent when none. |
+| `role`? | SecurityRoleOut \| null | The role after the edit (absent after `security.role.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows renamed and deleted roles and applies changed filters at once). |
+
+Examples:
+
+- Hide a column: `{"docId":"d1","role":"Auditor","table":"Customers","columnPermissions":[{"column":"Email","metadataPermission":"none"}]}`
+- Hide a table: `{"docId":"d1","role":"Auditor","table":"Web Sessions","metadataPermission":"none"}`
+- Show them again: `{"docId":"d1","role":"Auditor","table":"Customers","metadataPermission":"default","columnPermissions":[{"column":"Email","metadataPermission":"default"}]}`
 
 ### `model.hierarchy.create`
 

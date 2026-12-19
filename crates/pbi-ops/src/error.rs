@@ -307,6 +307,11 @@ impl From<SessionError> for OpError {
                     "tables": tables,
                 }))
             }
+            SessionError::ObjectSecurityMix { ols_role, rls_role } => OpError::unsupported(message)
+                .with_data(serde_json::json!({
+                    "olsRole": ols_role,
+                    "rlsRole": rls_role,
+                })),
             SessionError::Csv { .. }
             | SessionError::Xlsx { .. }
             | SessionError::Query { .. }

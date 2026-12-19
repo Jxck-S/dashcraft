@@ -3,9 +3,10 @@
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import type { TableDto } from '../lib/bindings'
-  import { ops, type RoleEditOut, type RuleJoin, type RuleOperator, type SecurityRoleOut } from '../lib/ops'
+  import { ops, type ObjectPermissionParam, type RoleEditOut, type RuleJoin, type RuleOperator, type SecurityRoleOut } from '../lib/ops'
   import { OPERATORS, arity, filterOf, formatMembers, membersChanged, parseMembers, roleNameError, ruleParams, valuePlaceholder, type RuleDraft } from '../lib/roles'
   import { plural } from '../lib/format'
+  import { OBJECT_PERMISSIONS, columnAccess, objectPermissionMessage, objectPermissionParams, securedCount, tableAccess } from '../lib/ols'
 
   // Modeling → Manage roles: Power BI Desktop's "Manage security roles" dialog (M11.4). Roles on
   // the left (New, Delete), the model's tables in the middle (a filter icon marks the filtered
@@ -13,7 +14,8 @@
   // are usually assigned in the Power BI service) and the selected table's row filter, built from
   // simple rules or typed as DAX. Every change applies at once through `security.role.*` as one
   // undo step; an active View as follows it without a refresh. A filter whose DAX does not parse
-  // is kept, with a warning.
+  // is kept, with a warning. Under the filter, object-level security (M11.5) hides the selected
+  // table or some of its columns from the role's users (`metadataPermission: none`).
   let {
     docId,
     roles,
@@ -184,6 +186,14 @@
     if (out?.role) daxText = filterOf(out.role, t)
   }
 
+  /** Sets the role's object-level security on the selected table (`column` null) or one of its columns. */
+  async function setAccess(column: string | null, value: ObjectPermissionParam) {
+    if (!role || !table) return
+    const name = role.name
+    const t = table
+    await edit(() => ops.securityRoleSetObjectPermission(objectPermissionParams(docId, name, t, column, value)), () => objectPermissionMessage(name, t, column, value))
+  }
+
   async function clearFilter() {
     if (!role || !table || currentFilter === '') return
     const name = role.name
@@ -251,6 +261,9 @@
             <span class="name">{t.name}</span>
             {#if filtered}
               <span class="tag" role="img" aria-label="Filtered"><Icon name="filter" size={12} /></span>
+            {/if}
+            {#if securedCount(role, t.name) > 0}
+              <span class="tag" role="img" aria-label="Object security" title="Hides objects (object-level security)"><Icon name="hidden" size={12} /></span>
             {/if}
           </label>
         {/each}
@@ -356,6 +369,29 @@
             <div class="row-end">
               <button onclick={() => void clearFilter()} disabled={busy || currentFilter === ''}>Clear filter</button>
               <button class="primary" onclick={() => void applyFilter()} disabled={busy || (mode === 'rules' && columns.length === 0)}>Apply filter</button>
+            </div>
+          </fieldset>
+
+          <fieldset class="filter objects">
+            <legend>Object security: {table}</legend>
+            <p class="muted small">None hides the table or column from the role's members, as if it did not exist: queries and measures that use it fail. Test it with View as.</p>
+            <div class="access" role="group" aria-label={`Object security of ${table}`}>
+              <label for="ols-table">Table '{table}'</label>
+              <select id="ols-table" value={tableAccess(role, table)} onchange={(e) => void setAccess(null, e.currentTarget.value as ObjectPermissionParam)} disabled={busy}>
+                {#each OBJECT_PERMISSIONS as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+              </select>
+              {#each columns as c, i (c.name)}
+                <label for={`ols-column-${i}`}>{c.name}</label>
+                <select
+                  id={`ols-column-${i}`}
+                  value={columnAccess(role, table, c.name)}
+                  onchange={(e) => void setAccess(c.name, e.currentTarget.value as ObjectPermissionParam)}
+                  disabled={busy || tableAccess(role, table) === 'none'}
+                  title={tableAccess(role, table) === 'none' ? 'The whole table is hidden' : undefined}
+                >
+                  {#each OBJECT_PERMISSIONS as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
+                </select>
+              {/each}
             </div>
           </fieldset>
         {/if}
@@ -516,6 +552,23 @@
     padding: 8px 10px 10px;
     border: 1px solid var(--color-border);
     border-radius: 4px;
+  }
+
+  .access {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 160px;
+    align-items: center;
+    gap: 4px 8px;
+    max-height: 180px;
+    overflow: auto;
+  }
+
+  .access label {
+    overflow: hidden;
+    color: var(--color-text);
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   legend {

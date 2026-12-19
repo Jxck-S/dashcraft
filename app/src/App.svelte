@@ -72,6 +72,7 @@
   import * as calcGroups from './lib/calcGroups'
   import { columnDeleteBlocker, relationshipName, type DeleteKind, type DeletionCheck } from './lib/deletion'
   import { debounce, toProblems, type Problem } from './lib/problems'
+  import { securedTree } from './lib/ols'
   import * as formats from './lib/formatString'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
@@ -279,7 +280,8 @@
   // ---------------------------------------------------------------------------------------------
 
   const owners = $derived(doc ? ownerTables(doc.tree) : new Map<number, TableDto>())
-  const tree = $derived(doc?.tree ?? null)
+  // Under View as, the Data pane leaves out what the roles' object-level security hides (M11.5).
+  const tree = $derived(doc ? securedTree(doc.tree, security?.viewAs) : null)
   const dataTable = $derived(doc ? (doc.tree.tables.find((t) => t.id === lastTableId) ?? doc.tree.tables[0] ?? null) : null)
   const modelStatus = $derived(doc?.summary.modelStatus ?? null)
   const localModel = $derived(modelStatus?.availability === 'local')

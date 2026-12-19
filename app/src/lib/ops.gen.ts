@@ -1080,6 +1080,27 @@ export interface ColumnParams {
   filter?: string | null
 }
 
+/** Object-level security of one column of a role's table permission. */
+export interface ColumnPermissionOut {
+  column: string
+  /**
+   * `none` (hidden from the role), `read` or `default`; omitted when
+   * the entry sets none.
+   */
+  metadataPermission?: string | null
+}
+
+/** The object-level security of one column. */
+export interface ColumnPermissionParam {
+  /**
+   * A column of the table (case-insensitive); with `default`, also a
+   * column the role's permission names that the table no longer has,
+   * which removes that entry.
+   */
+  column: string
+  metadataPermission: ObjectPermissionParam
+}
+
 export interface ColumnRefOut {
   table: string
   column: string
@@ -4015,6 +4036,16 @@ export interface HeaderPreview {
   value: string
 }
 
+/** Tables, columns and measures object-level security hides under a view. */
+export interface HiddenObjectsOut {
+  /** Hidden tables (with their columns, measures and hierarchies). */
+  tables: string[]
+  /** Hidden columns of visible tables. */
+  columns: ObjectRefOut[]
+  /** Measures of visible tables that read a hidden table or column. */
+  measures: ObjectRefOut[]
+}
+
 /** Result of `model.hierarchy.create`. */
 export interface HierarchyCreateOut {
   changed: boolean
@@ -5124,6 +5155,15 @@ export interface ObjectDiffOut {
    * after 200 lines.
    */
   snippet?: SnippetOut | null
+}
+
+/** An object-level security setting (`metadataPermission`). */
+export type ObjectPermissionParam = 'none' | 'read' | 'default'
+
+/** A column or measure of a table. */
+export interface ObjectRefOut {
+  table: string
+  name: string
 }
 
 /**
@@ -6249,7 +6289,10 @@ export interface SecurityRolesOut {
 export interface SecurityViewAsOut {
   /** The view now in effect. */
   viewAs: ViewAsOut
-  /** Visible rows per table, in model order. */
+  /**
+   * Visible rows per table, in model order (without the tables
+   * object-level security hides).
+   */
   tables: VisibleTableOut[]
   /**
    * Data generation after the change (bumped when the view changed:
@@ -6326,6 +6369,19 @@ export interface SetObjectDescriptionParams {
   measure?: string | null
   /** The description; absent, `null` or empty clears it. */
   text?: string | null
+}
+
+export interface SetObjectPermissionParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The role (its name, case-insensitive). */
+  role: string
+  /** The secured table. */
+  table: string
+  /** The table's object-level security (absent: unchanged). */
+  metadataPermission?: ObjectPermissionParam | null
+  /** Column settings to apply, in order (others unchanged). */
+  columnPermissions?: ColumnPermissionParam[]
 }
 
 export interface SetPropertyParams {
@@ -6608,6 +6664,13 @@ export interface TablePermissionOut {
   table: string
   /** DAX row filter (omitted with `--no-expressions`). */
   filterExpression?: string | null
+  /**
+   * Object-level security of the table: `none` (hidden from the role)
+   * or `read`; omitted when not set (default).
+   */
+  metadataPermission?: string | null
+  /** Object-level security of the table's columns, in source order. */
+  columnPermissions?: ColumnPermissionOut[]
 }
 
 /** A table filter of a new role. */
@@ -7250,6 +7313,12 @@ export interface ViewAsOut {
    * closed).
    */
   error?: string | null
+  /**
+   * What the roles' object-level security hides (absent when nothing):
+   * these objects do not exist for the view's queries, and the Data pane
+   * leaves them out.
+   */
+  hiddenObjects?: HiddenObjectsOut | null
 }
 
 /** A viewport in CSS pixels. */
@@ -7610,6 +7679,8 @@ export interface OpsCommands {
   'security.role.delete': { params: RoleDeleteParams; output: RoleEditOut }
   /** Sets or clears a role's DAX row filter on one table, given as DAX or as simple rules (column, operator, values) compiled to DAX; object-level security on the table is kept. */
   'security.role.setTablePermission': { params: SetTablePermissionParams; output: RoleEditOut }
+  /** Hides a table or columns from a role's users (object-level security, metadataPermission none) or shows them again (read or default); the table's row filter is kept. */
+  'security.role.setObjectPermission': { params: SetObjectPermissionParams; output: RoleEditOut }
   /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
   'model.hierarchy.create': { params: CreateHierarchyParams; output: HierarchyCreateOut }
   /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
@@ -7889,6 +7960,7 @@ export const OPS_META = {
   'security.role.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'security.role.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'security.role.setTablePermission': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'security.role.setObjectPermission': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -8139,6 +8211,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     securityRoleDelete: (params: RoleDeleteParams, options?: O) => run('security.role.delete', params, options),
     /** Sets or clears a role's DAX row filter on one table, given as DAX or as simple rules (column, operator, values) compiled to DAX; object-level security on the table is kept. */
     securityRoleSetTablePermission: (params: SetTablePermissionParams, options?: O) => run('security.role.setTablePermission', params, options),
+    /** Hides a table or columns from a role's users (object-level security, metadataPermission none) or shows them again (read or default); the table's row filter is kept. */
+    securityRoleSetObjectPermission: (params: SetObjectPermissionParams, options?: O) => run('security.role.setObjectPermission', params, options),
     /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
     modelHierarchyCreate: (params: CreateHierarchyParams, options?: O) => run('model.hierarchy.create', params, options),
     /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */

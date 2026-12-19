@@ -1,14 +1,18 @@
 //! Security roles (M11.4; Power BI Desktop: Modeling → Manage roles):
-//! `security.role.create`, `security.role.update`, `security.role.delete`
-//! and `security.role.setTablePermission`.
+//! `security.role.create`, `security.role.update`, `security.role.delete`,
+//! `security.role.setTablePermission` and (M11.5)
+//! `security.role.setObjectPermission`.
 //!
 //! A role has a name, an optional description, a model permission (`read`
 //! in Desktop), members kept as text (usually assigned in the Power BI
 //! service) and per-table DAX row filters: a row is visible when its
 //! table's filter is TRUE. A filter is DAX or a simple rule (`column`
-//! `operator` `values`) compiled to DAX. Object-level security
-//! (`columnPermission`, `metadataPermission`) and unknown properties stay
-//! untouched in the role and its table permissions.
+//! `operator` `values`) compiled to DAX. Object-level security hides a
+//! table or columns from the role's users (`metadataPermission: none` on
+//! the table permission or its column permissions); it is edited on its own
+//! and kept in the file's shape (TMDL `columnPermission` children or the
+//! TMSL `columnPermissions` array). Unknown properties stay untouched in the
+//! role and its table permissions.
 //!
 //! Edits are undoable document commands. An active "View as" follows them
 //! without a refresh: its roles follow renames, deleted roles leave it, and
@@ -16,8 +20,8 @@
 
 use pbi_model::names::{dax_column_ref, dax_string_literal};
 use pbi_model::{
-    Column, CreateRole, DataType, DeleteRole, Document, MemberShape, Model, ObjectId, Role,
-    SetRole, TablePermission, names_eq,
+    Column, CreateRole, DataType, DeleteRole, Document, MemberShape, MetadataPermission, Model,
+    ObjectId, Role, SetRole, TablePermission, names_eq,
 };
 use pbi_session::dax_syntax_error;
 use schemars::JsonSchema;
@@ -925,6 +929,221 @@ impl Command for SecurityRoleSetTablePermission {
     }
 }
 
+// ---------------------------------------------------------------------------
+
+/// `security.role.setObjectPermission`.
+#[derive(Debug)]
+pub struct SecurityRoleSetObjectPermission;
+
+/// An object-level security setting (`metadataPermission`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ObjectPermissionParam {
+    /// Hidden from the role's users, as if it did not exist.
+    None,
+    /// Visible (an explicit `read`).
+    Read,
+    /// Not set: visible (removes the setting).
+    Default,
+}
+
+impl From<ObjectPermissionParam> for MetadataPermission {
+    fn from(p: ObjectPermissionParam) -> Self {
+        match p {
+            ObjectPermissionParam::None => MetadataPermission::None,
+            ObjectPermissionParam::Read => MetadataPermission::Read,
+            ObjectPermissionParam::Default => MetadataPermission::Default,
+        }
+    }
+}
+
+/// The object-level security of one column.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ColumnPermissionParam {
+    /// A column of the table (case-insensitive); with `default`, also a
+    /// column the role's permission names that the table no longer has,
+    /// which removes that entry.
+    pub column: String,
+    pub metadata_permission: ObjectPermissionParam,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetObjectPermissionParams {
+    /// The document id from `doc.open` (`d1`, …).
+    pub doc_id: String,
+    /// The role (its name, case-insensitive).
+    pub role: String,
+    /// The secured table.
+    pub table: String,
+    /// The table's object-level security (absent: unchanged).
+    #[serde(default)]
+    pub metadata_permission: Option<ObjectPermissionParam>,
+    /// Column settings to apply, in order (others unchanged).
+    #[serde(default)]
+    pub column_permissions: Vec<ColumnPermissionParam>,
+}
+
+/// The shape object-level security takes in `permission`: the one it
+/// already uses, else the one the model's other permissions use, else the
+/// one of the files the model was read from.
+fn object_security_shape(model: &Model, role: &Role, permission: &TablePermission) -> MemberShape {
+    permission
+        .object_security_shape()
+        .or_else(|| {
+            model
+                .roles
+                .iter()
+                .flat_map(|r| &r.table_permissions)
+                .find_map(TablePermission::object_security_shape)
+        })
+        .unwrap_or_else(|| member_shape(model, role))
+}
+
+/// Refuses hiding `table` when it links two other tables in a chain of
+/// active relationships (the one side of one and the many side of
+/// another): Power BI refuses table-level security that breaks a
+/// relationship chain.
+fn check_chain(model: &Model, table: &str) -> Result<(), OpError> {
+    let active = || model.relationships.iter().filter(|r| r.is_active);
+    let as_one = active().find(|r| names_eq(&r.to.table, table) && !names_eq(&r.from.table, table));
+    let as_many =
+        active().find(|r| names_eq(&r.from.table, table) && !names_eq(&r.to.table, table));
+    if let (Some(one), Some(many)) = (as_one, as_many) {
+        return Err(OpError::invalid_params(format!(
+            "hiding '{table}' would break the relationship chain from '{}' through '{table}' to '{}': table-level security cannot break a chain of relationships",
+            one.from.table, many.to.table
+        )));
+    }
+    Ok(())
+}
+
+impl Command for SecurityRoleSetObjectPermission {
+    type Params = SetObjectPermissionParams;
+    type Output = RoleEditOut;
+
+    fn meta() -> CommandMeta {
+        CommandMeta {
+            id: "security.role.setObjectPermission",
+            title: "Set a role's object-level security",
+            summary: "Hides a table or columns from a role's users (object-level security, metadataPermission none) or shows them again (read or default); the table's row filter is kept.",
+            category: Category::Edit,
+            mutates_document: true,
+            examples: &[
+                (
+                    "Hide a column",
+                    r#"{"docId": "d1", "role": "Auditor", "table": "Customers", "columnPermissions": [{"column": "Email", "metadataPermission": "none"}]}"#,
+                ),
+                (
+                    "Hide a table",
+                    r#"{"docId": "d1", "role": "Auditor", "table": "Web Sessions", "metadataPermission": "none"}"#,
+                ),
+                (
+                    "Show them again",
+                    r#"{"docId": "d1", "role": "Auditor", "table": "Customers", "metadataPermission": "default", "columnPermissions": [{"column": "Email", "metadataPermission": "default"}]}"#,
+                ),
+            ],
+            since: SINCE_0_7_0,
+            ..BASE
+        }
+    }
+
+    async fn run(ws: &Workspace, p: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
+        let entry = doc(ws, &p.doc_id)?;
+        resolve::require_model(&entry)?;
+        if p.metadata_permission.is_none() && p.column_permissions.is_empty() {
+            return Err(OpError::invalid_params(
+                "give metadataPermission or columnPermissions",
+            ));
+        }
+        let (command, id) = {
+            let document = entry.session().document();
+            let model = model_of(&document)?;
+            let old = find_role(model, &p.role)?;
+            let table = model
+                .table(p.table.trim())
+                .ok_or_else(|| OpError::not_found(format!("no table '{}'", p.table)))?;
+            let mut columns = Vec::with_capacity(p.column_permissions.len());
+            let mut stale = Vec::new();
+            let existing: Vec<String> = old
+                .table_permissions
+                .iter()
+                .find(|tp| names_eq(&tp.table, &table.name))
+                .map(|tp| {
+                    tp.column_permissions()
+                        .into_iter()
+                        .map(|c| c.column)
+                        .collect()
+                })
+                .unwrap_or_default();
+            for c in &p.column_permissions {
+                match table.column(c.column.trim()) {
+                    Some(column) => columns.push((column.name.clone(), c.metadata_permission)),
+                    // An entry naming a column the table no longer has can
+                    // only be cleared.
+                    None if c.metadata_permission == ObjectPermissionParam::Default
+                        && existing.iter().any(|e| names_eq(e, c.column.trim())) =>
+                    {
+                        stale.push(c.column.trim().to_owned());
+                    }
+                    None => {
+                        return Err(OpError::not_found(format!(
+                            "table '{}' has no column '{}'",
+                            table.name, c.column
+                        )));
+                    }
+                }
+            }
+            if p.metadata_permission == Some(ObjectPermissionParam::None) {
+                check_chain(model, &table.name)?;
+            }
+            let mut role = old.clone();
+            let index = match role
+                .table_permissions
+                .iter()
+                .position(|tp| names_eq(&tp.table, &table.name))
+            {
+                Some(i) => i,
+                None => {
+                    role.table_permissions.push(TablePermission {
+                        table: table.name.clone(),
+                        ..TablePermission::default()
+                    });
+                    role.table_permissions.len() - 1
+                }
+            };
+            let Some(permission) = role.table_permissions.get_mut(index) else {
+                return Err(OpError::internal("the table permission is missing"));
+            };
+            let shape = object_security_shape(model, &old, permission);
+            if let Some(m) = p.metadata_permission {
+                permission.set_metadata_permission(m.into(), shape);
+            }
+            for (column, m) in &columns {
+                permission.set_column_permission(column, (*m).into(), shape);
+            }
+            for column in &stale {
+                permission.remove_column_permission(column);
+            }
+            let empty = permission
+                .filter_expression
+                .as_deref()
+                .is_none_or(|f| f.trim().is_empty())
+                && permission.extra.is_empty()
+                && permission.annotations.is_empty();
+            if empty {
+                role.table_permissions.remove(index);
+            }
+            let label = format!(
+                "Edit object security of role '{}' on '{}'",
+                old.name, table.name
+            );
+            (SetRole { role, label }, old.id)
+        };
+        commit(&entry, ctx, Some(id), command, Vec::new()).await
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

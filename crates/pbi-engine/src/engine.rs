@@ -134,6 +134,41 @@ impl Engine {
         })
     }
 
+    /// A copy of this engine with object-level security applied: `tables`
+    /// and the `(table, column)` pairs in `columns` are no longer stored, as
+    /// if they did not exist, and relationships touching a removed table are
+    /// gone. Relationships on a removed column of a kept table keep working
+    /// (their indexes are kept). Names not stored are ignored. The copy
+    /// carries this engine's security context.
+    ///
+    /// # Errors
+    /// Never in practice (an inconsistent column index).
+    pub fn with_object_security(
+        &self,
+        tables: &[&str],
+        columns: &[(&str, &str)],
+    ) -> Result<Engine> {
+        let mut storage = self.current.storage.clone();
+        for (table, column) in columns {
+            storage.detach(&StoredObject::Column {
+                table: (*table).to_owned(),
+                column: (*column).to_owned(),
+            })?;
+        }
+        for table in tables {
+            storage.remove_table(table);
+        }
+        let graph = self.current.graph.without_tables(&storage, tables);
+        Ok(Engine {
+            current: Arc::new(EngineSnapshot::new(
+                storage,
+                Arc::new(graph),
+                self.current.generation + 1,
+                self.current.security.clone(),
+            )),
+        })
+    }
+
     /// The current read-only snapshot (cheap; `Send + Sync`).
     pub fn snapshot(&self) -> Arc<EngineSnapshot> {
         Arc::clone(&self.current)

@@ -4,7 +4,9 @@
 //! "View as" is view state of the open document, never written to a file:
 //! while it is active every query of the document (measures, DAX, grid
 //! pages, statistics, exports, the canvas) sees only the rows the roles
-//! allow, as the given user (`pbi_session::Session::set_view_as`).
+//! allow, as the given user (`pbi_session::Session::set_view_as`), and the
+//! tables, columns and measures the roles' object-level security hides do
+//! not exist for them.
 //! Applying or clearing it bumps the document's data generation; the canvas
 //! re-queries because its cached results are keyed by the engine snapshot,
 //! which the view replaces.
@@ -81,18 +83,57 @@ pub struct ViewAsOut {
     /// closed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// What the roles' object-level security hides (absent when nothing):
+    /// these objects do not exist for the view's queries, and the Data pane
+    /// leaves them out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden_objects: Option<HiddenObjectsOut>,
+}
+
+/// Tables, columns and measures object-level security hides under a view.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HiddenObjectsOut {
+    /// Hidden tables (with their columns, measures and hierarchies).
+    pub tables: Vec<String>,
+    /// Hidden columns of visible tables.
+    pub columns: Vec<ObjectRefOut>,
+    /// Measures of visible tables that read a hidden table or column.
+    pub measures: Vec<ObjectRefOut>,
+}
+
+/// A column or measure of a table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ObjectRefOut {
+    pub table: String,
+    pub name: String,
 }
 
 impl ViewAsOut {
     pub(super) fn of(session: &Session) -> Self {
         match session.view_as() {
-            Some(view) => Self {
-                active: true,
-                roles: view.roles,
-                user_name: view.user_name,
-                custom_data: view.custom_data,
-                error: session.view_as_error(),
-            },
+            Some(view) => {
+                let hidden = session.view_as_hidden_objects();
+                let pairs = |items: Vec<(String, String)>| {
+                    items
+                        .into_iter()
+                        .map(|(table, name)| ObjectRefOut { table, name })
+                        .collect()
+                };
+                Self {
+                    active: true,
+                    roles: view.roles,
+                    user_name: view.user_name,
+                    custom_data: view.custom_data,
+                    error: session.view_as_error(),
+                    hidden_objects: (!hidden.is_empty()).then(|| HiddenObjectsOut {
+                        tables: hidden.tables,
+                        columns: pairs(hidden.columns),
+                        measures: pairs(hidden.measures),
+                    }),
+                }
+            }
             None => Self::default(),
         }
     }
@@ -135,10 +176,7 @@ pub(super) fn role_out(role: &Role) -> SecurityRoleOut {
         table_permissions: role
             .table_permissions
             .iter()
-            .map(|p| TablePermissionOut {
-                table: p.table.clone(),
-                filter_expression: p.filter_expression.clone(),
-            })
+            .map(|p| TablePermissionOut::of(p, true))
             .collect(),
         members: member_count(role),
         member_names: role.members(),
@@ -236,7 +274,8 @@ pub struct VisibleTableOut {
 pub struct SecurityViewAsOut {
     /// The view now in effect.
     pub view_as: ViewAsOut,
-    /// Visible rows per table, in model order.
+    /// Visible rows per table, in model order (without the tables
+    /// object-level security hides).
     pub tables: Vec<VisibleTableOut>,
     /// Data generation after the change (bumped when the view changed:
     /// cached results and renders are stale).
@@ -339,9 +378,11 @@ impl Command for SecurityViewAs {
                 .await?;
             entry.bump_generation();
         }
+        let hidden = session.view_as_hidden_objects();
         let tables = session
             .tables()
             .into_iter()
+            .filter(|t| !hidden.hides_table(&t.name))
             .map(|t| VisibleTableOut {
                 rows: t.rows,
                 total_rows: t.last_refresh.as_ref().map(|r| r.rows),

@@ -865,6 +865,29 @@ impl RelationshipGraph {
         graph
     }
 
+    /// The graph without the relationships that touch one of `tables`
+    /// (object-level security hiding them): the other relationships keep
+    /// their indexes, also those on columns no longer stored.
+    pub fn without_tables(&self, storage: &Storage, tables: &[&str]) -> Self {
+        let hidden = |t: &str| tables.iter().any(|h| names_eq(h, t));
+        let (defs, states): (Vec<_>, Vec<_>) = self
+            .defs
+            .iter()
+            .zip(&self.states)
+            .filter(|(d, _)| !hidden(&d.many.table) && !hidden(&d.one.table))
+            .map(|(d, s)| (d.clone(), s.clone()))
+            .unzip();
+        let mut graph = Self::assemble(
+            defs,
+            states,
+            self.def_diagnostics.clone(),
+            storage,
+            HashSet::new(),
+        );
+        graph.graph_diagnostics = self.graph_diagnostics.clone();
+        graph
+    }
+
     /// Index (into [`RelationshipGraph::definitions`]) of the relationship
     /// joining `table1[column1]` and `table2[column2]` (either order,
     /// case-insensitive, active or not).

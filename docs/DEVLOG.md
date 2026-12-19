@@ -5,6 +5,40 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-19
+
+### Object-level security (M11.5)
+
+- **What**: `pbi-model` types object-level security on `TablePermission` (`MetadataPermission`,
+  `ColumnPermission`; read and written over the file's TMDL or TMSL shape, converted by
+  `pbi-core` save) and `check_role` validates column names. `pbi-ops`
+  `security.role.setObjectPermission` (table and column `metadataPermission`, one undo step,
+  relationship-chain check); `security.viewAs` reports `hiddenObjects`; `model.inspect` lists
+  `metadataPermission` and `columnPermissions`. `pbi-engine` `with_object_security` drops hidden
+  tables and columns from the restricted copy (`Relationships::without_tables`); `pbi-session`
+  computes the hidden objects of the viewed roles (`HiddenObjects`: tables, columns and the
+  measures reading them), queries run against a model without them, and object security of one
+  role with row filters of another fails with `ObjectSecurityMix`. App: Manage roles →
+  **Object security** (`app/src/lib/ols.ts`), the Data pane hides secured objects under View as.
+- **Why**: DESKTOP-PLAN M11.5 and the GAPS §4 object-level security row (0).
+- **Numbers**: 1 new command (161 → 162). `crates/pbi-ops/tests/roles.rs` +2 (edit, validate,
+  save in both formats with undo/redo; Acme with `Customers[Email]` and `Web Sessions` hidden:
+  queries and session visuals fail, the other `expected.json` measures and Executive Summary
+  cards unchanged, an `Orders` chain refused); `pbi-session` `tests/security.rs` +1; `pbi-engine`
+  `m2m_security.rs` +1; `pbi-model` +2 unit tests; app unit tests 199 (+4 in
+  `app/tests/ols.test.ts`); `roles.mjs` extended with OLS steps (not run here). GAPS §4 OLS row
+  0 → 4 (§4 average 3.4 → 3.7).
+- **Open against Desktop**: GT-2 (an object hidden by one viewed role and granted by another, we
+  show it; calculated columns and tables reading secured columns keep their values; sort-by and
+  hierarchies on secured columns; the exact error text and relationship-chain rule; View as with
+  RLS and OLS roles mixed) and GT-4 (the saved shape of new permissions).
+- **Review fixes** (follow-up commit): renaming a column renames the roles' columnPermission
+  entries (RenameColumn), deleting one removes them (DeleteColumn, undo restores them
+  byte-identical), role edits keep entries whose column is gone and setObjectPermission with
+  default clears them; the PBIX reader reads the ColumnPermission metadata table
+  (MetadataPermission 1 None, 2 Read). Tests: pbi-ops roles +1, pbi-model +1,
+  pbi-vertipaq metadata test extended.
+
 ## 2026-12-18
 
 ### Roles and RLS editor (M11.4)

@@ -196,7 +196,7 @@ pub use report::{
     ColumnRefresh, LOAD_MANUALLY_HINT, OFFLINE_HINT, Recalculated, RefreshEvent, RefreshKind,
     RefreshReport, TableRefresh, TableStatus,
 };
-pub use security::{VIEW_AS_FAILED, ViewAs};
+pub use security::{HiddenObjects, VIEW_AS_FAILED, ViewAs};
 pub use session::{
     DocumentHistory, RevisionSnapshot, SaveAsReport, SaveReport, Session, TableInfo,
 };

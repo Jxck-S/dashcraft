@@ -468,6 +468,19 @@ impl Command for RenameColumn {
                 items.push(Snapshot::Relationship(r));
             }
         }
+        // Object-level security names the column: it stays secured.
+        for role in &model.roles {
+            let mut role = role.clone();
+            let mut changed = false;
+            for p in &mut role.table_permissions {
+                if names_eq(&p.table, &table.name) {
+                    changed |= p.rename_column_permission(&old, &self.new_name);
+                }
+            }
+            if changed {
+                items.push(Snapshot::Role(role));
+            }
+        }
         items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         ReplaceObjects {
             label: self.label(),

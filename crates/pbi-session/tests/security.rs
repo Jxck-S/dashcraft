@@ -19,8 +19,8 @@ use std::sync::Arc;
 
 use chrono::TimeZone;
 use pbi_session::{
-    CancellationToken, ColumnFilterSpec, FilterSpec, FixedClock, RefreshOptions, Session,
-    SessionError, SessionOptions, TableStatus, ViewAs,
+    CancellationToken, ColumnFilterSpec, FilterSpec, FixedClock, HiddenObjects, RefreshOptions,
+    Session, SessionError, SessionOptions, TableStatus, ViewAs,
 };
 
 fn bim(security: &str) -> String {
@@ -55,7 +55,9 @@ fn bim(security: &str) -> String {
         {{"name": "Customers", "expression": "COUNTROWS(Customer)"}},
         {{"name": "Regions", "expression": "COUNTROWS(Region)"}},
         {{"name": "All Total", "expression": "CALCULATE([Total], ALL(Sales))"}},
-        {{"name": "Me", "expression": "USERPRINCIPALNAME()"}}]}},
+        {{"name": "Me", "expression": "USERPRINCIPALNAME()"}},
+        {{"name": "Emails", "expression": "DISTINCTCOUNT(Customer[Email])"}},
+        {{"name": "Email Rows", "expression": "[Emails] + 0"}}]}},
     {{"name": "Scale",
       "calculationGroup": {{"precedence": 1, "calculationItems": [
         {{"name": "Same", "expression": "SELECTEDMEASURE()", "ordinal": 0}},
@@ -95,7 +97,12 @@ fn bim(security: &str) -> String {
     {{"name": "Loop", "modelPermission": "read",
       "tablePermissions": [
         {{"name": "Region", "filterExpression": "COUNTROWS(Customer) > 0"}},
-        {{"name": "Customer", "filterExpression": "COUNTROWS(Region) > 0"}}]}}
+        {{"name": "Customer", "filterExpression": "COUNTROWS(Region) > 0"}}]}},
+    {{"name": "No Email", "modelPermission": "read",
+      "tablePermissions": [{{"name": "Customer",
+        "columnPermissions": [{{"name": "Email", "metadataPermission": "none"}}]}}]}},
+    {{"name": "No Region", "modelPermission": "read",
+      "tablePermissions": [{{"name": "Region", "metadataPermission": "none"}}]}}
   ]
 }}}}"##
     )
@@ -350,4 +357,108 @@ async fn calculation_group_tables_load_and_apply_with_format_strings() {
         .await
         .unwrap();
     assert_eq!(total.display(), "30.00");
+}
+
+/// The error of a DAX query, or `None` when it succeeds.
+async fn query_error(session: &Session, dax: &str) -> Option<String> {
+    session
+        .dax_query(dax, &FilterSpec::new(), CancellationToken::new())
+        .await
+        .err()
+        .map(|e| e.to_string())
+}
+
+fn pair(table: &str, name: &str) -> (String, String) {
+    (table.to_owned(), name.to_owned())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn object_level_security_hides_columns_tables_and_dependent_measures() {
+    let s = session("oneDirection").await;
+    let before = values(&s, &FilterSpec::new()).await;
+    assert_eq!(
+        (before["Emails"].as_str(), before["Regions"].as_str()),
+        ("3", "3")
+    );
+
+    // A column secured with metadataPermission none: queries naming it fail,
+    // as do the measures reading it (directly or through other measures);
+    // every other value is unchanged (no row filter).
+    s.set_effective_roles(&["No Email"], None).await.unwrap();
+    assert_eq!(
+        s.view_as_hidden_objects(),
+        HiddenObjects {
+            tables: vec![],
+            columns: vec![pair("Customer", "Email")],
+            measures: vec![pair("Sales", "Emails"), pair("Sales", "Email Rows")],
+        }
+    );
+    let err = query_error(&s, "EVALUATE VALUES(Customer[Email])").await;
+    assert!(
+        err.as_deref().is_some_and(|e| e.contains("Email")),
+        "{err:?}"
+    );
+    assert_eq!(
+        query_error(&s, "EVALUATE VALUES(Customer[Segment])").await,
+        None
+    );
+    assert!(
+        query_error(&s, "EVALUATE ROW(\"x\", [Emails])")
+            .await
+            .is_some()
+    );
+    let after = s
+        .measures(&FilterSpec::new(), CancellationToken::new())
+        .await
+        .unwrap();
+    for m in &after {
+        if m.name.starts_with("Email") {
+            assert!(m.error.is_some() && m.value.is_none(), "{m:?}");
+        } else {
+            assert_eq!(m.display(), before[&m.name], "{}", m.name);
+        }
+    }
+    assert!(
+        s.model()
+            .table("Customer")
+            .unwrap()
+            .column("Email")
+            .is_some()
+    );
+
+    // A secured table: it, its relationships and the measures reading it
+    // disappear from queries; Sales keeps all rows.
+    s.set_effective_roles(&["No Region"], None).await.unwrap();
+    let hidden = s.view_as_hidden_objects();
+    assert_eq!(hidden.tables, ["Region"]);
+    assert_eq!(hidden.measures, [pair("Sales", "Regions")]);
+    assert!(
+        query_error(&s, "EVALUATE VALUES(Region[Region])")
+            .await
+            .is_some()
+    );
+    let v = values(&s, &FilterSpec::new()).await;
+    assert_eq!((v["Total"].as_str(), v["Rows"].as_str()), ("145", "6"));
+    assert!(v["Regions"].starts_with('⚠'), "{}", v["Regions"]);
+
+    // Several roles: an object stays visible when one of them grants it.
+    s.set_effective_roles(&["No Email", "No Region"], None)
+        .await
+        .unwrap();
+    assert!(s.view_as_hidden_objects().is_empty());
+
+    // Object security of one role cannot combine with row filters of
+    // another (a query-time error in Power BI): the view is refused.
+    let err = s
+        .set_effective_roles(&["No Email", "East"], None)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, SessionError::ObjectSecurityMix { ols_role, rls_role } if ols_role == "No Email" && rls_role == "East"),
+        "{err}"
+    );
+
+    s.clear_view_as();
+    assert!(s.view_as_hidden_objects().is_empty());
+    assert_eq!(values(&s, &FilterSpec::new()).await, before);
 }

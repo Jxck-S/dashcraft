@@ -1,7 +1,9 @@
 //! Security role edits (Power BI Desktop: Modeling → Manage roles): create,
 //! change (name, description, permission, members, table filters) and
-//! delete a role. Object-level security stays in the roles' and table
-//! permissions' `extra` bags and is carried along unchanged.
+//! delete a role. Object-level security (table and column
+//! `metadataPermission`) stays in the table permissions' `extra` bags, read
+//! and edited through [`TablePermission`]'s accessors; unknown properties are
+//! carried along unchanged.
 
 use std::collections::HashSet;
 
@@ -15,7 +17,8 @@ use crate::semantic::{Model, Role, TablePermission};
 /// Checks `role` against `model`, where `id` is the role it replaces
 /// (unassigned for a new one) and `previous` its current value: a valid
 /// name no other role uses, and table permissions on distinct tables, a new
-/// or changed one on a table of the model.
+/// or changed one on a table of the model whose column permissions name
+/// columns of that table.
 fn check_role(
     model: &Model,
     id: ObjectId,
@@ -53,6 +56,26 @@ fn check_role(
                 "role '{}': the model has no table '{}'",
                 role.name, permission.table
             )));
+        }
+        if !unchanged && let Some(table) = model.table(&permission.table) {
+            // Entries already there stay as they are (a column renamed or
+            // removed outside the model keeps its entry until cleared).
+            let before: Vec<_> = previous
+                .and_then(|p| {
+                    p.table_permissions
+                        .iter()
+                        .find(|x| names_eq(&x.table, &permission.table))
+                })
+                .map(TablePermission::column_permissions)
+                .unwrap_or_default();
+            for column in permission.column_permissions() {
+                if table.column(&column.column).is_none() && !before.contains(&column) {
+                    return Err(CommandError::Rejected(format!(
+                        "role '{}': table '{}' has no column '{}'",
+                        role.name, table.name, column.column
+                    )));
+                }
+            }
         }
     }
     Ok(())
@@ -475,6 +498,62 @@ mod tests {
         history.undo(&mut doc).unwrap();
         assert_eq!(doc.model, before.model);
         history.redo(&mut doc).unwrap();
+        assert_eq!(doc.model, after.model);
+    }
+
+    #[test]
+    fn set_role_edits_object_security_and_checks_columns() {
+        let mut doc = sample_document();
+        let before = doc.clone();
+        let mut role = before.model.as_ref().unwrap().roles[0].clone();
+        role.table_permissions[0].set_column_permission(
+            "store name",
+            crate::semantic::MetadataPermission::None,
+            crate::semantic::MemberShape::Tmdl,
+        );
+        let mut orders = TablePermission {
+            table: "Orders".into(),
+            ..TablePermission::default()
+        };
+        orders.set_metadata_permission(
+            crate::semantic::MetadataPermission::None,
+            crate::semantic::MemberShape::Tmdl,
+        );
+        role.table_permissions.push(orders);
+        let mut history = History::new();
+        history
+            .execute(
+                &mut doc,
+                SetRole {
+                    role: role.clone(),
+                    label: "Edit object security".into(),
+                },
+            )
+            .unwrap();
+        let edited = &doc.model.as_ref().unwrap().roles[0];
+        assert_eq!(edited.table_permissions[0].hidden_columns(), ["store name"]);
+        assert!(edited.table_permissions[1].hides_table());
+        let after = doc.clone();
+        history.undo(&mut doc).unwrap();
+        assert_eq!(doc.model, before.model);
+        history.redo(&mut doc).unwrap();
+        assert_eq!(doc.model, after.model);
+
+        let mut bad = role;
+        bad.table_permissions[0].set_column_permission(
+            "Nope",
+            crate::semantic::MetadataPermission::None,
+            crate::semantic::MemberShape::Tmdl,
+        );
+        let err = SetRole {
+            role: bad,
+            label: "Edit object security".into(),
+        }
+        .apply(&mut doc);
+        assert!(
+            matches!(&err, Err(CommandError::Rejected(m)) if m.contains("no column 'Nope'")),
+            "{err:?}"
+        );
         assert_eq!(doc.model, after.model);
     }
 

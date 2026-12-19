@@ -1,7 +1,7 @@
-//! Roles and the RLS editor (M11.4, docs/DESKTOP-PLAN.md): the
-//! `security.role.*` commands through `Registry::execute` on the synthetic
-//! PBIP of `common::mini_pbip` plus a `Regions` table, and on the Acme
-//! Outfitters example.
+//! Roles, the RLS editor (M11.4) and object-level security (M11.5,
+//! docs/DESKTOP-PLAN.md): the `security.role.*` commands through
+//! `Registry::execute` on the synthetic PBIP of `common::mini_pbip` plus a
+//! `Regions` table, and on the Acme Outfitters example.
 //!
 //! ```text
 //! Regions (1) ──< Sales      Sales: 60 rows, Region East / West / North,
@@ -834,4 +834,472 @@ async fn date_rules_filter_by_date() {
             .as_deref(),
         Some("Orders[Order Date] < DATE(2024, 1, 15) + TIME(12, 0, 0)")
     );
+}
+
+/// Object-level security (M11.5) on the mini model: edited through
+/// `security.role.setObjectPermission` in the file's shape, validated,
+/// undoable, and the Auditor file is rewritten byte-identical when its
+/// settings are recreated.
+#[tokio::test(flavor = "multi_thread")]
+async fn object_permissions_are_edited_validated_and_saved() {
+    let dir = tmp_dir("pbi-ops-roles-ols-");
+    let pbip = roles_pbip(dir.path());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip})).await;
+    let auditor = role(&roles(&r, &doc).await, "Auditor").clone();
+    assert_eq!(
+        auditor["tablePermissions"][0]["columnPermissions"],
+        json!([{"column": "Manager", "metadataPermission": "none"}])
+    );
+
+    // Hidden column: queries naming it fail, every value stays.
+    let out = r
+        .run(
+            "security.viewAs",
+            json!({"docId": doc, "roles": ["Auditor"]}),
+        )
+        .await;
+    assert_eq!(
+        out["viewAs"]["hiddenObjects"],
+        json!({"tables": [], "columns": [{"table": "Regions", "name": "Manager"}], "measures": []})
+    );
+    assert_eq!(total(&r, &doc).await, "1830");
+    let e = r
+        .try_run(
+            "dax.query",
+            json!({"docId": doc, "query": "EVALUATE VALUES(Regions[Manager])"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.message.contains("Manager"), "{e:?}");
+    assert_eq!(rows(&r, &doc, "Regions").await, 3);
+
+    // Show the column, hide the table: the view follows without a refresh.
+    let out = r
+        .run(
+            "security.role.setObjectPermission",
+            json!({"docId": doc, "role": "auditor", "table": "regions", "metadataPermission": "none",
+                   "columnPermissions": [{"column": "manager", "metadataPermission": "default"}]}),
+        )
+        .await;
+    assert_eq!(
+        out["role"]["tablePermissions"][0],
+        json!({"table": "Regions", "metadataPermission": "none"})
+    );
+    let out = r
+        .run(
+            "security.viewAs",
+            json!({"docId": doc, "roles": ["Auditor"]}),
+        )
+        .await;
+    assert_eq!(out["viewAs"]["hiddenObjects"]["tables"], json!(["Regions"]));
+    assert!(
+        out["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["name"] != "Regions"),
+        "{out}"
+    );
+    assert!(
+        r.try_run(
+            "dax.query",
+            json!({"docId": doc, "query": "EVALUATE ROW(\"n\", COUNTROWS(Regions))"}),
+        )
+        .await
+        .is_err()
+    );
+    assert_eq!(total(&r, &doc).await, "1830");
+
+    // Validation: unknown role, table or column; nothing to set.
+    for (params, code) in [
+        (
+            json!({"role": "Nope", "table": "Regions", "metadataPermission": "none"}),
+            OpErrorCode::NotFound,
+        ),
+        (
+            json!({"role": "Auditor", "table": "Nope", "metadataPermission": "none"}),
+            OpErrorCode::NotFound,
+        ),
+        (
+            json!({"role": "Auditor", "table": "Regions",
+                   "columnPermissions": [{"column": "Nope", "metadataPermission": "none"}]}),
+            OpErrorCode::NotFound,
+        ),
+        (
+            json!({"role": "Auditor", "table": "Regions"}),
+            OpErrorCode::InvalidParams,
+        ),
+        (
+            json!({"role": "Auditor", "table": "Regions", "metadataPermission": "hidden"}),
+            OpErrorCode::InvalidParams,
+        ),
+    ] {
+        let mut params = params;
+        params["docId"] = json!(doc);
+        let e = r
+            .try_run("security.role.setObjectPermission", params.clone())
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, code, "{params}: {e:?}");
+    }
+
+    // Row filters of another role cannot combine with object security.
+    let e = r
+        .try_run(
+            "security.viewAs",
+            json!({"docId": doc, "roles": ["Auditor", "East"]}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, OpErrorCode::Unsupported, "{e:?}");
+
+    // Undo restores the column setting; redo the table one.
+    r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(role(&roles(&r, &doc).await, "Auditor"), &auditor);
+    r.run("doc.redo", json!({"docId": doc})).await;
+    let m = model(&r, &doc);
+    let tp = &m.role("Auditor").unwrap().table_permissions[0];
+    assert!(tp.hides_table() && tp.hidden_columns().is_empty());
+
+    // Cleared, the empty permission goes; recreated, the file is as read.
+    r.run(
+        "security.role.setObjectPermission",
+        json!({"docId": doc, "role": "Auditor", "table": "Regions", "metadataPermission": "default"}),
+    )
+    .await;
+    assert!(
+        model(&r, &doc)
+            .role("Auditor")
+            .unwrap()
+            .table_permissions
+            .is_empty()
+    );
+    r.run(
+        "security.role.setObjectPermission",
+        json!({"docId": doc, "role": "Auditor", "table": "Regions",
+               "columnPermissions": [{"column": "Manager", "metadataPermission": "none"}]}),
+    )
+    .await;
+    r.run("doc.save", json!({"docId": doc})).await;
+    assert_eq!(
+        fs::read_to_string(dir.path().join(DEF).join("roles/Auditor.tmdl")).unwrap(),
+        AUDITOR
+    );
+
+    // Saved as TMSL: `metadataPermission` and a `columnPermissions` array;
+    // reopened, the same roles.
+    let listed = roles(&r, &doc).await["roles"].clone();
+    r.run(
+        "security.role.setObjectPermission",
+        json!({"docId": doc, "role": "Auditor", "table": "Sales", "metadataPermission": "read"}),
+    )
+    .await;
+    let pbit = dir.path().join("Mini.pbit");
+    r.run("convert.pbit", json!({"docId": doc, "outPath": pbit}))
+        .await;
+    let r2 = Runner::new();
+    let doc2 = r2.open(json!({"path": pbit, "autoRefresh": false})).await;
+    let tmsl = model(&r2, &doc2);
+    let auditor = tmsl.role("Auditor").unwrap();
+    let regions = auditor
+        .table_permissions
+        .iter()
+        .find(|p| p.table == "Regions")
+        .unwrap();
+    assert_eq!(
+        regions.extra.get("columnPermissions"),
+        Some(&PropValue::Json(
+            json!([{"name": "Manager", "metadataPermission": "none"}])
+        ))
+    );
+    let sales = auditor
+        .table_permissions
+        .iter()
+        .find(|p| p.table == "Sales")
+        .unwrap();
+    assert_eq!(
+        sales.extra.get("metadataPermission"),
+        Some(&PropValue::Json(json!("read")))
+    );
+    let reopened = roles(&r2, &doc2).await["roles"].clone();
+    assert_eq!(
+        role(&json!({"roles": reopened}), "Auditor")["tablePermissions"][0],
+        role(&json!({"roles": listed}), "Auditor")["tablePermissions"][0]
+    );
+}
+
+/// Object-level security names columns: a rename keeps the column secured
+/// (saved under its new name), a deleted calculated column takes its entry
+/// along and undo brings it back as it was, and an entry naming a column
+/// the table no longer has can be cleared.
+#[tokio::test(flavor = "multi_thread")]
+async fn object_security_follows_column_renames_and_deletes() {
+    let dir = tmp_dir("pbi-ops-roles-ols-rename-");
+    let pbip = roles_pbip(dir.path());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip})).await;
+    let hidden =
+        |r: &Runner| model(r, &doc).role("Auditor").unwrap().table_permissions[0].hidden_columns();
+    let view_as = async |r: &Runner| {
+        r.run(
+            "security.viewAs",
+            json!({"docId": doc, "roles": ["Auditor"]}),
+        )
+        .await["viewAs"]["hiddenObjects"]["columns"]
+            .clone()
+    };
+
+    r.run(
+        "model.object.rename",
+        json!({"docId": doc, "table": "Regions", "column": "Manager", "newName": "Region Manager"}),
+    )
+    .await;
+    assert_eq!(hidden(&r), ["Region Manager"]);
+    assert_eq!(
+        view_as(&r).await,
+        json!([{"table": "Regions", "name": "Region Manager"}])
+    );
+    let e = r
+        .try_run(
+            "dax.query",
+            json!({"docId": doc, "query": "EVALUATE VALUES(Regions[Region Manager])"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.message.contains("Region Manager"), "{e:?}");
+    // The role's other edits still pass validation.
+    r.run(
+        "security.role.setTablePermission",
+        json!({"docId": doc, "role": "Auditor", "table": "Regions", "filterExpression": "TRUE()"}),
+    )
+    .await;
+    r.run("doc.undo", json!({"docId": doc})).await;
+    r.run("doc.save", json!({"docId": doc})).await;
+    let saved = fs::read_to_string(dir.path().join(DEF).join("roles/Auditor.tmdl")).unwrap();
+    assert_eq!(
+        saved,
+        AUDITOR.replace(
+            "columnPermission Manager",
+            "columnPermission 'Region Manager'"
+        )
+    );
+    r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(hidden(&r), ["Manager"]);
+    r.run("security.viewAs", json!({"docId": doc, "roles": []}))
+        .await;
+
+    // A secured calculated column deleted: its entry goes, undo restores it.
+    r.run(
+        "model.column.create",
+        json!({"docId": doc, "table": "Regions", "name": "Initial", "expression": "LEFT(Regions[Region], 1)"}),
+    )
+    .await;
+    r.run(
+        "security.role.setObjectPermission",
+        json!({"docId": doc, "role": "Auditor", "table": "Regions",
+               "columnPermissions": [{"column": "Initial", "metadataPermission": "none"}]}),
+    )
+    .await;
+    assert_eq!(hidden(&r), ["Manager", "Initial"]);
+    let before = model(&r, &doc).role("Auditor").unwrap().clone();
+    r.run("doc.save", json!({"docId": doc})).await;
+    let file = dir.path().join(DEF).join("roles/Auditor.tmdl");
+    let saved = fs::read_to_string(&file).unwrap();
+    r.run(
+        "model.column.delete",
+        json!({"docId": doc, "table": "Regions", "column": "Initial"}),
+    )
+    .await;
+    assert_eq!(hidden(&r), ["Manager"]);
+    r.run("doc.save", json!({"docId": doc})).await;
+    assert_eq!(fs::read_to_string(&file).unwrap(), AUDITOR);
+    r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(model(&r, &doc).role("Auditor").unwrap(), &before);
+    r.run("doc.save", json!({"docId": doc})).await;
+    assert_eq!(fs::read_to_string(&file).unwrap(), saved);
+    r.run("doc.redo", json!({"docId": doc})).await;
+    assert_eq!(hidden(&r), ["Manager"]);
+
+    // An entry left behind by an edit outside DashCraft can be cleared,
+    // not set.
+    let stale = tmp_dir("pbi-ops-roles-ols-stale-");
+    let pbip = roles_pbip(stale.path());
+    write(
+        stale.path(),
+        &format!("{DEF}/roles/Auditor.tmdl"),
+        &format!("{AUDITOR}\n\t\tcolumnPermission Gone\n\t\t\tmetadataPermission: none\n"),
+    );
+    let doc = r.open(json!({"path": pbip})).await;
+    let e = r
+        .try_run(
+            "security.role.setObjectPermission",
+            json!({"docId": doc, "role": "Auditor", "table": "Regions",
+                   "columnPermissions": [{"column": "Gone", "metadataPermission": "none"}]}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, OpErrorCode::NotFound, "{e:?}");
+    r.run(
+        "security.role.setTablePermission",
+        json!({"docId": doc, "role": "Auditor", "table": "Regions", "filterExpression": "TRUE()"}),
+    )
+    .await;
+    r.run("doc.undo", json!({"docId": doc})).await;
+    r.run(
+        "security.role.setObjectPermission",
+        json!({"docId": doc, "role": "Auditor", "table": "Regions",
+               "columnPermissions": [{"column": "gone", "metadataPermission": "default"}]}),
+    )
+    .await;
+    assert_eq!(
+        model(&r, &doc).role("Auditor").unwrap().table_permissions[0].hidden_columns(),
+        ["Manager"]
+    );
+    r.run("doc.save", json!({"docId": doc})).await;
+    assert_eq!(
+        fs::read_to_string(stale.path().join(DEF).join("roles/Auditor.tmdl")).unwrap(),
+        AUDITOR
+    );
+}
+
+/// Acme Outfitters: a role hiding `Customers[Email]` and the
+/// `Web Sessions` table. Queries naming them fail like Desktop's; the
+/// measures reading them fail; every other value of `expected.json` stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn acme_object_security_hides_only_the_secured_objects() {
+    let (Some(acme), Some(map), Some(exp)) = (fixture(ACME), fixture(BLOB_MAP), expected()) else {
+        return;
+    };
+    let dir = tmp_dir("pbi-ops-roles-acme-ols-");
+    copy_dir(&acme, dir.path());
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": dir.path().join("AcmeOutfitters.pbip"),
+                     "blobMap": s(&map), "source": "query"}))
+        .await;
+    r.run(
+        "security.role.create",
+        json!({"docId": doc, "name": "Auditor"}),
+    )
+    .await;
+    r.run(
+        "security.role.setObjectPermission",
+        json!({"docId": doc, "role": "Auditor", "table": "Customers",
+               "columnPermissions": [{"column": "Email", "metadataPermission": "none"}]}),
+    )
+    .await;
+    r.run(
+        "security.role.setObjectPermission",
+        json!({"docId": doc, "role": "Auditor", "table": "Web Sessions", "metadataPermission": "none"}),
+    )
+    .await;
+    // Orders links Returns to Customers, Products, Stores and Date: hiding
+    // it would break the chain, which Power BI refuses.
+    let e = r
+        .try_run(
+            "security.role.setObjectPermission",
+            json!({"docId": doc, "role": "Auditor", "table": "Orders", "metadataPermission": "none"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, OpErrorCode::InvalidParams, "{e:?}");
+    let out = r
+        .run(
+            "security.viewAs",
+            json!({"docId": doc, "roles": ["Auditor"]}),
+        )
+        .await;
+    let hidden = &out["viewAs"]["hiddenObjects"];
+    assert_eq!(hidden["tables"], json!(["Web Sessions"]));
+    assert_eq!(
+        hidden["columns"],
+        json!([{"table": "Customers", "name": "Email"}])
+    );
+    assert_eq!(table(&out, "Customers")["rows"], exp.rows("Customers"));
+    assert!(
+        out["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["name"] != "Web Sessions")
+    );
+
+    let e = r
+        .try_run(
+            "dax.query",
+            json!({"docId": doc, "query": "EVALUATE VALUES(Customers[Email])"}),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.message.contains("Customers[Email]"), "{e:?}");
+    let q = r
+        .run(
+            "dax.query",
+            json!({"docId": doc, "query": "EVALUATE ROW(\"n\", COUNTROWS(VALUES(Customers[Segment])))"}),
+        )
+        .await;
+    assert!(q["tables"][0]["rows"][0][0].as_i64().unwrap() > 0);
+
+    let secured: Vec<&str> = hidden["measures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["name"].as_str().unwrap())
+        .collect();
+    let all = r.run("measures.values", json!({"docId": doc})).await;
+    let mut failed = 0;
+    for (name, _, formatted) in exp.measures() {
+        let m = all["measures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"] == name)
+            .unwrap();
+        if m["table"] == "Web Sessions" || secured.contains(&name) {
+            assert!(m["error"].is_string(), "{name}: {m}");
+            failed += 1;
+        } else {
+            assert_eq!(m["formatted"], formatted, "{name}");
+        }
+    }
+    assert!(failed >= 5, "{failed}");
+
+    // Visuals: the Executive Summary's cards keep their values; the
+    // Online Overview's session visuals (on Web Sessions) fail.
+    let page = |report: &str, page: &str| json!({"docId": doc, "report": exp.report_name(report), "page": page});
+    let summary = "Executive Summary";
+    let overview = r.run("canvas.render", page("Overview", summary)).await;
+    let svg = overview["svg"].as_str().unwrap();
+    for measure in ["Total Sales", "Order Count", "Margin %", "Active Customers"] {
+        let value = exp.card("Overview", summary, "kpis", measure);
+        assert!(svg.contains(&format!(">{value}<")), "{measure}: no {value}");
+    }
+    let online = r
+        .run("canvas.render", page("Online", "Online Overview"))
+        .await;
+    for key in ["devices", "sessions"] {
+        let id = exp.visual_id("Online", "Online Overview", key);
+        let visual = online["visuals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["name"] == id.as_str())
+            .unwrap();
+        assert!(visual["error"].is_string(), "{key}: {visual}");
+    }
+
+    // Under no view, every value is back.
+    r.run("security.viewAs", json!({"docId": doc, "roles": []}))
+        .await;
+    let all = r.run("measures.values", json!({"docId": doc})).await;
+    for (name, _, formatted) in exp.measures() {
+        let m = all["measures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"] == name)
+            .unwrap();
+        assert_eq!(m["formatted"], formatted, "{name}");
+    }
 }

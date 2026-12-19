@@ -147,6 +147,7 @@ pub fn catalog() -> Registry {
         .with::<roles::SecurityRoleUpdate>()
         .with::<roles::SecurityRoleDelete>()
         .with::<roles::SecurityRoleSetTablePermission>()
+        .with::<roles::SecurityRoleSetObjectPermission>()
         .with::<edit::ModelHierarchyCreate>()
         .with::<edit::ModelHierarchyDelete>()
         .with::<edit::ModelHierarchyUpdate>()
