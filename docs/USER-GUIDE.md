@@ -163,6 +163,8 @@ While a view is active, a yellow bar says **Now viewing as: <roles>** (and the o
 
 The view is never saved to the file and ends when the document closes. Members listed in the model are shown in the dialog for information only: DashCraft does not look users up. Scripts and agents use `security.roles` and `security.viewAs` ([COMMANDS.md](COMMANDS.md)): `dashcraft run security.viewAs --doc model.pbip -p 'roles=["East"]'` prints the rows each table shows as East, and in a `dashcraft run --batch` file, `dashcraft serve` or `dashcraft mcp` session the following commands see only those rows.
 
+When the viewed roles hide tables or columns (object-level security), the Data pane leaves them out, and queries, visuals and measures that use them fail with *Cannot find column …* instead of showing values; other values are unchanged. An object stays visible when one of the viewed roles grants it.
+
 A role's filter can read another table that the role also filters, for example a filter on Regions that keeps the regions with sales (`CALCULATE(COUNTROWS(Sales)) > 0`) while the role also filters Sales: it sees only the Sales rows the role allows. Filters that read each other in a cycle are refused with an error.
 
 ### Manage roles
@@ -171,9 +173,10 @@ A role's filter can read another table that the role also filters, for example a
 
 - **New** adds a role named *Untitled* (*Untitled 2*, … when taken); type its name in **Role name** and press Enter to rename it. **Delete** asks first, then removes the selected role.
 - Pick a table to filter it for the selected role (a filter icon marks the filtered ones). **Rules** build the filter from a column, a condition (*Equals*, *Is one of*, *Contains*, *Is blank*, …) and a value (separate several values with commas); several rules combine with *And* or *Or*. **DAX editor** takes any DAX expression that is TRUE for the rows to keep (Ctrl+Enter applies). **Apply filter** sets it, **Clear filter** removes it; a filter whose DAX does not parse is kept with a warning, and View as with the role shows no rows until it is fixed.
+- **Object security** hides the selected table, or some of its columns, from the role (Power BI's object-level security): set **Table** to *None* to hide the whole table, or a column to *None* to hide that column; *Read* shows it again (columns cannot be set while the table is *None*). A hidden-eye icon marks the tables that carry object security. A table that links other tables in a relationship chain cannot be hidden, as in Power BI. Object security and row filters of different roles cannot be combined in one View as (Power BI refuses users who belong to such roles); one role may have both.
 - **Description** and **Members** (one per line) are kept in the file as text; members are usually assigned in the Power BI service, and DashCraft does not look them up.
 
-Each change is one step you can undo (Ctrl+Z), and an active View as follows it at once: a renamed role stays viewed, a deleted one leaves the view. **Save** writes the roles to the project's `roles` folder (or `model.bim`). Scripts use `security.role.create`, `security.role.update`, `security.role.delete` and `security.role.setTablePermission` ([COMMANDS.md](COMMANDS.md)). Object-level security (hiding tables and columns from a role) is kept in the file but not edited yet.
+Each change is one step you can undo (Ctrl+Z), and an active View as follows it at once: a renamed role stays viewed, a deleted one leaves the view. **Save** writes the roles to the project's `roles` folder (or `model.bim`). Scripts use `security.role.create`, `security.role.update`, `security.role.delete` and `security.role.setTablePermission` ([COMMANDS.md](COMMANDS.md)). `security.role.setObjectPermission` sets object-level security.
 
 ## Parse people field
 

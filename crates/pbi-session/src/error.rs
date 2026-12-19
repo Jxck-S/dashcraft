@@ -116,6 +116,18 @@ pub enum SessionError {
         /// Tables whose filters form the cycle, in model order.
         tables: Vec<String>,
     },
+    /// "View as" roles that combine object-level security of one role with
+    /// row-level security of another: not supported (Power BI raises an
+    /// error at query time).
+    #[error(
+        "role '{ols_role}' secures tables or columns (object-level security) and role '{rls_role}' filters rows: object- and row-level security from different roles cannot be combined"
+    )]
+    ObjectSecurityMix {
+        /// A role with object-level security.
+        ols_role: String,
+        /// Another role with row filters.
+        rls_role: String,
+    },
     /// An `.xlsx` workbook or sheet/table could not be read or converted.
     #[error("cannot read XLSX{}: {reason}", item.as_deref().map_or_else(String::new, |n| format!(" '{n}'")))]
     Xlsx {

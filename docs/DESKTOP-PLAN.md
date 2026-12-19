@@ -1783,9 +1783,35 @@ function and use it in measures.
   results (we evaluate each role's filters under that role only, then unite; Desktop's behaviour
   for a filter reading a table secured only by another checked role is unrecorded). Desktop's
   dialog stages edits until Save; ours applies each one as an undo step.
-- [ ] **M11.5 Object-level security.** Table and column permissions per role; the engine hides
+- [x] **M11.5 Object-level security.** Table and column permissions per role; the engine hides
   secured objects from queries under the role (queries that reference them fail as Desktop's do)
   and the Data pane hides them under View as; editor in the roles dialog.
+  *Progress:* `security.role.setObjectPermission` sets a role's `metadataPermission` on a table
+  (`none`, `read` or `default`, which removes it) and per column (`columnPermissions`), one undo
+  step (`Edit object security of role 'R' on 'T'`), journaled; a permission left with nothing in it
+  is removed, unknown columns are refused, and a table that is the one side of one active
+  relationship and the many side of another (it would break a relationship chain) is refused.
+  `Role`/`TablePermission` type the TMDL `metadataPermission`/`columnPermission` and TMSL
+  `metadataPermission`/`columnPermissions` over the file's own shape (unchanged files stay byte
+  for byte, unknown properties kept) and convert them on save to the other format. Under View as
+  (`pbi-session`), the tables and columns the viewed roles hide leave the query model and the
+  engine copy (relationships touching a hidden table are dropped; relationships on a hidden column
+  keep filtering), so DAX queries, visuals and measures that name them fail with `Cannot find
+  column T[C].`, measures reading them (also through other measures) are listed with that error,
+  and every other value is unchanged (`crates/pbi-session/tests/security.rs`; Acme with
+  `Customers[Email]` and `Web Sessions` hidden keeps the other `expected.json` measures and the
+  Executive Summary cards, `crates/pbi-ops/tests/roles.rs`). Following Microsoft Learn's OLS
+  articles, object security of one role combined with row filters of another is refused
+  (`ObjectSecurityMix`, an `unsupported` error); one role may have both. `security.viewAs`
+  reports `hiddenObjects` and leaves hidden tables out; the app's Data pane hides them, and Manage
+  roles has an **Object security** section (*Table* and per-column *Read*/*None*;
+  `app/tests/ols.test.ts`, `scripts/app-checks/roles.mjs`). Open against Desktop: GT-2 for an
+  object hidden by one viewed role and granted by another (we show it: access is united, as the
+  docs say for permissions in general, unrecorded for OLS), calculated columns and tables reading a
+  secured column (they keep their values), sort-by columns and hierarchies on secured columns,
+  Desktop's exact error text (*The column … cannot be found or may not be used in this
+  expression*) and exact relationship-chain rule, and View as with an RLS role and an OLS role;
+  GT-4 for the shape Tabular Editor or Desktop's TMDL view writes for new permissions.
 - [ ] **M11.6 Perspectives.** Editor (tables, columns, measures, hierarchies); the Data pane can be
   filtered by a perspective; used by personalize visuals (M20.10).
 - [ ] **M11.7 Translations and cultures.** Editor grid for captions, descriptions and display

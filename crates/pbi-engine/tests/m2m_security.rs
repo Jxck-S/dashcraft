@@ -337,6 +337,31 @@ fn restricted_engines_hide_rows_from_every_query() {
 }
 
 #[test]
+fn object_security_removes_tables_and_columns_but_keeps_key_relationships() {
+    let engine = star(SecurityFilteringBehavior::OneDirection);
+    // Sales[Customer] is hidden but Sales → Customer keeps filtering; the
+    // Region table is gone with its relationship.
+    let secured = engine
+        .with_object_security(&["region"], &[("Sales", "CUSTOMER"), ("Nope", "X")])
+        .unwrap();
+    assert!(secured.row_count("Region").is_err());
+    let all = secured
+        .visible_rows(&FilterContext::new(), "Sales")
+        .unwrap();
+    assert!(
+        secured
+            .aggregate("Sales", "Customer", &all, Agg::Count)
+            .is_err()
+    );
+    let c1 = FilterContext::new().with(ColumnFilter::equals("Customer", "Customer", "C1"));
+    assert_eq!(sum(&secured, &c1, "Sales", "Amount"), Value::Integer(30));
+    assert_eq!(secured.graph().definitions().len(), 1);
+    // The source engine is unchanged.
+    assert_eq!(engine.row_count("Region").unwrap(), 3);
+    assert_eq!(engine.graph().definitions().len(), 2);
+}
+
+#[test]
 fn one_to_one_relationships_filter_both_ways() {
     // Person (from) 1 – 1 Badge (to), single direction in the model: a
     // one-to-one relationship still cross-filters both ways and expands

@@ -16,11 +16,11 @@
 //! closed (every table empty) and [`Session::view_as_error`] says why.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use pbi_dax::EvalContext;
 use pbi_engine::{Engine, RoleFilter, SecurityContext, SecurityRole, UserIdentity};
-use pbi_model::names::name_key;
+use pbi_model::names::{name_key, names_eq};
 use pbi_model::{Diagnostic, Model, Role};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -69,6 +69,120 @@ impl ViewAs {
     }
 }
 
+/// The tables, columns and measures object-level security hides under a
+/// view ("View as" roles whose table permissions set `metadataPermission:
+/// none`), by their model names. Hidden objects do not exist for the
+/// view's queries.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HiddenObjects {
+    /// Hidden tables (with all their columns, measures and hierarchies).
+    pub tables: Vec<String>,
+    /// Hidden columns of visible tables, as `(table, column)`.
+    pub columns: Vec<(String, String)>,
+    /// Measures of visible tables that read a hidden table or column
+    /// (directly or through other measures), as `(table, measure)`.
+    pub measures: Vec<(String, String)>,
+}
+
+impl HiddenObjects {
+    /// Nothing is hidden.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.tables.is_empty() && self.columns.is_empty() && self.measures.is_empty()
+    }
+
+    /// Whether `table` is hidden.
+    #[must_use]
+    pub fn hides_table(&self, table: &str) -> bool {
+        self.tables.iter().any(|t| names_eq(t, table))
+    }
+
+    /// Whether `table[column]` is hidden (also when its table is).
+    #[must_use]
+    pub fn hides_column(&self, table: &str, column: &str) -> bool {
+        self.hides_table(table)
+            || self
+                .columns
+                .iter()
+                .any(|(t, c)| names_eq(t, table) && names_eq(c, column))
+    }
+
+    /// Whether measure `table[measure]` is hidden (also when its table is).
+    #[must_use]
+    pub fn hides_measure(&self, table: &str, measure: &str) -> bool {
+        self.hides_table(table)
+            || self
+                .measures
+                .iter()
+                .any(|(t, m)| names_eq(t, table) && names_eq(m, measure))
+    }
+
+    /// `model` without the hidden objects: hidden tables, columns and
+    /// measures removed, hierarchy levels on hidden columns removed (and
+    /// hierarchies left without levels), relationships touching a hidden
+    /// table removed. Relationships on a hidden column of a visible table
+    /// stay: they keep filtering.
+    #[must_use]
+    pub fn restrict(&self, model: &Model) -> Model {
+        let mut model = model.clone();
+        model.tables.retain(|t| !self.hides_table(&t.name));
+        for table in &mut model.tables {
+            let name = table.name.clone();
+            table.columns.retain(|c| !self.hides_column(&name, &c.name));
+            table
+                .measures
+                .retain(|m| !self.hides_measure(&name, &m.name));
+            for hierarchy in &mut table.hierarchies {
+                hierarchy
+                    .levels
+                    .retain(|l| !self.hides_column(&name, &l.column));
+            }
+            table.hierarchies.retain(|h| !h.levels.is_empty());
+        }
+        model
+            .relationships
+            .retain(|r| !self.hides_table(&r.from.table) && !self.hides_table(&r.to.table));
+        model
+    }
+}
+
+/// Object-level security of an active view: what it hides and, built
+/// lazily, the session model without it (the model its queries read).
+#[derive(Debug, Default)]
+pub(crate) struct ObjectView {
+    pub hidden: HiddenObjects,
+    /// The last restricted model and the session model it was built from.
+    restricted: Mutex<Option<(Arc<Model>, Arc<Model>)>>,
+}
+
+impl ObjectView {
+    fn new(hidden: HiddenObjects) -> Option<Arc<ObjectView>> {
+        (!hidden.is_empty()).then(|| {
+            Arc::new(ObjectView {
+                hidden,
+                restricted: Mutex::new(None),
+            })
+        })
+    }
+
+    /// `model` (the session model) without the hidden objects.
+    pub fn model(&self, model: &Arc<Model>) -> Arc<Model> {
+        let mut cache = self
+            .restricted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some((source, restricted)) = cache.as_ref()
+            && Arc::ptr_eq(source, model)
+        {
+            return Arc::clone(restricted);
+        }
+        let restricted = Arc::new(self.hidden.restrict(model));
+        *cache = Some((Arc::clone(model), Arc::clone(&restricted)));
+        restricted
+    }
+}
+
 /// An active view: its settings and the restricted engine built for one
 /// generation of the session's (unrestricted) engine.
 #[derive(Debug)]
@@ -77,26 +191,36 @@ pub(crate) struct ActiveView {
     pub engine: Engine,
     pub base_generation: u64,
     pub error: Option<String>,
+    /// Object-level security, when the view hides anything.
+    pub objects: Option<Arc<ObjectView>>,
 }
 
 impl ActiveView {
     /// The view for `base`; a failure fails closed (no rows) with the
-    /// error kept.
+    /// error kept. Object-level security that can be worked out still
+    /// hides its objects then.
     pub fn build_or_deny(base: &Engine, model: &Model, view: ViewAs) -> ActiveView {
         let base_generation = base.generation();
         match secure(base, model, &view, None) {
-            Ok(engine) => ActiveView {
+            Ok((engine, hidden)) => ActiveView {
                 view,
                 engine,
                 base_generation,
                 error: None,
+                objects: ObjectView::new(hidden),
             },
-            Err(e) => ActiveView {
-                engine: deny_all(base, &view),
-                view,
-                base_generation,
-                error: Some(e.to_string()),
-            },
+            Err(e) => {
+                let hidden = hidden_objects(model, &view, false).unwrap_or_default();
+                let denied = deny_all(base, &view);
+                let engine = hide(&denied, &hidden).unwrap_or(denied);
+                ActiveView {
+                    engine,
+                    view,
+                    base_generation,
+                    error: Some(e.to_string()),
+                    objects: ObjectView::new(hidden),
+                }
+            }
         }
     }
 
@@ -166,15 +290,16 @@ fn secure(
     model: &Model,
     view: &ViewAs,
     cancel: Option<&CancellationToken>,
-) -> Result<Engine, SessionError> {
+) -> Result<(Engine, HiddenObjects), SessionError> {
     let mut engine = base.clone();
     engine.set_security_context(Some(SecurityContext {
         roles: view.roles.clone(),
         identity: view.identity(),
     }));
     if view.roles.is_empty() {
-        return Ok(engine);
+        return Ok((engine, HiddenObjects::default()));
     }
+    let hidden = hidden_objects(model, view, true)?;
     let model = Arc::new(model.clone());
     let sources = engine.snapshot().security_sources();
     let mut roles = Vec::with_capacity(view.roles.len());
@@ -187,7 +312,150 @@ fn secure(
             filters: role_filters(&engine, &model, role, &sources, cancel)?,
         });
     }
-    Ok(engine.with_row_security(&roles)?)
+    let engine = engine.with_row_security(&roles)?;
+    let engine = hide(&engine, &hidden)?;
+    Ok((engine, hidden))
+}
+
+/// What object-level security hides under `view`'s roles.
+///
+/// Documented behaviour (Microsoft Learn, "Object-level security" for
+/// Analysis Services tabular models and for Power BI semantic models):
+/// `metadataPermission: none` on a table or column hides it from the role's
+/// users as if it did not exist; queries and measures that reference it fail
+/// ("cannot be found or may not be used in this expression"); object- and
+/// row-level security from different roles cannot be combined (an error at
+/// query time, [`SessionError::ObjectSecurityMix`], checked when `strict`).
+/// See <https://learn.microsoft.com/fabric/security/service-admin-object-level-security>
+/// and <https://learn.microsoft.com/analysis-services/tabular-models/object-level-security>.
+///
+/// Not documented, our choice until checked against Desktop: with several
+/// object-secured roles an object is hidden only when every role hides it
+/// (roles grant access; a role without object security hides nothing), and
+/// a measure is hidden when it reads a hidden table or column, directly or
+/// through other measures.
+pub(crate) fn hidden_objects(
+    model: &Model,
+    view: &ViewAs,
+    strict: bool,
+) -> Result<HiddenObjects, SessionError> {
+    let mut roles: Vec<&Role> = Vec::with_capacity(view.roles.len());
+    for name in &view.roles {
+        roles.push(
+            model
+                .role(name)
+                .ok_or_else(|| SessionError::UnknownRole(name.clone()))?,
+        );
+    }
+    let secures = |role: &Role| {
+        role.table_permissions
+            .iter()
+            .any(|p| p.hides_table() || !p.hidden_columns().is_empty())
+    };
+    let filters = |role: &Role| {
+        role.table_permissions.iter().any(|p| {
+            p.filter_expression
+                .as_deref()
+                .is_some_and(|e| !e.trim().is_empty())
+        })
+    };
+    if !roles.iter().any(|r| secures(r)) {
+        return Ok(HiddenObjects::default());
+    }
+    if strict {
+        for (i, ols) in roles.iter().enumerate() {
+            if !secures(ols) {
+                continue;
+            }
+            if let Some(rls) = roles
+                .iter()
+                .enumerate()
+                .find(|(j, r)| *j != i && filters(r))
+                .map(|(_, r)| r)
+            {
+                return Err(SessionError::ObjectSecurityMix {
+                    ols_role: ols.name.clone(),
+                    rls_role: rls.name.clone(),
+                });
+            }
+        }
+    }
+    let permissions = |role: &Role, table: &str| {
+        role.table_permissions
+            .iter()
+            .find(|p| names_eq(&p.table, table))
+            .cloned()
+    };
+    let mut hidden = HiddenObjects::default();
+    for table in &model.tables {
+        let per_role: Vec<_> = roles.iter().map(|r| permissions(r, &table.name)).collect();
+        let hides_table = |p: &Option<pbi_model::TablePermission>| {
+            p.as_ref()
+                .is_some_and(pbi_model::TablePermission::hides_table)
+        };
+        if per_role.iter().all(hides_table) {
+            hidden.tables.push(table.name.clone());
+            continue;
+        }
+        for column in &table.columns {
+            let hides = per_role.iter().all(|p| {
+                hides_table(p)
+                    || p.as_ref().is_some_and(|p| {
+                        p.hidden_columns().iter().any(|c| names_eq(c, &column.name))
+                    })
+            });
+            if hides {
+                hidden
+                    .columns
+                    .push((table.name.clone(), column.name.clone()));
+            }
+        }
+    }
+    let measure_table: HashMap<String, &str> = model
+        .tables
+        .iter()
+        .flat_map(|t| {
+            t.measures
+                .iter()
+                .map(|m| (name_key(&m.name), t.name.as_str()))
+        })
+        .collect();
+    let mut measures = Vec::new();
+    for table in model.tables.iter().filter(|t| !hidden.hides_table(&t.name)) {
+        for measure in &table.measures {
+            let Ok(read) =
+                pbi_dax::transitive_dependencies(model, Some(&table.name), &measure.expression)
+            else {
+                continue;
+            };
+            let reads_hidden = read.iter().any(|d| match d {
+                pbi_dax::Dependency::Table(t) => hidden.hides_table(t),
+                pbi_dax::Dependency::Column { table, column } => hidden.hides_column(table, column),
+                pbi_dax::Dependency::Measure(m) => measure_table
+                    .get(&name_key(m))
+                    .is_some_and(|t| hidden.hides_table(t)),
+            });
+            if reads_hidden {
+                measures.push((table.name.clone(), measure.name.clone()));
+            }
+        }
+    }
+    hidden.measures = measures;
+    Ok(hidden)
+}
+
+/// `engine` without the tables and columns `hidden` hides.
+fn hide(engine: &Engine, hidden: &HiddenObjects) -> Result<Engine, SessionError> {
+    if hidden.tables.is_empty() && hidden.columns.is_empty() {
+        return Ok(engine.clone());
+    }
+    let tables: Vec<&str> = hidden.tables.iter().map(String::as_str).collect();
+    let columns: Vec<(&str, &str)> = hidden
+        .columns
+        .iter()
+        .map(|(t, c)| (t.as_str(), c.as_str()))
+        .collect();
+    Ok(engine.with_object_security(&tables, &columns)?)
 }
 
 /// The filters of `role`, each evaluated under the role's other filters it
@@ -342,7 +610,7 @@ impl Session {
         let cancel = cancel.child_token();
         let _stop_on_drop = cancel.clone().drop_guard();
         let (b, v, c) = (base.clone(), view.clone(), cancel.clone());
-        let engine = handle
+        let (engine, hidden) = handle
             .spawn_blocking(move || secure(&b, &session_model, &v, Some(&c)))
             .await??;
         self.set_active_view(Some(ActiveView {
@@ -350,6 +618,7 @@ impl Session {
             engine,
             base_generation: base.generation(),
             error: None,
+            objects: ObjectView::new(hidden),
         }));
         Ok(())
     }
@@ -385,5 +654,12 @@ impl Session {
     #[must_use]
     pub fn view_as_error(&self) -> Option<String> {
         self.active_view_error()
+    }
+
+    /// What the active view's object-level security hides (empty without a
+    /// view or when its roles hide nothing).
+    #[must_use]
+    pub fn view_as_hidden_objects(&self) -> HiddenObjects {
+        self.active_view_hidden()
     }
 }

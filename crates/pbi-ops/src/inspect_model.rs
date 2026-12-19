@@ -337,6 +337,43 @@ pub struct TablePermissionOut {
     /// DAX row filter (omitted with `--no-expressions`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub filter_expression: Option<String>,
+    /// Object-level security of the table: `none` (hidden from the role)
+    /// or `read`; omitted when not set (default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_permission: Option<String>,
+    /// Object-level security of the table's columns, in source order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub column_permissions: Vec<ColumnPermissionOut>,
+}
+
+impl TablePermissionOut {
+    /// The permission `p`; its filter only with `expressions`.
+    pub fn of(p: &pbi_model::TablePermission, expressions: bool) -> Self {
+        Self {
+            table: p.table.clone(),
+            filter_expression: p.filter_expression.clone().filter(|_| expressions),
+            metadata_permission: p.metadata_permission(),
+            column_permissions: p
+                .column_permissions()
+                .into_iter()
+                .map(|c| ColumnPermissionOut {
+                    column: c.column,
+                    metadata_permission: c.metadata_permission,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Object-level security of one column of a role's table permission.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ColumnPermissionOut {
+    pub column: String,
+    /// `none` (hidden from the role), `read` or `default`; omitted when
+    /// the entry sets none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata_permission: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -1316,10 +1353,7 @@ pub fn model_out(m: &Model, source: Option<ModelSourceOut>, opts: BuildOptions) 
                 table_permissions: r
                     .table_permissions
                     .iter()
-                    .map(|p| TablePermissionOut {
-                        table: p.table.clone(),
-                        filter_expression: p.filter_expression.clone().filter(|_| opts.expressions),
-                    })
+                    .map(|p| TablePermissionOut::of(p, opts.expressions))
                     .collect(),
             })
             .collect(),

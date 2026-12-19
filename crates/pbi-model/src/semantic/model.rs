@@ -49,7 +49,9 @@ pub struct QueryGroup {
     pub extra: PropertyBag,
 }
 
-/// A security role (basic RLS support; members and OLS stay in `extra`).
+/// A security role. Members and object-level security stay in `extra`,
+/// read and edited through typed accessors ([`Role::members`],
+/// [`TablePermission::column_permissions`], …).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Role {
@@ -320,7 +322,7 @@ fn tmdl_member_name(value: &PropValue) -> Option<String> {
     }
 }
 
-/// Row filter of a role on one table.
+/// Row filter and object-level security of a role on one table.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TablePermission {
@@ -334,6 +336,421 @@ pub struct TablePermission {
     pub annotations: Vec<Annotation>,
     #[serde(skip_serializing_if = "IndexMap::is_empty")]
     pub extra: PropertyBag,
+}
+
+/// Object-level security of a table or column (`metadataPermission`):
+/// `none` hides it from the role's users, `read` shows it, no value is the
+/// default (shown).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MetadataPermission {
+    Default,
+    None,
+    Read,
+}
+
+impl MetadataPermission {
+    /// The TMDL/TMSL spelling (`default`, `none`, `read`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MetadataPermission::Default => "default",
+            MetadataPermission::None => "none",
+            MetadataPermission::Read => "read",
+        }
+    }
+
+    /// Reads a spelling (case-insensitive); `None` for anything else.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim().trim_matches('"');
+        [Self::Default, Self::None, Self::Read]
+            .into_iter()
+            .find(|p| p.as_str().eq_ignore_ascii_case(text))
+    }
+}
+
+/// One column's object-level security in a table permission.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColumnPermission {
+    /// Column name as written.
+    pub column: String,
+    /// The `metadataPermission` text as written (`none`, `read`, …);
+    /// `None` when the entry has none.
+    pub metadata_permission: Option<String>,
+}
+
+impl ColumnPermission {
+    /// The column is hidden from the role (`metadataPermission: none`).
+    pub fn hides(&self) -> bool {
+        self.metadata_permission
+            .as_deref()
+            .and_then(MetadataPermission::parse)
+            == Some(MetadataPermission::None)
+    }
+}
+
+/// Bag key of the table-level object-level security (TMDL and TMSL).
+const METADATA_PERMISSION: &str = "metadataPermission";
+/// Bag key of a TMDL column permission (`columnPermission Col`).
+const TMDL_COLUMN_PERMISSION: &str = "columnPermission";
+/// Bag key of the TMSL column permissions array.
+const TMSL_COLUMN_PERMISSIONS: &str = "columnPermissions";
+
+/// Object-level security (OLS) of a table permission, kept in `extra` so
+/// unchanged files round-trip byte-identical: TMDL `metadataPermission:
+/// none` and `columnPermission Col` children with their own
+/// `metadataPermission`, TMSL `metadataPermission` and a `columnPermissions`
+/// array of `{"name", "metadataPermission"}` objects. Edits keep the shape
+/// the permission already uses (else the one given) and every other
+/// property of the entries.
+impl TablePermission {
+    /// The table-level `metadataPermission` text as written, if any.
+    pub fn metadata_permission(&self) -> Option<String> {
+        self.extra
+            .get(METADATA_PERMISSION)
+            .and_then(PropValue::as_str)
+            .map(|s| s.trim().to_owned())
+    }
+
+    /// The table is hidden from the role (`metadataPermission: none`).
+    pub fn hides_table(&self) -> bool {
+        self.metadata_permission()
+            .as_deref()
+            .and_then(MetadataPermission::parse)
+            == Some(MetadataPermission::None)
+    }
+
+    /// The column permissions, in order, whatever shape they are stored in.
+    pub fn column_permissions(&self) -> Vec<ColumnPermission> {
+        let mut out = Vec::new();
+        for (key, value) in &self.extra {
+            if key == TMDL_COLUMN_PERMISSION || key == TMSL_COLUMN_PERMISSIONS {
+                collect_column_permissions(value, &mut out);
+            }
+        }
+        out
+    }
+
+    /// Columns hidden from the role (`metadataPermission: none`), as written.
+    pub fn hidden_columns(&self) -> Vec<String> {
+        self.column_permissions()
+            .into_iter()
+            .filter(ColumnPermission::hides)
+            .map(|p| p.column)
+            .collect()
+    }
+
+    /// The table permission carries object-level security (a table or
+    /// column `metadataPermission`).
+    pub fn has_object_security(&self) -> bool {
+        self.extra.contains_key(METADATA_PERMISSION)
+            || self.extra.contains_key(TMDL_COLUMN_PERMISSION)
+            || self.extra.contains_key(TMSL_COLUMN_PERMISSIONS)
+    }
+
+    /// The [`MemberShape`] (TMDL or TMSL) the object-level security already
+    /// uses, if any.
+    pub fn object_security_shape(&self) -> Option<MemberShape> {
+        if self.extra.contains_key(TMSL_COLUMN_PERMISSIONS)
+            || matches!(
+                self.extra.get(METADATA_PERMISSION),
+                Some(PropValue::Json(_))
+            )
+        {
+            Some(MemberShape::Tmsl)
+        } else if self.has_object_security() {
+            Some(MemberShape::Tmdl)
+        } else {
+            None
+        }
+    }
+
+    /// Sets the table-level `metadataPermission`; `Default` removes it.
+    pub fn set_metadata_permission(&mut self, permission: MetadataPermission, shape: MemberShape) {
+        if permission == MetadataPermission::Default {
+            self.extra.shift_remove(METADATA_PERMISSION);
+            return;
+        }
+        let shape = self.object_security_shape().unwrap_or(shape);
+        let text = permission.as_str().to_owned();
+        let value = match shape {
+            MemberShape::Tmdl => PropValue::Text(text),
+            MemberShape::Tmsl => PropValue::Json(serde_json::Value::String(text)),
+        };
+        match self.extra.get_mut(METADATA_PERMISSION) {
+            Some(slot) => *slot = value,
+            None => {
+                self.extra
+                    .shift_insert(0, METADATA_PERMISSION.to_owned(), value);
+            }
+        }
+    }
+
+    /// Sets the `metadataPermission` of `column` (matched
+    /// case-insensitively); `Default` removes it, and the entry when
+    /// nothing else is left in it. A new entry is added last.
+    pub fn set_column_permission(
+        &mut self,
+        column: &str,
+        permission: MetadataPermission,
+        shape: MemberShape,
+    ) {
+        let shape = self.object_security_shape().unwrap_or(shape);
+        self.convert_object_security(shape);
+        let text = (permission != MetadataPermission::Default).then(|| permission.as_str());
+        match shape {
+            MemberShape::Tmdl => {
+                let index = self.extra.get_index_of(TMDL_COLUMN_PERMISSION);
+                let mut items: Vec<PropValue> =
+                    match self.extra.shift_remove(TMDL_COLUMN_PERMISSION) {
+                        Some(PropValue::List(items)) => items,
+                        Some(single) => vec![single],
+                        None => Vec::new(),
+                    };
+                let at = items.iter().position(|v| {
+                    matches!(v, PropValue::Object(o) if o.name.as_deref().is_some_and(|n| names_eq(n, column)))
+                });
+                match (at, text) {
+                    (Some(i), text) => {
+                        if let Some(PropValue::Object(o)) = items.get_mut(i) {
+                            match text {
+                                Some(t) => {
+                                    set_or_insert(
+                                        &mut o.properties,
+                                        METADATA_PERMISSION,
+                                        PropValue::Text(t.to_owned()),
+                                    );
+                                }
+                                None => {
+                                    o.properties.shift_remove(METADATA_PERMISSION);
+                                }
+                            }
+                            if o.properties.is_empty()
+                                && o.description.is_none()
+                                && o.expression.is_none()
+                            {
+                                items.remove(i);
+                            }
+                        }
+                    }
+                    (None, Some(t)) => items.push(PropValue::Object(Box::new(RawObject {
+                        name: Some(column.to_owned()),
+                        properties: std::iter::once((
+                            METADATA_PERMISSION.to_owned(),
+                            PropValue::Text(t.to_owned()),
+                        ))
+                        .collect(),
+                        ..RawObject::default()
+                    }))),
+                    (None, None) => {}
+                }
+                let value = match items.len() {
+                    0 => None,
+                    1 => items.pop(),
+                    _ => Some(PropValue::List(items)),
+                };
+                if let Some(value) = value {
+                    let index = index.unwrap_or(self.extra.len()).min(self.extra.len());
+                    self.extra
+                        .shift_insert(index, TMDL_COLUMN_PERMISSION.to_owned(), value);
+                }
+            }
+            MemberShape::Tmsl => {
+                let index = self.extra.get_index_of(TMSL_COLUMN_PERMISSIONS);
+                let mut items = match self.extra.shift_remove(TMSL_COLUMN_PERMISSIONS) {
+                    Some(PropValue::Json(serde_json::Value::Array(items))) => items,
+                    _ => Vec::new(),
+                };
+                let at = items.iter().position(|v| {
+                    v.get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some_and(|n| names_eq(n, column))
+                });
+                match (at, text) {
+                    (Some(i), text) => {
+                        if let Some(serde_json::Value::Object(map)) = items.get_mut(i) {
+                            match text {
+                                Some(t) => {
+                                    map.insert(
+                                        METADATA_PERMISSION.to_owned(),
+                                        serde_json::Value::String(t.to_owned()),
+                                    );
+                                }
+                                None => {
+                                    map.remove(METADATA_PERMISSION);
+                                }
+                            }
+                            if map.keys().all(|k| k == "name") {
+                                items.remove(i);
+                            }
+                        }
+                    }
+                    (None, Some(t)) => items.push(serde_json::json!({
+                        "name": column,
+                        (METADATA_PERMISSION): t,
+                    })),
+                    (None, None) => {}
+                }
+                if !items.is_empty() {
+                    let index = index.unwrap_or(self.extra.len()).min(self.extra.len());
+                    self.extra.shift_insert(
+                        index,
+                        TMSL_COLUMN_PERMISSIONS.to_owned(),
+                        PropValue::Json(serde_json::Value::Array(items)),
+                    );
+                }
+            }
+        }
+    }
+
+    /// Rewrites the object-level security in `shape`, keeping the entries,
+    /// their order and other properties: a model read from TMSL written as
+    /// TMDL (or the reverse) lists it as the target format does.
+    pub fn convert_object_security(&mut self, shape: MemberShape) {
+        if let Some(value) = self.extra.get_mut(METADATA_PERMISSION) {
+            let text = value.as_str().map(str::to_owned);
+            if let Some(text) = text {
+                *value = match shape {
+                    MemberShape::Tmdl => PropValue::Text(text),
+                    MemberShape::Tmsl => PropValue::Json(serde_json::Value::String(text)),
+                };
+            }
+        }
+        let (key, other) = match shape {
+            MemberShape::Tmdl => (TMDL_COLUMN_PERMISSION, TMSL_COLUMN_PERMISSIONS),
+            MemberShape::Tmsl => (TMSL_COLUMN_PERMISSIONS, TMDL_COLUMN_PERMISSION),
+        };
+        let in_shape = match (shape, self.extra.get(key)) {
+            (_, None) => false,
+            (MemberShape::Tmdl, Some(v)) => !matches!(v, PropValue::Json(_)),
+            (MemberShape::Tmsl, Some(v)) => matches!(v, PropValue::Json(_)),
+        };
+        if !self.extra.contains_key(other) && (in_shape || !self.extra.contains_key(key)) {
+            return;
+        }
+        let mut entries = Vec::new();
+        for (k, value) in &self.extra {
+            if k == key || k == other {
+                collect_column_entries(value, &mut entries);
+            }
+        }
+        let index = [key, other]
+            .iter()
+            .filter_map(|k| self.extra.get_index_of(*k))
+            .min();
+        self.extra.shift_remove(key);
+        self.extra.shift_remove(other);
+        let value = match shape {
+            MemberShape::Tmdl => {
+                let mut items: Vec<PropValue> = entries
+                    .into_iter()
+                    .map(|(name, props)| {
+                        PropValue::Object(Box::new(RawObject {
+                            name: Some(name),
+                            properties: props
+                                .into_iter()
+                                .map(|(k, v)| (k, json_to_prop(v)))
+                                .collect(),
+                            ..RawObject::default()
+                        }))
+                    })
+                    .collect();
+                match items.len() {
+                    0 => None,
+                    1 => items.pop(),
+                    _ => Some(PropValue::List(items)),
+                }
+            }
+            MemberShape::Tmsl => {
+                let items: Vec<serde_json::Value> = entries
+                    .into_iter()
+                    .map(|(name, props)| {
+                        let mut map = serde_json::Map::new();
+                        map.insert("name".to_owned(), serde_json::Value::String(name));
+                        map.extend(props);
+                        serde_json::Value::Object(map)
+                    })
+                    .collect();
+                (!items.is_empty()).then(|| PropValue::Json(serde_json::Value::Array(items)))
+            }
+        };
+        if let Some(value) = value {
+            let index = index.unwrap_or(self.extra.len()).min(self.extra.len());
+            self.extra.shift_insert(index, key.to_owned(), value);
+        }
+    }
+}
+
+fn set_or_insert(bag: &mut PropertyBag, key: &str, value: PropValue) {
+    match bag.get_mut(key) {
+        Some(slot) => *slot = value,
+        None => {
+            bag.insert(key.to_owned(), value);
+        }
+    }
+}
+
+fn json_to_prop(value: serde_json::Value) -> PropValue {
+    match value {
+        serde_json::Value::String(s) => PropValue::Text(s),
+        serde_json::Value::Bool(b) => PropValue::Bool(b),
+        other => PropValue::Json(other),
+    }
+}
+
+/// Adds the column permissions in `value` (TMDL objects or the TMSL array)
+/// to `out`.
+fn collect_column_permissions(value: &PropValue, out: &mut Vec<ColumnPermission>) {
+    let mut entries = Vec::new();
+    collect_column_entries(value, &mut entries);
+    out.extend(entries.into_iter().map(|(column, props)| {
+        ColumnPermission {
+            column,
+            metadata_permission: props
+                .get(METADATA_PERMISSION)
+                .and_then(serde_json::Value::as_str)
+                .map(|s| s.trim().to_owned()),
+        }
+    }));
+}
+
+/// Every column permission in `value` with its other properties as JSON.
+fn collect_column_entries(
+    value: &PropValue,
+    out: &mut Vec<(String, serde_json::Map<String, serde_json::Value>)>,
+) {
+    match value {
+        PropValue::List(items) => {
+            for item in items {
+                collect_column_entries(item, out);
+            }
+        }
+        PropValue::Object(o) => {
+            if let Some(name) = &o.name {
+                let props = o
+                    .properties
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.to_json()))
+                    .collect();
+                out.push((name.clone(), props));
+            }
+        }
+        PropValue::Json(serde_json::Value::Array(items)) => {
+            for item in items {
+                collect_column_entries(&PropValue::Json(item.clone()), out);
+            }
+        }
+        PropValue::Json(serde_json::Value::Object(map)) => {
+            if let Some(name) = map.get("name").and_then(serde_json::Value::as_str) {
+                let props = map
+                    .iter()
+                    .filter(|(k, _)| *k != "name")
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                out.push((name.to_owned(), props));
+            }
+        }
+        _ => {}
+    }
 }
 
 /// A culture (translations / linguistic schema). Translations stay opaque in
@@ -583,5 +1000,82 @@ mod tests {
         assert_eq!(names, ["StorageContainerUrl"]);
         m.table_mut("last refreshed").unwrap().is_hidden = true;
         assert!(m.tables[2].is_hidden);
+    }
+
+    #[test]
+    fn object_security_is_edited_in_either_shape_and_converted() {
+        // TMDL shape, as the reader stores it: `metadataPermission` text and
+        // `columnPermission` objects with an unknown property kept.
+        let mut tmdl = TablePermission {
+            table: "Customers".into(),
+            ..TablePermission::default()
+        };
+        tmdl.set_column_permission("Email", MetadataPermission::None, MemberShape::Tmdl);
+        tmdl.set_column_permission("City", MetadataPermission::Read, MemberShape::Tmsl);
+        if let Some(PropValue::List(items)) = tmdl.extra.get_mut("columnPermission")
+            && let Some(PropValue::Object(o)) = items.first_mut()
+        {
+            o.properties
+                .insert("futureProperty".into(), PropValue::Text("x".into()));
+        }
+        assert!(matches!(
+            tmdl.extra.get("columnPermission"),
+            Some(PropValue::List(items)) if items.len() == 2
+        ));
+        assert_eq!(tmdl.hidden_columns(), ["Email"]);
+        assert!(!tmdl.hides_table());
+        tmdl.set_metadata_permission(MetadataPermission::None, MemberShape::Tmsl);
+        assert_eq!(
+            tmdl.extra.get("metadataPermission"),
+            Some(&PropValue::Text("none".into()))
+        );
+        assert!(tmdl.hides_table());
+
+        // Converted to TMSL: one `columnPermissions` array, order and the
+        // unknown property kept; and back.
+        let mut tmsl = tmdl.clone();
+        tmsl.convert_object_security(MemberShape::Tmsl);
+        assert_eq!(
+            tmsl.extra.get("columnPermissions"),
+            Some(&PropValue::Json(serde_json::json!([
+                {"name": "Email", "metadataPermission": "none", "futureProperty": "x"},
+                {"name": "City", "metadataPermission": "read"}
+            ])))
+        );
+        assert_eq!(
+            tmsl.extra.get("metadataPermission"),
+            Some(&PropValue::Json(serde_json::json!("none")))
+        );
+        assert_eq!(tmsl.column_permissions(), tmdl.column_permissions());
+        let mut back = tmsl.clone();
+        back.convert_object_security(MemberShape::Tmdl);
+        assert_eq!(back, tmdl);
+
+        // Edits keep the TMSL shape; default removes entries and keys.
+        tmsl.set_column_permission("email", MetadataPermission::Default, MemberShape::Tmdl);
+        assert_eq!(
+            tmsl.extra.get("columnPermissions"),
+            Some(&PropValue::Json(serde_json::json!([
+                {"name": "Email", "futureProperty": "x"},
+                {"name": "City", "metadataPermission": "read"}
+            ])))
+        );
+        tmsl.set_column_permission("City", MetadataPermission::Default, MemberShape::Tmdl);
+        tmsl.set_metadata_permission(MetadataPermission::Default, MemberShape::Tmdl);
+        assert_eq!(tmsl.hidden_columns(), Vec::<String>::new());
+        assert!(!tmsl.hides_table());
+        assert_eq!(tmsl.extra.len(), 1, "{:?}", tmsl.extra);
+        tmdl.set_column_permission("City", MetadataPermission::Default, MemberShape::Tmdl);
+        tmdl.set_metadata_permission(MetadataPermission::Default, MemberShape::Tmdl);
+        tmdl.set_column_permission("Email", MetadataPermission::Default, MemberShape::Tmdl);
+        assert!(matches!(
+            tmdl.extra.get("columnPermission"),
+            Some(PropValue::Object(o)) if o.properties.len() == 1
+        ));
+        assert_eq!(
+            MetadataPermission::parse(" NONE "),
+            Some(MetadataPermission::None)
+        );
+        assert_eq!(MetadataPermission::parse("hidden"), None);
     }
 }

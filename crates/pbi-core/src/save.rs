@@ -733,12 +733,16 @@ fn write_model_tmdl(
     }
 }
 
-/// `model` with its roles' members listed as the target format does (TMDL
-/// `member` objects or TMSL `members`): a model read from one format and
-/// written in the other.
+/// `model` with its roles' members and object-level security listed as the
+/// target format does (TMDL `member` objects and `columnPermission`
+/// children, or TMSL `members` and `columnPermissions`): a model read from
+/// one format and written in the other.
 fn with_member_shape(mut model: Model, shape: pbi_model::MemberShape) -> Model {
     for role in &mut model.roles {
         role.convert_members(shape);
+        for permission in &mut role.table_permissions {
+            permission.convert_object_security(shape);
+        }
     }
     model
 }

@@ -1,9 +1,10 @@
-// M11.4 roles check of the desktop app (Windows, WebView2): Modeling → Manage roles opens the
+// M11.4 / M11.5 roles check of the desktop app (Windows, WebView2): Modeling → Manage roles opens the
 // Manage roles dialog with Acme's roles; New creates 'Untitled' (one undo step), the Role name
 // field renames it, the rule builder sets its Stores filter (compiled to DAX), a DAX syntax error
-// is kept with a warning, members are kept as text and a duplicate name is refused in place;
-// View as lists the new role; Delete removes it and Ctrl+Z brings it back; Ctrl+S writes
-// roles/Region East.tmdl while the other role files stay as they were.
+// is kept with a warning, members are kept as text, object security hides Customers[Email] and a
+// duplicate name is refused in place; View as the new role hides Email in the Data pane; Delete
+// removes it and Ctrl+Z brings it back; Ctrl+S writes roles/Region East.tmdl while the other role
+// files stay as they were.
 //
 //   (cd app && npx tauri build --debug --no-bundle)
 //   node scripts/app-checks/roles.mjs [path/to/dashcraft-app.exe]
@@ -98,6 +99,16 @@ try {
   await click(button('Apply members'))
   check('members are kept as text', await waitFor(`${status}.includes('1 member')`, 10000), `${await evaluate(status)} ${await evaluate(alert)}`)
 
+  // Object-level security (M11.5): hide Customers[Email] from the role.
+  const olsSelect = (label) =>
+    `(() => { const l = [...${dialog('Manage roles')}.querySelectorAll('.access label')].find((x) => x.textContent.trim() === ${js(label)}); return l ? document.getElementById(l.htmlFor) : null })()`
+  await click(radio('role-table', 'Customers'))
+  check('object security lists the columns', await waitFor(`!!${olsSelect('Email')} && !!${olsSelect("Table 'Customers'")}`, 5000))
+  check('Email is set to None', await choose(olsSelect('Email'), 'none'))
+  check('the column is hidden from the role', await waitFor(`${status}.includes("no longer sees 'Customers'[Email]")`, 10000), `${await evaluate(status)} ${await evaluate(alert)}`)
+  check('the Customers table is marked', await evaluate(`!!${radio('role-table', 'Customers')}.parentElement.querySelector('[aria-label="Object security"]')`))
+  check('QAT Undo names the object security edit', await waitFor(`${qatUndo}.includes("Edit object security of role 'Region East' on 'Customers'")`, 5000), await evaluate(qatUndo))
+
   // A duplicate name is refused in place.
   await fill(nameField, 'region west', false)
   check('a duplicate name is refused in place', await waitFor(`(document.querySelector('#role-name-error')?.textContent ?? '').includes('already exists')`, 5000))
@@ -111,7 +122,17 @@ try {
   await evaluate(`${tab('Modeling')}?.click(), true`)
   check('Modeling → View as opens', (await ribbonCommand('security', 'View as')) && (await waitFor(`!!${dialog('View as roles')}`, 5000)))
   check('View as lists Region East', await waitFor(`[...${dialog('View as roles')}.querySelectorAll('.roles .name')].some((n) => n.textContent === 'Region East')`, 5000))
-  await click(`[...${dialog('View as roles')}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel')`)
+  await click(`[...${dialog('View as roles')}.querySelectorAll('.roles .name')].find((n) => n.textContent === 'Region East').parentElement.querySelector('input')`)
+  await click(`[...${dialog('View as roles')}.querySelectorAll('button')].find((b) => b.textContent.trim() === 'OK')`)
+  const stopViewing = `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Stop viewing')`
+  check('View as Region East applies', await waitFor(`!${dialog('View as roles')} && !!${stopViewing}`, 15000))
+  // The Data pane leaves out what the role hides.
+  const customers = `[...document.querySelectorAll('[role="tree"] > li')].find((li) => li.querySelector('.table-row .name')?.textContent === 'Customers')`
+  await evaluate(`(() => { const li = ${customers}; if (li && li.getAttribute('aria-expanded') !== 'true') li.querySelector('.twisty').click(); return true })()`)
+  const fields = `[...(${customers}?.querySelectorAll('ul .name') ?? [])].map((n) => n.textContent)`
+  check('the Data pane hides Customers[Email] under View as', await waitFor(`${fields}.includes('Segment') && !${fields}.includes('Email')`, 10000), JSON.stringify(await evaluate(fields)))
+  await click(stopViewing)
+  check('Stop viewing shows it again', await waitFor(`!${stopViewing} && ${fields}.includes('Email')`, 15000), JSON.stringify(await evaluate(fields)))
 
   // Delete, then undo.
   check('Manage roles opens again', await openRoles())
@@ -136,6 +157,7 @@ try {
   const saved = existsSync(file) ? readFileSync(file, 'utf8') : ''
   check('the new role is saved as a role file', /^role 'Region East'\r?\n\tmodelPermission: read\r?\n/.test(saved), saved.slice(0, 200))
   check('with its filter and member', saved.includes('tablePermission Stores = Stores[Region] = "East"') && saved.includes('east.manager@acme.example') && !saved.includes('tablePermission Products'), saved)
+  check('and its object-level security', /\ttablePermission Customers\r?\n\r?\n\t\tcolumnPermission Email\r?\n\t\t\tmetadataPermission: none\r?\n/.test(saved), saved)
   check('Region West.tmdl is unchanged', readFileSync(join(rolesDir, 'Region West.tmdl'), 'utf8') === fixture('Region West.tmdl'))
   check('Store Manager.tmdl is unchanged', readFileSync(join(rolesDir, 'Store Manager.tmdl'), 'utf8') === fixture('Store Manager.tmdl'))
 } catch (e) {
