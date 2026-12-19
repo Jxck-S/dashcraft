@@ -1746,9 +1746,42 @@ function and use it in measures.
   shape; the default names and precedence, the undo labels and whether Desktop refuses (rather
   than warns about) a duplicate precedence are unverified; item renames do not follow into DAX
   string literals or report filters on the item; GT-2 differential tests of edited groups.
-- [ ] **M11.2 Field parameters.** Create and edit (fields, order, display names), written as
+- [x] **M11.2 Field parameters.** Create and edit (fields, order, display names), written as
   Desktop writes them; reports that use field parameters query the selected fields (reading
   support in `pbi-render`).
+  *Progress:* `model.fieldParameter.create` (name, default `Parameter` numbered when taken;
+  fields as measures or columns with display names; description) writes the shape of the
+  Desktop-saved Corporate Spend sample: a calculated table whose partition is
+  `{ ("Display", NAMEOF('Table'[Field]), 0), … }`, a display column (`[Value1]`) with
+  `relatedColumnDetails` grouped by a hidden `<Name> Fields` column (`[Value2]`) and both sorted
+  by a hidden int64 `<Name> Order` column (`[Value3]`, `formatString: 0`), lineage tags from the
+  injectable generator; `model.fieldParameter.update` replaces the fields, their order and display
+  names (rewriting the partition only: columns, lineage tags and unknown properties kept) and the
+  description; `model.fieldParameter.get` reads any parameter, also one without
+  `ParameterMetadata`; delete with `model.table.delete`. Unknown fields, repeated display names
+  and a parameter listing its own columns are refused; one undo step each, journaled, computed
+  without a refresh, saved in place to TMDL and `model.bim`
+  (`crates/pbi-ops/tests/field_parameters.rs`, `crates/pbi-core/src/field_parameter.rs`). The DAX
+  evaluator already had `NAMEOF` and table constructors. Visuals using a parameter (Desktop's
+  `queryState.<role>.fieldParameters`, or the display column bound directly) query the fields of
+  the parameter's rows visible in the visual's filter context, in order, labelled with their
+  display names (nothing selected: every field); slicers list the rows; exports follow
+  (`crates/pbi-render/tests/field_parameters.rs`, docs/VISUALS.md). Acceptance criterion 2
+  (part): the generator's `fieldParameter` case, *Sales Metric* switching a column chart by
+  region between Total Sales and Units Sold, with the values per selection, is checked through
+  the registry and `check_acme.py`. In the app, Modeling → **New parameter → Fields** and
+  **Edit fields** (also in Table tools for a selected parameter) open the Parameters dialog:
+  search and add fields, Alt+Up / Alt+Down or buttons to reorder, display names, Remove
+  (`app/tests/fieldParameters.test.ts`, `scripts/app-checks/field-parameters.mjs`).
+  Open against Desktop (GT-4): the hidden column names `<Name> Fields` / `<Name> Order` (the
+  sample keeps `Parameter Fields` after a rename), whether Desktop writes `ParameterMetadata`
+  on the fields column (the sample has none; we write `{"version":3,"kind":2}` on one line), the
+  table's `PBI_Id` annotation (not written), the default name and the undo labels; whether a
+  slicer selection filters the display or the fields column; matrix `active` flags with several
+  selected fields. Not yet: authoring Desktop's resolved projections plus `fieldParameters`
+  (`report.visual.addField` binds the display column), *Add slicer to this page*, drill
+  hierarchies through a parameter on a chart's axis; GT-2 differential tests of parameter
+  queries.
 - [ ] **M11.3 Numeric range (what-if) parameters.** Table, value measure and slicer created in one
   transaction.
 - [x] **M11.4 Roles and RLS editor.** Manage roles: create, rename, delete; table filters as DAX or

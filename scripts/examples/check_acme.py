@@ -2,7 +2,7 @@
 """Checks DashCraft against the Acme Outfitters expected values.
 
 Runs the `dashcraft` CLI on reference/examples/acme-outfitters (refresh, measures, lint,
-render as SVG, and the security registry commands) and compares the results with
+render as SVG, the security registry commands and a field parameter) and compares the results with
 expected.json. Expectations marked "knownEngineGap" are reported but do not fail.
 
 Usage: python3 scripts/examples/check_acme.py [--bin PATH] [--out DIR]
@@ -152,6 +152,50 @@ class Checker:
                     got = m.get("value") if v["value"] is None else m.get("formatted")
                     self.check(f"{label} {m['name']}", got, v["value"] if v["value"] is None else v["formatted"])
 
+    def field_parameter(self) -> None:
+        """Creates the field parameter of expected.json, puts it on a column chart by category with a
+        slicer, and exports the chart's data for each slicer selection (all in one batch, unsaved)."""
+        fp = self.exp["fieldParameter"]
+        report, page = fp["report"], "Field parameter check"
+        display = f"'{fp['table']}'[{fp['displayColumn']}]"
+        category = f"{fp['category']['table']}[{fp['category']['column']}]"
+        where = {"report": report, "page": page}
+        steps = [
+            {"id": "model.fieldParameter.create", "params": {"name": fp["table"], "fields": fp["fields"]}},
+            {"id": "report.page.add", "params": {"report": report, "displayName": page}},
+            {"id": "report.visual.add", "params": {**where, "visualType": "slicer", "name": "fpslicer",
+                                                   "x": 20, "y": 20, "width": 200, "height": 300}},
+            {"id": "report.visual.add", "params": {**where, "visualType": "clusteredColumnChart",
+                                                   "name": "fpchart", "x": 240, "y": 20, "width": 500,
+                                                   "height": 300}},
+            {"id": "report.visual.addField", "params": {**where, "visual": "fpslicer", "role": "Values",
+                                                        "field": display}},
+            {"id": "report.visual.addField", "params": {**where, "visual": "fpchart", "role": "Category",
+                                                        "field": category}},
+            {"id": "report.visual.addField", "params": {**where, "visual": "fpchart", "role": "Y",
+                                                        "field": display}},
+        ]
+        first = len(steps)
+        for sel in fp["selections"]:
+            steps += [{"id": "canvas.setSlicer", "params": {**where, "visual": "fpslicer", "values": sel["selected"]}},
+                      {"id": "export.visualData", "params": {**where, "visual": "fpchart", "formatted": True}}]
+        batch = self.out / "field-parameter-batch.json"
+        batch.parent.mkdir(parents=True, exist_ok=True)
+        batch.write_text(json.dumps({"steps": steps, "stopOnError": True}), encoding="utf-8")
+        results = json.loads(self.run("run", "--batch", str(batch), "--doc", self.pbip, "--blob-map",
+                                      self.blob_map, ok_codes=(0, 2)))
+        for i, step in enumerate(results[:first]):
+            self.check(f"field parameter step {steps[i]['id']}", "error" not in step, True)
+        region = fp["category"]["column"]
+        for i, sel in enumerate(fp["selections"]):
+            label = f"field parameter {sel['selected'] or 'all'}"
+            out = results[first + 2 * i + 1].get("result") or {}
+            lines = [line for line in (out.get("csv") or "").splitlines() if line]
+            self.check(f"{label} columns", out.get("columns"), [region, *sel["fields"]])
+            want = [",".join(csv_cell(row[h] if isinstance(row[h], str) else row[h]["formatted"])
+                             for h in [region, *sel["fields"]]) for row in sel["rows"]]
+            self.check(f"{label} rows", sorted(lines[1:]), sorted(want))
+
     def page_measures(self) -> None:
         """Pages without slicer selections: measures.values with the report and page filters gives
         the card values and the totals of visuals without visual filters."""
@@ -176,6 +220,13 @@ class Checker:
             print("FAIL   " + line)
         print(f"{self.passed} passed, {len(self.failures)} failed, {len(self.known)} known engine gaps")
         return 1 if self.failures else 0
+
+
+def csv_cell(text: str) -> str:
+    """`text` as one CSV cell (RFC 4180 quoting)."""
+    if any(c in text for c in ',"\r\n'):
+        return '"' + text.replace('"', '""') + '"'
+    return text
 
 
 def in_order(texts: list[str], cells: list[str]) -> bool:
@@ -228,6 +279,7 @@ def main() -> int:
     c.render()
     c.page_measures()
     c.security()
+    c.field_parameter()
     return c.report()
 
 

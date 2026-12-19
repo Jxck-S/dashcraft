@@ -151,6 +151,9 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.calcItem.update`](#modelcalcitemupdate) | Renames a calculation item or sets its expression, description or format string expression ("" clears) as one undoable edit; DAX that does not parse is kept with a warning. | M A |
 | [`model.calcItem.delete`](#modelcalcitemdelete) | Deletes a calculation item as one undoable edit and numbers the others again in order; the group's column loses the row at once. | M A |
 | [`model.calcItem.move`](#modelcalcitemmove) | Moves a calculation item to another position as one undoable edit and numbers the items again in order (the group's column sorts by them). | M A |
+| [`model.fieldParameter.create`](#modelfieldparametercreate) | Adds a field parameter (Modeling → New parameter → Fields) in Power BI Desktop's shape: a calculated table of NAMEOF references with display names and an order, computed at once; one undo step. | M A |
+| [`model.fieldParameter.update`](#modelfieldparameterupdate) | Sets a field parameter's fields (which, their order and display names) and description as one undoable edit; the table is computed again at once, its columns and lineage tags kept. | M A |
+| [`model.fieldParameter.get`](#modelfieldparameterget) | A field parameter's columns and fields in order: display name, table, measure or column, and order. | A |
 | [`security.role.create`](#securityrolecreate) | Adds a row-level security role (Modeling → Manage roles → New) with its table filters (DAX or simple rules) and members as text. | M A |
 | [`security.role.update`](#securityroleupdate) | Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename. | M A |
 | [`security.role.delete`](#securityroledelete) | Deletes a row-level security role with its table filters (undoable); it leaves an active "View as". | M A |
@@ -1186,6 +1189,36 @@ Result:
 Examples:
 
 - Time calculations: `{"docId":"d1","table":"Time Calc"}`
+
+### `model.fieldParameter.get`
+
+**Field parameter.** A field parameter's columns and fields in order: display name, table, measure or column, and order.
+
+_agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The field parameter's table name. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `tableId` | integer |  |
+| `name` | string | The table's name. |
+| `description`? | string \| null |  |
+| `displayColumn` | string | The display column (the one to put on visuals and slicers). |
+| `fieldsColumn` | string | The hidden column holding the fields' `NAMEOF` references. |
+| `orderColumn`? | string \| null | The hidden order column (absent when the table has none). |
+| `fields` | FieldParameterFieldOut[] | The fields in order. |
+
+Examples:
+
+- Sales metric: `{"docId":"d1","table":"Sales Metric"}`
 
 ### `model.dependencies`
 
@@ -4705,6 +4738,67 @@ Result:
 Examples:
 
 - First: `{"docId":"d1","table":"Time Calc","item":"YTD","index":0}`
+
+### `model.fieldParameter.create`
+
+**Create a field parameter.** Adds a field parameter (Modeling → New parameter → Fields) in Power BI Desktop's shape: a calculated table of NAMEOF references with display names and an order, computed at once; one undo step.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` (optional) | string \| null | The table name, not used by another table (default `Parameter`, numbered when taken); also the display column's name. |
+| `fields` | FieldParameterFieldParam[] | The measures and columns, in order (at least one). |
+| `description` (optional) | string \| null | The table's description. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `parameter` | FieldParameterOut | The field parameter after the edit. |
+
+Examples:
+
+- Switch a chart between two measures: `{"docId":"d1","name":"Sales Metric","fields":[{"table":"Orders","field":"Total Sales"},{"table":"Orders","field":"Units Sold"}]}`
+
+### `model.fieldParameter.update`
+
+**Change a field parameter.** Sets a field parameter's fields (which, their order and display names) and description as one undoable edit; the table is computed again at once, its columns and lineage tags kept.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The field parameter's table name. |
+| `fields` (optional) | FieldParameterFieldParam[] \| null | The new fields, in order (at least one): they replace the parameter's, numbered 0, 1, …. |
+| `description` (optional) | string \| null | The table's description (`""` clears it). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `parameter` | FieldParameterOut | The field parameter after the edit. |
+
+Examples:
+
+- Reorder and rename: `{"docId":"d1","table":"Sales Metric","fields":[{"table":"Orders","field":"Units Sold","displayName":"Units"},{"table":"Orders","field":"Total Sales","displayName":"Sales"}]}`
 
 ### `security.role.create`
 

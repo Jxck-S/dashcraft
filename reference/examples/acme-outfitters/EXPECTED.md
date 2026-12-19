@@ -254,6 +254,28 @@ drilling changes the shown levels, and a drill-down path filters the chart and, 
 | PY | $35,804.75 |
 | YoY % | +15.3% |
 
+## Field parameter
+
+`'Sales Metric'` lists [Total Sales], [Units Sold] (not in the committed model; created by the tests). Acme Outfitters - Overview: report filters; a clusteredColumnChart with Stores[Region] on the axis and 'Sales Metric'[Sales Metric] as the value; a slicer on 'Sales Metric'[Sales Metric] selects the fields (nothing selected: all of them, in order).
+
+| Selected | Region | Total Sales | Units Sold |
+|---|---|---|---|
+| Total Sales | Central | $141,857.45 |  |
+| Total Sales | East | $124,055.70 |  |
+| Total Sales | Online | $265,053.70 |  |
+| Total Sales | South | $116,493.85 |  |
+| Total Sales | West | $182,168.30 |  |
+| Units Sold | Central |  | 999 |
+| Units Sold | East |  | 921 |
+| Units Sold | Online |  | 1,889 |
+| Units Sold | South |  | 855 |
+| Units Sold | West |  | 1,297 |
+| nothing (all) | Central | $141,857.45 | 999 |
+| nothing (all) | East | $124,055.70 | 921 |
+| nothing (all) | Online | $265,053.70 | 1,889 |
+| nothing (all) | South | $116,493.85 | 855 |
+| nothing (all) | West | $182,168.30 | 1,297 |
+
 ## Row-level security
 
 Roles filter `Stores`; the filter reaches Orders, Returns (one-to-one, security both directions)

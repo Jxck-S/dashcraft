@@ -14,6 +14,7 @@
   import DateTableDialog from './components/DateTableDialog.svelte'
   import EnterDataDialog from './components/EnterDataDialog.svelte'
   import GroupDialog from './components/GroupDialog.svelte'
+  import FieldParameterDialog from './components/FieldParameterDialog.svelte'
   import KpiDialog from './components/KpiDialog.svelte'
   import Toasts, { type Toast } from './components/Toasts.svelte'
   import ViewAsDialog from './components/ViewAsDialog.svelte'
@@ -70,6 +71,7 @@
   import * as tableview from './lib/tableview'
   import * as groups from './lib/groups'
   import * as calcGroups from './lib/calcGroups'
+  import * as fieldParameters from './lib/fieldParameters'
   import { columnDeleteBlocker, relationshipName, type DeleteKind, type DeletionCheck } from './lib/deletion'
   import { debounce, toProblems, type Problem } from './lib/problems'
   import { securedTree } from './lib/ols'
@@ -77,7 +79,7 @@
   import * as formats from './lib/formatString'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type CalcGroupOut, type DiagramOperation, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelDiagramOut, type PerspectiveEditOut, type PerspectiveOut, type RelationshipEditParam, type RoleEditOut } from './lib/ops'
+  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type CalcGroupOut, type DiagramOperation, type FieldParameterFieldParam, type FieldParameterOut, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelDiagramOut, type PerspectiveEditOut, type PerspectiveOut, type RelationshipEditParam, type RoleEditOut } from './lib/ops'
   import { buildRibbon, type FormatTarget, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
@@ -192,6 +194,11 @@
   /** New group / Edit groups: the Groups dialog for a column (model.group.get) and the table's other names. */
   let groupDialog = $state.raw<{ key: number; info: GroupGetOut; taken: string[] } | null>(null)
   let groupSeq = 0
+  /** Modeling → New parameter → Fields: the Parameters dialog, for a new field parameter (`info` null) or an existing one (M11.2). */
+  let fieldParamDialog = $state.raw<{ key: number; info: FieldParameterOut | null } | null>(null)
+  let fieldParamSeq = 0
+  /** The selected (or Table view) table when it is a field parameter (`model.fieldParameter.get`). */
+  let fieldParameter = $state.raw<{ tableId: number; name: string } | null>(null)
   /** The KPI dialog: the measure and its KPI (`model.measure.kpi.get`). */
   let kpiDialog = $state.raw<{ measureId: number; name: string; current: KpiGetOut; measures: string[] } | null>(null)
   /** The currencies and date/time formats of the Formatting controls (`model.format.catalog`). */
@@ -508,6 +515,7 @@
       ai: aiAvailability,
       formatCatalog,
       security: { roles: security ? security.roles.length : null, perspectives: perspectives ? perspectives.length : null, active: viewing !== null, label: viewing ? viewAsLabel(viewing) : '' },
+      fieldParameter,
       act: {
         refresh: () => void startRefresh(null),
         transformData: () => (powerQuery = { initial: null }),
@@ -542,6 +550,8 @@
         newMeasure: (t) => startNewMeasure(t),
         newTable: () => startNewTable(),
         newCalcGroup: () => void newCalcGroup(),
+        newFieldParameter: () => void openFieldParameter(null),
+        editFieldParameter: (tableId) => void openFieldParameter(tableId),
         enterData: () => startEnterData(),
         moveMeasure: (m, table) =>
           void moveMeasure(m, table).then((error) => {
@@ -754,6 +764,8 @@
     dateTableId = null
     enterDataDialog = null
     groupDialog = null
+    fieldParamDialog = null
+    fieldParameter = null
     viewAsOpen = false
     manageRolesOpen = false
     perspectivesOpen = false
@@ -1480,6 +1492,65 @@
     selected = result.value.columnId
     newObject = null
     await afterEdit()
+    return null
+  }
+
+  // Whether the selected table (the shown one in the Table view) is a field parameter
+  // (`model.fieldParameter.get`), again after every edit, undo and redo.
+  const fieldParamCandidate = $derived.by(() => {
+    const t = activeView === 'table' ? dataTable : (selection?.table ?? null)
+    return t && t.kind === 'calculatedTable' ? t.id : null
+  })
+  $effect(() => {
+    const tableId = fieldParamCandidate
+    const docId = doc?.summary.docId
+    void history?.revision
+    if (tableId == null || !docId || !localModel) {
+      fieldParameter = null
+      return
+    }
+    let stale = false
+    void ops.modelFieldParameterGet({ docId, tableId }, { latest: 'field-parameter' }).then((result) => {
+      if (!stale) fieldParameter = result.ok ? { tableId: result.value.tableId, name: result.value.name } : null
+    })
+    return () => {
+      stale = true
+    }
+  })
+
+  /** Modeling → New parameter → Fields (`tableId` null) or Edit fields: the Parameters dialog. */
+  async function openFieldParameter(tableId: number | null) {
+    const blocker = fieldParameters.fieldParameterBlocker(canEdit)
+    if (blocker || !doc) {
+      fail(blocker ?? 'Open a document first.')
+      return
+    }
+    if (tableId === null) {
+      fieldParamDialog = { key: ++fieldParamSeq, info: null }
+      return
+    }
+    const docId = doc.summary.docId
+    const result = await ops.modelFieldParameterGet({ docId, tableId })
+    if (docId !== doc?.summary.docId) return
+    if (!result.ok) {
+      fail(result.error)
+      return
+    }
+    fieldParamDialog = { key: ++fieldParamSeq, info: result.value }
+  }
+
+  /** OK in the Parameters dialog: creates the field parameter or redefines it (one undo step), then selects its table. */
+  async function applyFieldParameter(info: FieldParameterOut | null, name: string, fields: FieldParameterFieldParam[]): Promise<string | null> {
+    if (!doc || !canEdit) return 'This document cannot be edited: it has no local model.'
+    const docId = doc.summary.docId
+    const result = info === null ? await ops.modelFieldParameterCreate({ docId, name, fields }) : await ops.modelFieldParameterUpdate({ docId, tableId: info.tableId, fields })
+    if (!result.ok) return result.error
+    if (docId !== doc?.summary.docId) return null
+    const p = result.value.parameter
+    status = { message: info === null ? `New field parameter '${p.name}'` : `Edit field parameter '${p.name}'`, isError: false }
+    newObject = null
+    await afterEdit()
+    await select(p.tableId)
     return null
   }
 
@@ -3385,6 +3456,18 @@
     {@const g = groupDialog}
     {#key g.key}
       <GroupDialog info={g.info} taken={g.taken} apply={(params) => applyGroup(g.info, params)} onclose={() => (groupDialog = null)} />
+    {/key}
+  {/if}
+
+  {#if fieldParamDialog && doc}
+    {@const fp = fieldParamDialog}
+    {#key fp.key}
+      <FieldParameterDialog
+        info={fp.info}
+        tables={doc.tree.tables}
+        apply={(name, fields) => applyFieldParameter(fp.info, name, fields)}
+        onclose={() => (fieldParamDialog = null)}
+      />
     {/key}
   {/if}
 

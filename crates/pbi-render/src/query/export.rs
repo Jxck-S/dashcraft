@@ -53,6 +53,7 @@ pub fn data_table_visual(visual: &Visual) -> Visual {
     table.objects = serde_json::Value::Null;
     table.container_objects = serde_json::Value::Null;
     table.annotations.clear();
+    super::field_param::strip_entries(&mut table);
     let mut projections: Vec<Projection> = Vec::new();
     for role in visual.roles() {
         let all: Vec<&Projection> = visual.projections_for(role).collect();
@@ -101,13 +102,22 @@ impl QueryEnv {
         limits: &QueryLimits,
     ) -> Result<VisualTable, VisualQueryError> {
         let drilled = drill::drilled_visual(visual, state);
-        let table = data_table_visual(&drilled);
+        let (filter, _) = self.page_filter_context(report, page, &drilled, state);
+        let expanded = super::field_param::expand(self, &drilled, &filter, limits);
+        let table = data_table_visual(expanded.as_ref().map_or(&*drilled, |(v, _)| v));
         let dv = self.query_visual(report, page, &table, state, limits)?;
         let mut out = VisualTable {
             truncated: dv.truncated,
-            warnings: dv.warnings.iter().map(|w| w.message.clone()).collect(),
             ..VisualTable::default()
         };
+        // `query_visual` may report the same field-parameter problem again.
+        out.warnings = expanded
+            .iter()
+            .flat_map(|(_, w)| w.iter())
+            .filter(|w| !dv.warnings.iter().any(|d| d.message == w.message))
+            .chain(dv.warnings.iter())
+            .map(|w| w.message.clone())
+            .collect();
         if let Some(data) = &dv.table {
             out.headers = data
                 .columns
@@ -137,12 +147,19 @@ impl QueryEnv {
         limits: &QueryLimits,
     ) -> Result<VisualTable, VisualQueryError> {
         let drilled = drill::drilled_visual(visual, state);
-        let visual = &*drilled;
+        let (filter, mut warnings) = self.page_filter_context(report, page, &drilled, state);
+        let expanded = super::field_param::expand(self, &drilled, &filter, limits);
+        let visual = match &expanded {
+            Some((v, problems)) => {
+                warnings.extend(problems.iter().cloned());
+                v
+            }
+            None => &*drilled,
+        };
         let builder = self.builder();
         let base = base_table(&self.model, visual).ok_or_else(|| {
             VisualQueryError::new(visual, "the visual has no table with underlying rows")
         })?;
-        let (filter, warnings) = self.page_filter_context(report, page, visual, state);
         let mut out = VisualTable {
             warnings: warnings.into_iter().map(|w| w.message).collect(),
             ..VisualTable::default()

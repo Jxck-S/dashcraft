@@ -651,6 +651,186 @@
       }
     }
   },
+  "fieldParameter": {
+    "table": "Sales Metric",
+    "displayColumn": "Sales Metric",
+    "fieldsColumn": "Sales Metric Fields",
+    "orderColumn": "Sales Metric Order",
+    "fields": [
+      {
+        "displayName": "Total Sales",
+        "table": "Orders",
+        "field": "Total Sales"
+      },
+      {
+        "displayName": "Units Sold",
+        "table": "Orders",
+        "field": "Units Sold"
+      }
+    ],
+    "report": "Acme Outfitters - Overview",
+    "context": "Acme Outfitters - Overview: report filters; a clusteredColumnChart with Stores[Region] on the axis and 'Sales Metric'[Sales Metric] as the value; a slicer on 'Sales Metric'[Sales Metric] selects the fields (nothing selected: all of them, in order)",
+    "category": {
+      "table": "Stores",
+      "column": "Region"
+    },
+    "selections": [
+      {
+        "selected": [
+          "Total Sales"
+        ],
+        "fields": [
+          "Total Sales"
+        ],
+        "rows": [
+          {
+            "Region": "Central",
+            "Total Sales": {
+              "value": 141857.45,
+              "formatted": "$141,857.45"
+            }
+          },
+          {
+            "Region": "East",
+            "Total Sales": {
+              "value": 124055.7,
+              "formatted": "$124,055.70"
+            }
+          },
+          {
+            "Region": "Online",
+            "Total Sales": {
+              "value": 265053.7,
+              "formatted": "$265,053.70"
+            }
+          },
+          {
+            "Region": "South",
+            "Total Sales": {
+              "value": 116493.85,
+              "formatted": "$116,493.85"
+            }
+          },
+          {
+            "Region": "West",
+            "Total Sales": {
+              "value": 182168.3,
+              "formatted": "$182,168.30"
+            }
+          }
+        ]
+      },
+      {
+        "selected": [
+          "Units Sold"
+        ],
+        "fields": [
+          "Units Sold"
+        ],
+        "rows": [
+          {
+            "Region": "Central",
+            "Units Sold": {
+              "value": 999,
+              "formatted": "999"
+            }
+          },
+          {
+            "Region": "East",
+            "Units Sold": {
+              "value": 921,
+              "formatted": "921"
+            }
+          },
+          {
+            "Region": "Online",
+            "Units Sold": {
+              "value": 1889,
+              "formatted": "1,889"
+            }
+          },
+          {
+            "Region": "South",
+            "Units Sold": {
+              "value": 855,
+              "formatted": "855"
+            }
+          },
+          {
+            "Region": "West",
+            "Units Sold": {
+              "value": 1297,
+              "formatted": "1,297"
+            }
+          }
+        ]
+      },
+      {
+        "selected": [],
+        "fields": [
+          "Total Sales",
+          "Units Sold"
+        ],
+        "rows": [
+          {
+            "Region": "Central",
+            "Total Sales": {
+              "value": 141857.45,
+              "formatted": "$141,857.45"
+            },
+            "Units Sold": {
+              "value": 999,
+              "formatted": "999"
+            }
+          },
+          {
+            "Region": "East",
+            "Total Sales": {
+              "value": 124055.7,
+              "formatted": "$124,055.70"
+            },
+            "Units Sold": {
+              "value": 921,
+              "formatted": "921"
+            }
+          },
+          {
+            "Region": "Online",
+            "Total Sales": {
+              "value": 265053.7,
+              "formatted": "$265,053.70"
+            },
+            "Units Sold": {
+              "value": 1889,
+              "formatted": "1,889"
+            }
+          },
+          {
+            "Region": "South",
+            "Total Sales": {
+              "value": 116493.85,
+              "formatted": "$116,493.85"
+            },
+            "Units Sold": {
+              "value": 855,
+              "formatted": "855"
+            }
+          },
+          {
+            "Region": "West",
+            "Total Sales": {
+              "value": 182168.3,
+              "formatted": "$182,168.30"
+            },
+            "Units Sold": {
+              "value": 1297,
+              "formatted": "1,297"
+            }
+          }
+        ]
+      }
+    ]
+  },
   "rls": [
     {
       "roles": [
