@@ -68,6 +68,7 @@ pub mod reader;
 pub mod redact;
 pub mod save;
 pub mod save_in_place;
+pub mod what_if;
 
 pub use diff::{
     DiffChange, DiffKind, DocumentDiff, MAX_SNIPPET_LINES, ObjectDiff, PropertyDiff, Snippet,

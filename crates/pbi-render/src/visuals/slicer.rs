@@ -215,8 +215,8 @@ pub struct RangeLayout {
     /// box and one handle; the selection is the value equal to `low`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub single: bool,
-    /// The smallest gap between two of the field's values (the slider's
-    /// step), when the field has two or more numbers.
+    /// A single value slider's step: the smallest gap between two of the
+    /// field's values, when it has two or more numbers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<f64>,
 }
@@ -470,6 +470,17 @@ fn number_or_text(o: &PropLookup<'_>, object: &str, prop: &str) -> Option<String
         .map(|n| n.to_string())
         .or_else(|| as_text(&v))
         .or_else(|| as_bool(&v).map(|b| b.to_string()))
+}
+
+/// Whether `visual` is a single value slider (`objects.data.mode =
+/// 'Single'`, the slicer a what-if parameter adds): a selection on it is a
+/// value, not a range.
+pub fn is_single_value(theme: &crate::theme::ThemeResolver, visual: &pbi_model::Visual) -> bool {
+    theme
+        .visual(visual)
+        .objects()
+        .text("data", "mode")
+        .is_some_and(|m| m.eq_ignore_ascii_case("single"))
 }
 
 impl Slicer {
@@ -1302,7 +1313,9 @@ fn range_spec(
     }
     let lo_v = lo.unwrap_or(min);
     let hi_v = hi.unwrap_or(if single { lo_v } else { max });
-    let step = value_step(numeric.iter().map(|(n, _)| *n));
+    let step = single
+        .then(|| value_step(numeric.iter().map(|(n, _)| *n)))
+        .flatten();
     let text_of = |v: f64| {
         numeric
             .iter()
@@ -1339,7 +1352,7 @@ fn value_step(values: impl Iterator<Item = f64>) -> Option<f64> {
     sorted
         .windows(2)
         .filter_map(|w| match w {
-            [a, b] if b - a > 1e-12 => Some(b - a),
+            [a, b] => Some(((b - a) * 1e10).round() / 1e10).filter(|gap| *gap > 0.0),
             _ => None,
         })
         .min_by(f64::total_cmp)

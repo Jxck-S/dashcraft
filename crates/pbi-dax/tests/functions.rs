@@ -452,6 +452,21 @@ fn table_cases() -> Vec<(&'static str, Value)> {
             i(6),
         ),
         ("SUMX(GENERATESERIES(1, 4), [Value])", i(10)),
+        // Decimal steps: no drift, the end kept (what-if parameters, M11.3).
+        ("COUNTROWS(GENERATESERIES(0, 0.3, 0.1))", i(4)),
+        ("COUNTROWS(GENERATESERIES(0, 1, 0.05))", i(21)),
+        (
+            "CONCATENATEX(GENERATESERIES(0, 0.3, 0.1), [Value], \",\")",
+            s("0,0.1,0.2,0.3"),
+        ),
+        (
+            "COUNTROWS(FILTER(GENERATESERIES(0, 1, 0.05), [Value] = 0.15))",
+            i(1),
+        ),
+        (
+            "CONCATENATEX(GENERATESERIES(CURRENCY(0), CURRENCY(0.1), CURRENCY(0.05)), [Value], \",\")",
+            s("0,0.05,0.1"),
+        ),
         ("COUNTROWS(KEEPFILTERS(Product))", expect_error()),
         // KEEPFILTERS on the table of an iterator: context transition
         // intersects with the outer filters instead of replacing them.

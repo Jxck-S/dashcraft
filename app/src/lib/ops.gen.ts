@@ -1578,6 +1578,44 @@ export interface CreateTableParams {
   isHidden?: boolean
 }
 
+export interface CreateWhatIfParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The table name, not used by another table (default `Parameter`,
+   * numbered when taken); also the column's name. The measure is
+   * `<name> Value`.
+   */
+  name?: string | null
+  /** Whole (default), decimal or fixed decimal number. */
+  dataType?: WhatIfDataTypeArg
+  /** The first value. */
+  minimum: number
+  /** The last value (kept when the increment reaches it exactly). */
+  maximum: number
+  /** The gap between two values (greater than 0). */
+  increment: number
+  /**
+   * The measure's value when no single value is selected (between the
+   * minimum and the maximum; absent: blank). The slider starts on it.
+   */
+  default?: number | null
+  /**
+   * Also add a single value slider on the parameter to a report page
+   * (Desktop's "Add slicer to this page").
+   */
+  addSlicer?: boolean
+  /** The slider's report (default: the first). */
+  report?: string | null
+  /**
+   * The slider's page (name, display name or position; default: the
+   * active page).
+   */
+  page?: string | null
+  /** The table's description. */
+  description?: string | null
+}
+
 /**
  * A column of a table created or changed by `model.table.create` or
  * `model.table.update`.
@@ -5706,6 +5744,16 @@ export interface RangeOut {
   isDate: boolean
   /** A whole-number field. */
   integer: boolean
+  /**
+   * A single value slider (what-if parameters): one box and one handle;
+   * `canvas.setRange` selects the value `low`.
+   */
+  single: boolean
+  /**
+   * A single value slider's step: the smallest gap between two of the
+   * field's values (absent for other sliders).
+   */
+  step?: number | null
 }
 
 export interface RdlDataSetOut {
@@ -7598,6 +7646,29 @@ export interface UpdateTableParams {
   isHidden?: boolean | null
 }
 
+export interface UpdateWhatIfParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The what-if parameter's table name. */
+  table?: string | null
+  /** The new data type (default: unchanged). */
+  dataType?: WhatIfDataTypeArg | null
+  minimum?: number | null
+  maximum?: number | null
+  increment?: number | null
+  /** The new default. */
+  default?: number | null
+  /**
+   * Remove the default (the measure returns blank without a single
+   * selection).
+   */
+  clearDefault?: boolean
+  /** The table's description (`""` clears it). */
+  description?: string | null
+}
+
 /** Token counts reported by the provider. */
 export interface Usage {
   promptTokens?: number | null
@@ -7864,6 +7935,75 @@ export interface VpaxTableOut {
   columns: VpaxColumnOut[]
 }
 
+/** The data type of a what-if parameter. */
+export type WhatIfDataTypeArg = 'whole' | 'decimal' | 'fixed'
+
+/** Result of a what-if edit. */
+export interface WhatIfEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The calculated tables and columns the edit recomputed over the
+   * loaded data, in order (absent when none).
+   */
+  recalculated?: RecalculatedOut[]
+  /** The parameter after the edit. */
+  parameter: WhatIfOut
+  /** The single value slider `model.whatIf.create` added. */
+  slicer?: WhatIfSlicerOut | null
+  /**
+   * Notes that did not stop the edit (more values than Power BI Desktop
+   * shows in a slicer); absent when none.
+   */
+  warnings?: string[]
+}
+
+/** A what-if parameter: its table, column, measure and range. */
+export interface WhatIfOut {
+  tableId: number
+  /** The table's name. */
+  name: string
+  description?: string | null
+  /** The value column (the one to put on a slicer). */
+  column: string
+  /**
+   * The measure returning the selected value (absent when the model has
+   * none).
+   */
+  measure?: string | null
+  /** The measure's home table. */
+  measureTable?: string | null
+  dataType: WhatIfDataTypeArg
+  minimum: number
+  maximum: number
+  increment: number
+  /** The measure's value when no single value is selected (absent: blank). */
+  default?: number | null
+  /** How many values the table holds. */
+  valueCount: number
+}
+
+/** The slicer a create added. */
+export interface WhatIfSlicerOut {
+  /** The report's name. */
+  report: string
+  /** The page's name. */
+  page: string
+  /** The slicer's name. */
+  visual: string
+}
+
+export interface WhatIfTargetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The what-if parameter's table name. */
+  table?: string | null
+}
+
 export interface WorkbookItemOut {
   name: string
   item: string
@@ -8024,6 +8164,12 @@ export interface OpsCommands {
   'model.fieldParameter.update': { params: UpdateFieldParameterParams; output: FieldParameterEditOut }
   /** A field parameter's columns and fields in order: display name, table, measure or column, and order. */
   'model.fieldParameter.get': { params: FieldParameterTargetParams; output: FieldParameterOut }
+  /** Adds a what-if parameter in Power BI Desktop's shape: a GENERATESERIES table, a `<Name> Value` measure and optionally a single value slider on a page; one undo step. */
+  'model.whatIf.create': { params: CreateWhatIfParams; output: WhatIfEditOut }
+  /** Sets a what-if parameter's data type, range, increment, default and description as one undo step; the table is computed again, columns and lineage tags kept. */
+  'model.whatIf.update': { params: UpdateWhatIfParams; output: WhatIfEditOut }
+  /** A what-if parameter's column, measure, data type, range, increment, default and value count. */
+  'model.whatIf.get': { params: WhatIfTargetParams; output: WhatIfOut }
   /** Adds a row-level security role (Modeling → Manage roles → New) with its table filters (DAX or simple rules) and members as text. */
   'security.role.create': { params: RoleCreateParams; output: RoleEditOut }
   /** Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename. */
@@ -8174,7 +8320,7 @@ export interface OpsCommands {
   'canvas.scroll': { params: CanvasScrollParams; output: CanvasChangeOut }
   /** Replaces a slicer's selection by value (no hit ids needed) and returns the re-rendered page. */
   'canvas.setSlicer': { params: CanvasSetSlicerParams; output: CanvasPageOut }
-  /** Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day) and returns the re-rendered page. */
+  /** Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day), or a single value slider to the value `low`, and returns the re-rendered page. */
   'canvas.setRange': { params: CanvasSetRangeParams; output: CanvasPageOut }
   /** Filters a date slicer to a relative period ("Last 3 months", "This year", "Next 2 hours") of the session clock and returns the re-rendered page. */
   'canvas.setRelativeDate': { params: CanvasSetRelativeDateParams; output: CanvasPageOut }
@@ -8326,6 +8472,9 @@ export const OPS_META = {
   'model.fieldParameter.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.fieldParameter.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.fieldParameter.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.whatIf.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.whatIf.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.whatIf.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'security.role.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'security.role.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'security.role.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -8589,6 +8738,12 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelFieldParameterUpdate: (params: UpdateFieldParameterParams, options?: O) => run('model.fieldParameter.update', params, options),
     /** A field parameter's columns and fields in order: display name, table, measure or column, and order. */
     modelFieldParameterGet: (params: FieldParameterTargetParams, options?: O) => run('model.fieldParameter.get', params, options),
+    /** Adds a what-if parameter in Power BI Desktop's shape: a GENERATESERIES table, a `<Name> Value` measure and optionally a single value slider on a page; one undo step. */
+    modelWhatIfCreate: (params: CreateWhatIfParams, options?: O) => run('model.whatIf.create', params, options),
+    /** Sets a what-if parameter's data type, range, increment, default and description as one undo step; the table is computed again, columns and lineage tags kept. */
+    modelWhatIfUpdate: (params: UpdateWhatIfParams, options?: O) => run('model.whatIf.update', params, options),
+    /** A what-if parameter's column, measure, data type, range, increment, default and value count. */
+    modelWhatIfGet: (params: WhatIfTargetParams, options?: O) => run('model.whatIf.get', params, options),
     /** Adds a row-level security role (Modeling → Manage roles → New) with its table filters (DAX or simple rules) and members as text. */
     securityRoleCreate: (params: RoleCreateParams, options?: O) => run('security.role.create', params, options),
     /** Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename. */
@@ -8739,7 +8894,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     canvasScroll: (params: CanvasScrollParams, options?: O) => run('canvas.scroll', params, options),
     /** Replaces a slicer's selection by value (no hit ids needed) and returns the re-rendered page. */
     canvasSetSlicer: (params: CanvasSetSlicerParams, options?: O) => run('canvas.setSlicer', params, options),
-    /** Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day) and returns the re-rendered page. */
+    /** Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day), or a single value slider to the value `low`, and returns the re-rendered page. */
     canvasSetRange: (params: CanvasSetRangeParams, options?: O) => run('canvas.setRange', params, options),
     /** Filters a date slicer to a relative period ("Last 3 months", "This year", "Next 2 hours") of the session clock and returns the re-rendered page. */
     canvasSetRelativeDate: (params: CanvasSetRelativeDateParams, options?: O) => run('canvas.setRelativeDate', params, options),

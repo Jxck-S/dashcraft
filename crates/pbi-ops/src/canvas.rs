@@ -366,6 +366,14 @@ pub struct RangeOut {
     pub is_date: bool,
     /// A whole-number field.
     pub integer: bool,
+    /// A single value slider (what-if parameters): one box and one handle;
+    /// `canvas.setRange` selects the value `low`.
+    #[serde(default)]
+    pub single: bool,
+    /// A single value slider's step: the smallest gap between two of the
+    /// field's values (absent for other sliders).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<f64>,
 }
 
 /// Last, next or this period of a relative date slicer.
@@ -667,6 +675,9 @@ struct PageEntry {
     /// The `objects` of the page's slicers `initial` was read from: when
     /// they change (`report.state.persist`, undo), `initial` is read again.
     saved: Vec<serde_json::Value>,
+    /// The names of the page's slicers when `saved` was read: a slicer added
+    /// since starts at its saved selection.
+    slicers: Vec<String>,
     view: PageViewState,
     /// Viewport of the last `canvas.render` (later renders reuse it).
     viewport: Option<(f64, f64)>,
@@ -726,6 +737,7 @@ impl PageEntry {
             names: Arc::clone(model),
             problems,
             saved: slicer_objects_of(page).cloned().collect(),
+            slicers: slicer_names_of(page),
             view: PageViewState::new(),
             viewport: None,
             state_version: 0,
@@ -755,15 +767,40 @@ impl PageEntry {
     }
 
     /// Reads the saved slicer selections (`initial`) again when the page's
-    /// slicers were saved with another state since.
+    /// slicers were saved with another state since; a slicer added since
+    /// (`model.whatIf.create`'s slider, a redo) takes its saved selection,
+    /// the others keep the reader's.
     fn follow_page(&mut self, page: &Page) {
         if slicer_objects_of(page).eq(self.saved.iter()) {
             return;
         }
         let (initial, problems) = InteractionState::from_page(page);
+        let mut state = self.state.clone();
+        for v in page
+            .visuals
+            .iter()
+            .filter(|v| is_slicer_type(&v.visual_type))
+        {
+            let name = &v.name;
+            if self.slicers.contains(name) {
+                continue;
+            }
+            match initial.slicer_selections.get(name) {
+                Some(selection) => {
+                    state
+                        .slicer_selections
+                        .insert(name.clone(), selection.clone());
+                }
+                None => {
+                    state.slicer_selections.shift_remove(name);
+                }
+            }
+        }
         self.initial = initial;
         self.problems = problems;
         self.saved = slicer_objects_of(page).cloned().collect();
+        self.slicers = slicer_names_of(page);
+        self.set_state(state);
     }
 
     /// Replaces the interaction state; `true` if it changed.
@@ -781,6 +818,15 @@ impl PageEntry {
             OpError::invalid_params("the page has not been rendered yet: call canvas.render first")
         })
     }
+}
+
+/// The names of `page`'s slicers, in order.
+fn slicer_names_of(page: &Page) -> Vec<String> {
+    page.visuals
+        .iter()
+        .filter(|v| is_slicer_type(&v.visual_type))
+        .map(|v| v.name.clone())
+        .collect()
 }
 
 /// The `objects` of `page`'s slicers, in order.
@@ -1766,6 +1812,8 @@ fn interaction_out(i: &VisualInteraction, job: &Job, apply_button: bool) -> Canv
             high_text: r.high_text.clone(),
             is_date: r.is_date,
             integer: r.integer,
+            single: r.single,
+            step: r.step.filter(|v| v.is_finite()),
         }),
         relative: slicer
             .and_then(|s| s.relative.as_ref())
@@ -2400,7 +2448,11 @@ pub async fn set_range(
         let slicer = resolve::slicer(page, visual, field)?;
         let field = single_field(slicer)?;
         let data_type = field_type(&model, &field);
-        let condition = range_condition(&field, data_type.as_ref(), low, high)?;
+        let condition = if pbi_render::visuals::slicer::is_single_value(&theme, slicer) {
+            single_value_condition(&field, data_type.as_ref(), low.or(high))?
+        } else {
+            range_condition(&field, data_type.as_ref(), low, high)?
+        };
         let mut state = entry.state.clone();
         let selection = condition.map(|condition| SlicerSelection {
             values: Vec::new(),
@@ -2780,6 +2832,35 @@ fn bound_number(b: &RangeBound) -> Option<f64> {
         RangeBound::Text(t) => t.trim().parse().ok(),
     }
     .filter(|n: &f64| n.is_finite())
+}
+
+/// The condition of a single value slider: the field equals `value`
+/// (`None` clears the selection).
+pub(crate) fn single_value_condition(
+    field: &FieldExpr,
+    data_type: Option<&DataType>,
+    value: Option<RangeBound>,
+) -> Result<Option<Condition>, OpError> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    if data_type == Some(&DataType::DateTime) {
+        return Err(OpError::invalid_params(
+            "a single value slider filters numbers, not dates",
+        ));
+    }
+    let v = bound_number(&value)
+        .ok_or_else(|| OpError::invalid_params(format!("'{value:?}' is not a number")))?;
+    let right = if data_type == Some(&DataType::Int64) && v.fract() == 0.0 && v.abs() < 9.0e15 {
+        Literal::integer(v as i64)
+    } else {
+        Literal::double(v)
+    };
+    Ok(Some(Condition::Comparison {
+        kind: ComparisonKind::Equal,
+        left: field.clone(),
+        right: FieldExpr::Literal(right),
+    }))
 }
 
 /// The condition of a range selection (see [`set_range`]).
