@@ -7,6 +7,41 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-18
 
+### Roles and RLS editor (M11.4)
+
+- **What**: `pbi-model` role commands (`command/role.rs`: create, rename, set description,
+  model permission and members, set or clear a table permission, delete, each with an exact
+  inverse and its undo label) and typed member helpers on `Role` (members stay in `extra`, TMDL
+  `member` objects and TMSL `members` keep their other properties). `pbi-ops`
+  `commands/roles.rs`: `security.role.create`, `security.role.update`, `security.role.delete`,
+  `security.role.setTablePermission` (DAX or simple rules compiled to DAX: comparisons, `IN`,
+  `NOT IN`, `CONTAINSSTRING`, `ISBLANK`, and/or); a DAX parse error is kept with a warning,
+  every edit is journaled, an active View as follows renames, deletes and filter edits without a
+  refresh, and `security.roles` lists `memberNames`. `pbi-core` save converts member shapes
+  between TMDL and TMSL. Cross-table RLS: `pbi-engine` `security_sources` and
+  `with_row_security_except`; `pbi-session` evaluates each role's filters in dependency order
+  against the rows the same role allows in the tables they read, and refuses a cycle with
+  `RoleFilterCycle` (a `query` error naming the role and tables). App: Modeling → **Manage roles**
+  (`ManageRolesDialog.svelte`, helpers in `app/src/lib/roles.ts`), `scripts/app-checks/roles.mjs`.
+- **Why**: DESKTOP-PLAN M11.4 and the GAPS RLS row ("Role filters that read another secured
+  table see all of its rows").
+- **Numbers**: 4 new commands (157 → 161). `crates/pbi-ops/tests/roles.rs` 6 tests (create,
+  update, delete with undo/redo; validation; View as without refresh; save in place and round
+  trip with untouched files byte-identical; TMSL member properties; Acme `Region West` deleted
+  and recreated from a rule saves byte for byte with the `expected.json` RLS values); `pbi-model`
+  7 unit tests; `pbi-session` `tests/security.rs` +1 (cross-table filters and the cycle error);
+  app unit tests 194 (+7 in `app/tests/roles.test.ts`); `roles.mjs` (port 9355) 35/35 checks.
+- **Open against Desktop**: GT-4 (Desktop-saved roles: default names, the rule builder's DAX,
+  member shapes, undo labels) and GT-2 (cross-table and multi-role results: each role sees only
+  its own security in the tables it reads, then roles are united); Desktop stages the dialog's
+  edits until Save, ours apply one by one; object-level security is M11.5.
+- **Review fixes**: rule values are typed by the column's data type on the server: dates
+  (`YYYY-MM-DD`, optionally with a time) compile to `DATE(…)` (`+ TIME(…)`), numbers and
+  booleans are checked, and a value that does not fit its column is refused with
+  `invalidParams` instead of compiling to a text comparison that fails every View as;
+  `contains` compares text. The dialog checks dates the same way (`roles.rs` unit test,
+  `date_rules_filter_by_date`, `app/tests/roles.test.ts` +1).
+
 ### Calculation groups editor (M11.1)
 
 - **What**: `pbi-model` `SetCalculationGroup` (a group's precedence, description, selection

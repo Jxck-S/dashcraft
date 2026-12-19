@@ -8,7 +8,7 @@ use super::relationship::{ColumnRef, Relationship};
 use super::table::{Column, Measure, Table};
 use crate::ids::ObjectId;
 use crate::names::names_eq;
-use crate::props::{Annotation, Origin, PropertyBag};
+use crate::props::{Annotation, Origin, PropValue, PropertyBag, RawObject};
 use crate::serde_util::is_false;
 
 /// The database that wraps a model (TMDL `database.tmdl`, the root object of
@@ -68,6 +68,256 @@ pub struct Role {
     pub extra: PropertyBag,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
+}
+
+/// The shape role members take in a role's `extra` bag: TMDL `member 'x'`
+/// children (key `member`, one [`RawObject`](crate::RawObject) each) or
+/// the TMSL `members` array of `{"memberName": …}` objects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemberShape {
+    Tmdl,
+    Tmsl,
+}
+
+impl Role {
+    /// Member names listed in the model (TMDL `member` children or TMSL
+    /// `members`), in order. Members are usually assigned in the Power BI
+    /// service, so this is often empty.
+    pub fn members(&self) -> Vec<String> {
+        self.member_entries()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect()
+    }
+
+    /// Every member with its other properties (member type, identity
+    /// provider, …) as JSON, in order, whatever shape it is stored in.
+    fn member_entries(&self) -> Vec<(String, serde_json::Map<String, serde_json::Value>)> {
+        let mut out = Vec::new();
+        for (key, value) in &self.extra {
+            if key == TMDL_MEMBER || key == TMSL_MEMBERS {
+                collect_members(value, &mut out);
+            }
+        }
+        out
+    }
+
+    /// Rewrites the members in `shape`, keeping their names, order and
+    /// properties: a model read from TMSL written as TMDL (or the reverse)
+    /// lists them as the target format does.
+    pub fn convert_members(&mut self, shape: MemberShape) {
+        let (key, other) = match shape {
+            MemberShape::Tmdl => (TMDL_MEMBER, TMSL_MEMBERS),
+            MemberShape::Tmsl => (TMSL_MEMBERS, TMDL_MEMBER),
+        };
+        let in_shape = match (shape, self.extra.get(key)) {
+            (_, None) => false,
+            (MemberShape::Tmdl, Some(v)) => !matches!(v, PropValue::Json(_)),
+            (MemberShape::Tmsl, Some(v)) => matches!(v, PropValue::Json(_)),
+        };
+        if !self.extra.contains_key(other) && (in_shape || !self.extra.contains_key(key)) {
+            return;
+        }
+        let entries = self.member_entries();
+        let index = [key, other]
+            .iter()
+            .filter_map(|k| self.extra.get_index_of(*k))
+            .min();
+        self.extra.shift_remove(key);
+        self.extra.shift_remove(other);
+        let value = match shape {
+            MemberShape::Tmdl => {
+                let mut items: Vec<PropValue> = entries
+                    .into_iter()
+                    .map(|(name, props)| {
+                        PropValue::Object(Box::new(RawObject {
+                            name: Some(name),
+                            properties: props
+                                .into_iter()
+                                .map(|(k, v)| {
+                                    let v = match v {
+                                        serde_json::Value::String(s) => PropValue::Text(s),
+                                        serde_json::Value::Bool(b) => PropValue::Bool(b),
+                                        other => PropValue::Json(other),
+                                    };
+                                    (k, v)
+                                })
+                                .collect(),
+                            ..RawObject::default()
+                        }))
+                    })
+                    .collect();
+                match items.len() {
+                    0 => None,
+                    1 => items.pop(),
+                    _ => Some(PropValue::List(items)),
+                }
+            }
+            MemberShape::Tmsl => {
+                let items: Vec<serde_json::Value> = entries
+                    .into_iter()
+                    .map(|(name, props)| {
+                        let mut map = serde_json::Map::new();
+                        map.insert("memberName".to_owned(), serde_json::Value::String(name));
+                        map.extend(props);
+                        serde_json::Value::Object(map)
+                    })
+                    .collect();
+                (!items.is_empty()).then(|| PropValue::Json(serde_json::Value::Array(items)))
+            }
+        };
+        if let Some(value) = value {
+            let index = index.unwrap_or(self.extra.len()).min(self.extra.len());
+            self.extra.shift_insert(index, key.to_owned(), value);
+        }
+    }
+
+    /// The [`MemberShape`] this role's members already use, if it lists any.
+    pub fn member_shape(&self) -> Option<MemberShape> {
+        if self.extra.contains_key(TMSL_MEMBERS) {
+            Some(MemberShape::Tmsl)
+        } else if self.extra.contains_key(TMDL_MEMBER) {
+            Some(MemberShape::Tmdl)
+        } else {
+            None
+        }
+    }
+
+    /// Replaces the member list with `names` (trimmed; blanks and
+    /// case-insensitive duplicates dropped). A member kept by name keeps
+    /// its entry as it was (member type, identity provider, unknown
+    /// properties); a new one is added in the shape the role already uses,
+    /// else in `shape`. An empty list removes the members.
+    pub fn set_members(&mut self, names: &[String], shape: MemberShape) {
+        let mut wanted: Vec<&str> = Vec::new();
+        for name in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+            if !wanted.iter().any(|w| names_eq(w, name)) {
+                wanted.push(name);
+            }
+        }
+        let shape = self.member_shape().unwrap_or(shape);
+        self.convert_members(shape);
+        let (key, other) = match shape {
+            MemberShape::Tmdl => (TMDL_MEMBER, TMSL_MEMBERS),
+            MemberShape::Tmsl => (TMSL_MEMBERS, TMDL_MEMBER),
+        };
+        let other_index = self.extra.get_index_of(other);
+        let (index, existing) = match self.extra.shift_remove_full(key) {
+            Some((index, _, value)) => (Some(index), Some(value)),
+            None => (other_index, None),
+        };
+        self.extra.shift_remove(other);
+        let value = match shape {
+            MemberShape::Tmdl => {
+                let old: Vec<PropValue> = match existing {
+                    Some(PropValue::List(items)) => items,
+                    Some(single) => vec![single],
+                    None => Vec::new(),
+                };
+                let mut items: Vec<PropValue> = wanted
+                    .iter()
+                    .map(|name| {
+                        old.iter()
+                            .find(|v| tmdl_member_name(v).is_some_and(|n| names_eq(&n, name)))
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                PropValue::Object(Box::new(RawObject {
+                                    name: Some((*name).to_owned()),
+                                    ..RawObject::default()
+                                }))
+                            })
+                    })
+                    .collect();
+                match items.len() {
+                    0 => None,
+                    1 => items.pop(),
+                    _ => Some(PropValue::List(items)),
+                }
+            }
+            MemberShape::Tmsl => {
+                let old = match existing {
+                    Some(PropValue::Json(serde_json::Value::Array(items))) => items,
+                    _ => Vec::new(),
+                };
+                let items: Vec<serde_json::Value> = wanted
+                    .iter()
+                    .map(|name| {
+                        old.iter()
+                            .find(|m| {
+                                m.get("memberName")
+                                    .and_then(serde_json::Value::as_str)
+                                    .is_some_and(|n| names_eq(n, name))
+                            })
+                            .cloned()
+                            .unwrap_or_else(|| serde_json::json!({ "memberName": name }))
+                    })
+                    .collect();
+                (!items.is_empty()).then(|| PropValue::Json(serde_json::Value::Array(items)))
+            }
+        };
+        if let Some(value) = value {
+            let index = index.unwrap_or(self.extra.len()).min(self.extra.len());
+            self.extra.shift_insert(index, key.to_owned(), value);
+        }
+    }
+}
+
+/// Bag key of a TMDL role member (`member 'name'`).
+const TMDL_MEMBER: &str = "member";
+/// Bag key of the TMSL role members array.
+const TMSL_MEMBERS: &str = "members";
+
+/// Adds the members in `value` (TMDL objects, TMSL `{"memberName": …}`
+/// objects, or TMDL objects written as JSON `{"name": …}`) to `out`.
+fn collect_members(
+    value: &PropValue,
+    out: &mut Vec<(String, serde_json::Map<String, serde_json::Value>)>,
+) {
+    match value {
+        PropValue::List(items) => {
+            for item in items {
+                collect_members(item, out);
+            }
+        }
+        PropValue::Object(o) => {
+            if let Some(name) = &o.name {
+                let props = o
+                    .properties
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.to_json()))
+                    .collect();
+                out.push((name.clone(), props));
+            }
+        }
+        PropValue::Text(t) => out.push((t.clone(), serde_json::Map::new())),
+        PropValue::Json(serde_json::Value::Array(items)) => {
+            for item in items {
+                collect_members(&PropValue::Json(item.clone()), out);
+            }
+        }
+        PropValue::Json(serde_json::Value::Object(map)) => {
+            let name = ["memberName", "name"]
+                .iter()
+                .find_map(|k| map.get(*k).and_then(serde_json::Value::as_str));
+            if let Some(name) = name {
+                let props = map
+                    .iter()
+                    .filter(|(k, _)| *k != "memberName" && *k != "name")
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                out.push((name.to_owned(), props));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn tmdl_member_name(value: &PropValue) -> Option<String> {
+    match value {
+        PropValue::Object(o) => o.name.clone(),
+        PropValue::Text(t) => Some(t.clone()),
+        _ => None,
+    }
 }
 
 /// Row filter of a role on one table.

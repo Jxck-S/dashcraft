@@ -163,6 +163,18 @@ While a view is active, a yellow bar says **Now viewing as: <roles>** (and the o
 
 The view is never saved to the file and ends when the document closes. Members listed in the model are shown in the dialog for information only: DashCraft does not look users up. Scripts and agents use `security.roles` and `security.viewAs` ([COMMANDS.md](COMMANDS.md)): `dashcraft run security.viewAs --doc model.pbip -p 'roles=["East"]'` prints the rows each table shows as East, and in a `dashcraft run --batch` file, `dashcraft serve` or `dashcraft mcp` session the following commands see only those rows.
 
+A role's filter can read another table that the role also filters, for example a filter on Regions that keeps the regions with sales (`CALCULATE(COUNTROWS(Sales)) > 0`) while the role also filters Sales: it sees only the Sales rows the role allows. Filters that read each other in a cycle are refused with an error.
+
+### Manage roles
+
+**Modeling → Manage roles** (also in the Model view's Home tab) creates and edits the roles, as Power BI Desktop's *Manage security roles* dialog does. It needs a document with a local model.
+
+- **New** adds a role named *Untitled* (*Untitled 2*, … when taken); type its name in **Role name** and press Enter to rename it. **Delete** asks first, then removes the selected role.
+- Pick a table to filter it for the selected role (a filter icon marks the filtered ones). **Rules** build the filter from a column, a condition (*Equals*, *Is one of*, *Contains*, *Is blank*, …) and a value (separate several values with commas); several rules combine with *And* or *Or*. **DAX editor** takes any DAX expression that is TRUE for the rows to keep (Ctrl+Enter applies). **Apply filter** sets it, **Clear filter** removes it; a filter whose DAX does not parse is kept with a warning, and View as with the role shows no rows until it is fixed.
+- **Description** and **Members** (one per line) are kept in the file as text; members are usually assigned in the Power BI service, and DashCraft does not look them up.
+
+Each change is one step you can undo (Ctrl+Z), and an active View as follows it at once: a renamed role stays viewed, a deleted one leaves the view. **Save** writes the roles to the project's `roles` folder (or `model.bim`). Scripts use `security.role.create`, `security.role.update`, `security.role.delete` and `security.role.setTablePermission` ([COMMANDS.md](COMMANDS.md)). Object-level security (hiding tables and columns from a role) is kept in the file but not edited yet.
+
 ## Parse people field
 
 Some sources export people pickers as Python-style lists, for example `[{'firstName': 'Ada', 'lastName': 'Lovelace', …}]`, quoted with `'` or `"`. To turn such a text column into readable names, right-click its header in the Table view (or Column tools → **Parse people field…**). A preview shows how many cells parse into names, how many stay unparsed or empty, and samples (raw → parsed). **Add** creates `<column> (parsed)` with `First Last; First Last` values.

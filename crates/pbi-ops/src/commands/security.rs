@@ -52,6 +52,9 @@ pub struct SecurityRoleOut {
     /// usually assigned in the Power BI service).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub members: Option<usize>,
+    /// The members' names as text, in model order (absent when none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub member_names: Vec<String>,
     /// A filter calls `USERPRINCIPALNAME()`, `USERNAME()`, `USEROBJECTID()`
     /// or `CUSTOMDATA()`: view it with a `userName` (Desktop's "Other
     /// user").
@@ -81,7 +84,7 @@ pub struct ViewAsOut {
 }
 
 impl ViewAsOut {
-    fn of(session: &Session) -> Self {
+    pub(super) fn of(session: &Session) -> Self {
         match session.view_as() {
             Some(view) => Self {
                 active: true,
@@ -124,7 +127,7 @@ fn calls_identity(expression: &str) -> bool {
     })
 }
 
-fn role_out(role: &Role) -> SecurityRoleOut {
+pub(super) fn role_out(role: &Role) -> SecurityRoleOut {
     SecurityRoleOut {
         name: role.name.clone(),
         description: role.description.clone().filter(|d| !d.trim().is_empty()),
@@ -138,6 +141,7 @@ fn role_out(role: &Role) -> SecurityRoleOut {
             })
             .collect(),
         members: member_count(role),
+        member_names: role.members(),
         dynamic: role
             .table_permissions
             .iter()

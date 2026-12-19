@@ -17,6 +17,7 @@
   import KpiDialog from './components/KpiDialog.svelte'
   import Toasts, { type Toast } from './components/Toasts.svelte'
   import ViewAsDialog from './components/ViewAsDialog.svelte'
+  import ManageRolesDialog from './components/ManageRolesDialog.svelte'
   import DataPane, { fieldKey, type DataTarget } from './components/panes/DataPane.svelte'
   import ModelExplorer from './components/panes/ModelExplorer.svelte'
   import BookmarksPane from './components/panes/BookmarksPane.svelte'
@@ -74,7 +75,7 @@
   import * as formats from './lib/formatString'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type CalcGroupOut, type DiagramOperation, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelDiagramOut, type RelationshipEditParam } from './lib/ops'
+  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type CalcGroupOut, type DiagramOperation, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelDiagramOut, type RelationshipEditParam, type RoleEditOut } from './lib/ops'
   import { buildRibbon, type FormatTarget, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
@@ -234,6 +235,7 @@
   // Row-level security (Modeling → View as): the model's roles and the view in effect.
   let security = $state.raw<SecurityRoles | null>(null)
   let viewAsOpen = $state(false)
+  let manageRolesOpen = $state(false)
   let stoppingViewAs = $state(false)
 
   // Opt-in AI (pbi-ai; off by default): status, Options → AI, the Explain pane, Suggest a measure
@@ -533,6 +535,7 @@
         explainMeasure: (m, t) => explainMeasure(m, t),
         aiOptions: () => openAiOptions(),
         viewAs: () => (viewAsOpen = true),
+        manageRoles: () => (manageRolesOpen = true),
         newColumn: (t) => startNewColumn(t),
         newMeasure: (t) => startNewMeasure(t),
         newTable: () => startNewTable(),
@@ -750,6 +753,7 @@
     enterDataDialog = null
     groupDialog = null
     viewAsOpen = false
+    manageRolesOpen = false
     explainTarget = null
     suggestOpen = false
   }
@@ -1896,6 +1900,13 @@
     status = { message: view.active ? `Now viewing as ${viewAsLabel(view)}` : 'Stopped viewing as roles: all rows are shown again', isError: false }
     toast('info', status.message)
     void dataChanged()
+  }
+
+  /** Modeling → Manage roles applied a role edit (one undo step): an active view follows it at once. */
+  async function rolesChanged(result: RoleEditOut, message: string) {
+    status = { message, isError: false }
+    if (security) security = { ...security, viewAs: result.viewAs }
+    await afterEdit()
   }
 
   async function stopViewAs() {
@@ -3270,6 +3281,9 @@
 
   {#if viewAsOpen && doc && security}
     <ViewAsDialog roles={security.roles} current={security.viewAs} onclose={() => (viewAsOpen = false)} onapplied={viewAsApplied} />
+  {/if}
+  {#if manageRolesOpen && doc && security}
+    <ManageRolesDialog docId={doc.summary.docId} roles={security.roles} tables={doc.tree.tables} onclose={() => (manageRolesOpen = false)} onchanged={(result, message) => void rolesChanged(result, message)} />
   {/if}
 
   {#if dateTableId != null && doc}

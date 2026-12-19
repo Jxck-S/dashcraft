@@ -28,7 +28,8 @@ pub use calc_group::{CalculationGroup, CalculationGroupExpression, CalculationIt
 pub use expression::{NamedExpression, parse_m_record, split_m_meta};
 pub use kpi::{KPI_MEMBERS, Kpi};
 pub use model::{
-    Culture, Database, FieldKind, Model, Perspective, QueryGroup, Role, TablePermission,
+    Culture, Database, FieldKind, MemberShape, Model, Perspective, QueryGroup, Role,
+    TablePermission,
 };
 pub use relationship::{ColumnRef, Relationship};
 pub use table::{

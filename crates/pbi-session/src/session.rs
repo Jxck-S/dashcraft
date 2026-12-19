@@ -32,7 +32,7 @@ use crate::options::{SessionLimits, SessionOptions};
 use crate::recalc::{Changes, recalculate, recompute_derived};
 use crate::removed::{DataPlan, RemovedData};
 use crate::report::{Recalculated, TableRefresh};
-use crate::security::{ActiveView, ViewAs};
+use crate::security::{ActiveView, ViewAs, follow_roles};
 
 /// An edit ready to publish (see [`Session::execute_document_command`]).
 struct PreparedEdit {
@@ -816,7 +816,10 @@ impl Session {
                     && p.only_created_in(old, new)
             })
             .cloned();
-        let view = state.view.as_ref().map(|v| v.view.clone());
+        let view = state
+            .view
+            .as_ref()
+            .and_then(|v| follow_roles(old, new, v.view.clone()));
         let base = state.engine.clone();
         drop(state);
         renames.apply_to_derived(&mut derived, new);
@@ -898,6 +901,20 @@ impl Session {
             state.recalculated.1 = edit.recalculated;
             if let Some(engine) = edit.engine {
                 state.engine = engine;
+            }
+            // The view follows renamed roles and drops deleted ones.
+            let followed = state
+                .view
+                .as_ref()
+                .map(|v| follow_roles(&state.model, &edit.model, v.view.clone()));
+            match followed {
+                Some(None) => state.view = None,
+                Some(Some(settings)) => {
+                    if let Some(v) = state.view.as_mut() {
+                        v.view = settings;
+                    }
+                }
+                None => {}
             }
             state.model = edit.model;
             state.derived = edit.derived;
