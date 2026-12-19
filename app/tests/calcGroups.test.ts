@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { calcGroupBlocker, itemFormulaLabel, itemFormulaPatch, moveIndex, nextItemName, parsePrecedence, selectionChange } from '../src/lib/calcGroups.ts'
+import { calcGroupBlocker, itemFormulaLabel, itemFormulaPatch, moveIndex, nextItemName, orderedItems, parsePrecedence, selectionChange } from '../src/lib/calcGroups.ts'
 
 const items = (...names: string[]) => names.map((name) => ({ name }))
 
@@ -26,6 +26,19 @@ test('items move one step and stop at the edges', () => {
   assert.equal(moveIndex(list, 'Current', -1), null)
   assert.equal(moveIndex(list, 'PY', 1), null)
   assert.equal(moveIndex(list, 'Missing', 1), null)
+})
+
+test('items show and move in ordinal order, not list order', () => {
+  const list = [
+    { name: 'Current', ordinal: 0 },
+    { name: 'YTD', ordinal: 2 },
+    { name: 'Loose' },
+    { name: 'PY', ordinal: 1 },
+  ]
+  assert.deepEqual(orderedItems(list).map((i) => i.name), ['Current', 'PY', 'YTD', 'Loose'])
+  assert.equal(moveIndex(list, 'PY', 1), 2)
+  assert.equal(moveIndex(list, 'YTD', -1), 1)
+  assert.equal(moveIndex(list, 'Loose', 1), null)
 })
 
 test('the formula bar changes only what differs', () => {

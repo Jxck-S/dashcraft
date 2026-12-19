@@ -354,7 +354,10 @@ export interface CalcGroupOut {
    * measure; unique in the model.
    */
   precedence: number
-  /** The items, in order. */
+  /**
+   * The items in ordinal order (the group's column sort order; items
+   * without an ordinal last).
+   */
   items: CalcItemOut[]
   /** Applied when several items, or none that exists, are selected. */
   multipleOrEmptySelectionExpression?: SelectionExpressionParam | null

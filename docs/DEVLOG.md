@@ -44,6 +44,12 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   precedence are unverified; item renames do not follow into report filters or DAX string
   literals; *Discourage implicit measures* stays on after the group is deleted; GT-2 differential
   tests of edited groups.
+- **Review fixes**: items are put in `ordinal` order (none last, stable) before an add at an
+  index, a delete or a move, and listed in that order by `model.calcGroup.get`, the Model explorer
+  and the Properties pane (`orderedItems`), so a file listing items out of ordinal order is no
+  longer reordered by an edit; `model.calcGroup.update` changes an existing selection expression
+  in place, keeping its annotations and unknown properties. +2 `calc_groups.rs` tests (5), app
+  unit tests 186 → 187.
 
 ### Release v0.6.0
 

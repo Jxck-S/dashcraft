@@ -1147,7 +1147,7 @@ Result:
 | `description`? | string \| null | The table's description. |
 | `column`? | string \| null | The column holding the items' names. |
 | `precedence` | integer | Higher applies first (outermost) when several groups apply to a measure; unique in the model. |
-| `items` | CalcItemOut[] | The items, in order. |
+| `items` | CalcItemOut[] | The items in ordinal order (the group's column sort order; items without an ordinal last). |
 | `multipleOrEmptySelectionExpression`? | SelectionExpressionParam \| null | Applied when several items, or none that exists, are selected. |
 | `noSelectionExpression`? | SelectionExpressionParam \| null | Applied when the group's column is not filtered. |
 | `discourageImplicitMeasures` | boolean | The model's "discourage implicit measures" option (on with a calculation group). |

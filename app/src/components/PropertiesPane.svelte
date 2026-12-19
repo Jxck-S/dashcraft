@@ -102,7 +102,7 @@
 <script lang="ts">
   import CodeView from './CodeView.svelte'
   import { COLUMN_FIELD_LABELS } from '../lib/modeling'
-  import { SELECTION_LABELS } from '../lib/calcGroups'
+  import { SELECTION_LABELS, orderedItems } from '../lib/calcGroups'
   import Icon from './Icon.svelte'
   import PropertyField from './PropertyField.svelte'
   import type { ObjectDetailsDto, ObjectKindDto } from '../lib/bindings'
@@ -322,7 +322,7 @@
             <fieldset class="levels" aria-busy={levelBusy}>
               <legend>Calculation items</legend>
               <ol aria-label={`Calculation items of ${g.name}`}>
-                {#each g.items as item, i (item.name)}
+                {#each orderedItems(g.items) as item, i (item.name)}
                   {@const open = cg.selectedItem === item.name}
                   <li class="item-row" class:selected-item={open}>
                     <button class="item-name" aria-expanded={open} aria-controls={`prop-item-${i}-fields`} title={open ? `Hide the properties of ${item.name}` : `Show the properties of ${item.name}; its expression is in the formula bar`} onclick={() => cg.selectItem(open ? null : item.name)}>

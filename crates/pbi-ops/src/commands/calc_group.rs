@@ -101,7 +101,8 @@ pub struct CalcGroupOut {
     /// Higher applies first (outermost) when several groups apply to a
     /// measure; unique in the model.
     pub precedence: i64,
-    /// The items, in order.
+    /// The items in ordinal order (the group's column sort order; items
+    /// without an ordinal last).
     pub items: Vec<CalcItemOut>,
     /// Applied when several items, or none that exists, are selected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -157,21 +158,22 @@ fn group_out(session: &Session, id: ObjectId) -> Result<CalcGroupOut, OpError> {
     let group = table.effective_calculation_group().ok_or_else(|| {
         OpError::invalid_params(format!("table '{}' is not a calculation group", table.name))
     })?;
+    let mut items = group.calculation_items.clone();
+    sort_by_ordinal(&mut items);
     Ok(CalcGroupOut {
         table_id: table.id.get(),
         name: table.name.clone(),
         description: table.description.clone(),
         column: table.calculation_group_column().map(|c| c.name.clone()),
         precedence: group.precedence,
-        items: group
-            .calculation_items
-            .iter()
+        items: items
+            .into_iter()
             .map(|i| CalcItemOut {
-                name: i.name.clone(),
-                expression: i.expression.clone(),
+                name: i.name,
+                expression: i.expression,
                 ordinal: i.ordinal,
-                description: i.description.clone(),
-                format_string_definition: i.format_string_definition.clone(),
+                description: i.description,
+                format_string_definition: i.format_string_definition,
             })
             .collect(),
         multiple_or_empty_selection_expression: group
@@ -219,6 +221,13 @@ fn item_index(group: &CalculationGroup, name: &str) -> Result<usize, OpError> {
         .iter()
         .position(|i| names_eq(&i.name, name))
         .ok_or_else(|| OpError::not_found(format!("no calculation item '{name}'")))
+}
+
+/// Puts the items in their `ordinal` order (the order of the group's column),
+/// items without one last in source order. Files may list items in any
+/// order, so position-based edits (add at an index, delete, move) sort first.
+fn sort_by_ordinal(items: &mut [CalculationItem]) {
+    items.sort_by_key(|i| (i.ordinal.is_none(), i.ordinal));
 }
 
 /// Numbers the items 0, 1, … in order, as Power BI Desktop does when items
@@ -275,20 +284,22 @@ fn new_item(p: CalcItemParam, warnings: &mut Vec<String>) -> Result<CalculationI
     })
 }
 
-fn new_selection(
+/// A selection expression set to `p`: the existing one changed in place (its
+/// annotations and unknown properties kept), else a new one.
+fn set_selection(
     what: &str,
+    existing: Option<CalculationGroupExpression>,
     p: SelectionExpressionParam,
     warnings: &mut Vec<String>,
 ) -> Result<CalculationGroupExpression, OpError> {
     check_dax(what, &p.expression, warnings)?;
     let format = p.format_string_definition.filter(|s| !s.trim().is_empty());
     check_format(&format!("the {what}"), format.as_deref(), warnings);
-    Ok(CalculationGroupExpression {
-        expression: p.expression,
-        format_string_definition: format,
-        description: p.description.filter(|s| !s.is_empty()),
-        ..CalculationGroupExpression::default()
-    })
+    let mut selection = existing.unwrap_or_default();
+    selection.expression = p.expression;
+    selection.format_string_definition = format;
+    selection.description = p.description.filter(|s| !s.is_empty());
+    Ok(selection)
 }
 
 /// Runs `command` on table `id`'s group and reports the group after it.
@@ -631,13 +642,22 @@ impl Command for ModelCalcGroupUpdate {
             group.precedence = precedence;
         }
         if let Some(selection) = params.multiple_or_empty_selection_expression {
+            let existing = group.multiple_or_empty_selection_expression.take();
             group.multiple_or_empty_selection_expression = selection
-                .map(|s| new_selection("multiple or empty selection expression", s, &mut warnings))
+                .map(|s| {
+                    set_selection(
+                        "multiple or empty selection expression",
+                        existing,
+                        s,
+                        &mut warnings,
+                    )
+                })
                 .transpose()?;
         }
         if let Some(selection) = params.no_selection_expression {
+            let existing = group.no_selection_expression.take();
             group.no_selection_expression = selection
-                .map(|s| new_selection("no selection expression", s, &mut warnings))
+                .map(|s| set_selection("no selection expression", existing, s, &mut warnings))
                 .transpose()?;
         }
         let mut command = CommandGroup::new("Edit calculation group");
@@ -817,6 +837,7 @@ impl Command for ModelCalcItemCreate {
             },
             &mut warnings,
         )?;
+        sort_by_ordinal(&mut group.calculation_items);
         let at = params
             .index
             .unwrap_or(usize::MAX)
@@ -967,6 +988,7 @@ impl Command for ModelCalcItemDelete {
         resolve::require_model(&entry)?;
         let (id, mut group) =
             group_target(entry.session(), params.table_id, params.table.as_deref())?;
+        sort_by_ordinal(&mut group.calculation_items);
         let at = item_index(&group, &params.item)?;
         group.calculation_items.remove(at);
         renumber(&mut group);
@@ -1028,6 +1050,7 @@ impl Command for ModelCalcItemMove {
         resolve::require_model(&entry)?;
         let (id, mut group) =
             group_target(entry.session(), params.table_id, params.table.as_deref())?;
+        sort_by_ordinal(&mut group.calculation_items);
         let at = item_index(&group, &params.item)?;
         let item = group.calculation_items.remove(at);
         let to = params.index.min(group.calculation_items.len());

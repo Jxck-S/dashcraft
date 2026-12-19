@@ -633,3 +633,186 @@ async fn items_are_created_changed_moved_and_deleted_without_a_refresh() {
         json!(3 * common::MINI_TOTAL)
     );
 }
+
+/// A mini model with group `Calc` read from TMDL: items listed out of ordinal
+/// order (Current 0, YTD 2, PY 1) and a no-selection expression carrying an
+/// annotation and a property DashCraft does not type.
+async fn mini_with_calc(prefix: &str) -> (tempfile::TempDir, Runner, String) {
+    let dir = tmp_dir(prefix);
+    let pbip = mini_pbip(dir.path());
+    let def = dir.path().join("Mini.SemanticModel/definition");
+    fs::write(
+        def.join("model.tmdl"),
+        "model Model\n\tculture: en-US\n\nref table Sales\nref table Calc\n",
+    )
+    .unwrap();
+    fs::write(
+        def.join("tables/Calc.tmdl"),
+        "table Calc\n\
+         \n\
+         \tcalculationGroup\n\
+         \t\tprecedence: 1\n\
+         \n\
+         \t\tnoSelectionExpression = SELECTEDMEASURE()\n\
+         \t\t\tstate: ready\n\
+         \n\
+         \t\t\tannotation Note = keep\n\
+         \n\
+         \t\tcalculationItem Current = SELECTEDMEASURE()\n\
+         \t\t\tordinal: 0\n\
+         \n\
+         \t\tcalculationItem YTD = SELECTEDMEASURE() * 3\n\
+         \t\t\tordinal: 2\n\
+         \n\
+         \t\tcalculationItem PY = SELECTEDMEASURE() * 2\n\
+         \t\t\tordinal: 1\n\
+         \n\
+         \tcolumn Item\n\
+         \t\tdataType: string\n\
+         \t\tsummarizeBy: none\n\
+         \t\tsourceColumn: Name\n\
+         \t\tsortByColumn: Ordinal\n\
+         \n\
+         \tcolumn Ordinal\n\
+         \t\tdataType: int64\n\
+         \t\tisHidden\n\
+         \t\tsummarizeBy: sum\n\
+         \t\tsourceColumn: Ordinal\n\
+         \n\
+         \tpartition Calc = calculationGroup\n\
+         \t\tmode: import\n",
+    )
+    .unwrap();
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    (dir, r, doc)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn items_listed_out_of_ordinal_order_keep_their_ordinal_order() {
+    let (dir, r, doc) = mini_with_calc("calc-groups-ordinals-").await;
+    let pairs = |v: &[(&str, i64)]| -> Vec<(String, i64)> {
+        v.iter().map(|(n, o)| ((*n).to_owned(), *o)).collect()
+    };
+    let out = r
+        .run(
+            "model.calcGroup.get",
+            json!({"docId": doc, "table": "Calc"}),
+        )
+        .await;
+    assert_eq!(
+        item_names(&json!({"group": out})),
+        pairs(&[("Current", 0), ("PY", 1), ("YTD", 2)])
+    );
+
+    // Adding at the end keeps the column's order instead of the file's.
+    let out = r
+        .run(
+            "model.calcItem.create",
+            json!({"docId": doc, "table": "Calc", "name": "Last", "expression": "SELECTEDMEASURE() * 4"}),
+        )
+        .await;
+    assert_eq!(
+        item_names(&out),
+        pairs(&[("Current", 0), ("PY", 1), ("YTD", 2), ("Last", 3)])
+    );
+    assert_eq!(
+        rows(&r, &doc, "Calc", "Item").await,
+        json!(["Current", "PY", "YTD", "Last"])
+    );
+    r.run("doc.undo", json!({"docId": doc})).await;
+
+    // Moving and deleting count positions in ordinal order too.
+    let out = r
+        .run(
+            "model.calcItem.move",
+            json!({"docId": doc, "table": "Calc", "item": "Current", "index": 1}),
+        )
+        .await;
+    assert_eq!(
+        item_names(&out),
+        pairs(&[("PY", 0), ("Current", 1), ("YTD", 2)])
+    );
+    r.run("doc.undo", json!({"docId": doc})).await;
+    let out = r
+        .run(
+            "model.calcItem.delete",
+            json!({"docId": doc, "table": "Calc", "item": "Current"}),
+        )
+        .await;
+    assert_eq!(item_names(&out), pairs(&[("PY", 0), ("YTD", 1)]));
+    assert_eq!(
+        total_under(&r, &doc, "Calc", "Item", "YTD").await,
+        json!(3 * common::MINI_TOTAL)
+    );
+    r.run("doc.save", json!({"docId": doc})).await;
+    let tmdl = fs::read_to_string(
+        dir.path()
+            .join("Mini.SemanticModel/definition/tables/Calc.tmdl"),
+    )
+    .unwrap();
+    let py = tmdl.find("calculationItem PY").unwrap();
+    let ytd = tmdl.find("calculationItem YTD").unwrap();
+    assert!(py < ytd, "{tmdl}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_selection_expression_update_keeps_its_annotations_and_unknown_properties() {
+    let (dir, r, doc) = mini_with_calc("calc-groups-selection-meta-").await;
+    let before = model(&r, &doc);
+    let selection = |m: &Model| {
+        m.tables
+            .iter()
+            .find(|t| t.name == "Calc")
+            .and_then(|t| t.calculation_group.as_ref())
+            .and_then(|g| g.no_selection_expression.clone())
+            .unwrap()
+    };
+    let old = selection(&before);
+    assert_eq!(old.annotations.len(), 1);
+    assert!(!old.extra.is_empty());
+
+    let out = r
+        .run(
+            "model.calcGroup.update",
+            json!({"docId": doc, "table": "Calc", "noSelectionExpression":
+                   {"expression": "SELECTEDMEASURE() * 10", "formatStringDefinition": "\"0.0\""}}),
+        )
+        .await;
+    assert_eq!(out["changed"], true);
+    let new = selection(&model(&r, &doc));
+    assert_eq!(new.expression, "SELECTEDMEASURE() * 10");
+    assert_eq!(new.format_string_definition.as_deref(), Some("\"0.0\""));
+    assert_eq!(new.annotations, old.annotations);
+    assert_eq!(new.extra, old.extra);
+
+    r.run("doc.save", json!({"docId": doc})).await;
+    let tmdl = fs::read_to_string(
+        dir.path()
+            .join("Mini.SemanticModel/definition/tables/Calc.tmdl"),
+    )
+    .unwrap();
+    assert!(
+        tmdl.contains("noSelectionExpression = SELECTEDMEASURE() * 10"),
+        "{tmdl}"
+    );
+    assert!(tmdl.contains("state: ready"), "{tmdl}");
+    assert!(tmdl.contains("annotation Note = keep"), "{tmdl}");
+
+    // Clearing still drops it.
+    r.run(
+        "model.calcGroup.update",
+        json!({"docId": doc, "table": "Calc", "noSelectionExpression": null}),
+    )
+    .await;
+    let m = model(&r, &doc);
+    let group = m
+        .tables
+        .iter()
+        .find(|t| t.name == "Calc")
+        .and_then(|t| t.calculation_group.as_ref())
+        .unwrap();
+    assert!(group.no_selection_expression.is_none());
+}

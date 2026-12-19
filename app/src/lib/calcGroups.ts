@@ -24,12 +24,21 @@ export function nextItemName(items: Pick<CalcItemOut, 'name'>[]): string {
   }
 }
 
-/** The index `item` moves to one step up (`-1`) or down (`1`), or `null` at the edge or when it is missing. */
-export function moveIndex(items: Pick<CalcItemOut, 'name'>[], item: string, delta: -1 | 1): number | null {
-  const at = items.findIndex((i) => i.name === item)
+/** `items` in ordinal order (the group's column sort order and the positions `model.calcItem.move` takes), items without an ordinal last in list order. */
+export function orderedItems<T extends Pick<CalcItemOut, 'ordinal'>>(items: readonly T[]): T[] {
+  return items
+    .map((item, at) => ({ item, at }))
+    .sort((a, b) => (a.item.ordinal ?? Infinity) - (b.item.ordinal ?? Infinity) || a.at - b.at)
+    .map((e) => e.item)
+}
+
+/** The index (in ordinal order) `item` moves to one step up (`-1`) or down (`1`), or `null` at the edge or when it is missing. */
+export function moveIndex(items: readonly Pick<CalcItemOut, 'name' | 'ordinal'>[], item: string, delta: -1 | 1): number | null {
+  const ordered = orderedItems(items)
+  const at = ordered.findIndex((i) => i.name === item)
   if (at < 0) return null
   const to = at + delta
-  return to < 0 || to >= items.length ? null : to
+  return to < 0 || to >= ordered.length ? null : to
 }
 
 /** What the formula bar's `Name = expression` changes of `item`: `{}` when nothing. */
