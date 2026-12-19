@@ -239,6 +239,7 @@ impl MetadataDb {
             data_sources: self.rows("DataSource")?,
             roles: self.rows("Role")?,
             table_permissions: self.rows("TablePermission")?,
+            column_permissions: self.rows("ColumnPermission")?,
             cultures: self.rows("Culture")?,
             linguistic_metadata: self.rows("LinguisticMetadata")?,
             perspectives: self.rows("Perspective")?,

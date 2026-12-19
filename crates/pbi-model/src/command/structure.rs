@@ -629,6 +629,32 @@ impl Command for DeleteColumn {
             )));
         }
         let table_id = table.id;
+        // Object-level security of the column goes with it.
+        let roles: Vec<Snapshot> = model
+            .roles
+            .iter()
+            .filter_map(|role| {
+                let mut role = role.clone();
+                let mut changed = false;
+                for p in &mut role.table_permissions {
+                    if names_eq(&p.table, &table.name) {
+                        changed |= p.remove_column_permission(&column.name);
+                    }
+                }
+                changed.then_some(Snapshot::Role(role))
+            })
+            .collect();
+        let secured = if roles.is_empty() {
+            None
+        } else {
+            Some(
+                ReplaceObjects {
+                    label: self.label(),
+                    items: roles,
+                }
+                .apply(doc)?,
+            )
+        };
         let model = model_mut(doc)?;
         let columns = &mut model
             .tables
@@ -640,21 +666,29 @@ impl Command for DeleteColumn {
         }
         let column = columns.remove(c);
         let (tables, relationships) = remove_tables(model, &owned);
-        let events = std::iter::once(self.column)
+        let mut events: Vec<ChangeEvent> = std::iter::once(self.column)
             .chain(relationships.iter().map(|(_, r)| r.id))
             .chain(tables.iter().map(|(_, t)| t.id))
             .map(|id| ChangeEvent::ObjectRemoved { id })
             .collect();
-        Ok(Applied::new(
-            RestoreColumn {
-                table: table_id,
-                column,
-                index: c,
-                tables,
-                relationships,
-            },
+        let restore = RestoreColumn {
+            table: table_id,
+            column,
+            index: c,
+            tables,
+            relationships,
+        };
+        let Some(secured) = secured else {
+            return Ok(Applied::new(restore, events));
+        };
+        events.extend(secured.events);
+        Ok(Applied {
+            inverse: Box::new(CommandGroup {
+                label: self.label(),
+                commands: vec![Box::new(restore), secured.inverse],
+            }),
             events,
-        ))
+        })
     }
 
     fn label(&self) -> String {

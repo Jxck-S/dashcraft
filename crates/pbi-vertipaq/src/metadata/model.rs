@@ -42,6 +42,7 @@ pub(crate) struct Catalog {
     pub data_sources: Rows,
     pub roles: Rows,
     pub table_permissions: Rows,
+    pub column_permissions: Rows,
     pub cultures: Rows,
     pub linguistic_metadata: Rows,
     pub perspectives: Rows,
@@ -106,6 +107,18 @@ fn group_by<'a>(rows: &'a Rows, column: &str) -> HashMap<i64, Vec<Row<'a>>> {
         }
     }
     map
+}
+
+/// The `MetadataPermission` of a `TablePermission` or `ColumnPermission`
+/// row as TMDL text ([MS-SSAS-T] MetadataPermission: 1 None, 2 Read; 0 or
+/// missing is the default, written as nothing).
+fn metadata_permission_text(row: Row<'_>) -> Option<String> {
+    let code = row.i64("MetadataPermission").filter(|&c| c != 0)?;
+    Some(match code {
+        1 => "none".to_owned(),
+        2 => "read".to_owned(),
+        other => format!("metadataPermission{other}"),
+    })
 }
 
 impl<'a> Mapper<'a> {
@@ -947,6 +960,7 @@ impl<'a> Mapper<'a> {
 
     fn roles(&self) -> Vec<Role> {
         let permissions_by_role = group_by(&self.cat.table_permissions, "RoleID");
+        let columns_by_permission = group_by(&self.cat.column_permissions, "TablePermissionID");
         self.cat
             .roles
             .iter()
@@ -957,22 +971,48 @@ impl<'a> Mapper<'a> {
                     .into_iter()
                     .flatten()
                     .filter_map(|tp| {
-                        let table = self.table_name(tp.i64("TableID"))?.to_owned();
+                        let table_id = tp.i64("TableID");
+                        let table = self.table_name(table_id)?.to_owned();
                         let mut permission = TablePermission {
                             table,
                             filter_expression: tp.string("FilterExpression"),
                             annotations: self.annotations(object_type::TABLE_PERMISSION, tp.id()),
                             ..TablePermission::default()
                         };
-                        if let Some(code) = tp.i64("MetadataPermission").filter(|&c| c != 0) {
-                            let value = match code {
-                                1 => "none".to_owned(),
-                                2 => "read".to_owned(),
-                                other => format!("metadataPermission{other}"),
-                            };
+                        if let Some(value) = metadata_permission_text(*tp) {
                             permission
                                 .extra
                                 .insert("metadataPermission".into(), PropValue::Text(value));
+                        }
+                        let mut columns: Vec<PropValue> = columns_by_permission
+                            .get(&tp.id())
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|cp| {
+                                let (column_table, name) =
+                                    self.column_names.get(&cp.i64("ColumnID")?)?;
+                                if Some(*column_table) != table_id {
+                                    return None;
+                                }
+                                let value = metadata_permission_text(*cp)?;
+                                Some(PropValue::Object(Box::new(RawObject {
+                                    name: Some(name.clone()),
+                                    properties: std::iter::once((
+                                        "metadataPermission".to_owned(),
+                                        PropValue::Text(value),
+                                    ))
+                                    .collect(),
+                                    ..RawObject::default()
+                                })))
+                            })
+                            .collect();
+                        let columns = match columns.len() {
+                            0 => None,
+                            1 => columns.pop(),
+                            _ => Some(PropValue::List(columns)),
+                        };
+                        if let Some(columns) = columns {
+                            permission.extra.insert("columnPermission".into(), columns);
                         }
                         Some(permission)
                     })

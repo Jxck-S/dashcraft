@@ -58,8 +58,18 @@ fn check_role(
             )));
         }
         if !unchanged && let Some(table) = model.table(&permission.table) {
+            // Entries already there stay as they are (a column renamed or
+            // removed outside the model keeps its entry until cleared).
+            let before: Vec<_> = previous
+                .and_then(|p| {
+                    p.table_permissions
+                        .iter()
+                        .find(|x| names_eq(&x.table, &permission.table))
+                })
+                .map(TablePermission::column_permissions)
+                .unwrap_or_default();
             for column in permission.column_permissions() {
-                if table.column(&column.column).is_none() {
+                if table.column(&column.column).is_none() && !before.contains(&column) {
                     return Err(CommandError::Rejected(format!(
                         "role '{}': table '{}' has no column '{}'",
                         role.name, table.name, column.column

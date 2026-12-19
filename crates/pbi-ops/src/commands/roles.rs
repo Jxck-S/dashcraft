@@ -961,7 +961,9 @@ impl From<ObjectPermissionParam> for MetadataPermission {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ColumnPermissionParam {
-    /// A column of the table (case-insensitive).
+    /// A column of the table (case-insensitive); with `default`, also a
+    /// column the role's permission names that the table no longer has,
+    /// which removes that entry.
     pub column: String,
     pub metadata_permission: ObjectPermissionParam,
 }
@@ -1063,14 +1065,35 @@ impl Command for SecurityRoleSetObjectPermission {
                 .table(p.table.trim())
                 .ok_or_else(|| OpError::not_found(format!("no table '{}'", p.table)))?;
             let mut columns = Vec::with_capacity(p.column_permissions.len());
+            let mut stale = Vec::new();
+            let existing: Vec<String> = old
+                .table_permissions
+                .iter()
+                .find(|tp| names_eq(&tp.table, &table.name))
+                .map(|tp| {
+                    tp.column_permissions()
+                        .into_iter()
+                        .map(|c| c.column)
+                        .collect()
+                })
+                .unwrap_or_default();
             for c in &p.column_permissions {
-                let column = table.column(c.column.trim()).ok_or_else(|| {
-                    OpError::not_found(format!(
-                        "table '{}' has no column '{}'",
-                        table.name, c.column
-                    ))
-                })?;
-                columns.push((column.name.clone(), c.metadata_permission));
+                match table.column(c.column.trim()) {
+                    Some(column) => columns.push((column.name.clone(), c.metadata_permission)),
+                    // An entry naming a column the table no longer has can
+                    // only be cleared.
+                    None if c.metadata_permission == ObjectPermissionParam::Default
+                        && existing.iter().any(|e| names_eq(e, c.column.trim())) =>
+                    {
+                        stale.push(c.column.trim().to_owned());
+                    }
+                    None => {
+                        return Err(OpError::not_found(format!(
+                            "table '{}' has no column '{}'",
+                            table.name, c.column
+                        )));
+                    }
+                }
             }
             if p.metadata_permission == Some(ObjectPermissionParam::None) {
                 check_chain(model, &table.name)?;
@@ -1099,6 +1122,9 @@ impl Command for SecurityRoleSetObjectPermission {
             }
             for (column, m) in &columns {
                 permission.set_column_permission(column, (*m).into(), shape);
+            }
+            for column in &stale {
+                permission.remove_column_permission(column);
             }
             let empty = permission
                 .filter_expression

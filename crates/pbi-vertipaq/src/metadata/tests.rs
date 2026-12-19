@@ -35,7 +35,10 @@ CREATE TABLE Annotation (ID INTEGER, ObjectID INTEGER, ObjectType INTEGER, Name 
 CREATE TABLE Hierarchy (ID INTEGER, TableID INTEGER, Name TEXT);
 CREATE TABLE Level (ID INTEGER, HierarchyID INTEGER, Ordinal INTEGER, Name TEXT, ColumnID INTEGER);
 CREATE TABLE Role (ID INTEGER, Name TEXT, ModelPermission INTEGER);
-CREATE TABLE TablePermission (ID INTEGER, RoleID INTEGER, TableID INTEGER, FilterExpression TEXT);
+CREATE TABLE TablePermission (ID INTEGER, RoleID INTEGER, TableID INTEGER, FilterExpression TEXT,
+    MetadataPermission INTEGER);
+CREATE TABLE ColumnPermission (ID INTEGER, TablePermissionID INTEGER, ColumnID INTEGER,
+    MetadataPermission INTEGER);
 CREATE TABLE CalculationGroup (ID INTEGER, TableID INTEGER, Precedence INTEGER);
 CREATE TABLE CalculationItem (ID INTEGER, CalculationGroupID INTEGER, Name TEXT, Expression TEXT,
     Ordinal INTEGER);
@@ -106,7 +109,10 @@ INSERT INTO Annotation VALUES
 INSERT INTO Hierarchy VALUES (90, 10, 'H1');
 INSERT INTO Level VALUES (91, 90, 1, 'Amount level', 12), (92, 90, 0, 'Key level', 14);
 INSERT INTO Role VALUES (100, 'Readers', 2);
-INSERT INTO TablePermission VALUES (101, 100, 10, '[Amount] > 0');
+INSERT INTO TablePermission VALUES (101, 100, 10, '[Amount] > 0', 0), (106, 100, 30, NULL, 1);
+INSERT INTO ColumnPermission VALUES
+    (102, 101, 12, 1), (103, 101, 13, 2), (104, 101, 14, 0), (105, 101, 32, 1), (107, 101, 999, 1),
+    (108, 999, 12, 1);
 INSERT INTO CalculationGroup VALUES (111, 110, 5);
 INSERT INTO CalculationItem VALUES (112, 111, 'YTD', 'TOTALYTD(1)', 1), (113, 111, 'Current', 'SELECTEDMEASURE()', 0);
 INSERT INTO StorageFolder VALUES (200, 'Sales & Co (10).tbl'), (201, 'Sales & Co (10).tbl\20.prt');
@@ -358,6 +364,21 @@ fn maps_relationships_expressions_and_roles() {
         role.table_permissions[0].filter_expression.as_deref(),
         Some("[Amount] > 0")
     );
+    // Object-level security: column permissions of the table's own columns
+    // (1 None, 2 Read; 0 is the default and written as nothing).
+    let permission = &role.table_permissions[0];
+    assert_eq!(permission.hidden_columns(), ["Amount"]);
+    assert_eq!(
+        permission
+            .column_permissions()
+            .iter()
+            .map(|p| (p.column.as_str(), p.metadata_permission.as_deref()))
+            .collect::<Vec<_>>(),
+        [("Amount", Some("none")), ("Label", Some("read"))]
+    );
+    assert!(!permission.hides_table());
+    assert!(role.table_permissions[1].hides_table());
+    assert!(role.table_permissions[1].column_permissions().is_empty());
 }
 
 #[test]

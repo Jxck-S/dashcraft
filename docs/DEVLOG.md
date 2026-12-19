@@ -32,6 +32,13 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   show it; calculated columns and tables reading secured columns keep their values; sort-by and
   hierarchies on secured columns; the exact error text and relationship-chain rule; View as with
   RLS and OLS roles mixed) and GT-4 (the saved shape of new permissions).
+- **Review fixes** (follow-up commit): renaming a column renames the roles' columnPermission
+  entries (RenameColumn), deleting one removes them (DeleteColumn, undo restores them
+  byte-identical), role edits keep entries whose column is gone and setObjectPermission with
+  default clears them; the PBIX reader reads the ColumnPermission metadata table
+  (MetadataPermission 1 None, 2 Read). Tests: pbi-ops roles +1, pbi-model +1,
+  pbi-vertipaq metadata test extended.
+
 ## 2026-12-18
 
 ### Roles and RLS editor (M11.4)

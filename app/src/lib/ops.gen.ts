@@ -1092,7 +1092,11 @@ export interface ColumnPermissionOut {
 
 /** The object-level security of one column. */
 export interface ColumnPermissionParam {
-  /** A column of the table (case-insensitive). */
+  /**
+   * A column of the table (case-insensitive); with `default`, also a
+   * column the role's permission names that the table no longer has,
+   * which removes that entry.
+   */
   column: string
   metadataPermission: ObjectPermissionParam
 }

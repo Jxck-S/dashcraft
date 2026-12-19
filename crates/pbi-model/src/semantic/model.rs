@@ -602,6 +602,64 @@ impl TablePermission {
         }
     }
 
+    /// Renames the column permissions of `old` (matched
+    /// case-insensitively) to `new`, in whatever shape they are stored;
+    /// `true` if one changed.
+    pub fn rename_column_permission(&mut self, old: &str, new: &str) -> bool {
+        let mut changed = false;
+        for (key, value) in &mut self.extra {
+            if key == TMDL_COLUMN_PERMISSION || key == TMSL_COLUMN_PERMISSIONS {
+                changed |= rename_column_entries(value, old, new);
+            }
+        }
+        changed
+    }
+
+    /// Removes the column permissions of `column` (matched
+    /// case-insensitively) with all their properties; `true` if one was
+    /// removed.
+    pub fn remove_column_permission(&mut self, column: &str) -> bool {
+        let mut changed = false;
+        for key in [TMDL_COLUMN_PERMISSION, TMSL_COLUMN_PERMISSIONS] {
+            let Some(value) = self.extra.get_mut(key) else {
+                continue;
+            };
+            let removed = match value {
+                PropValue::List(items) => {
+                    let before = items.len();
+                    items.retain(|v| !is_column_entry(v, column));
+                    let removed = items.len() != before;
+                    if items.len() == 1
+                        && let Some(single) = items.pop()
+                    {
+                        *value = single;
+                    }
+                    removed
+                }
+                PropValue::Json(serde_json::Value::Array(items)) => {
+                    let before = items.len();
+                    items.retain(|v| !is_column_entry(&PropValue::Json(v.clone()), column));
+                    items.len() != before
+                }
+                single => is_column_entry(single, column),
+            };
+            if !removed {
+                continue;
+            }
+            changed = true;
+            let empty = match self.extra.get(key) {
+                Some(PropValue::List(items)) => items.is_empty(),
+                Some(PropValue::Json(serde_json::Value::Array(items))) => items.is_empty(),
+                Some(single) => is_column_entry(single, column),
+                None => false,
+            };
+            if empty {
+                self.extra.shift_remove(key);
+            }
+        }
+        changed
+    }
+
     /// Rewrites the object-level security in `shape`, keeping the entries,
     /// their order and other properties: a model read from TMSL written as
     /// TMDL (or the reverse) lists it as the target format does.
@@ -694,6 +752,53 @@ fn json_to_prop(value: serde_json::Value) -> PropValue {
         serde_json::Value::String(s) => PropValue::Text(s),
         serde_json::Value::Bool(b) => PropValue::Bool(b),
         other => PropValue::Json(other),
+    }
+}
+
+/// `value` is the column permission (TMDL object or TMSL object) of `column`.
+fn is_column_entry(value: &PropValue, column: &str) -> bool {
+    match value {
+        PropValue::Object(o) => o.name.as_deref().is_some_and(|n| names_eq(n, column)),
+        PropValue::Json(v) => v
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|n| names_eq(n, column)),
+        _ => false,
+    }
+}
+
+/// Renames the column permissions of `old` in `value` to `new`; `true` if
+/// one changed.
+fn rename_column_entries(value: &mut PropValue, old: &str, new: &str) -> bool {
+    match value {
+        PropValue::List(items) => {
+            let mut changed = false;
+            for item in items {
+                changed |= rename_column_entries(item, old, new);
+            }
+            changed
+        }
+        PropValue::Object(o) => match &mut o.name {
+            Some(name) if names_eq(name, old) && name != new => {
+                new.clone_into(name);
+                true
+            }
+            _ => false,
+        },
+        PropValue::Json(serde_json::Value::Array(items)) => {
+            let mut changed = false;
+            for item in items {
+                if let Some(serde_json::Value::String(name)) = item.get_mut("name")
+                    && names_eq(name, old)
+                    && name != new
+                {
+                    new.clone_into(name);
+                    changed = true;
+                }
+            }
+            changed
+        }
+        _ => false,
     }
 }
 
@@ -1077,5 +1182,33 @@ mod tests {
             Some(MetadataPermission::None)
         );
         assert_eq!(MetadataPermission::parse("hidden"), None);
+    }
+
+    #[test]
+    fn column_permissions_are_renamed_and_removed_in_either_shape() {
+        let mut tmdl = TablePermission {
+            table: "Customers".into(),
+            ..TablePermission::default()
+        };
+        tmdl.set_column_permission("Email", MetadataPermission::None, MemberShape::Tmdl);
+        tmdl.set_column_permission("City", MetadataPermission::Read, MemberShape::Tmdl);
+        let mut tmsl = tmdl.clone();
+        tmsl.convert_object_security(MemberShape::Tmsl);
+        for p in [&mut tmdl, &mut tmsl] {
+            assert!(p.rename_column_permission("EMAIL", "Email Address"));
+            assert!(!p.rename_column_permission("Phone", "Mobile"));
+            assert_eq!(p.hidden_columns(), ["Email Address"]);
+            assert!(p.remove_column_permission("city"));
+            assert!(!p.remove_column_permission("City"));
+            assert_eq!(
+                p.column_permissions(),
+                [ColumnPermission {
+                    column: "Email Address".into(),
+                    metadata_permission: Some("none".into()),
+                }]
+            );
+            assert!(p.remove_column_permission("Email Address"));
+            assert!(p.extra.is_empty(), "{:?}", p.extra);
+        }
     }
 }
