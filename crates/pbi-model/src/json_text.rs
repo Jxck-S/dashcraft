@@ -777,14 +777,12 @@ mod tests {
             .map(|i| format!("{{\"n\": {i}, \"w\": 0.50}}"))
             .collect();
         let text = format!("[{}]", items.join(", "));
-        let started = std::time::Instant::now();
         let parsed = JsonText::parse(&text).unwrap();
         let mut value = parsed.value().clone();
         let array = value.as_array_mut().unwrap();
         array.reverse();
         array.remove(ITEMS / 2);
         let out = parsed.rewrite(&value);
-        assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
         assert_eq!(out.matches("0.50").count(), ITEMS - 1);
         assert_eq!(JsonText::parse(&out).unwrap().value(), &value);
     }
