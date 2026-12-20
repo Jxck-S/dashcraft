@@ -1,9 +1,9 @@
 // M11.8 Q&A synonyms check of the desktop app (Windows, WebView2): the Properties pane of the
 // selected measure has a labelled Synonyms field (Desktop's Model view Properties pane); Enter
 // sets the comma-separated terms (repeats dropped) as one undo step that also adds the default
-// culture en-US, which Acme does not have; Esc reverts a draft; Ctrl+Z and Ctrl+Y undo and redo;
-// Ctrl+S writes cultures/en-US.tmdl with JSON linguistic metadata; clearing the field removes the
-// synonyms.
+// culture en-US, which Acme does not have (it has de-DE, so each culture has its own field); Esc
+// reverts a draft; Ctrl+Z and Ctrl+Y undo and redo; Ctrl+S writes cultures/en-US.tmdl with JSON
+// linguistic metadata; clearing the field removes the synonyms.
 //
 //   (cd app && npx tauri build --debug --no-bundle)
 //   node scripts/app-checks/synonyms.mjs [path/to/dashcraft-app.exe]
@@ -32,7 +32,8 @@ try {
   check('Total Sales is selected', await selectTotalSales(session))
   check('the Properties pane shows the editable fields', await openProperties(session))
   check('it has an empty Synonyms field', await waitFor(`${value} === ''`, 10000), String(await evaluate(value)))
-  check('labelled Synonyms', (await evaluate(label)) === 'Synonyms', await evaluate(label))
+  check('labelled Synonyms (en-US)', (await evaluate(label)) === 'Synonyms (en-US)', await evaluate(label))
+  check('next to the de-DE field', await evaluate(`!!document.querySelector('#prop-synonyms-de-de')`))
   check('with a hint', await evaluate(`${FIELD}.placeholder.includes('separated by commas')`))
 
   // Esc reverts a draft.

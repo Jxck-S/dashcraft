@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "suite": "dax-functions",
-  "desktop": { "version": "2.159.1231.0", "engine": "17.0.93.23", "culture": "en-US" },
-  "recordedOn": "2026-11-07",
+  "desktop": { "version": "2.161.851.0", "engine": "17.0.103.16", "culture": "en-US" },
+  "recordedOn": "2026-12-19",
   "cases": [
     {
       "id": "logical/1c6a28bc",
@@ -1202,6 +1202,46 @@
       "columns": ["[v]"],
       "rows": [
         [10]
+      ]
+    },
+    {
+      "id": "table/1f3ee24c",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(GENERATESERIES(0, 0.3, 0.1)))",
+      "columns": ["[v]"],
+      "rows": [
+        [3]
+      ]
+    },
+    {
+      "id": "table/0857964c",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(GENERATESERIES(0, 1, 0.05)))",
+      "columns": ["[v]"],
+      "rows": [
+        [20]
+      ]
+    },
+    {
+      "id": "table/6fbf281b",
+      "query": "EVALUATE ROW(\"v\", CONCATENATEX(GENERATESERIES(0, 0.3, 0.1), [Value], \",\"))",
+      "columns": ["[v]"],
+      "rows": [
+        ["0,0.1,0.2"]
+      ]
+    },
+    {
+      "id": "table/627d7940",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(FILTER(GENERATESERIES(0, 1, 0.05), [Value] = 0.15)))",
+      "columns": ["[v]"],
+      "rows": [
+        [null]
+      ]
+    },
+    {
+      "id": "table/f9fce293",
+      "query": "EVALUATE ROW(\"v\", CONCATENATEX(GENERATESERIES(CURRENCY(0), CURRENCY(0.1), CURRENCY(0.05)), [Value], \",\"))",
+      "columns": ["[v]"],
+      "rows": [
+        ["0,0.05,0.1"]
       ]
     },
     {

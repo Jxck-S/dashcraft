@@ -1483,6 +1483,22 @@ expression: pretty(&v)
             "filterExpression": "Stores[Manager Email] = USERPRINCIPALNAME()"
           }
         ]
+      },
+      {
+        "name": "Customer Privacy",
+        "description": "Object-level security: hides the customers' email addresses; every value stays the same.",
+        "modelPermission": "read",
+        "tablePermissions": [
+          {
+            "table": "Customers",
+            "columnPermissions": [
+              {
+                "column": "Email",
+                "metadataPermission": "none"
+              }
+            ]
+          }
+        ]
       }
     ]
   },
@@ -4395,9 +4411,27 @@ expression: pretty(&v)
     {
       "severity": "info",
       "code": "TMDL001",
+      "message": "`translations` on culture is not modeled; kept as an untyped property (1 occurrence(s))",
+      "origin": {
+        "path": "AcmeOutfitters.SemanticModel/definition/cultures/de-DE.tmdl",
+        "line": 2
+      }
+    },
+    {
+      "severity": "info",
+      "code": "TMDL001",
       "message": "`dataAccessOptions` on model is not modeled; kept as an untyped property (1 occurrence(s))",
       "origin": {
         "path": "AcmeOutfitters.SemanticModel/definition/model.tmdl",
+        "line": 7
+      }
+    },
+    {
+      "severity": "info",
+      "code": "TMDL001",
+      "message": "`columnPermission` on tablePermission is not modeled; kept as an untyped property (1 occurrence(s))",
+      "origin": {
+        "path": "AcmeOutfitters.SemanticModel/definition/roles/Customer Privacy.tmdl",
         "line": 7
       }
     },
@@ -4426,6 +4460,6 @@ expression: pretty(&v)
     "filters": 12,
     "errors": 0,
     "warnings": 0,
-    "infos": 2
+    "infos": 4
   }
 }

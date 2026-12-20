@@ -109,6 +109,7 @@
 </script>
 
 <script lang="ts">
+  import { tick } from 'svelte'
   import CodeView from './CodeView.svelte'
   import { COLUMN_FIELD_LABELS } from '../lib/modeling'
   import { SELECTION_LABELS, orderedItems } from '../lib/calcGroups'
@@ -165,6 +166,17 @@
     levelBusy = false
   }
 
+  // A move to the first or last place disables the pressed button; keep focus on the item's other move button.
+  async function moveAction(event: MouseEvent, id: number, run: () => Promise<string | null>) {
+    const button = event.currentTarget as HTMLButtonElement
+    await levelAction(id, run)
+    await tick()
+    if (button.isConnected && button.disabled) {
+      const other = Array.from(button.parentElement?.querySelectorAll('button') ?? []).find((b) => b !== button && !b.disabled)
+      other?.focus()
+    }
+  }
+
   // A calculation group's selection expressions (Desktop's Properties pane).
   const SELECTIONS: { kind: SelectionKind; id: string; label: string; placeholder: string }[] = [
     { kind: 'multipleOrEmptySelectionExpression', id: 'multiple-selection', label: SELECTION_LABELS.multipleOrEmptySelectionExpression, placeholder: 'DAX when several items or none are selected (empty: none)' },
@@ -195,7 +207,7 @@
   }
 </script>
 
-<section class="properties" aria-label="Properties" aria-busy={loading}>
+<section class="properties" aria-busy={loading}>
   {#if multi}
     <header class="object-header">
       <span class="kind">Multiple fields</span>
@@ -341,27 +353,29 @@
                 {#each orderedItems(g.items) as item, i (item.name)}
                   {@const open = cg.selectedItem === item.name}
                   <li class="item-row" class:selected-item={open}>
-                    <button class="item-name" aria-expanded={open} aria-controls={`prop-item-${i}-fields`} title={open ? `Hide the properties of ${item.name}` : `Show the properties of ${item.name}; its expression is in the formula bar`} onclick={() => cg.selectItem(open ? null : item.name)}>
+                    <button class="item-name" aria-expanded={open} aria-controls={open ? `prop-item-${i}-fields` : undefined} title={open ? `Hide the properties of ${item.name}` : `Show the properties of ${item.name}; its expression is in the formula bar`} onclick={() => cg.selectItem(open ? null : item.name)}>
                       <Icon name={open ? 'chevronDown' : 'chevron'} size={10} />
                       <span>{item.name}</span>
                     </button>
                     <div class="level-actions">
-                      <button disabled={i === 0 || levelBusy} title="Move up" aria-label={`Move ${item.name} up`} onclick={() => void levelAction(editing.id, () => cg.moveItem(item.name, -1))}><Icon name="chevronUp" size={14} /></button>
-                      <button disabled={i === g.items.length - 1 || levelBusy} title="Move down" aria-label={`Move ${item.name} down`} onclick={() => void levelAction(editing.id, () => cg.moveItem(item.name, 1))}><Icon name="chevronDown" size={14} /></button>
-                      <button disabled={levelBusy} title="Delete the calculation item" aria-label={`Delete ${item.name}`} onclick={() => void levelAction(editing.id, () => cg.deleteItem(item.name))}><Icon name="close" size={14} /></button>
+                      <button disabled={i === 0} title="Move up" aria-label={`Move ${item.name} up`} onclick={(e) => void moveAction(e, editing.id, () => cg.moveItem(item.name, -1))}><Icon name="chevronUp" size={14} /></button>
+                      <button disabled={i === g.items.length - 1} title="Move down" aria-label={`Move ${item.name} down`} onclick={(e) => void moveAction(e, editing.id, () => cg.moveItem(item.name, 1))}><Icon name="chevronDown" size={14} /></button>
+                      <button title="Delete the calculation item" aria-label={`Delete ${item.name}`} onclick={() => void levelAction(editing.id, () => cg.deleteItem(item.name))}><Icon name="close" size={14} /></button>
                     </div>
                   </li>
                   {#if open}
-                    <li class="item-fields" id={`prop-item-${i}-fields`} role="group" aria-label={`Properties of ${item.name}`}>
-                      <PropertyField id="prop-item-name" label="Name" value={item.name} oncommit={(v) => cg.updateItem(item.name, 'name', v)} />
-                      <PropertyField id="prop-item-expression" label="Expression" value={item.expression} multiline mono oncommit={(v) => cg.updateItem(item.name, 'expression', v)} />
-                      <PropertyField id="prop-item-format" label="Format string expression" value={item.formatStringDefinition ?? null} multiline mono placeholder="DAX returning the format string (empty: the measure's)" oncommit={(v) => cg.updateItem(item.name, 'formatStringDefinition', v)} />
-                      <PropertyField id="prop-item-description" label="Description" value={item.description ?? null} multiline placeholder="Add a description" oncommit={(v) => cg.updateItem(item.name, 'description', v)} />
+                    <li class="item-fields">
+                      <div class="item-field-list" id={`prop-item-${i}-fields`} role="group" aria-label={`Properties of ${item.name}`}>
+                        <PropertyField id="prop-item-name" label="Name" value={item.name} oncommit={(v) => cg.updateItem(item.name, 'name', v)} />
+                        <PropertyField id="prop-item-expression" label="Expression" value={item.expression} multiline mono oncommit={(v) => cg.updateItem(item.name, 'expression', v)} />
+                        <PropertyField id="prop-item-format" label="Format string expression" value={item.formatStringDefinition ?? null} multiline mono placeholder="DAX returning the format string (empty: the measure's)" oncommit={(v) => cg.updateItem(item.name, 'formatStringDefinition', v)} />
+                        <PropertyField id="prop-item-description" label="Description" value={item.description ?? null} multiline placeholder="Add a description" oncommit={(v) => cg.updateItem(item.name, 'description', v)} />
+                      </div>
                     </li>
                   {/if}
                 {/each}
               </ol>
-              <button class="explain new-item" disabled={levelBusy} title="Add a calculation item returning SELECTEDMEASURE(); write its expression in the formula bar" onclick={() => void levelAction(editing.id, () => cg.newItem())}>
+              <button class="explain new-item" title="Add a calculation item returning SELECTEDMEASURE(); write its expression in the formula bar" onclick={() => void levelAction(editing.id, () => cg.newItem())}>
                 <Icon name="add" size={14} />
                 New calculation item
               </button>
@@ -602,8 +616,13 @@
   .levels li.item-fields {
     flex-direction: column;
     align-items: stretch;
-    gap: 6px;
     padding: 0 0 6px 16px;
+  }
+
+  .item-field-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
 
   .new-item {

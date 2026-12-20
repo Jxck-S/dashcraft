@@ -767,6 +767,8 @@ async fn run_suite(suite: &str) {
     let deviations = ledger(suite);
 
     let mut current_view: Option<(Vec<String>, Option<String>)> = None;
+    // A refused View as (Desktop refuses the same combinations) fails every case under it.
+    let mut refused_view: Option<String> = None;
     let mut not_recorded = Vec::new();
     let mut stale_query = Vec::new();
     let mut passed = 0usize;
@@ -784,16 +786,25 @@ async fn run_suite(suite: &str) {
         }
         let view = view_key(case);
         if view != current_view {
+            refused_view = None;
             match &view {
-                Some((roles, user)) => session
-                    .set_view_as(ViewAs::roles(roles, user.clone()), CancellationToken::new())
-                    .await
-                    .unwrap_or_else(|e| panic!("{id}: view as {roles:?}: {e}")),
+                Some((roles, user)) => {
+                    if let Err(e) = session
+                        .set_view_as(ViewAs::roles(roles, user.clone()), CancellationToken::new())
+                        .await
+                    {
+                        session.clear_view_as();
+                        refused_view = Some(format!("view as {roles:?}: {e}"));
+                    }
+                }
                 None => session.clear_view_as(),
             }
             current_view = view;
         }
-        let ours = run_case(&session, case).await;
+        let ours = match &refused_view {
+            Some(e) => Outcome::Error(e.clone()),
+            None => run_case(&session, case).await,
+        };
         match compare(case, rec, &ours) {
             None => passed += 1,
             Some((kind, detail)) => mismatches.push((id.to_owned(), kind, detail)),

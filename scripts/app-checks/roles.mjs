@@ -1,7 +1,8 @@
 // M11.4 / M11.5 roles check of the desktop app (Windows, WebView2): Modeling → Manage roles opens the
 // Manage roles dialog with Acme's roles; New creates 'Untitled' (one undo step), the Role name
 // field renames it, the rule builder sets its Stores filter (compiled to DAX), a DAX syntax error
-// is kept with a warning, members are kept as text, object security hides Customers[Email] and a
+// is kept with a warning, members are kept as text, picking another role while an edit applies
+// keeps the role the edit started on, object security hides Customers[Email] and a
 // duplicate name is refused in place; View as the new role hides Email in the Data pane; Delete
 // removes it and Ctrl+Z brings it back; Ctrl+S writes roles/Region East.tmdl while the other role
 // files stay as they were.
@@ -63,7 +64,7 @@ try {
 
   check('the document opens', await waitFor(`${title}.includes('AcmeOutfitters')`, 60000))
   check('Modeling → Manage roles opens the dialog', await openRoles())
-  check('it lists the model roles', await waitFor(`${roles}.join('|') === 'Region West|Store Manager'`, 5000), JSON.stringify(await evaluate(roles)))
+  check('it lists the model roles', await waitFor(`${roles}.join('|') === 'Region West|Store Manager|Customer Privacy'`, 5000), JSON.stringify(await evaluate(roles)))
   check('the first role is selected', await waitFor(`${nameField}?.value === 'Region West'`, 5000), await evaluate(`${nameField}?.value`))
 
   // New, rename.
@@ -98,6 +99,22 @@ try {
   await fill(`document.querySelector('#role-members')`, 'east.manager@acme.example', false)
   await click(button('Apply members'))
   check('members are kept as text', await waitFor(`${status}.includes('1 member')`, 10000), `${await evaluate(status)} ${await evaluate(alert)}`)
+
+  // Picking another role while an edit applies keeps the role the edit started on.
+  await evaluate(`(() => { const f = document.querySelector('#role-members'); f.value = 'east.manager@acme.example\\neast.lead@acme.example'; f.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
+  await sleep(100)
+  check(
+    'Region West is clicked while Apply members runs',
+    await evaluate(`(() => { const b = ${button('Apply members')}; if (!b || b.disabled) return false; b.click(); ${radio('role', 'Region West')}.click(); return true })()`),
+  )
+  check('the members edit applies to Region East', await waitFor(`${status}.includes("Role 'Region East' has 2 members")`, 10000), `${await evaluate(status)} ${await evaluate(alert)}`)
+  check(
+    'Region East stays selected with its own fields',
+    await evaluate(
+      `${radio('role', 'Region East')}.checked && !${radio('role', 'Region West')}.checked && ${nameField}.value === 'Region East' && document.querySelector('#role-members').value.includes('east.lead@acme.example')`,
+    ),
+    `${await evaluate(`${nameField}.value`)} / ${await evaluate(`document.querySelector('#role-members').value`)}`,
+  )
 
   // Object-level security (M11.5): hide Customers[Email] from the role.
   const olsSelect = (label) =>
@@ -140,7 +157,7 @@ try {
   await click(button('Delete'))
   check('Delete asks first', await waitFor(`!!${button('Delete role')}`, 5000))
   await click(button('Delete role'))
-  check('Delete removes the role', await waitFor(`${roles}.join('|') === 'Region West|Store Manager'`, 10000), JSON.stringify(await evaluate(roles)))
+  check('Delete removes the role', await waitFor(`${roles}.join('|') === 'Region West|Store Manager|Customer Privacy'`, 10000), JSON.stringify(await evaluate(roles)))
   check('QAT Undo names the delete', await waitFor(`${qatUndo}.includes('Undo Delete role')`, 5000), await evaluate(qatUndo))
   await closeRoles()
   await evaluate(`document.activeElement?.blur(), true`)
@@ -160,6 +177,7 @@ try {
   check('and its object-level security', /\ttablePermission Customers\r?\n\r?\n\t\tcolumnPermission Email\r?\n\t\t\tmetadataPermission: none\r?\n/.test(saved), saved)
   check('Region West.tmdl is unchanged', readFileSync(join(rolesDir, 'Region West.tmdl'), 'utf8') === fixture('Region West.tmdl'))
   check('Store Manager.tmdl is unchanged', readFileSync(join(rolesDir, 'Store Manager.tmdl'), 'utf8') === fixture('Store Manager.tmdl'))
+  check('Customer Privacy.tmdl is unchanged', readFileSync(join(rolesDir, 'Customer Privacy.tmdl'), 'utf8') === fixture('Customer Privacy.tmdl'))
 } catch (e) {
   check('no error', false, e.message)
 } finally {

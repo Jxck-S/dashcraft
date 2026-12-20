@@ -377,7 +377,7 @@ fn fixture_maps_to_the_expected_model() {
     assert_eq!(blob.origin.as_ref().unwrap().line, Some(3));
 
     let roles: Vec<_> = m.roles.iter().map(|r| r.name.as_str()).collect();
-    assert_eq!(roles, ["Region West", "Store Manager"]);
+    assert_eq!(roles, ["Region West", "Store Manager", "Customer Privacy"]);
     assert_eq!(
         m.roles[1].table_permissions[0].filter_expression.as_deref(),
         Some("Stores[Manager Email] = USERPRINCIPALNAME()")
@@ -385,8 +385,11 @@ fn fixture_maps_to_the_expected_model() {
 }
 
 /// The canonical writer reproduces every fixture file byte for byte except
-/// one line: the example generator spells out the default `toCardinality: one`
-/// of the one-to-one relationship, while this writer omits default values.
+/// two spots: the example generator spells out the default `toCardinality: one`
+/// of the one-to-one relationship, while this writer omits default values; and
+/// it lists the only culture with `ref cultureInfo` like Desktop does, while this
+/// writer, with no previous file to follow, writes a `ref` group only for two or
+/// more objects.
 #[test]
 fn canonical_writer_reproduces_the_fixture() {
     let Some((files, loaded)) = load_fixture() else {
@@ -401,15 +404,19 @@ fn canonical_writer_reproduces_the_fixture() {
         original.keys().collect::<Vec<_>>()
     );
     for (path, text) in &original {
-        let expected = if path == "relationships.tmdl" {
-            text.replace(
+        let expected = match path.as_str() {
+            "relationships.tmdl" => text.replace(
                 "\tfromCardinality: one\n\ttoCardinality: one\n",
                 "\tfromCardinality: one\n",
-            )
-        } else {
-            text.clone()
+            ),
+            "model.tmdl" => text.replace("\nref cultureInfo de-DE\n", ""),
+            _ => text.clone(),
         };
-        assert_ne!(path == "relationships.tmdl", &expected == text, "{path}");
+        assert_ne!(
+            ["relationships.tmdl", "model.tmdl"].contains(&path.as_str()),
+            &expected == text,
+            "{path}"
+        );
         assert_eq!(written[path], expected, "{path}");
     }
 }
@@ -477,7 +484,7 @@ fn loads_from_definition_or_semantic_model_folder() {
     let a = load_model_from_dir(&dir).unwrap();
     let b = load_model_from_dir(dir.parent().unwrap()).unwrap();
     assert_eq!(a.model, b.model);
-    assert_eq!(a.files.len(), 17);
+    assert_eq!(a.files.len(), 19);
     assert!(a.files.iter().any(|f| f.path == "tables/Web Sessions.tmdl"));
     assert!(a.files.iter().any(|f| f.path == "roles/Store Manager.tmdl"));
 }

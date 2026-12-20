@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use common::{ACME, BLOB_MAP, Runner, copy_dir, expected, fixture, tmp_dir};
-use pbi_model::{Column, ColumnKind, Model, Table, TableKind};
+use pbi_model::{Column, ColumnKind, Culture, Model, Table, TableKind, TranslationKind};
 use pbi_session::{IdentifierGenerator, SessionOptions};
 use pretty_assertions::assert_eq;
 use serde_json::{Map, Value, json};
@@ -631,6 +631,42 @@ impl Rebuild<'_> {
         for t in &committed.tables {
             self.hierarchies(t).await;
         }
+        self.translations(committed).await;
+    }
+
+    /// `model.translation.set` of each committed caption the deletes
+    /// removed with its object (the example translates captions only).
+    async fn translations(&mut self, committed: &Model) {
+        for culture in &committed.cultures {
+            let have = model(self.r, self.doc)
+                .culture(&culture.name)
+                .map(Culture::translations)
+                .unwrap_or_default();
+            for t in culture.translations() {
+                assert!(
+                    t.description.is_none() && t.display_folder.is_none(),
+                    "{t:?}"
+                );
+                if have.contains(&t) {
+                    continue;
+                }
+                let mut params = json!({"culture": culture.name, "caption": t.caption});
+                let target = &t.target;
+                match target.kind {
+                    TranslationKind::Table => params["table"] = json!(target.name),
+                    TranslationKind::Column => {
+                        params["table"] = json!(target.table);
+                        params["column"] = json!(target.name);
+                    }
+                    TranslationKind::Measure => {
+                        params["table"] = json!(target.table);
+                        params["measure"] = json!(target.name);
+                    }
+                    kind => panic!("no {kind:?} translation in the example"),
+                }
+                self.run("model.translation.set", params, vec![]).await;
+            }
+        }
     }
 }
 
@@ -959,8 +995,9 @@ async fn acme_model_rebuilds_through_registry_commands() {
     println!("rebuilt with registry commands {:?}", rebuild.commands);
     // One create per object (the calculated tables hold one more calculated
     // column, measure and hierarchy than the 10, 32 and 2 outside them),
-    // marking the date table, and a property update only for what the
-    // creates cannot set: 76 commands, no fix-ups.
+    // marking the date table, a property update only for what the creates
+    // cannot set, and the 11 de-DE captions the deletes removed with their
+    // measures and the date table: 87 commands, no fix-ups.
     assert_eq!(rebuild.updates, COLUMN_UPDATES);
     assert_eq!(rebuild.measure_updates, MEASURE_UPDATES);
     let counts: Vec<(&str, usize)> = rebuild
@@ -979,9 +1016,10 @@ async fn acme_model_rebuilds_through_registry_commands() {
             ("model.relationship.create", 8),
             ("model.table.create", 2),
             ("model.table.markAsDate", 1),
+            ("model.translation.set", 11),
         ]
     );
-    assert_eq!(rebuild.commands.values().sum::<usize>(), 76);
+    assert_eq!(rebuild.commands.values().sum::<usize>(), 87);
 
     // Criterion 1: the model equals the committed one.
     assert_eq!(

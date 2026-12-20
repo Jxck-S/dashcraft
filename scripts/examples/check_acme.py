@@ -2,7 +2,7 @@
 """Checks DashCraft against the Acme Outfitters expected values.
 
 Runs the `dashcraft` CLI on reference/examples/acme-outfitters (refresh, measures, lint,
-render as SVG, the security registry commands and a field parameter) and compares the results with
+render as SVG, the security registry commands, a second culture and a field parameter) and compares the results with
 expected.json. Expectations marked "knownEngineGap" are reported but do not fail.
 
 Usage: python3 scripts/examples/check_acme.py [--bin PATH] [--out DIR]
@@ -36,7 +36,7 @@ class Checker:
         self.known: list[str] = []
 
     def run(self, *args: str, ok_codes=(0,)) -> str:
-        proc = subprocess.run([*self.cli, *args], cwd=ROOT, capture_output=True, text=True)
+        proc = subprocess.run([*self.cli, *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
         if proc.returncode not in ok_codes:
             raise SystemExit(f"dashcraft {' '.join(args)} exited {proc.returncode}:\n{proc.stderr}")
         return proc.stdout
@@ -138,8 +138,8 @@ class Checker:
         results = json.loads(self.run("run", "--batch", str(batch), "--doc", self.pbip, "--blob-map",
                                       self.blob_map, ok_codes=(0, 2)))
         roles = json.loads(self.run("run", "security.roles", "--doc", self.pbip))
-        self.check("security.roles names", [r["name"] for r in roles["roles"]], ["Region West", "Store Manager"])
-        self.check("security.roles dynamic", [r["dynamic"] for r in roles["roles"]], [False, True])
+        self.check("security.roles names", [r["name"] for r in roles["roles"]], ["Region West", "Store Manager", self.exp["objectLevelSecurity"]["role"]])
+        self.check("security.roles dynamic", [r["dynamic"] for r in roles["roles"]], [False, True, False])
         for i, case in enumerate(self.exp["rls"]):
             label = f"viewAs {case['roles']} {case['userName'] or ''}".strip()
             view, values = results[2 * i]["result"], results[2 * i + 1]["result"]
@@ -151,6 +151,61 @@ class Checker:
                 if v is not None:
                     got = m.get("value") if v["value"] is None else m.get("formatted")
                     self.check(f"{label} {m['name']}", got, v["value"] if v["value"] is None else v["formatted"])
+
+    def batch(self, name: str, steps: list[dict]) -> list[dict]:
+        path = self.out / f"{name}-batch.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"steps": steps, "stopOnError": False}), encoding="utf-8")
+        return json.loads(self.run("run", "--batch", str(path), "--doc", self.pbip, "--blob-map", self.blob_map,
+                                   ok_codes=(0, 2)))
+
+    def object_security(self) -> None:
+        """Views the object-level security role: the hidden column, the failing and the unchanged
+        queries, every measure unchanged, and the refused combination with a row-filter role."""
+        ols = self.exp["objectLevelSecurity"]
+        steps = [{"id": "security.viewAs", "params": {"roles": [ols["role"]]}},
+                 {"id": "measures.values", "params": {}}]
+        steps += [{"id": "dax.query", "params": {"query": q}} for q in ols["failingQueries"]]
+        steps += [{"id": "dax.query", "params": {"query": q["query"]}} for q in ols["queries"]]
+        steps += [{"id": "security.viewAs", "params": {"roles": ols["refusedWith"]["roles"]}}]
+        results = self.batch("ols", steps)
+        label = f"viewAs {ols['role']}"
+        view = results[0].get("result") or {}
+        self.check(f"{label} hidden objects", view.get("viewAs", {}).get("hiddenObjects"), ols["hiddenObjects"])
+        rows = {t["name"]: t.get("rows") for t in view.get("tables", [])}
+        for table, n in self.exp["rowCounts"].items():
+            self.check(f"{label} rows {table}", rows.get(table), n)
+        got = {m["name"]: m.get("formatted") for m in (results[1].get("result") or {}).get("measures", [])}
+        for name, v in self.exp["measures"]["unfiltered"].items():
+            self.check(f"{label} {name}", got.get(name), v["formatted"])
+        n = len(ols["failingQueries"])
+        for q, step in zip(ols["failingQueries"], results[2:2 + n]):
+            self.check(f"{label} {q} fails", step["ok"], False)
+        for q, step in zip(ols["queries"], results[2 + n:2 + n + len(ols["queries"])]):
+            table = (step.get("result") or {}).get("tables", [{}])[0]
+            self.check(f"{label} {q['query']}", (table.get("rows") or [None])[0], list(q["row"].values()))
+        self.check(f"viewAs {ols['refusedWith']['roles']} refused", results[-1]["ok"], False)
+
+    def culture(self) -> None:
+        """Views the second culture: its captions, unchanged row counts, and the relabelled cards of
+        the Executive Summary page with unchanged values."""
+        cul = self.exp["culture"]
+        rel = cul["relabelled"]
+        results = self.batch("culture", [
+            {"id": "security.viewAs", "params": {"roles": [], "culture": cul["culture"]}},
+            {"id": "render.page", "params": {"report": rel["report"], "page": rel["page"]}},
+        ])
+        label = f"culture {cul['culture']}"
+        view = results[0].get("result") or {}
+        self.check(f"{label} translations", view.get("viewAs", {}).get("translations"), cul["translations"])
+        rows = {t["name"]: t.get("rows") for t in view.get("tables", [])}
+        for table, n in self.exp["rowCounts"].items():
+            self.check(f"{label} rows {table}", rows.get(table), n)
+        svg = (results[1].get("result") or {}).get("svg") or "<svg xmlns='http://www.w3.org/2000/svg'/>"
+        texts = visual_texts(ET.ElementTree(ET.fromstring(svg))).get(rel["visual"], [])
+        for x in rel["labels"]:
+            self.check(f"{label} {rel['visualKey']} label {x['measure']}", x["caption"] in texts, True)
+            self.check(f"{label} {rel['visualKey']} value {x['measure']}", x["formatted"] in texts, True)
 
     def field_parameter(self) -> None:
         """Creates the field parameter of expected.json, puts it on a column chart by category with a
@@ -245,10 +300,10 @@ def in_order(texts: list[str], cells: list[str]) -> bool:
     return False
 
 
-def visual_texts(svg: Path) -> dict[str, list[str]]:
+def visual_texts(svg: Path | ET.ElementTree) -> dict[str, list[str]]:
     """Text of every visual group (`data-hit="<visual id>|visual"`) of a rendered page."""
     out: dict[str, list[str]] = {}
-    root = ET.parse(svg).getroot()
+    root = (svg if isinstance(svg, ET.ElementTree) else ET.parse(svg)).getroot()
 
     def walk(el, current):
         hit = el.get("data-hit", "")
@@ -279,6 +334,8 @@ def main() -> int:
     c.render()
     c.page_measures()
     c.security()
+    c.object_security()
+    c.culture()
     c.field_parameter()
     return c.report()
 

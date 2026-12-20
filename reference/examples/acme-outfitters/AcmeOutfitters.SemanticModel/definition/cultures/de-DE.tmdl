@@ -1,0 +1,64 @@
+cultureInfo de-DE
+	translations
+
+		model Model
+
+			table Orders
+				caption: Bestellungen
+
+				measure 'Total Sales'
+					caption: Gesamtumsatz
+
+				measure 'Margin %'
+					caption: Marge %
+
+				measure 'Order Count'
+					caption: Anzahl Bestellungen
+
+				measure 'Units Sold'
+					caption: Verkaufte Einheiten
+
+				measure 'Active Customers'
+					caption: Aktive Kunden
+
+				measure 'Avg Order Value'
+					caption: Durchschnittlicher Bestellwert
+
+			table Customers
+				caption: Kunden
+
+				column Segment
+					caption: Kundensegment
+
+				measure 'Customer Count'
+					caption: Anzahl Kunden
+
+			table Products
+				caption: Produkte
+
+				column 'Product Name'
+					caption: Produktname
+
+				column Category
+					caption: Kategorie
+
+			table Stores
+				caption: Filialen
+
+				column 'Store Name'
+					caption: Filialname
+
+				column Channel
+					caption: Kanal
+
+			table Date
+				caption: Datum
+
+				column Year
+					caption: Jahr
+
+				column Month
+					caption: Monat
+
+				column Quarter
+					caption: Quartal

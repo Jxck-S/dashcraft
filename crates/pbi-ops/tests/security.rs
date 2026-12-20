@@ -502,7 +502,14 @@ async fn example_roles_match_the_expected_values() {
         .iter()
         .map(|r| (r["name"].as_str().unwrap(), r["dynamic"].as_bool().unwrap()))
         .collect();
-    assert_eq!(listed, [("Region West", false), ("Store Manager", true)]);
+    assert_eq!(
+        listed,
+        [
+            ("Region West", false),
+            ("Store Manager", true),
+            ("Customer Privacy", false)
+        ]
+    );
 
     for case in exp.0["rls"].as_array().unwrap() {
         let mut params = json!({"docId": doc, "roles": case["roles"]});

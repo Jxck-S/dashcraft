@@ -60,6 +60,15 @@ async fn cultures_and_translations_are_edited_with_undo_and_follow_renames() {
     };
     let dir = tmp_dir("pbi-ops-translations-edit-");
     copy_dir(&acme, dir.path());
+    // Without the example's de-DE culture: the edits start from none.
+    let def = dir.path().join(DEF);
+    fs::remove_dir_all(def.join("cultures")).unwrap();
+    let model_tmdl = fs::read_to_string(def.join("model.tmdl")).unwrap();
+    fs::write(
+        def.join("model.tmdl"),
+        model_tmdl.replace("\nref cultureInfo de-DE\n", ""),
+    )
+    .unwrap();
     let r = Runner::new();
     let doc = r
         .open(json!({"path": dir.path().join("AcmeOutfitters.pbip"), "autoRefresh": false}))
@@ -327,23 +336,23 @@ async fn acme_files_stay_byte_identical_after_adding_and_removing_a_culture() {
         .await;
     r.run(
         "model.culture.create",
-        json!({"docId": doc, "name": "de-DE"}),
+        json!({"docId": doc, "name": "nl-NL"}),
     )
     .await;
     for params in [
         json!({"table": "Stores", "caption": "Filialen"}),
-        json!({"table": "Orders", "measure": "Total Sales", "caption": "Umsatz", "displayFolder": "Verkauf"}),
-        json!({"table": "Stores", "column": "Region", "caption": "Gebiet"}),
+        json!({"table": "Orders", "measure": "Total Sales", "caption": "Omzet", "displayFolder": "Verkoop"}),
+        json!({"table": "Stores", "column": "Region", "caption": "Gebied"}),
     ] {
         let mut p = params.clone();
         p["docId"] = json!(doc);
-        p["culture"] = json!("de-DE");
+        p["culture"] = json!("nl-NL");
         r.run("model.translation.set", p).await;
     }
     r.run("doc.save", json!({"docId": doc})).await;
     assert!(
         dir.path()
-            .join(format!("{DEF}/cultures/de-DE.tmdl"))
+            .join(format!("{DEF}/cultures/nl-NL.tmdl"))
             .is_file()
     );
     let reopened = Runner::new();
@@ -353,18 +362,17 @@ async fn acme_files_stay_byte_identical_after_adding_and_removing_a_culture() {
     let list = reopened
         .run("model.cultures", json!({"docId": again}))
         .await;
-    assert_eq!(
-        list["cultures"][0]["translations"]
-            .as_array()
-            .unwrap()
-            .len(),
-        3,
-        "{list}"
-    );
+    let added = list["cultures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "nl-NL")
+        .unwrap();
+    assert_eq!(added["translations"].as_array().unwrap().len(), 3, "{list}");
 
     r.run(
         "model.culture.delete",
-        json!({"docId": doc, "culture": "de-DE"}),
+        json!({"docId": doc, "culture": "nl-NL"}),
     )
     .await;
     r.run("doc.save", json!({"docId": doc})).await;
@@ -376,6 +384,96 @@ async fn acme_files_stay_byte_identical_after_adding_and_removing_a_culture() {
     );
     for ((path, bytes), (_, original)) in after.iter().zip(&before) {
         assert!(bytes == original, "{} changed", rel(path));
+    }
+}
+
+/// Acceptance 2 (the `culture` case of `expected.json`): the committed
+/// `de-DE` culture lists the expected captions, relabels the Executive
+/// Summary cards without changing a value, and deleted and recreated
+/// through the commands saves byte-identical.
+#[tokio::test(flavor = "multi_thread")]
+async fn acme_second_culture_relabels_and_is_recreated_byte_identical() {
+    let (Some(acme), Some(map), Some(exp)) = (fixture(ACME), fixture(BLOB_MAP), expected()) else {
+        return;
+    };
+    let cul = &exp.0["culture"];
+    let name = cul["culture"].as_str().unwrap();
+    let dir = tmp_dir("pbi-ops-translations-acme-");
+    copy_dir(&acme, dir.path());
+    let before = walk(dir.path());
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": dir.path().join("AcmeOutfitters.pbip"),
+                     "blobMap": s(&map), "source": "query"}))
+        .await;
+    let out = r
+        .run(
+            "security.viewAs",
+            json!({"docId": doc, "roles": [], "culture": name}),
+        )
+        .await;
+    assert_eq!(out["viewAs"]["translations"], cul["translations"]);
+    for (table, rows) in exp.row_counts() {
+        let t = out["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == table)
+            .unwrap_or_else(|| panic!("no {table}"));
+        assert_eq!(t["rows"], rows, "{table}");
+    }
+    let rel = &cul["relabelled"];
+    let page = r
+        .run(
+            "render.page",
+            json!({"docId": doc, "report": "Overview", "page": rel["page"]}),
+        )
+        .await;
+    let svg = page["svg"].as_str().unwrap();
+    for label in rel["labels"].as_array().unwrap() {
+        let caption = label["caption"].as_str().unwrap();
+        let measure = label["measure"].as_str().unwrap();
+        let formatted = label["formatted"].as_str().unwrap();
+        assert!(svg.contains(caption), "{caption}");
+        assert!(!svg.contains(&format!(">{measure}<")), "{measure}");
+        assert!(svg.contains(formatted), "{formatted}");
+    }
+
+    // Recreated through the commands: every file is byte-identical.
+    r.run("security.viewAs", json!({"docId": doc, "roles": []}))
+        .await;
+    r.run(
+        "model.culture.delete",
+        json!({"docId": doc, "culture": name}),
+    )
+    .await;
+    r.run("model.culture.create", json!({"docId": doc, "name": name}))
+        .await;
+    for t in cul["translations"].as_array().unwrap() {
+        let mut p = json!({"docId": doc, "culture": name, "caption": t["caption"]});
+        match t["kind"].as_str().unwrap() {
+            "table" => p["table"] = t["name"].clone(),
+            kind => {
+                p["table"] = t["table"].clone();
+                p[kind] = t["name"].clone();
+            }
+        }
+        r.run("model.translation.set", p).await;
+    }
+    r.run("doc.save", json!({"docId": doc})).await;
+    let after = walk(dir.path());
+    let rel = |p: &PathBuf| p.strip_prefix(dir.path()).unwrap().display().to_string();
+    assert_eq!(
+        after.iter().map(|(p, _)| rel(p)).collect::<Vec<_>>(),
+        before.iter().map(|(p, _)| rel(p)).collect::<Vec<_>>()
+    );
+    for ((path, bytes), (_, original)) in after.iter().zip(&before) {
+        assert_eq!(
+            String::from_utf8_lossy(bytes),
+            String::from_utf8_lossy(original),
+            "{}",
+            rel(path)
+        );
     }
 }
 

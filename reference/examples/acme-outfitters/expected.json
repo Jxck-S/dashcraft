@@ -998,6 +998,195 @@
       }
     }
   ],
+  "objectLevelSecurity": {
+    "role": "Customer Privacy",
+    "hiddenObjects": {
+      "tables": [],
+      "columns": [
+        {
+          "table": "Customers",
+          "name": "Email"
+        }
+      ],
+      "measures": []
+    },
+    "context": "View as the role: every table keeps its rows (rowCounts) and every measure its unfiltered value (measures.unfiltered); only queries naming a hidden column fail",
+    "failingQueries": [
+      "EVALUATE VALUES(Customers[Email])",
+      "EVALUATE ROW(\"n\", DISTINCTCOUNT(Customers[Email]))"
+    ],
+    "queries": [
+      {
+        "query": "EVALUATE ROW(\"Customers\", COUNTROWS(Customers), \"Email Domains\", DISTINCTCOUNT(Customers[Email Domain]))",
+        "row": {
+          "Customers": 400,
+          "Email Domains": 4
+        }
+      }
+    ],
+    "refusedWith": {
+      "roles": [
+        "Customer Privacy",
+        "Region West"
+      ],
+      "reason": "object-level security of one role combined with row filters of another"
+    }
+  },
+  "culture": {
+    "culture": "de-DE",
+    "context": "View as the culture: the Data pane and the visuals show the captions; queries are unchanged (rowCounts, measures.unfiltered)",
+    "translations": [
+      {
+        "kind": "table",
+        "name": "Orders",
+        "caption": "Bestellungen"
+      },
+      {
+        "kind": "measure",
+        "table": "Orders",
+        "name": "Total Sales",
+        "caption": "Gesamtumsatz"
+      },
+      {
+        "kind": "measure",
+        "table": "Orders",
+        "name": "Margin %",
+        "caption": "Marge %"
+      },
+      {
+        "kind": "measure",
+        "table": "Orders",
+        "name": "Order Count",
+        "caption": "Anzahl Bestellungen"
+      },
+      {
+        "kind": "measure",
+        "table": "Orders",
+        "name": "Units Sold",
+        "caption": "Verkaufte Einheiten"
+      },
+      {
+        "kind": "measure",
+        "table": "Orders",
+        "name": "Active Customers",
+        "caption": "Aktive Kunden"
+      },
+      {
+        "kind": "measure",
+        "table": "Orders",
+        "name": "Avg Order Value",
+        "caption": "Durchschnittlicher Bestellwert"
+      },
+      {
+        "kind": "table",
+        "name": "Customers",
+        "caption": "Kunden"
+      },
+      {
+        "kind": "column",
+        "table": "Customers",
+        "name": "Segment",
+        "caption": "Kundensegment"
+      },
+      {
+        "kind": "measure",
+        "table": "Customers",
+        "name": "Customer Count",
+        "caption": "Anzahl Kunden"
+      },
+      {
+        "kind": "table",
+        "name": "Products",
+        "caption": "Produkte"
+      },
+      {
+        "kind": "column",
+        "table": "Products",
+        "name": "Product Name",
+        "caption": "Produktname"
+      },
+      {
+        "kind": "column",
+        "table": "Products",
+        "name": "Category",
+        "caption": "Kategorie"
+      },
+      {
+        "kind": "table",
+        "name": "Stores",
+        "caption": "Filialen"
+      },
+      {
+        "kind": "column",
+        "table": "Stores",
+        "name": "Store Name",
+        "caption": "Filialname"
+      },
+      {
+        "kind": "column",
+        "table": "Stores",
+        "name": "Channel",
+        "caption": "Kanal"
+      },
+      {
+        "kind": "table",
+        "name": "Date",
+        "caption": "Datum"
+      },
+      {
+        "kind": "column",
+        "table": "Date",
+        "name": "Year",
+        "caption": "Jahr"
+      },
+      {
+        "kind": "column",
+        "table": "Date",
+        "name": "Month",
+        "caption": "Monat"
+      },
+      {
+        "kind": "column",
+        "table": "Date",
+        "name": "Quarter",
+        "caption": "Quartal"
+      }
+    ],
+    "relabelled": {
+      "report": "Acme Outfitters - Overview",
+      "page": "Executive Summary",
+      "pageId": "ef796b39c816a4afa4f1",
+      "visualKey": "kpis",
+      "visual": "f7a9c9413fef68532313",
+      "labels": [
+        {
+          "measure": "Total Sales",
+          "caption": "Gesamtumsatz",
+          "formatted": "$457,432.15"
+        },
+        {
+          "measure": "Order Count",
+          "caption": "Anzahl Bestellungen",
+          "formatted": "2,024"
+        },
+        {
+          "measure": "Avg Order Value",
+          "caption": "Durchschnittlicher Bestellwert",
+          "formatted": "$226.00"
+        },
+        {
+          "measure": "Margin %",
+          "caption": "Marge %",
+          "formatted": "45.3%"
+        },
+        {
+          "measure": "Active Customers",
+          "caption": "Aktive Kunden",
+          "formatted": "374"
+        }
+      ]
+    }
+  },
   "unrelatedReportFilter": {
     "report": "Acme Outfitters - Online",
     "filter": "'Web Sessions'[Device] in ['Mobile']",

@@ -771,6 +771,31 @@
       "query": "EVALUATE ROW(\"v\", SUMX(GENERATESERIES(1, 4), [Value]))"
     },
     {
+      "id": "table/1f3ee24c",
+      "expr": "COUNTROWS(GENERATESERIES(0, 0.3, 0.1))",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(GENERATESERIES(0, 0.3, 0.1)))"
+    },
+    {
+      "id": "table/0857964c",
+      "expr": "COUNTROWS(GENERATESERIES(0, 1, 0.05))",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(GENERATESERIES(0, 1, 0.05)))"
+    },
+    {
+      "id": "table/6fbf281b",
+      "expr": "CONCATENATEX(GENERATESERIES(0, 0.3, 0.1), [Value], \",\")",
+      "query": "EVALUATE ROW(\"v\", CONCATENATEX(GENERATESERIES(0, 0.3, 0.1), [Value], \",\"))"
+    },
+    {
+      "id": "table/627d7940",
+      "expr": "COUNTROWS(FILTER(GENERATESERIES(0, 1, 0.05), [Value] = 0.15))",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(FILTER(GENERATESERIES(0, 1, 0.05), [Value] = 0.15)))"
+    },
+    {
+      "id": "table/f9fce293",
+      "expr": "CONCATENATEX(GENERATESERIES(CURRENCY(0), CURRENCY(0.1), CURRENCY(0.05)), [Value], \",\")",
+      "query": "EVALUATE ROW(\"v\", CONCATENATEX(GENERATESERIES(CURRENCY(0), CURRENCY(0.1), CURRENCY(0.05)), [Value], \",\"))"
+    },
+    {
       "id": "table/06b8f448",
       "expr": "COUNTROWS(KEEPFILTERS(Product))",
       "query": "EVALUATE ROW(\"v\", COUNTROWS(KEEPFILTERS(Product)))"

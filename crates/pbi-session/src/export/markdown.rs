@@ -504,6 +504,21 @@ fn write_roles(md: &mut Md, roles: &[RoleDoc], expressions: bool) {
             md.paragraph_raw(&format!("Model permission: {}.", inline(p)));
         }
         for p in &r.table_permissions {
+            let ols = p.hides_table || !p.hidden_columns.is_empty();
+            if p.hides_table {
+                md.paragraph_raw(&format!("Hides the table {}.", code_span(&p.table)));
+            }
+            if !p.hidden_columns.is_empty() {
+                let columns: Vec<String> = p.hidden_columns.iter().map(|c| code_span(c)).collect();
+                md.paragraph_raw(&format!(
+                    "Hides columns of {}: {}.",
+                    code_span(&p.table),
+                    columns.join(", ")
+                ));
+            }
+            if ols && p.filter_expression.is_none() && expressions {
+                continue;
+            }
             md.paragraph_raw(&format!("Row filter on {}:", code_span(&p.table)));
             match (&p.filter_expression, expressions) {
                 (Some(f), _) => md.code("dax", f),

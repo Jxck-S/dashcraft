@@ -6,6 +6,7 @@
   import { ops, type ObjectPermissionParam, type RoleEditOut, type RuleJoin, type RuleOperator, type SecurityRoleOut } from '../lib/ops'
   import { OPERATORS, arity, filterOf, formatMembers, membersChanged, parseMembers, roleNameError, ruleParams, valuePlaceholder, type RuleDraft } from '../lib/roles'
   import { plural } from '../lib/format'
+  import { keepRadio, sameSelection } from '../lib/focus'
   import { OBJECT_PERMISSIONS, columnAccess, objectPermissionMessage, objectPermissionParams, securedCount, tableAccess } from '../lib/ols'
 
   // Modeling → Manage roles: Power BI Desktop's "Manage security roles" dialog (M11.4). Roles on
@@ -79,6 +80,17 @@
     mode = currentFilter.trim() !== '' ? 'dax' : 'rules'
   }
 
+  /** A role radio changed: while an edit applies, the role it started on stays selected. */
+  function pickRole(input: HTMLInputElement, name: string) {
+    if (busy) keepRadio(input, role?.name ?? null)
+    else selectRole(name)
+  }
+
+  function pickTable(input: HTMLInputElement, name: string) {
+    if (busy) keepRadio(input, table)
+    else selectTable(name)
+  }
+
   function selectRole(name: string | null) {
     selected = name
     latest = null
@@ -105,6 +117,7 @@
     busy = true
     error = null
     done = ''
+    const start = selected
     const result = await run()
     busy = false
     if (!result.ok) {
@@ -113,7 +126,8 @@
     }
     const out = result.value
     warnings = out.warnings ?? []
-    if (out.role) {
+    // Follows the returned role (a new or renamed one) only when the selection is the one the edit started on.
+    if (out.role && sameSelection(start, selected)) {
       latest = out.role
       selected = out.role.name
     }
@@ -124,7 +138,7 @@
 
   async function create() {
     const out = await edit(() => ops.securityRoleCreate({ docId }), (o) => `New role '${o.role?.name ?? ''}'`)
-    if (out?.role) {
+    if (out?.role && sameSelection(selected, out.role.name)) {
       const r = out.role
       nameText = r.name
       descriptionText = ''
@@ -142,7 +156,7 @@
     }
     const from = role.name
     const out = await edit(() => ops.securityRoleUpdate({ docId, role: from, name: nameText.trim() }), (o) => `Renamed role '${from}' to '${o.role?.name ?? ''}'`)
-    if (out?.role) nameText = out.role.name
+    if (out?.role && sameSelection(selected, out.role.name)) nameText = out.role.name
   }
 
   async function describe() {
@@ -156,7 +170,7 @@
     const name = role.name
     const members = parseMembers(membersText)
     const out = await edit(() => ops.securityRoleUpdate({ docId, role: name, members }), () => `Role '${name}' has ${plural(members.length, 'member')}`)
-    if (out?.role) membersText = formatMembers(out.role.memberNames ?? [])
+    if (out?.role && sameSelection(selected, out.role.name)) membersText = formatMembers(out.role.memberNames ?? [])
   }
 
   async function remove() {
@@ -183,15 +197,19 @@
       params = { docId, role: name, table: t, rules: built.rules, ruleJoin: join }
     } else params = { docId, role: name, table: t, filterExpression: daxText.trim() === '' ? null : daxText }
     const out = await edit(() => ops.securityRoleSetTablePermission(params), (o) => (filterOf(o.role, t) ? `Set the filter of role '${name}' on '${t}'` : `Cleared the filter of role '${name}' on '${t}'`))
-    if (out?.role) daxText = filterOf(out.role, t)
+    if (out?.role && sameSelection(selected, out.role.name) && table === t) daxText = filterOf(out.role, t)
   }
 
   /** Sets the role's object-level security on the selected table (`column` null) or one of its columns. */
-  async function setAccess(column: string | null, value: ObjectPermissionParam) {
+  async function setAccess(select: HTMLSelectElement, column: string | null) {
     if (!role || !table) return
     const name = role.name
     const t = table
-    await edit(() => ops.securityRoleSetObjectPermission(objectPermissionParams(docId, name, t, column, value)), () => objectPermissionMessage(name, t, column, value))
+    const before = column === null ? tableAccess(role, t) : columnAccess(role, t, column)
+    const value = select.value as ObjectPermissionParam
+    const out = await edit(() => ops.securityRoleSetObjectPermission(objectPermissionParams(docId, name, t, column, value)), () => objectPermissionMessage(name, t, column, value))
+    // A refused change (an edit in flight, an engine error) leaves the select showing the stored access.
+    if (!out) select.value = before
   }
 
   async function clearFilter() {
@@ -199,7 +217,7 @@
     const name = role.name
     const t = table
     const out = await edit(() => ops.securityRoleSetTablePermission({ docId, role: name, table: t, filterExpression: null }), () => `Cleared the filter of role '${name}' on '${t}'`)
-    if (out) loadFilter()
+    if (out && sameSelection(selected, out.role?.name ?? name) && table === t) loadFilter()
   }
 
   function setDraft(i: number, patch: Partial<RuleDraft>) {
@@ -229,7 +247,7 @@
         <div class="list" role="radiogroup" aria-labelledby="roles-heading">
           {#each roles as r (r.name)}
             <label class="item" class:selected={role?.name === r.name}>
-              <input type="radio" name="role" value={r.name} checked={role?.name === r.name} onchange={() => selectRole(r.name)} disabled={busy} />
+              <input type="radio" name="role" value={r.name} checked={role?.name === r.name} onchange={(e) => pickRole(e.currentTarget, r.name)} />
               <span class="name">{r.name}</span>
               {#if r.tablePermissions.some((p) => p.filterExpression)}
                 <span class="muted small">{plural(r.tablePermissions.filter((p) => p.filterExpression).length, 'filter')}</span>
@@ -239,14 +257,14 @@
         </div>
       {/if}
       <div class="actions">
-        <button bind:this={newButton} onclick={() => void create()} disabled={busy} title="Create a role (Untitled)"><Icon name="add" size={14} /> New</button>
-        <button onclick={() => (confirmDelete = true)} disabled={busy || !role} title={role ? `Delete role '${role.name}'` : 'Select a role first'}>Delete</button>
+        <button bind:this={newButton} onclick={() => void create()} title="Create a role (Untitled)"><Icon name="add" size={14} /> New</button>
+        <button onclick={() => (confirmDelete = true)} disabled={!role} title={role ? `Delete role '${role.name}'` : 'Select a role first'}>Delete</button>
       </div>
       {#if confirmDelete && role}
         <div class="confirm" role="group" aria-label="Confirm delete">
           <p class="small">Delete role '{role.name}'? You can undo it.</p>
-          <button class="danger" onclick={() => void remove()} disabled={busy}>Delete role</button>
-          <button onclick={() => (confirmDelete = false)} disabled={busy}>Keep it</button>
+          <button class="danger" onclick={() => void remove()}>Delete role</button>
+          <button onclick={() => (confirmDelete = false)}>Keep it</button>
         </div>
       {/if}
     </section>
@@ -257,7 +275,7 @@
         {#each tables as t (t.id)}
           {@const filtered = filterOf(role, t.name) !== ''}
           <label class="item" class:selected={table === t.name} title={filtered ? filterOf(role, t.name) : undefined}>
-            <input type="radio" name="role-table" value={t.name} checked={table === t.name} onchange={() => selectTable(t.name)} disabled={busy || !role} />
+            <input type="radio" name="role-table" value={t.name} checked={table === t.name} onchange={(e) => pickTable(e.currentTarget, t.name)} disabled={!role} />
             <span class="name">{t.name}</span>
             {#if filtered}
               <span class="tag" role="img" aria-label="Filtered"><Icon name="filter" size={12} /></span>
@@ -284,17 +302,16 @@
             onchange={() => void rename()}
             aria-invalid={nameProblem !== null}
             aria-describedby={nameProblem ? 'role-name-error' : undefined}
-            disabled={busy}
             spellcheck="false"
             autocomplete="off"
           />
           {#if nameProblem}<p id="role-name-error" class="error small">{nameProblem}</p>{/if}
           <label for="role-description">Description</label>
-          <input id="role-description" type="text" bind:value={descriptionText} onkeydown={(e) => enter(e, () => void describe())} onchange={() => void describe()} disabled={busy} />
+          <input id="role-description" type="text" bind:value={descriptionText} onkeydown={(e) => enter(e, () => void describe())} onchange={() => void describe()} />
           <label for="role-members">Members <span class="muted">(one per line; usually assigned in the Power BI service)</span></label>
-          <textarea id="role-members" rows="3" bind:value={membersText} disabled={busy} spellcheck="false" placeholder="someone@contoso.com"></textarea>
+          <textarea id="role-members" rows="3" bind:value={membersText} spellcheck="false" placeholder="someone@contoso.com"></textarea>
           <div class="row-end">
-            <button onclick={() => void applyMembers()} disabled={busy || !membersDirty}>Apply members</button>
+            <button onclick={() => void applyMembers()} disabled={!membersDirty}>Apply members</button>
           </div>
         </div>
 
@@ -302,8 +319,8 @@
           <fieldset class="filter">
             <legend>Filter data: {table}</legend>
             <div class="modes" role="radiogroup" aria-label="Filter editor">
-              <label class="check"><input type="radio" name="filter-mode" value="rules" checked={mode === 'rules'} onchange={() => (mode = 'rules')} disabled={busy} /> Rules</label>
-              <label class="check"><input type="radio" name="filter-mode" value="dax" checked={mode === 'dax'} onchange={() => (mode = 'dax')} disabled={busy} /> DAX editor</label>
+              <label class="check"><input type="radio" name="filter-mode" value="rules" checked={mode === 'rules'} onchange={() => (mode = 'rules')} /> Rules</label>
+              <label class="check"><input type="radio" name="filter-mode" value="dax" checked={mode === 'dax'} onchange={() => (mode = 'dax')} /> DAX editor</label>
             </div>
             <p class="current small">
               Current filter:
@@ -317,10 +334,10 @@
                     {#if i > 0}
                       <span class="join small">{join === 'and' ? 'And' : 'Or'}</span>
                     {/if}
-                    <select aria-label={`Column of rule ${i + 1}`} value={d.column} onchange={(e) => setDraft(i, { column: e.currentTarget.value })} disabled={busy}>
+                    <select aria-label={`Column of rule ${i + 1}`} value={d.column} onchange={(e) => setDraft(i, { column: e.currentTarget.value })}>
                       {#each columns as c (c.name)}<option value={c.name}>{c.name}</option>{/each}
                     </select>
-                    <select aria-label={`Condition of rule ${i + 1}`} value={d.operator} onchange={(e) => setDraft(i, { operator: e.currentTarget.value as RuleOperator })} disabled={busy}>
+                    <select aria-label={`Condition of rule ${i + 1}`} value={d.operator} onchange={(e) => setDraft(i, { operator: e.currentTarget.value as RuleOperator })}>
                       {#each OPERATORS as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
                     </select>
                     {#if arity(d.operator) !== 0}
@@ -331,18 +348,17 @@
                         oninput={(e) => setDraft(i, { value: e.currentTarget.value })}
                         onkeydown={(e) => enter(e, () => void applyFilter())}
                         placeholder={valuePlaceholder(d.operator, columns.find((c) => c.name === d.column)?.dataType)}
-                        disabled={busy}
                       />
                     {/if}
-                    <button class="icon" aria-label={`Remove rule ${i + 1}`} title="Remove the rule" onclick={() => (drafts = drafts.filter((_, j) => j !== i))} disabled={busy || drafts.length === 1}>×</button>
+                    <button class="icon" aria-label={`Remove rule ${i + 1}`} title="Remove the rule" onclick={() => (drafts = drafts.filter((_, j) => j !== i))} disabled={drafts.length === 1}>×</button>
                   </li>
                 {/each}
               </ol>
               <div class="row">
-                <button onclick={() => (drafts = [...drafts, newDraft()])} disabled={busy || columns.length === 0}><Icon name="add" size={14} /> Add rule</button>
+                <button onclick={() => (drafts = [...drafts, newDraft()])} disabled={columns.length === 0}><Icon name="add" size={14} /> Add rule</button>
                 {#if drafts.length > 1}
                   <label for="rule-join">Combine with</label>
-                  <select id="rule-join" bind:value={join} disabled={busy}>
+                  <select id="rule-join" bind:value={join}>
                     <option value="and">And (every rule)</option>
                     <option value="or">Or (any rule)</option>
                   </select>
@@ -361,14 +377,13 @@
                     void applyFilter()
                   }
                 }}
-                disabled={busy}
                 spellcheck="false"
                 placeholder={`[Region] = "West"`}
               ></textarea>
             {/if}
             <div class="row-end">
-              <button onclick={() => void clearFilter()} disabled={busy || currentFilter === ''}>Clear filter</button>
-              <button class="primary" onclick={() => void applyFilter()} disabled={busy || (mode === 'rules' && columns.length === 0)}>Apply filter</button>
+              <button onclick={() => void clearFilter()} disabled={currentFilter === ''}>Clear filter</button>
+              <button class="primary" onclick={() => void applyFilter()} disabled={(mode === 'rules' && columns.length === 0)}>Apply filter</button>
             </div>
           </fieldset>
 
@@ -377,7 +392,7 @@
             <p class="muted small">None hides the table or column from the role's members, as if it did not exist: queries and measures that use it fail. Test it with View as.</p>
             <div class="access" role="group" aria-label={`Object security of ${table}`}>
               <label for="ols-table">Table '{table}'</label>
-              <select id="ols-table" value={tableAccess(role, table)} onchange={(e) => void setAccess(null, e.currentTarget.value as ObjectPermissionParam)} disabled={busy}>
+              <select id="ols-table" value={tableAccess(role, table)} onchange={(e) => void setAccess(e.currentTarget, null)}>
                 {#each OBJECT_PERMISSIONS as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
               </select>
               {#each columns as c, i (c.name)}
@@ -385,8 +400,8 @@
                 <select
                   id={`ols-column-${i}`}
                   value={columnAccess(role, table, c.name)}
-                  onchange={(e) => void setAccess(c.name, e.currentTarget.value as ObjectPermissionParam)}
-                  disabled={busy || tableAccess(role, table) === 'none'}
+                  onchange={(e) => void setAccess(e.currentTarget, c.name)}
+                  disabled={tableAccess(role, table) === 'none'}
                   title={tableAccess(role, table) === 'none' ? 'The whole table is hidden' : undefined}
                 >
                   {#each OBJECT_PERMISSIONS as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
@@ -508,10 +523,12 @@
     font-size: 12px;
   }
 
+  /* A 24 px row keeps each radio button clear of its neighbours (WCAG 2.5.8). */
   label.check {
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    min-height: 24px;
     color: var(--color-text);
     font-size: 13px;
   }
@@ -684,6 +701,11 @@
 
   button.primary:disabled {
     opacity: 0.6;
+  }
+
+  /* Outside the button: a brand ring on a brand fill would not show. */
+  button.primary:focus-visible {
+    outline-offset: 2px;
   }
 
   button.danger {
