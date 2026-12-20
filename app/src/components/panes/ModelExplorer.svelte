@@ -1,12 +1,15 @@
 <script lang="ts">
   import Icon, { type IconName } from '../Icon.svelte'
-  import { ops, type ModelExplorerOut } from '../../lib/ops'
+  import FunctionDialog from '../FunctionDialog.svelte'
+  import { ops, type FunctionEditOut, type ModelExplorerOut } from '../../lib/ops'
 
   // The Data pane's Model tab in the Model view (Power BI Desktop's Model explorer): the semantic
   // model's calculation groups, cultures, expressions, functions, measures, perspectives,
   // relationships, roles and tables (`model.explorer`), each a collapsible section with its count.
   // Selecting an object shows it in the Properties pane; selecting a calculation item also puts its
-  // expression in the formula bar (M11.1). Reloaded when the model changes.
+  // expression in the formula bar (M11.1). The Functions section creates, edits and deletes
+  // user-defined functions (M11.9: New function, Edit function, also on double-click). Reloaded
+  // when the model changes.
   let {
     docId,
     version,
@@ -14,6 +17,7 @@
     onselect,
     selectedItem = null,
     onselectitem,
+    onfunctionschanged,
   }: {
     docId: string
     /** Bumped when the model changes (edit, undo, redo): the tree is reloaded. */
@@ -24,9 +28,15 @@
     selectedItem?: { tableId: number; name: string } | null
     /** Selects a calculation item (formula bar and Properties pane); items are read-only without. */
     onselectitem?: (tableId: number, name: string) => void
+    /** A function edit applied (one undo step); without it, functions are read-only. */
+    onfunctionschanged?: (result: FunctionEditOut, message: string) => void
   } = $props()
 
+  /** The New/Edit function dialog: `null` closed, `''` a new function, else the function's name. */
+  let functionDialog = $state<string | null>(null)
+
   let explorer = $state.raw<ModelExplorerOut | null>(null)
+  const functionNames = $derived((explorer?.sections ?? []).find((s) => s.kind === 'functions')?.items.map((i) => i.name) ?? [])
   let error = $state<string | null>(null)
   let search = $state('')
   let open = $state<Record<string, boolean>>({ tables: true })
@@ -109,13 +119,21 @@
     <ul class="tree" role="tree" aria-label="Model explorer">
       {#each sections as s (s.kind)}
         {@const expanded = query ? s.shown.length > 0 : (open[s.kind] ?? false)}
+        {@const editsFunctions = s.kind === 'functions' && onfunctionschanged != null}
         <li role="treeitem" aria-expanded={expanded} aria-selected="false">
-          <button class="section" onclick={() => (open = { ...open, [s.kind]: !expanded })} disabled={s.items.length === 0}>
-            <Icon name={expanded ? 'chevronDown' : 'chevron'} size={10} />
-            <Icon name={ICONS[s.kind] ?? 'data'} size={16} />
-            <span class="name">{s.label}</span>
-            <span class="count">{s.items.length}</span>
-          </button>
+          <div class="row">
+            <button class="section" onclick={() => (open = { ...open, [s.kind]: !expanded })} disabled={s.items.length === 0}>
+              <Icon name={expanded ? 'chevronDown' : 'chevron'} size={10} />
+              <Icon name={ICONS[s.kind] ?? 'data'} size={16} />
+              <span class="name">{s.label}</span>
+              <span class="count">{s.items.length}</span>
+            </button>
+            {#if editsFunctions}
+              <button class="action" onclick={() => (functionDialog = '')} title="New function: a user-defined DAX function" aria-label="New function">
+                <Icon name="add" size={14} />
+              </button>
+            {/if}
+          </div>
           {#if expanded}
             <ul role="group">
               {#each s.shown as item, i (`${item.kind}/${item.id ?? item.name}/${i}`)}
@@ -131,12 +149,24 @@
                     {:else}
                       <span class="twisty"></span>
                     {/if}
-                    <button class="item" class:hidden-item={item.hidden} disabled={item.id == null} onclick={() => item.id != null && onselect(item.id)} title={item.detail ? `${item.name}\n${item.detail}` : item.name}>
+                    <button
+                      class="item"
+                      class:hidden-item={item.hidden}
+                      disabled={item.id == null}
+                      onclick={() => item.id != null && onselect(item.id)}
+                      ondblclick={() => editsFunctions && item.kind === 'function' && (functionDialog = item.name)}
+                      title={item.detail ? `${item.name}\n${item.detail}` : item.name}
+                    >
                       <Icon name={ICONS[item.kind] ?? 'data'} size={14} />
                       <span class="name">{item.name}</span>
                       {#if item.detail}<span class="detail">{item.detail}</span>{/if}
                       {#if item.hidden}<Icon name="hidden" size={12} title="Hidden" />{/if}
                     </button>
+                    {#if editsFunctions && item.kind === 'function'}
+                      <button class="action" onclick={() => (functionDialog = item.name)} title={`Edit function '${item.name}' (or delete it)`} aria-label={`Edit function ${item.name}`}>
+                        <Icon name="more" size={14} />
+                      </button>
+                    {/if}
                   </div>
                   {#if itemOpen}
                     <ul role="group">
@@ -169,6 +199,11 @@
     </ul>
   {/if}
 </div>
+
+{#if functionDialog !== null && onfunctionschanged}
+  {@const changed = onfunctionschanged}
+  <FunctionDialog {docId} name={functionDialog === '' ? null : functionDialog} names={functionNames} onclose={() => (functionDialog = null)} onchanged={(result, message) => changed(result, message)} />
+{/if}
 
 <style>
   .explorer {
@@ -253,9 +288,26 @@
   }
 
   .section {
+    flex: 1;
     width: 100%;
     height: 26px;
     padding: 0 8px;
+  }
+
+  .action {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    color: var(--color-text-muted);
+  }
+
+  .action:hover,
+  .action:focus-visible {
+    background: var(--color-hover);
+    color: var(--color-text);
   }
 
   .section:disabled {

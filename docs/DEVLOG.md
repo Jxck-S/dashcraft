@@ -7,6 +7,29 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-19
 
+### User-defined model functions (M11.9)
+
+- **What**: `pbi-model` types model functions (`semantic/function.rs`; `CreateFunction`,
+  `UpdateFunction`, `DeleteFunction` in `command/function.rs`); `pbi-tmdl` reads and writes
+  `function` objects (`functions.tmdl`, `///` descriptions, quoted dotted names) and `pbi-tmsl`
+  `model.functions[]`, unknown properties kept. `pbi-dax` evaluates model functions through the
+  query UDF machinery (`Model::functions`, a query `DEFINE FUNCTION` shadows them) and tracks
+  `Dependency::Function`; `pbi-session` recalculates calculated columns that call a changed
+  function and lists a function's callers (`dependents.rs`). `pbi-ops` `model.function.create`,
+  `.update`, `.delete` (`dryRun`, callers listed); the Model explorer lists typed functions with
+  their parameters. App: Functions section **New function** / **Edit function** / Delete
+  (`FunctionDialog.svelte`, `app/src/lib/functions.ts`).
+- **Why**: DESKTOP-PLAN M11.9 and the GAPS §3 *User-defined functions* row (2).
+- **Numbers**: 3 new commands (178 → 181). `crates/pbi-ops/tests/functions.rs` 3 tests (create,
+  call from a measure, a calculated column and a query, update with recalculation, rename callers,
+  dry-run and delete with undo; validation; every Acme TMDL file byte-identical after adding and
+  removing a function); `pbi-model` +2, `pbi-tmdl` +1, `pbi-tmsl` +1, `pbi-dax` +1, `pbi-session`
+  +2; app unit tests 223 (+5 in `app/tests/functions.test.ts`). GAPS §3 UDF row 2 → 3 (§3 average
+  3.8 → 3.9).
+- **Open**: `EXPR` parameters bound by value and `DEFINE COLUMN` (M13.2); renames do not rewrite
+  callers; PBIX metadata functions not read. GT-4: the layout Desktop or TOM writes for a new
+  function (property order, `ref function` lines, TOM JSON key order, accepted names).
+
 ### Q&A linguistic schema: synonyms (M11.8)
 
 - **What**: `pbi-model` reads a culture's `linguisticMetadata` (Desktop's Q&A JSON schema) into a

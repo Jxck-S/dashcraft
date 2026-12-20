@@ -740,6 +740,56 @@ fn perspective_membership_is_typed_and_edits_round_trip() {
     model.perspectives[0].set_tables(&before, MemberShape::Tmsl);
     assert_eq!(write_text(&model, &loaded.write_options()), text);
 }
+
+/// M11.9: the model's `functions` array reads as typed functions with
+/// unknown keys kept, writes back byte-identically, and an added function
+/// is written in TOM's shape (multi-line expressions as arrays).
+#[test]
+fn functions_are_typed_and_round_trip() {
+    let text = r#"{
+  "name": "M",
+  "compatibilityLevel": 1702,
+  "model": {
+    "culture": "en-US",
+    "functions": [
+      {
+        "name": "AddOne",
+        "description": "Adds one.",
+        "expression": "(x : INT64) => x + 1",
+        "lineageTag": "f1",
+        "x-future": [1, 2],
+        "annotations": [{"name": "A", "value": "1"}]
+      }
+    ]
+  }
+}"#;
+    let loaded = read_bim(text).unwrap();
+    let f = &loaded.model.functions[0];
+    assert_eq!(f.name, "AddOne");
+    assert_eq!(f.expression, "(x : INT64) => x + 1");
+    assert_eq!(f.description.as_deref(), Some("Adds one."));
+    assert_eq!(f.lineage_tag.as_deref(), Some("f1"));
+    assert_eq!(f.annotations[0].name, "A");
+    assert!(f.extra.contains_key("x-future"));
+    assert!(!loaded.model.extra.contains_key("functions"));
+    let once = write_text(&loaded.model, &loaded.write_options());
+    assert_eq!(value(&once), value(text));
+
+    let mut model = loaded.model.clone();
+    model
+        .functions
+        .push(pbi_model::Function::new("Twice", "(x) =>\n\tx * 2"));
+    let out = to_json(&model, &loaded.write_options());
+    assert_eq!(
+        out["model"]["functions"][1],
+        json!({"name": "Twice", "expression": ["(x) =>", "\tx * 2"]})
+    );
+    let reread = read_bim(&write_text(&model, &loaded.write_options())).unwrap();
+    assert_eq!(reread.model.functions[1].expression, "(x) =>\n\tx * 2");
+    model.functions.pop();
+    assert_eq!(write_text(&model, &loaded.write_options()), once);
+}
+
 /// M10.2: unmarking a date table drops the table's `dataCategory` and the
 /// date column's `isKey`; marking it again writes them where Desktop does.
 #[test]

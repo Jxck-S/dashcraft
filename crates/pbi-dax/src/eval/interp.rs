@@ -17,7 +17,7 @@ use super::ops;
 use super::table::{BLANK_ROW, RowPos, VColumn, VirtualTable};
 use crate::syntax::{
     BinaryOp, Expr, ExprKind, FunctionParam, Number, UnaryOp, VarBinding, parse_expression,
-    print_expr,
+    parse_function_definition, print_expr,
 };
 
 /// Result of evaluating an expression: a scalar or a table.
@@ -35,7 +35,8 @@ pub(crate) struct QueryMeasure {
     pub expr: Arc<Expr>,
 }
 
-/// A user-defined function (`DEFINE FUNCTION`).
+/// A user-defined function (`DEFINE FUNCTION`, or a function of the
+/// model).
 #[derive(Debug, Clone)]
 pub(crate) struct Udf {
     pub params: Vec<FunctionParam>,
@@ -65,6 +66,9 @@ pub(crate) struct Interp<'a> {
     pub query_tables: HashMap<String, Arc<VirtualTable>>,
     pub query_vars: VarScope,
     pub functions: HashMap<String, Udf>,
+    /// The model's user-defined functions called so far, parsed (by name
+    /// key).
+    model_functions: RefCell<HashMap<String, Arc<Udf>>>,
     /// Use the one-pass evaluations of [`super::fast`] where they apply
     /// (`false` only to test them against the general path).
     pub fast_paths: bool,
@@ -127,6 +131,7 @@ impl<'a> Interp<'a> {
             query_tables: HashMap::new(),
             query_vars: VarScope::new(),
             functions: HashMap::new(),
+            model_functions: RefCell::new(HashMap::new()),
             fast_paths: true,
             fast_path_hits: Cell::new(0),
             calc_groups: calcgroup::calc_groups(model),
@@ -409,10 +414,46 @@ impl<'a> Interp<'a> {
         Ok(Arc::new(VirtualTable::materialized(columns, out)))
     }
 
+    /// Whether `name` is a user-defined function: one the query defines
+    /// (`DEFINE FUNCTION`) or one of the model's. These shadow built-in
+    /// functions of the same name.
+    pub(crate) fn is_udf(&self, name: &str) -> bool {
+        self.functions.contains_key(&name_key(name)) || self.model.function(name).is_some()
+    }
+
+    /// The model's user-defined function `name`, parsed on first use.
+    fn model_udf(&self, name: &str) -> Result<Option<Arc<Udf>>> {
+        let key = name_key(name);
+        if let Some(udf) = self.model_functions.borrow().get(&key) {
+            return Ok(Some(Arc::clone(udf)));
+        }
+        let Some(f) = self.model.function(name) else {
+            return Ok(None);
+        };
+        let def = parse_function_definition(&f.expression).map_err(|e| {
+            let (line, col) = e.line_col(&f.expression);
+            DaxError::Parse {
+                message: format!("in function {}: {e}", f.name),
+                line,
+                col,
+            }
+        })?;
+        let udf = Arc::new(Udf {
+            params: def.params,
+            body: Arc::new(def.body),
+        });
+        self.model_functions
+            .borrow_mut()
+            .insert(key, Arc::clone(&udf));
+        Ok(Some(udf))
+    }
+
     fn call(&self, env: &Env, name: &str, args: &[Expr]) -> Result<Val> {
         let _scope = self.memory_scope();
         let res = if let Some(udf) = self.functions.get(&name_key(name)) {
             self.call_udf(env, udf, args)?
+        } else if let Some(udf) = self.model_udf(name)? {
+            self.call_udf(env, &udf, args)?
         } else {
             match functions::lookup(name) {
                 Some(builtin) => (builtin.f)(self, env, args)?,

@@ -298,6 +298,31 @@ pub fn dax_syntax_error(text: &str) -> Option<String> {
         .map(|err| err.render(text))
 }
 
+/// Why DAX function definition `text` (`(params) => body`) does not parse,
+/// or `None` when it does.
+pub fn dax_function_syntax_error(text: &str) -> Option<String> {
+    pbi_dax::parse_function_definition(text)
+        .err()
+        .map(|err| err.render(text))
+}
+
+/// Whether `name` is a built-in DAX function (any case), which a model
+/// function may not be named after.
+pub fn is_dax_builtin_function(name: &str) -> bool {
+    pbi_dax::is_supported_function(name) || pbi_dax::service::catalog::function(name).is_some()
+}
+
+/// The parameters of DAX function definition `text`: each name with its raw
+/// type hint (`SCALAR NUMERIC VAL`), or `None` when it does not parse.
+pub fn dax_function_parameters(text: &str) -> Option<Vec<(String, Option<String>)>> {
+    pbi_dax::parse_function_definition(text).ok().map(|def| {
+        def.params
+            .into_iter()
+            .map(|p| (p.name, p.type_hint))
+            .collect()
+    })
+}
+
 /// What [`RenameObject`] would rewrite in `doc`, and what it would leave.
 ///
 /// # Errors

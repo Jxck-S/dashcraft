@@ -189,6 +189,9 @@ impl Schema {
                 );
             }
         }
+        for function in &model.functions {
+            schema.add_function(&function.name);
+        }
         for (key, value) in &model.extra {
             if key.eq_ignore_ascii_case("function") || key.eq_ignore_ascii_case("functions") {
                 for name in function_names(value) {

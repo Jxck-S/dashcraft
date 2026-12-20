@@ -3423,8 +3423,8 @@ export interface ExplainMeasureParams {
 /** An object under a Model explorer item. */
 export interface ExplorerChildOut {
   /**
-   * The object's id (absent for objects without one: calculation items,
-   * functions).
+   * The object's id (absent for objects without one: calculation
+   * items).
    */
   id?: number | null
   name: string
@@ -3448,7 +3448,8 @@ export interface ExplorerItemOut {
   hidden?: boolean
   /**
    * A short description: a measure's table, a relationship's
-   * cardinality and cross-filter direction, an expression's kind.
+   * cardinality and cross-filter direction, an expression's kind, a
+   * function's parameters.
    */
   detail?: string | null
   children?: ExplorerChildOut[]
@@ -4024,6 +4025,96 @@ export interface FormatSpec {
   currency?: string | null
   /** The format string of `dateTime` and `custom`. */
   formatString?: string | null
+}
+
+export interface FunctionCreateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The function name: a letter or `_` first, then letters, digits, `_`
+   * or `.` (`Sales.Net`); not used by another function or a DAX
+   * function.
+   */
+  name: string
+  /** The definition, `(params) => body`, e.g. `(amount) => amount * 0.9`. */
+  expression: string
+  description?: string | null
+}
+
+export interface FunctionDeleteParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The function to delete (its name, case-insensitive). */
+  function: string
+  /** List what calls the function without deleting it. */
+  dryRun?: boolean
+}
+
+/** Result of a function edit. */
+export interface FunctionEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The calculated tables and columns the edit recomputed over the
+   * loaded data, in order (absent when none); a failed one has no values
+   * until an edit or a refresh computes it again.
+   */
+  recalculated?: RecalculatedOut[]
+  /** The function after the edit (absent after `model.function.delete`). */
+  function?: FunctionOut | null
+  /** `model.function.delete` with `dryRun`: nothing was changed. */
+  dryRun?: boolean
+  /**
+   * After a delete or a rename: the DAX that calls the function by its
+   * old name and fails until it is changed (absent when none).
+   */
+  dependents?: DependentOut[]
+  /**
+   * Problems that did not stop the edit: a definition that does not
+   * parse, callers that cannot be confirmed (absent when none).
+   */
+  warnings?: string[]
+}
+
+/** A user-defined function of the model. */
+export interface FunctionOut {
+  /** Its object id. */
+  id: number
+  name: string
+  /** The definition, `(params) => body`. */
+  expression: string
+  description?: string | null
+  isHidden?: boolean
+  /** Its parameters in order (empty when the definition does not parse). */
+  parameters: FunctionParamOut[]
+}
+
+/** A parameter of a model function. */
+export interface FunctionParamOut {
+  name: string
+  /**
+   * The type hint as written, e.g. `SCALAR NUMERIC VAL` (absent when
+   * none).
+   */
+  typeHint?: string | null
+}
+
+export interface FunctionUpdateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The function to change (its name, case-insensitive). */
+  function: string
+  /**
+   * A new name, not used by another function (rename). DAX that calls
+   * the old name is not rewritten; it is listed in `dependents`.
+   */
+  name?: string | null
+  /** A new definition, `(params) => body`. */
+  expression?: string | null
+  /** The description (`null` or empty clears it). */
+  description?: string | null
 }
 
 export interface GenerateMeasureOut {

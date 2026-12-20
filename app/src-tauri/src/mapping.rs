@@ -1007,6 +1007,7 @@ fn object_kind(kind: ObjectKind) -> ObjectKindDto {
         ObjectKind::TablePermission => ObjectKindDto::TablePermission,
         ObjectKind::Culture => ObjectKindDto::Culture,
         ObjectKind::Perspective => ObjectKindDto::Perspective,
+        ObjectKind::Function => ObjectKindDto::Function,
         ObjectKind::Report => ObjectKindDto::Report,
         ObjectKind::Page => ObjectKindDto::Page,
         ObjectKind::Visual => ObjectKindDto::Visual,
@@ -1347,6 +1348,14 @@ pub(crate) fn object_details(
             (&c.annotations, Some(&c.extra), None)
         }
         R::Perspective(p) => (&p.annotations, Some(&p.extra), None),
+        R::Function(f) => {
+            s.text("Type", "User-defined function");
+            s.opt("Description", f.description.as_deref());
+            s.flag("Hidden", f.is_hidden);
+            s.opt_mono("Lineage tag", f.lineage_tag.as_deref());
+            s.code("Definition (DAX)", CodeLanguage::Dax, &f.expression);
+            (&f.annotations, Some(&f.extra), f.origin.as_ref())
+        }
         R::Report(r) => {
             s.text("Dataset", dataset_label(&r.dataset_reference));
             s.text("Pages", r.pages.len().to_string());

@@ -4,6 +4,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use super::expression::NamedExpression;
+use super::function::Function;
 use super::perspective::Perspective;
 use super::relationship::{ColumnRef, Relationship};
 use super::table::{Column, Measure, Table};
@@ -923,6 +924,9 @@ pub struct Model {
     pub cultures: Vec<Culture>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub perspectives: Vec<Perspective>,
+    /// User-defined DAX functions (TOM `Function`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub functions: Vec<Function>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub annotations: Vec<Annotation>,
     /// Untyped properties (e.g. `dataAccessOptions`, `defaultMode`).

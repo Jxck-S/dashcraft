@@ -477,6 +477,7 @@ pub(crate) fn hidden_objects(
                 pbi_dax::Dependency::Measure(m) => measure_table
                     .get(&name_key(m))
                     .is_some_and(|t| hidden.hides_table(t)),
+                pbi_dax::Dependency::Function(_) => false,
             });
             if reads_hidden {
                 measures.push((table.name.clone(), measure.name.clone()));

@@ -16,6 +16,7 @@
 mod calc_group;
 mod culture;
 mod edit;
+mod function;
 mod history;
 mod layout;
 mod model_structure;
@@ -43,6 +44,7 @@ pub use edit::{
     MarkAsDateTable, MoveVisual, SetColumnProperties, SetDescription, SetFilterDefinition,
     SetMeasureExpression, SetMeasureProperties, SetVisualObjects, SetVisualPosition,
 };
+pub use function::{CreateFunction, DeleteFunction, SetFunction, is_valid_function_name};
 pub use history::{History, HistoryResult};
 pub use layout::SetDiagramLayout;
 pub use model_structure::ReplaceModelStructure;
