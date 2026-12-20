@@ -439,10 +439,30 @@ def acme_calcgroup_rls_suite(expected: dict) -> dict:
             }
         )
         cases.append({"id": f"rls/{key}/stores", "query": "EVALUATE 'Stores'", **base})
+    ols = expected["objectLevelSecurity"]
+    base = {"viewAs": {"roles": [ols["role"]]}}
+    key = slug(ols["role"])
+    counts = ", ".join(f"{dax_string(t)}, COUNTROWS({table_ref(t)})" for t in ACME_TABLES)
+    cases.append({"id": f"ols/{key}/visible-rows", "query": f"EVALUATE ROW({counts})", **base})
+    cols = ", ".join(f"{dax_string(m)}, {measure_ref(m)}" for m in rls_measures)
+    cases.append({"id": f"ols/{key}/measures", "query": f"EVALUATE ROW({cols})", **base})
+    for i, q in enumerate(ols["queries"]):
+        cases.append({"id": f"ols/{key}/query-{i + 1}", "query": q["query"], **base})
+    for i, q in enumerate(ols["failingQueries"]):
+        cases.append({"id": f"ols/{key}/hidden-{i + 1}", "query": q, **base})
+    refused = ols["refusedWith"]["roles"]
+    cases.append(
+        {
+            "id": f"ols/{slug('-'.join(refused))}/refused",
+            "query": "EVALUATE ROW(\"Total Sales\", [Total Sales])",
+            "viewAs": {"roles": refused},
+        }
+    )
     return suite(
         "acme-calcgroup-rls",
-        "Acme Outfitters calculation-group items by month and year, and the two roles "
-        "(static Region West; dynamic Store Manager for one user)",
+        "Acme Outfitters calculation-group items by month and year, the two row-level roles "
+        "(static Region West; dynamic Store Manager for one user) and the object-level role "
+        "Customer Privacy",
         "acme",
         ACME_TABLES,
         cases,

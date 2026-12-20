@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "suite": "acme-calcgroup-rls",
-  "desktop": { "version": "2.159.1231.0", "engine": "17.0.93.23", "culture": "en-US" },
-  "recordedOn": "2026-11-05",
+  "desktop": { "version": "2.161.851.0", "engine": "17.0.103.16", "culture": "en-US" },
+  "recordedOn": "2026-12-19",
   "cases": [
     {
       "id": "calc-group/total-sales/month",
@@ -327,6 +327,45 @@
         ["S03", "Boise Outlet", "West", "Outlet", "Boise", "ID", "casey.nguyen@acmeoutfitters.example", {"dateTime":"2017-03-18T00:00:00.000"}, 12000, "Casey Nguyen", "WES", "Boise Outlet (West)"],
         ["S13", "Salt Lake City Sugar House", "West", "Retail", "Salt Lake City", "UT", "riley.chen@acmeoutfitters.example", {"dateTime":"2022-05-07T00:00:00.000"}, 15000, "Riley Chen", "WES", "Salt Lake City Sugar House (West)"]
       ]
+    },
+    {
+      "id": "ols/customer-privacy/visible-rows",
+      "query": "EVALUATE ROW(\"Orders\", COUNTROWS('Orders'), \"Customers\", COUNTROWS('Customers'), \"Products\", COUNTROWS('Products'), \"Stores\", COUNTROWS('Stores'), \"Targets\", COUNTROWS('Targets'), \"Returns\", COUNTROWS('Returns'), \"Web Sessions\", COUNTROWS('Web Sessions'), \"Date\", COUNTROWS('Date'), \"Time Calc\", COUNTROWS('Time Calc'), \"Products Never Sold\", COUNTROWS('Products Never Sold'), \"Last Refreshed\", COUNTROWS('Last Refreshed'))",
+      "columns": ["[Orders]", "[Customers]", "[Products]", "[Stores]", "[Targets]", "[Returns]", "[Web Sessions]", "[Date]", "[Time Calc]", "[Products Never Sold]", "[Last Refreshed]"],
+      "rows": [
+        [3900, 400, 120, 15, 120, 168, 1600, 731, 4, 6, 1]
+      ]
+    },
+    {
+      "id": "ols/customer-privacy/measures",
+      "query": "EVALUATE ROW(\"Total Sales\", [Total Sales], \"Order Count\", [Order Count], \"Target\", [Target], \"Returns Count\", [Returns Count], \"Sessions\", [Sessions], \"Customer Count\", [Customer Count])",
+      "columns": ["[Total Sales]", "[Order Count]", "[Target]", "[Returns Count]", "[Sessions]", "[Customer Count]"],
+      "rows": [
+        [894300.5000000033, 3900, {"decimal":"844000"}, 168, 1600, 400]
+      ]
+    },
+    {
+      "id": "ols/customer-privacy/query-1",
+      "query": "EVALUATE ROW(\"Customers\", COUNTROWS(Customers), \"Email Domains\", DISTINCTCOUNT(Customers[Email Domain]))",
+      "columns": ["[Customers]", "[Email Domains]"],
+      "rows": [
+        [400, 4]
+      ]
+    },
+    {
+      "id": "ols/customer-privacy/hidden-1",
+      "query": "EVALUATE VALUES(Customers[Email])",
+      "error": "Query (1, 17) Column 'Email' in table 'Customers' cannot be found or may not be used in this expression."
+    },
+    {
+      "id": "ols/customer-privacy/hidden-2",
+      "query": "EVALUATE ROW(\"n\", DISTINCTCOUNT(Customers[Email]))",
+      "error": "Query (1, 33) Column 'Email' in table 'Customers' cannot be found or may not be used in this expression."
+    },
+    {
+      "id": "ols/customer-privacy-region-west/refused",
+      "query": "EVALUATE ROW(\"Total Sales\", [Total Sales])",
+      "error": "The combination of active roles results in a dynamic security configuration that is currently not supported. Please contact the administrator of the database to resolve this issue."
     }
   ]
 }

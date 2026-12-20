@@ -313,7 +313,9 @@ async fn what_if_parameters_are_validated_named_and_updated() {
         "{second}"
     );
 
-    // Decimal and fixed decimal series are exact.
+    // A decimal series adds a double step like Desktop (recorded ground truth),
+    // so 0.2 + 0.1 overshoots 0.3; `valueCount` is the dialog's arithmetic
+    // count. Fixed decimal series are exact.
     let rate = r
         .run(
             "model.whatIf.create",
@@ -322,7 +324,7 @@ async fn what_if_parameters_are_validated_named_and_updated() {
         )
         .await;
     assert_eq!(rate["parameter"]["valueCount"], 4);
-    assert_eq!(values(&r, &doc, "Rate").await, json!([0.0, 0.1, 0.2, 0.3]));
+    assert_eq!(values(&r, &doc, "Rate").await, json!([0.0, 0.1, 0.2]));
     let price = r
         .run(
             "model.whatIf.create",

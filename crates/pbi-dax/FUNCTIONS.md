@@ -375,7 +375,7 @@ table, as in Power BI. Periods are whole days; fiscal years via
 | `EXCEPT` | supported | |
 | `ROW` | supported | |
 | `DATATABLE` | supported | |
-| `GENERATESERIES` | supported | `start + k × increment` without drift: decimal steps give exact values (`0.1`, `0.2`, …) and the end is kept when reached (M11.3) |
+| `GENERATESERIES` | supported | Adds the increment repeatedly, as Power BI Desktop does (ground truth `dax-functions`): a double step accumulates its rounding error, so `GENERATESERIES(0, 0.3, 0.1)` stops at 0.2; whole numbers and fixed decimals are exact (M11.3) |
 
 ## Window functions
 

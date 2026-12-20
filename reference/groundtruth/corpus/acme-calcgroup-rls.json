@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "suite": "acme-calcgroup-rls",
-  "title": "Acme Outfitters calculation-group items by month and year, and the two roles (static Region West; dynamic Store Manager for one user)",
+  "title": "Acme Outfitters calculation-group items by month and year, the two row-level roles (static Region West; dynamic Store Manager for one user) and the object-level role Customer Privacy",
   "fixture": "acme",
   "requiresTables": [
     "Orders",
@@ -256,6 +256,61 @@
         "Region West",
         "GT Store Manager riley.chen"
       ]
+    },
+    {
+      "id": "ols/customer-privacy/visible-rows",
+      "query": "EVALUATE ROW(\"Orders\", COUNTROWS('Orders'), \"Customers\", COUNTROWS('Customers'), \"Products\", COUNTROWS('Products'), \"Stores\", COUNTROWS('Stores'), \"Targets\", COUNTROWS('Targets'), \"Returns\", COUNTROWS('Returns'), \"Web Sessions\", COUNTROWS('Web Sessions'), \"Date\", COUNTROWS('Date'), \"Time Calc\", COUNTROWS('Time Calc'), \"Products Never Sold\", COUNTROWS('Products Never Sold'), \"Last Refreshed\", COUNTROWS('Last Refreshed'))",
+      "viewAs": {
+        "roles": [
+          "Customer Privacy"
+        ]
+      }
+    },
+    {
+      "id": "ols/customer-privacy/measures",
+      "query": "EVALUATE ROW(\"Total Sales\", [Total Sales], \"Order Count\", [Order Count], \"Target\", [Target], \"Returns Count\", [Returns Count], \"Sessions\", [Sessions], \"Customer Count\", [Customer Count])",
+      "viewAs": {
+        "roles": [
+          "Customer Privacy"
+        ]
+      }
+    },
+    {
+      "id": "ols/customer-privacy/query-1",
+      "query": "EVALUATE ROW(\"Customers\", COUNTROWS(Customers), \"Email Domains\", DISTINCTCOUNT(Customers[Email Domain]))",
+      "viewAs": {
+        "roles": [
+          "Customer Privacy"
+        ]
+      }
+    },
+    {
+      "id": "ols/customer-privacy/hidden-1",
+      "query": "EVALUATE VALUES(Customers[Email])",
+      "viewAs": {
+        "roles": [
+          "Customer Privacy"
+        ]
+      }
+    },
+    {
+      "id": "ols/customer-privacy/hidden-2",
+      "query": "EVALUATE ROW(\"n\", DISTINCTCOUNT(Customers[Email]))",
+      "viewAs": {
+        "roles": [
+          "Customer Privacy"
+        ]
+      }
+    },
+    {
+      "id": "ols/customer-privacy-region-west/refused",
+      "query": "EVALUATE ROW(\"Total Sales\", [Total Sales])",
+      "viewAs": {
+        "roles": [
+          "Customer Privacy",
+          "Region West"
+        ]
+      }
     }
   ]
 }

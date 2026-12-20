@@ -2783,7 +2783,8 @@ async fn acme_files_stay_byte_identical_after_adding_and_removing_each_m11_objec
     let Some(acme) = fixture(ACME) else {
         return;
     };
-    let cases: &[(&str, &[(&str, Value)], &[(&str, Value)])] = &[
+    type Steps<'a> = &'a [(&'a str, Value)];
+    let cases: &[(&str, Steps, Steps)] = &[
         (
             "calculation group",
             &[(

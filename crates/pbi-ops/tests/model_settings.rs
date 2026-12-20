@@ -92,7 +92,14 @@ async fn settings_are_read_and_updated_as_one_undo_step() {
         .iter()
         .map(|f| f["id"].as_str().unwrap())
         .collect();
-    assert_eq!(features, ["calculationGroups", "formatStringDefinition"]);
+    assert_eq!(
+        features,
+        [
+            "objectLevelSecurity",
+            "calculationGroups",
+            "formatStringDefinition"
+        ]
+    );
     let raisable = got["raisableCompatibilityLevels"].as_array().unwrap();
     assert_eq!(raisable.first(), Some(&json!(1603)), "{got}");
     assert!(raisable.contains(&json!(1702)), "{got}");
