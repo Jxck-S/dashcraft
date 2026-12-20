@@ -7,7 +7,7 @@ use pbi_model::names::name_key;
 
 use super::error::Result;
 use super::interp::parse;
-use crate::syntax::{Expr, Reference, reference_sites};
+use crate::syntax::{Expr, Reference, parse_function_definition, reference_sites};
 
 /// A model object an expression depends on.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -19,6 +19,8 @@ pub enum Dependency {
     Column { table: String, column: String },
     /// A measure (`[Total Sales]`, `Orders[Total Sales]`).
     Measure(String),
+    /// A user-defined function of the model (`Sales.Net(…)`).
+    Function(String),
 }
 
 impl Dependency {
@@ -27,14 +29,16 @@ impl Dependency {
             Dependency::Table(t) => (0, name_key(t), String::new()),
             Dependency::Column { table, column } => (1, name_key(table), name_key(column)),
             Dependency::Measure(m) => (2, name_key(m), String::new()),
+            Dependency::Function(f) => (3, name_key(f), String::new()),
         }
     }
 
-    /// The table this dependency belongs to (`None` for measures).
+    /// The table this dependency belongs to (`None` for measures and
+    /// functions).
     pub fn table(&self) -> Option<&str> {
         match self {
             Dependency::Table(t) | Dependency::Column { table: t, .. } => Some(t),
-            Dependency::Measure(_) => None,
+            Dependency::Measure(_) | Dependency::Function(_) => None,
         }
     }
 }
@@ -58,8 +62,9 @@ pub fn dependencies_in(
     Ok(collect(model, home_table, &expr))
 }
 
-/// Dependencies including those of every measure reached (transitively,
-/// cycle-safe). Measures whose expression does not parse are skipped.
+/// Dependencies including those of every measure and model function
+/// reached (transitively, cycle-safe). Measures and functions whose
+/// expression does not parse are skipped.
 pub fn transitive_dependencies(
     model: &Model,
     home_table: Option<&str>,
@@ -70,22 +75,42 @@ pub fn transitive_dependencies(
     let mut i = 0;
     while let Some(dep) = out.get(i).cloned() {
         i += 1;
-        let Dependency::Measure(name) = dep else {
-            continue;
+        let reached = match dep {
+            Dependency::Measure(name) => {
+                let Some((table, measure)) = model.find_measure(&name) else {
+                    continue;
+                };
+                let Ok(expr) = parse(&measure.expression) else {
+                    continue;
+                };
+                collect(model, Some(&table.name), &expr)
+            }
+            Dependency::Function(name) => function_dependencies(model, &name),
+            Dependency::Table(_) | Dependency::Column { .. } => continue,
         };
-        let Some((table, measure)) = model.find_measure(&name) else {
-            continue;
-        };
-        let Ok(expr) = parse(&measure.expression) else {
-            continue;
-        };
-        for d in collect(model, Some(&table.name), &expr) {
+        for d in reached {
             if seen.insert(d.key()) {
                 out.push(d);
             }
         }
     }
     Ok(out)
+}
+
+/// The direct dependencies of the body of model function `name`, without
+/// its parameters (empty when it does not parse).
+fn function_dependencies(model: &Model, name: &str) -> Vec<Dependency> {
+    let Some(f) = model.function(name) else {
+        return Vec::new();
+    };
+    let Ok(def) = parse_function_definition(&f.expression) else {
+        return Vec::new();
+    };
+    let params: HashSet<String> = def.params.iter().map(|p| name_key(&p.name)).collect();
+    collect(model, None, &def.body)
+        .into_iter()
+        .filter(|d| !matches!(d, Dependency::Table(t) if params.contains(&name_key(t))))
+        .collect()
 }
 
 /// Whether DAX `expr_src` names `table` (`'T'`, `T[Column]`,
@@ -105,19 +130,20 @@ pub fn refers_to_table(model: &Model, table: &str, expr_src: &str) -> Result<boo
         return Ok(true);
     }
     for dep in transitive_dependencies(model, None, expr_src)? {
-        let Dependency::Measure(name) = dep else {
-            continue;
+        let reached = match dep {
+            Dependency::Measure(name) => {
+                let Some((home, measure)) = model.find_measure(&name) else {
+                    continue;
+                };
+                let Ok(expr) = parse(&measure.expression) else {
+                    continue;
+                };
+                collect(model, Some(&home.name), &expr)
+            }
+            Dependency::Function(name) => function_dependencies(model, &name),
+            Dependency::Table(_) | Dependency::Column { .. } => continue,
         };
-        let Some((home, measure)) = model.find_measure(&name) else {
-            continue;
-        };
-        let Ok(expr) = parse(&measure.expression) else {
-            continue;
-        };
-        if collect(model, Some(&home.name), &expr)
-            .iter()
-            .any(|d| d.table().is_some_and(named))
-        {
+        if reached.iter().any(|d| d.table().is_some_and(named)) {
             return Ok(true);
         }
     }
@@ -190,7 +216,11 @@ fn collect(model: &Model, home: Option<&str>, expr: &Expr) -> Vec<Dependency> {
                     }
                 }
             }
-            Reference::Function(_) => {}
+            Reference::Function(name) => {
+                if let Some(f) = model.function(&name) {
+                    push(Dependency::Function(f.name.clone()));
+                }
+            }
         }
     }
     out

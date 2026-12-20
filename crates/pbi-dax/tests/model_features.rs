@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-//! Calculation groups, many-to-many relationships and the effective user,
+//! Calculation groups, many-to-many relationships, the effective user and
+//! the model's user-defined functions,
 //! on small hand-built models. Expected values are derived from the
 //! documented semantics (Microsoft Learn "Calculation groups", "Model
 //! relationships"; SQLBI on sideways recursion) and spelled out per case.
@@ -10,11 +11,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use common::data::{batch, datetimes, ints, texts};
-use pbi_dax::{DaxError, EvalContext, evaluate_measure, evaluate_scalar, format_value};
+use pbi_dax::{
+    DaxError, Dependency, EvalContext, evaluate_measure, evaluate_scalar, format_value,
+    transitive_dependencies,
+};
 use pbi_engine::{ColumnFilter, Engine, FilterContext, SecurityContext, UserIdentity, Value};
 use pbi_model::{
     CalculationGroup, CalculationGroupExpression, CalculationItem, Cardinality, Column, ColumnKind,
-    ColumnRef, CrossFilter, DataType, Measure, Model, PropValue, RawObject, Relationship, Table,
+    ColumnRef, CrossFilter, DataType, Function, Measure, Model, PropValue, RawObject, Relationship,
+    Table,
 };
 use pretty_assertions::assert_eq;
 
@@ -564,6 +569,65 @@ fn selection_expressions_apply_to_empty_multiple_and_no_selection() {
     ));
     let v = evaluate_measure(&fx.engine.snapshot(), &visual, "Units", &both).unwrap();
     assert_eq!(v, Value::Blank);
+}
+
+// ---- user-defined functions of the model ----------------------------------------
+
+#[test]
+fn model_functions_are_callable_from_measures_expressions_and_queries() {
+    let mut fx = Fx::new(10);
+    fx.model.functions = vec![
+        Function::new("Double", "(x) => x * 2"),
+        Function::new(
+            "Sales.OfYear",
+            "(y : INT64) => CALCULATE([Sales], 'Date'[Year] = y)",
+        ),
+        Function::new("Broken", "(x) => x +"),
+    ];
+    fx.model.tables[1]
+        .measures
+        .push(measure("Twice", "Double([Sales])", None));
+    let feb = feb_2024(&[]);
+    // Feb 2024 sales: 80; Feb 2023 (the year filter replaced): 50.
+    assert_eq!(fx.measure("Twice", &feb), i(160));
+    assert_eq!(fx.scalar("sales.ofyear(2023) + DOUBLE(1)", &feb), i(52));
+    // A query's own function of the same name shadows the model's.
+    assert_eq!(
+        fx.query(
+            "DEFINE FUNCTION Double = (x) => x * 3 EVALUATE { Double(1), Sales.OfYear(2024) }",
+            &feb
+        ),
+        vec![vec![i(3)], vec![i(80)]]
+    );
+    // A definition that does not parse fails the call with a typed error.
+    let err = evaluate_scalar(&fx.engine.snapshot(), &fx.model, "Broken(1)", &feb).unwrap_err();
+    assert!(
+        matches!(&err, DaxError::Parse { message, .. } if message.contains("function Broken")),
+        "{err:?}"
+    );
+    // Dependencies follow the function bodies, without their parameters.
+    let deps = transitive_dependencies(&fx.model, None, "Double(Sales.OfYear(1))").unwrap();
+    for expected in [
+        Dependency::Function("Double".into()),
+        Dependency::Function("Sales.OfYear".into()),
+        Dependency::Measure("Sales".into()),
+        Dependency::Column {
+            table: "Sales".into(),
+            column: "Amount".into(),
+        },
+        Dependency::Column {
+            table: "Date".into(),
+            column: "Year".into(),
+        },
+    ] {
+        assert!(deps.contains(&expected), "{expected:?} in {deps:?}");
+    }
+    assert!(
+        !deps
+            .iter()
+            .any(|d| matches!(d, Dependency::Table(t) if t == "y"))
+    );
+    assert!(pbi_dax::refers_to_table(&fx.model, "Date", "Sales.OfYear(1)").unwrap());
 }
 
 // ---- many-to-many relationships ------------------------------------------------

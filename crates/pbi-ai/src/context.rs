@@ -210,6 +210,7 @@ pub(crate) fn explain_input(model: &Model, table: &Table, measure: &Measure) -> 
                     columns.push(column_meta(&home.name, c));
                 }
             }
+            Dependency::Function(_) => {}
             Dependency::Table(t) => {
                 if let Some(home) = model.table(t) {
                     add_table(&mut tables, &home.name);

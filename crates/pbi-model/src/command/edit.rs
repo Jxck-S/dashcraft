@@ -775,6 +775,13 @@ fn description_slot(doc: &mut Document, id: ObjectId) -> Result<&mut Option<Stri
                 .ok_or_else(missing)?
                 .description
         }
+        ObjectPath::Function { function } => {
+            &mut model
+                .functions
+                .get_mut(function)
+                .ok_or_else(missing)?
+                .description
+        }
         _ => return Err(unsupported),
     })
 }

@@ -2065,6 +2065,12 @@
     await afterEdit()
   }
 
+  /** Model explorer → Functions applied a function edit (one undo step). */
+  async function functionsChanged(message: string) {
+    status = { message, isError: false }
+    await afterEdit()
+  }
+
   /** Modeling → Translations applied a culture or translation edit (one undo step): a view of the culture follows at once. */
   async function translationsChanged(result: CultureEditOut, message: string) {
     status = { message, isError: false }
@@ -3110,7 +3116,9 @@
     header={activeView === 'model' ? dataPaneTabs : undefined}
   >
     {#if activeView === 'model' && dataPaneTab === 'model' && doc}
-      <ModelExplorer docId={doc.summary.docId} version={history?.revision ?? 0} {selected} onselect={(id) => void select(id)} selectedItem={calcItem} onselectitem={(tableId, name) => void selectCalcItem(tableId, name)} />
+      <ModelExplorer docId={doc.summary.docId} version={history?.revision ?? 0} {selected} onselect={(id) => void select(id)} selectedItem={calcItem} onselectitem={(tableId, name) => void selectCalcItem(tableId, name)}
+        onfunctionschanged={(_, message) => void functionsChanged(message)}
+      />
     {:else}
     {#key doc?.summary.docId}
       <DataPane

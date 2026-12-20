@@ -13,6 +13,7 @@ pub mod enter_data;
 pub mod export;
 pub mod field_parameter;
 pub mod format;
+pub mod functions;
 pub mod group;
 pub mod inspect;
 pub mod kpi;
@@ -169,6 +170,9 @@ pub fn catalog() -> Registry {
         .with::<cultures::ModelCultureDelete>()
         .with::<cultures::ModelTranslationSet>()
         .with::<synonyms::ModelSynonymsSet>()
+        .with::<functions::ModelFunctionCreate>()
+        .with::<functions::ModelFunctionUpdate>()
+        .with::<functions::ModelFunctionDelete>()
         .with::<edit::ModelHierarchyCreate>()
         .with::<edit::ModelHierarchyDelete>()
         .with::<edit::ModelHierarchyUpdate>()

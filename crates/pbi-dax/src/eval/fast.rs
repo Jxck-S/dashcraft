@@ -103,7 +103,7 @@ fn simple_agg_at(i: &Interp<'_>, env: &Env, e: &Expr, chain: usize) -> Option<Si
     }
     match &e.unparen().kind {
         ExprKind::Call { name, args, .. } => {
-            if i.functions.contains_key(&name_key(name)) {
+            if i.is_udf(name) {
                 return None;
             }
             let agg = match name.as_str() {

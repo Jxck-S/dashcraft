@@ -1958,8 +1958,32 @@ function and use it in measures.
   Desktop: GT-4 for the JSON Desktop writes for authored terms and new entities (key form,
   collisions, `Weight`), whether it re-keys entities on rename, and how it cleans up the schema's
   relationships and phrasings on delete.
-- [ ] **M11.9 User-defined functions.** Model functions created, edited and deleted (Model explorer
+- [x] **M11.9 User-defined functions.** Model functions created, edited and deleted (Model explorer
   node, TMDL); evaluation semantics completed in M13.2.
+  *Done:* a model function is typed in the model (`semantic/function.rs`: name, `(params) => body`
+  expression, description, `isHidden`, lineage tag, annotations, unknown properties kept) with
+  `CreateFunction`, `UpdateFunction` and `DeleteFunction` commands (`command/function.rs`, one undo
+  step each). TMDL reads and writes `function 'Name' = …` (a `.` in the name is quoted) in
+  `definition/functions.tmdl` with `///` descriptions; TMSL reads and writes `model.functions[]`;
+  unchanged files stay byte for byte and adding then removing a function leaves every Acme TMDL
+  file byte-identical. Measures, calculated columns and queries call model functions through the
+  DAX UDF machinery (`pbi-dax` `Model::functions`; a query's `DEFINE FUNCTION` shadows a model
+  function of the same name); calculated columns that call a changed function are recalculated;
+  the dependency graph, `dax.diagnostics`, completion and hover know them; calling a deleted
+  function returns the typed "not supported yet" error. Renaming a table, column or measure
+  rewrites function bodies in the same undo step (parameters are never taken for a table), and
+  deleting one lists the functions that use it and, through them, their callers. `model.function.create`, `.update` (rename,
+  definition, description; a definition that does not parse is saved with a warning) and
+  `.delete` (`dryRun`; lists the measures, columns and functions that call it, as the other delete
+  commands do); the Model explorer's Functions section lists them with their parameters
+  (`crates/pbi-ops/tests/functions.rs`). App: Model view → Data pane → **Model** → Functions:
+  **New function** (+), **Edit function** (⋯ or double-click) with Delete (`FunctionDialog.svelte`,
+  `app/tests/functions.test.ts`).
+  *Open:* `EXPR` parameters are bound by value (M13.2); a rename does not rewrite the DAX that calls
+  the function (its callers are listed); PBIX metadata functions are not read. Open against
+  Desktop: GT-4 for the file layout Desktop's DAX query view or TOM writes (property order in
+  `functions.tmdl`, `ref function` lines in `model.tmdl`, kept as read; the TOM JSON key order;
+  which names Desktop accepts).
 - [ ] **M11.10 Model settings.** Discourage implicit measures, compatibility level (raise only, with
   a feature check, M26.4), model culture, default summarization, auto date/time (M10.9).
 - [ ] **M11.11 Self-referencing relationships.** Confirm Desktop's behaviour (GT-4); keep the

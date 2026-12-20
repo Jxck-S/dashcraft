@@ -54,18 +54,18 @@ pub(crate) mod test_support;
 
 pub use command::{
     AddPage, AddVisual, AddVisualField, Applied, ChangeEvent, ChangeVisualType, Command,
-    CommandError, CommandGroup, CreateColumn, CreateCulture, CreateHierarchy, CreateMeasure,
-    CreatePerspective, CreateRelationship, CreateRole, CreateTable, DeleteColumn,
-    DeleteColumnCascade, DeleteCulture, DeleteHierarchy, DeleteMeasure, DeletePage,
+    CommandError, CommandGroup, CreateColumn, CreateCulture, CreateFunction, CreateHierarchy,
+    CreateMeasure, CreatePerspective, CreateRelationship, CreateRole, CreateTable, DeleteColumn,
+    DeleteColumnCascade, DeleteCulture, DeleteFunction, DeleteHierarchy, DeleteMeasure, DeletePage,
     DeletePerspective, DeleteRelationship, DeleteRole, DeleteTable, DeleteVisual, History,
     HistoryResult, LevelColumn, LevelUpdate, MarkAsDateTable, MoveMeasure, MoveVisual,
     MoveVisualField, RemoveVisualField, RenameColumn, RenameExpression, RenameMeasure, RenamePage,
     RenameTable, ReplaceModelStructure, ReplaceObjects, SetCalculationGroup, SetColumnProperties,
     SetCulture, SetDescription, SetDiagramLayout, SetDiscourageImplicitMeasures,
-    SetFilterDefinition, SetMeasureExpression, SetMeasureProperties, SetPerspective,
+    SetFilterDefinition, SetFunction, SetMeasureExpression, SetMeasureProperties, SetPerspective,
     SetRelationshipProperties, SetRole, SetTableDefinition, SetVisualObjects, SetVisualPosition,
-    Snapshot, UpdateHierarchy, is_valid_culture_name, is_valid_pbir_name, synonym_target_exists,
-    translation_target_exists,
+    Snapshot, UpdateHierarchy, is_valid_culture_name, is_valid_function_name, is_valid_pbir_name,
+    synonym_target_exists, translation_target_exists,
 };
 pub use diagram::{Diagram, DiagramLayout, DiagramLayoutError, DiagramNode};
 pub use document::{
@@ -95,11 +95,11 @@ pub use rewrite::{Rename, renames_between};
 pub use semantic::{
     AutoDatePlan, AutoDateStyle, CalculationGroup, CalculationGroupExpression, CalculationItem,
     Cardinality, Column, ColumnKind, ColumnPermission, ColumnRef, CrossFilter, Culture, DataType,
-    Database, ExpressionKind, FieldKind, Hierarchy, HierarchyRef, KPI_MEMBERS, Kpi, Level,
-    LinguisticSchema, MAX_SYNONYM_LEN, MAX_SYNONYMS, Measure, MemberShape, MetadataPermission,
-    Model, NamedExpression, ObjectTranslation, Partition, PartitionMode, PartitionSource,
-    Perspective, PerspectiveMember, PerspectiveTable, QueryGroup, Relationship, Role,
-    SecurityFilteringBehavior, SummarizeBy, SynonymEntity, SynonymError, SynonymTarget,
+    Database, ExpressionKind, FieldKind, Function, Hierarchy, HierarchyRef, KPI_MEMBERS, Kpi,
+    Level, LinguisticSchema, MAX_SYNONYM_LEN, MAX_SYNONYMS, Measure, MemberShape,
+    MetadataPermission, Model, NamedExpression, ObjectTranslation, Partition, PartitionMode,
+    PartitionSource, Perspective, PerspectiveMember, PerspectiveTable, QueryGroup, Relationship,
+    Role, SecurityFilteringBehavior, SummarizeBy, SynonymEntity, SynonymError, SynonymTarget,
     SynonymTerm, Table, TableKind, TablePermission, TranslationKind, TranslationProperty,
     TranslationTarget, Variation, plan_auto_date_time,
 };

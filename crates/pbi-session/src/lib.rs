@@ -162,7 +162,8 @@ pub use derived::{
 pub use detect::{DetectedRelationship, Detection, SkippedPair};
 pub use edit::{
     DaxRewrite, MeasureMovePreview, MoveMeasureObject, RenameKind, RenameObject, RenamePreview,
-    dax_syntax_error, preview_move_measure, preview_rename,
+    dax_function_parameters, dax_function_syntax_error, dax_syntax_error, is_dax_builtin_function,
+    preview_move_measure, preview_rename,
 };
 pub use error::SessionError;
 pub use export::{

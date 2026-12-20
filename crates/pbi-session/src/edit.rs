@@ -29,7 +29,7 @@
 use std::collections::{HashMap, HashSet};
 use std::mem;
 
-use pbi_dax::{Expr, ExprKind, NameChange, rename_references};
+use pbi_dax::{Expr, ExprKind, NameChange, rename_function_references, rename_references};
 use pbi_engine::StorageRename;
 use pbi_model::names::name_key;
 use pbi_model::props::PropValue;
@@ -298,6 +298,31 @@ pub fn dax_syntax_error(text: &str) -> Option<String> {
         .map(|err| err.render(text))
 }
 
+/// Why DAX function definition `text` (`(params) => body`) does not parse,
+/// or `None` when it does.
+pub fn dax_function_syntax_error(text: &str) -> Option<String> {
+    pbi_dax::parse_function_definition(text)
+        .err()
+        .map(|err| err.render(text))
+}
+
+/// Whether `name` is a built-in DAX function (any case), which a model
+/// function may not be named after.
+pub fn is_dax_builtin_function(name: &str) -> bool {
+    pbi_dax::is_supported_function(name) || pbi_dax::service::catalog::function(name).is_some()
+}
+
+/// The parameters of DAX function definition `text`: each name with its raw
+/// type hint (`SCALAR NUMERIC VAL`), or `None` when it does not parse.
+pub fn dax_function_parameters(text: &str) -> Option<Vec<(String, Option<String>)>> {
+    pbi_dax::parse_function_definition(text).ok().map(|def| {
+        def.params
+            .into_iter()
+            .map(|p| (p.name, p.type_hint))
+            .collect()
+    })
+}
+
 /// What [`RenameObject`] would rewrite in `doc`, and what it would leave.
 ///
 /// # Errors
@@ -511,6 +536,24 @@ impl Plan {
                 let owner = ObjectId::UNASSIGNED;
                 if self.m_text(&mut x.expression, owner, &location, "expression", &mut out)? {
                     out.items.push(Snapshot::Expression(x));
+                }
+            }
+        }
+        if self.kind != RenameKind::Expression {
+            // A model function has no home table: its body sees the model
+            // without a row context, and its parameters are never renamed.
+            for f in &model.functions {
+                let mut x = f.clone();
+                let location = format!("function '{}'", f.name);
+                let owner = ObjectId::UNASSIGNED;
+                if self.text_in(
+                    &mut x.expression,
+                    owner,
+                    (&location, "expression"),
+                    true,
+                    &mut out,
+                ) {
+                    out.items.push(Snapshot::Function(x));
                 }
             }
         }
@@ -736,14 +779,34 @@ impl Plan {
         property: &str,
         out: &mut Rewritten,
     ) -> bool {
+        self.text_in(text, owner, (location, property), false, out)
+    }
+
+    /// [`text`](Self::text); `definition`: `text` is a user-defined function
+    /// definition `(params) => body`.
+    fn text_in(
+        &self,
+        text: &mut String,
+        owner: ObjectId,
+        (location, property): (&str, &str),
+        definition: bool,
+        out: &mut Rewritten,
+    ) -> bool {
         if let Some(from) = &self.moved_from {
-            return self.requalify_text(text, owner, (location, property), from, out);
+            return self.requalify_text(text, owner, (location, property, definition), from, out);
         }
         let bare = self.bare(owner);
         let Some(change) = self.change(bare) else {
             return false;
         };
-        let rewritten = match rename_references(text, &change) {
+        let rename = |text: &str, change: &NameChange<'_>| {
+            if definition {
+                rename_function_references(text, change)
+            } else {
+                rename_references(text, change)
+            }
+        };
+        let rewritten = match rename(text, &change) {
             Ok(rewritten) => rewritten,
             Err(_) => {
                 if self.probe {
@@ -774,7 +837,7 @@ impl Plan {
         if !bare
             && self.kind != RenameKind::Table
             && let Some(change) = self.change(true)
-            && let Ok(Some(all)) = rename_references(text, &change)
+            && let Ok(Some(all)) = rename(text, &change)
             && Some(&all) != rewritten.as_ref()
         {
             let warning = if self.probe {
@@ -810,11 +873,11 @@ impl Plan {
         &self,
         text: &mut String,
         owner: ObjectId,
-        (location, property): (&str, &str),
+        (location, property, definition): (&str, &str, bool),
         from: &str,
         out: &mut Rewritten,
     ) -> bool {
-        match requalify_measure(text, from, &self.old, &self.table) {
+        match requalify_measure_in(text, from, &self.old, &self.table, definition) {
             Ok(None) => false,
             Ok(Some(after)) => {
                 let before = mem::replace(text, after.clone());
@@ -902,7 +965,23 @@ pub(crate) fn requalify_measure(
     measure: &str,
     new: &str,
 ) -> Result<Option<String>, pbi_dax::ParseError> {
-    let expr = pbi_dax::parse_expression(src)?;
+    requalify_measure_in(src, old, measure, new, false)
+}
+
+/// [`requalify_measure`]; `definition`: `src` is a user-defined function
+/// definition `(params) => body`.
+fn requalify_measure_in(
+    src: &str,
+    old: &str,
+    measure: &str,
+    new: &str,
+    definition: bool,
+) -> Result<Option<String>, pbi_dax::ParseError> {
+    let expr = if definition {
+        pbi_dax::parse_function_definition(src)?.body
+    } else {
+        pbi_dax::parse_expression(src)?
+    };
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     for (reference, span) in pbi_dax::reference_sites(&expr) {
         let pbi_dax::Reference::Column { table, column } = &reference else {

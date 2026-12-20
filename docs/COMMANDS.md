@@ -171,6 +171,9 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.culture.delete`](#modelculturedelete) | Deletes a culture with its translations (undoable); it leaves an active "View as". | M A |
 | [`model.translation.set`](#modeltranslationset) | Sets or clears the translated caption, description and/or display folder of the model, a table, column, measure, hierarchy or level in a culture, in one undo step. | M A |
 | [`model.synonyms.set`](#modelsynonymsset) | Sets the Q&A synonyms of a table, column or measure in a culture's linguistic schema (the default culture when none is named), in one undo step; other terms and the rest of the schema are kept. | M A |
+| [`model.function.create`](#modelfunctioncreate) | Adds a user-defined DAX function to the model, `(params) => body`, that measures, calculated columns and queries call by name. | M A |
+| [`model.function.update`](#modelfunctionupdate) | Renames a user-defined function or changes its definition or description in one undo step; the calculated columns that call it are recomputed. | M A |
+| [`model.function.delete`](#modelfunctiondelete) | Deletes a user-defined function (undoable) and lists the measures, columns, tables and functions that call it, which fail until they are changed; `dryRun` only lists them. | M A |
 | [`model.hierarchy.create`](#modelhierarchycreate) | Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. | M A |
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
 | [`model.hierarchy.update`](#modelhierarchyupdate) | Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. | M A |
@@ -5358,6 +5361,108 @@ Examples:
 - Synonyms of a table: `{"docId":"d1","table":"Stores","synonyms":["shops","outlets"]}`
 - Synonyms of a measure in a culture: `{"docId":"d1","culture":"en-US","table":"Orders","measure":"Total Sales","synonyms":["revenue","turnover"]}`
 - Remove the synonyms of a column: `{"docId":"d1","table":"Stores","column":"Region","synonyms":[]}`
+
+### `model.function.create`
+
+**Create a function.** Adds a user-defined DAX function to the model, `(params) => body`, that measures, calculated columns and queries call by name.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` | string | The function name: a letter or `_` first, then letters, digits, `_` or `.` (`Sales.Net`); not used by another function or a DAX function. |
+| `expression` | string | The definition, `(params) => body`, e.g. `(amount) => amount * 0.9`. |
+| `description` (optional) | string \| null |  |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
+| `function`? | FunctionOut \| null | The function after the edit (absent after `model.function.delete`). |
+| `dryRun`? | boolean | `model.function.delete` with `dryRun`: nothing was changed. |
+| `dependents`? | DependentOut[] | After a delete or a rename: the DAX that calls the function by its old name and fails until it is changed (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit: a definition that does not parse, callers that cannot be confirmed (absent when none). |
+
+Examples:
+
+- A net amount function: `{"docId":"d1","name":"Sales.Net","expression":"(amount) => amount * 0.9"}`
+- Typed parameters and a description: `{"docId":"d1","name":"Ratio","expression":"(num : SCALAR NUMERIC VAL, den : SCALAR NUMERIC VAL) => DIVIDE ( num, den )","description":"num / den, BLANK when den is 0"}`
+
+### `model.function.update`
+
+**Change a function.** Renames a user-defined function or changes its definition or description in one undo step; the calculated columns that call it are recomputed.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `function` | string | The function to change (its name, case-insensitive). |
+| `name` (optional) | string \| null | A new name, not used by another function (rename). DAX that calls the old name is not rewritten; it is listed in `dependents`. |
+| `expression` (optional) | string \| null | A new definition, `(params) => body`. |
+| `description` (optional) | string \| null | The description (`null` or empty clears it). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
+| `function`? | FunctionOut \| null | The function after the edit (absent after `model.function.delete`). |
+| `dryRun`? | boolean | `model.function.delete` with `dryRun`: nothing was changed. |
+| `dependents`? | DependentOut[] | After a delete or a rename: the DAX that calls the function by its old name and fails until it is changed (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit: a definition that does not parse, callers that cannot be confirmed (absent when none). |
+
+Examples:
+
+- Change the definition: `{"docId":"d1","function":"Sales.Net","expression":"(amount) => amount * 0.8"}`
+- Rename: `{"docId":"d1","function":"Sales.Net","name":"Sales.NetAmount"}`
+
+### `model.function.delete`
+
+**Delete a function.** Deletes a user-defined function (undoable) and lists the measures, columns, tables and functions that call it, which fail until they are changed; `dryRun` only lists them.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `function` | string | The function to delete (its name, case-insensitive). |
+| `dryRun` (optional) | boolean | List what calls the function without deleting it. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
+| `function`? | FunctionOut \| null | The function after the edit (absent after `model.function.delete`). |
+| `dryRun`? | boolean | `model.function.delete` with `dryRun`: nothing was changed. |
+| `dependents`? | DependentOut[] | After a delete or a rename: the DAX that calls the function by its old name and fails until it is changed (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit: a definition that does not parse, callers that cannot be confirmed (absent when none). |
+
+Examples:
+
+- What calls it: `{"docId":"d1","function":"Sales.Net","dryRun":true}`
+- Delete a function: `{"docId":"d1","function":"Sales.Net"}`
 
 ### `model.hierarchy.create`
 

@@ -537,7 +537,7 @@ export type ObjectDetailsDto = {
 };
 
 /**  Kind of a model or report object. */
-export type ObjectKindDto = "model" | "database" | "table" | "column" | "measure" | "partition" | "hierarchy" | "level" | "relationship" | "expression" | "queryGroup" | "role" | "tablePermission" | "culture" | "perspective" | "report" | "page" | "visual" | "filter";
+export type ObjectKindDto = "model" | "database" | "table" | "column" | "measure" | "partition" | "hierarchy" | "level" | "relationship" | "expression" | "queryGroup" | "role" | "tablePermission" | "culture" | "perspective" | "function" | "report" | "page" | "visual" | "filter";
 
 /**
  *  A failed command: a stable code (`invalidParams`, `unknownCommand`, `notFound`,

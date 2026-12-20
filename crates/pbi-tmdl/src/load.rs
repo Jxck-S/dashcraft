@@ -13,10 +13,10 @@ use pbi_model::names::{name_key, names_eq, parse_tmdl_column_ref};
 use pbi_model::semantic::split_m_meta;
 use pbi_model::{
     Annotation, CalculationGroup, CalculationGroupExpression, CalculationItem, Cardinality, Column,
-    ColumnKind, CrossFilter, Culture, DataType, Database, Diagnostic, ExpressionKind, Hierarchy,
-    Level, Measure, Model, NamedExpression, Origin, Partition, PartitionMode, PartitionSource,
-    Perspective, PropValue, PropertyBag, QueryGroup, RawObject, Relationship, Role,
-    SecurityFilteringBehavior, SummarizeBy, Table, TableKind, TablePermission,
+    ColumnKind, CrossFilter, Culture, DataType, Database, Diagnostic, ExpressionKind, Function,
+    Hierarchy, Level, Measure, Model, NamedExpression, Origin, Partition, PartitionMode,
+    PartitionSource, Perspective, PropValue, PropertyBag, QueryGroup, RawObject, Relationship,
+    Role, SecurityFilteringBehavior, SummarizeBy, Table, TableKind, TablePermission,
 };
 
 use crate::cst::{Node, TmdlFile, codes};
@@ -1035,6 +1035,26 @@ impl Ctx {
         }
         p
     }
+
+    fn function(&mut self, it: &Item) -> Function {
+        let mut f = Function::new(it.name_or_empty(), it.expr_or_empty());
+        f.description = it.description.clone();
+        f.origin = Some(self.origin(it));
+        let owner = "function";
+        for c in &it.children {
+            match c.kw.as_str() {
+                _ if c.is_ref => self.extra(&mut f.extra, owner, c),
+                "lineagetag" => self.set_text(&mut f.lineage_tag, &mut f.extra, owner, c),
+                "ishidden" => self.set_bool(&mut f.is_hidden, &mut f.extra, owner, c),
+                "description" if f.description.is_none() && text_of(c).is_some() => {
+                    f.description = text_of(c)
+                }
+                "annotation" => self.annotation(&mut f.annotations, &mut f.extra, owner, c),
+                _ => self.extra(&mut f.extra, owner, c),
+            }
+        }
+        f
+    }
 }
 
 /// Maps parsed files to a model.
@@ -1111,6 +1131,10 @@ impl Loader {
             "perspective" if obj => {
                 let p = ctx.perspective(it);
                 m.perspectives.push(p);
+            }
+            "function" if obj => {
+                let f = ctx.function(it);
+                m.functions.push(f);
             }
             "annotation" => ctx.annotation(&mut m.annotations, &mut m.extra, owner, it),
             "culture" => ctx.set_text(&mut m.culture, &mut m.extra, owner, it),
@@ -1380,6 +1404,7 @@ pub fn clear_origins(model: &mut Model) {
     model.relationships.iter_mut().for_each(|r| r.origin = None);
     model.expressions.iter_mut().for_each(|e| e.origin = None);
     model.roles.iter_mut().for_each(|r| r.origin = None);
+    model.functions.iter_mut().for_each(|f| f.origin = None);
 }
 
 /// Model fragment of a single file, used to decide whether a previous file

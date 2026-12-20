@@ -13,13 +13,16 @@
 //! relationship that is the only path between two groups of tables, the
 //! visuals with fields on both sides (they lose their filter path); for a
 //! user hierarchy or one of its levels, the report fields that use it (DAX
-//! cannot name a hierarchy).
+//! cannot name a hierarchy); for a user-defined function of the model, the
+//! DAX expressions (other functions too) that call it. A table, column or
+//! measure used in a model function's body also breaks what calls that
+//! function, directly or through other functions: those are listed too.
 //! [`Session::object_dependents`] adds the session's derived DAX columns.
 //! References that cannot be confirmed are reported as warnings.
 
 use pbi_model::{
-    ColumnKind, ColumnRef, CommandError, Document, FieldExpr, Model, ObjectId, ObjectPath,
-    Relationship, Rename, Visual, names_eq,
+    ColumnKind, ColumnRef, CommandError, Document, FieldExpr, Function, Model, ObjectId,
+    ObjectPath, Relationship, Rename, Visual, names_eq,
 };
 use serde::{Deserialize, Serialize};
 
@@ -44,10 +47,11 @@ impl Dependent {
     /// `calculatedColumn`, `calculatedTable`, `calculationItem`,
     /// `calculationGroup`, `table` (detail rows), `expression`, `role`,
     /// `reportMeasure`, `derivedColumn`, `visual`, `pageFilter`,
-    /// `reportFilter`, `relationship`, `level`, `sortBy` or `other`.
+    /// `reportFilter`, `relationship`, `level`, `function`, `sortBy` or
+    /// `other`.
     #[must_use]
     pub fn kind(&self) -> &'static str {
-        const PREFIXES: [(&str, &str); 16] = [
+        const PREFIXES: [(&str, &str); 17] = [
             ("measure '", "measure"),
             ("calculated column '", "calculatedColumn"),
             ("column '", "calculatedColumn"),
@@ -64,6 +68,7 @@ impl Dependent {
             ("report '", "reportFilter"),
             ("relationship '", "relationship"),
             ("level '", "level"),
+            ("function '", "function"),
         ];
         if self.property == "sortByColumn" {
             return "sortBy";
@@ -84,12 +89,12 @@ pub struct Dependents {
     pub warnings: Vec<String>,
 }
 
-/// What in `doc` refers to table, column, measure, hierarchy, level or
-/// relationship `object` (see the [module docs](self)).
+/// What in `doc` refers to table, column, measure, hierarchy, level,
+/// relationship or function `object` (see the [module docs](self)).
 ///
 /// # Errors
-/// `object` is unknown or not a table, column, measure, hierarchy, level or
-/// relationship, or there is no model.
+/// `object` is unknown or not a table, column, measure, hierarchy, level,
+/// relationship or function, or there is no model.
 pub fn object_dependents(doc: &Document, object: ObjectId) -> Result<Dependents, CommandError> {
     find(doc, object, &[], &[], true)
 }
@@ -243,6 +248,14 @@ fn find(
         out.dependents.extend(path_dependents(doc, model, r));
         return Ok(out);
     }
+    if let Some(ObjectPath::Function { function }) = doc.locate(object) {
+        let model = doc.model.as_ref().ok_or(CommandError::NoModel)?;
+        let f = model
+            .functions
+            .get(function)
+            .ok_or(CommandError::NotFound(object))?;
+        return Ok(function_dependents(doc, model, f, extra));
+    }
     if let Some(
         ObjectPath::Hierarchy { table, hierarchy }
         | ObjectPath::Level {
@@ -290,6 +303,7 @@ fn find(
             .collect(),
     };
     let model = doc.model.as_ref().ok_or(CommandError::NoModel)?;
+    callers_of_dependent_functions(doc, model, extra, &mut out);
     let target = target(model, doc.locate(object), object)?;
     if with_structure {
         structure(model, &target, &mut out.dependents);
@@ -320,6 +334,28 @@ fn find(
         }
     }
     Ok(out)
+}
+
+/// Adds what calls the model functions among `out`'s dependents, directly
+/// or through other functions.
+fn callers_of_dependent_functions(
+    doc: &Document,
+    model: &Model,
+    extra: &[ExtraDax<'_>],
+    out: &mut Dependents,
+) {
+    let location = |f: &Function| format!("function '{}'", f.name);
+    let mut seen: Vec<ObjectId> = Vec::new();
+    loop {
+        let next = model.functions.iter().find(|f| {
+            !seen.contains(&f.id) && out.dependents.iter().any(|d| d.location == location(f))
+        });
+        let Some(f) = next else {
+            break;
+        };
+        seen.push(f.id);
+        merge(out, function_dependents(doc, model, f, extra));
+    }
 }
 
 /// The inspected object, by name.
@@ -463,7 +499,9 @@ fn relationship_dependents(
     };
     let scan = dax_scan(doc, from.id, extra)?;
     for found in &scan.references {
-        if pbi_dax::parse_expression(&found.text).is_ok_and(|e| names_relationship(&e, r)) {
+        let parsed = pbi_dax::parse_expression(&found.text)
+            .or_else(|_| pbi_dax::parse_function_definition(&found.text).map(|d| d.body));
+        if parsed.is_ok_and(|e| names_relationship(&e, r)) {
             push(&mut out.dependents, &found.location, &found.property);
         }
     }
@@ -503,6 +541,165 @@ fn names_relationship(expr: &pbi_dax::Expr, r: &Relationship) -> bool {
         }
     });
     found
+}
+
+/// The DAX of `doc` (and `extra`) that calls model function `f`: measures
+/// (with their format string, detail rows and KPI expressions), calculated
+/// columns and tables, calculation items and the selection expressions of
+/// calculation groups, tables' default detail rows, other functions, role
+/// filters and report-level measures. Expressions that do not parse but mention the
+/// name are warnings.
+fn function_dependents(
+    doc: &Document,
+    model: &Model,
+    f: &Function,
+    extra: &[ExtraDax<'_>],
+) -> Dependents {
+    let mut out = Dependents::default();
+    let needle = f.name.to_lowercase();
+    let mut check = |text: &str, location: &str, property: &str, definition: bool| {
+        let parsed = if definition {
+            pbi_dax::parse_function_definition(text).map(|d| d.body)
+        } else {
+            pbi_dax::parse_expression(text)
+        };
+        match parsed {
+            Ok(expr) => {
+                let calls = pbi_dax::reference_sites(&expr).into_iter().any(
+                    |(r, _)| matches!(r, pbi_dax::Reference::Function(n) if names_eq(&n, &f.name)),
+                );
+                if calls {
+                    push(&mut out.dependents, location, property);
+                }
+            }
+            Err(_) if text.to_lowercase().contains(&needle) => {
+                let warning = format!(
+                    "{location} {property} does not parse and mentions '{}'; it may call the function",
+                    f.name
+                );
+                if !out.warnings.contains(&warning) {
+                    out.warnings.push(warning);
+                }
+            }
+            Err(_) => {}
+        }
+    };
+    for t in &model.tables {
+        for m in &t.measures {
+            let location = format!("measure '{}'[{}]", t.name, m.name);
+            check(&m.expression, &location, "expression", false);
+            for (key, member) in [
+                ("formatStringDefinition", None),
+                ("detailRowsDefinition", None),
+                ("kpi", Some("targetExpression")),
+                ("kpi", Some("statusExpression")),
+                ("kpi", Some("trendExpression")),
+            ] {
+                if let Some(text) = m.extra.get(key).and_then(|v| prop_dax(v, member)) {
+                    let property = member.map_or_else(|| key.to_owned(), |m| format!("{key}.{m}"));
+                    check(&text, &location, &property, false);
+                }
+            }
+        }
+        for c in &t.columns {
+            if let ColumnKind::Calculated { expression } = &c.kind {
+                let location = format!("column '{}'[{}]", t.name, c.name);
+                check(expression, &location, "expression", false);
+            }
+        }
+        if let Some(expression) = t.calculated_expression() {
+            let location = format!("calculated table '{}'", t.name);
+            check(expression, &location, "expression", false);
+        }
+        if let Some(group) = &t.calculation_group {
+            for item in &group.calculation_items {
+                let location = format!("calculation item '{}'[{}]", t.name, item.name);
+                check(&item.expression, &location, "expression", false);
+                if let Some(text) = &item.format_string_definition {
+                    check(text, &location, "formatStringDefinition", false);
+                }
+            }
+            let location = format!("calculation group '{}'", t.name);
+            for (property, selection) in [
+                (
+                    "multipleOrEmptySelectionExpression",
+                    &group.multiple_or_empty_selection_expression,
+                ),
+                ("noSelectionExpression", &group.no_selection_expression),
+            ] {
+                let Some(selection) = selection else {
+                    continue;
+                };
+                check(&selection.expression, &location, property, false);
+                if let Some(text) = &selection.format_string_definition {
+                    let property = format!("{property}.formatStringDefinition");
+                    check(text, &location, &property, false);
+                }
+            }
+        }
+        if let Some(text) = t
+            .extra
+            .get("defaultDetailRowsDefinition")
+            .and_then(|v| prop_dax(v, None))
+        {
+            let location = format!("table '{}'", t.name);
+            check(&text, &location, "defaultDetailRowsDefinition", false);
+        }
+    }
+    for other in model.functions.iter().filter(|o| o.id != f.id) {
+        let location = format!("function '{}'", other.name);
+        check(&other.expression, &location, "expression", true);
+    }
+    for role in &model.roles {
+        for p in &role.table_permissions {
+            if let Some(filter) = &p.filter_expression {
+                let location = format!("role '{}' on '{}'", role.name, p.table);
+                check(filter, &location, "filterExpression", false);
+            }
+        }
+    }
+    for report in &doc.reports {
+        for m in &report.measures {
+            let location = report_measure_location(&m.table, &m.name, &report.name);
+            check(&m.expression, &location, "expression", false);
+        }
+    }
+    for e in extra {
+        check(e.text, &e.location, e.property, false);
+    }
+    out
+}
+
+/// The DAX text kept in untyped property `value` (its `member` when
+/// given): an expression, an object with an `expression`, or TMSL's list
+/// of lines.
+fn prop_dax(value: &pbi_model::PropValue, member: Option<&str>) -> Option<String> {
+    use pbi_model::PropValue;
+    match (value, member) {
+        (PropValue::Expression(s) | PropValue::Text(s), None) => Some(s.clone()),
+        (PropValue::Object(o), None) => o.expression.clone(),
+        (PropValue::Object(o), Some(member)) => {
+            o.properties.get(member).and_then(|v| prop_dax(v, None))
+        }
+        (PropValue::Json(v), member) => json_dax(v, member),
+        (PropValue::List(items), member) => items.first().and_then(|v| prop_dax(v, member)),
+        _ => None,
+    }
+}
+
+fn json_dax(value: &serde_json::Value, member: Option<&str>) -> Option<String> {
+    use serde_json::Value;
+    match (value, member) {
+        (Value::Object(map), Some(member)) => map.get(member).and_then(|v| json_dax(v, None)),
+        (Value::Object(map), None) => map.get("expression").and_then(|v| json_dax(v, None)),
+        (Value::String(s), None) => Some(s.clone()),
+        (Value::Array(lines), None) => lines
+            .iter()
+            .map(Value::as_str)
+            .collect::<Option<Vec<_>>>()
+            .map(|parts| parts.join("\n")),
+        _ => None,
+    }
 }
 
 /// Calls its argument with each field expression of a report part.
@@ -733,6 +930,122 @@ mod tests {
             .iter()
             .map(|d| (d.location.as_str(), d.property.as_str()))
             .collect()
+    }
+
+    #[test]
+    fn function_dependents_are_the_dax_that_calls_it() {
+        let mut d = doc();
+        let model = d.model.as_mut().unwrap();
+        model.functions = vec![
+            pbi_model::Function::new("Sales.Net", "(x) => x * 0.9"),
+            pbi_model::Function::new("Gross", "(x) => sales.net(x) / 0.9"),
+            pbi_model::Function::new("Lone", "() => 1"),
+        ];
+        model.tables[0]
+            .measures
+            .push(Measure::new("Net", "SALES.NET([Total Sales])"));
+        model.tables[0]
+            .measures
+            .push(Measure::new("Half", "Sales.Net( [Total"));
+        model.tables[1].columns.push(Column::calculated(
+            "Net Share",
+            DataType::Double,
+            "Sales.Net([Total Sales]) / 2",
+        ));
+        d.assign_ids();
+        let id = |name: &str| d.model.as_ref().unwrap().function(name).unwrap().id;
+        let found = object_dependents(&d, id("Sales.Net")).unwrap();
+        assert_eq!(
+            locations(&found),
+            [
+                ("measure 'Orders'[Net]", "expression"),
+                ("column 'Stores'[Net Share]", "expression"),
+                ("function 'Gross'", "expression"),
+            ]
+        );
+        assert_eq!(found.dependents[2].kind(), "function");
+        assert_eq!(found.warnings.len(), 1, "{found:#?}");
+        assert!(found.warnings[0].contains("'Orders'[Half]"));
+        assert_eq!(delete_dependents(&d, id("Sales.Net")).unwrap(), found);
+        assert_eq!(
+            object_dependents(&d, id("Lone")).unwrap(),
+            Dependents::default()
+        );
+    }
+
+    #[test]
+    fn function_dependents_include_selection_expressions_and_detail_rows() {
+        use pbi_model::{CalculationGroup, CalculationGroupExpression, PropValue};
+        let mut d = doc();
+        let model = d.model.as_mut().unwrap();
+        model.functions = vec![pbi_model::Function::new("Pct", "(x) => x / 100")];
+        let mut selection = CalculationGroupExpression::new("Pct ( SELECTEDMEASURE () )");
+        selection.format_string_definition = Some("IF ( Pct ( 1 ) > 0, \"0%\" )".into());
+        let mut group = Table::new("Scenarios");
+        group.calculation_group = Some(Box::new(CalculationGroup {
+            multiple_or_empty_selection_expression: Some(selection),
+            no_selection_expression: Some(CalculationGroupExpression::new("PCT ( 5 )")),
+            ..CalculationGroup::default()
+        }));
+        model.tables.push(group);
+        model.tables[0].extra.insert(
+            "defaultDetailRowsDefinition".into(),
+            PropValue::Expression("FILTER ( Orders, Orders[Line Amount] > Pct ( 5 ) )".into()),
+        );
+        d.assign_ids();
+        let pct = d.model.as_ref().unwrap().function("Pct").unwrap().id;
+        assert_eq!(
+            locations(&object_dependents(&d, pct).unwrap()),
+            [
+                ("table 'Orders'", "defaultDetailRowsDefinition"),
+                (
+                    "calculation group 'Scenarios'",
+                    "multipleOrEmptySelectionExpression"
+                ),
+                (
+                    "calculation group 'Scenarios'",
+                    "multipleOrEmptySelectionExpression.formatStringDefinition"
+                ),
+                ("calculation group 'Scenarios'", "noSelectionExpression"),
+            ]
+        );
+    }
+
+    #[test]
+    fn what_a_function_body_uses_lists_the_function_and_its_callers() {
+        let mut d = doc();
+        let model = d.model.as_mut().unwrap();
+        model.functions = vec![
+            pbi_model::Function::new("Scaled", "(Orders) => [Total Sales] * Orders"),
+            pbi_model::Function::new("Doubled", "() => Scaled ( 2 )"),
+        ];
+        model.tables[0]
+            .measures
+            .push(Measure::new("Double Sales", "Doubled ()"));
+        d.assign_ids();
+        let model = d.model.as_ref().unwrap();
+        let total = model.measure("Orders", "Total Sales").unwrap().id;
+        let found = locations(&delete_dependents(&d, total).unwrap())
+            .into_iter()
+            .map(|(l, _)| l.to_owned())
+            .collect::<Vec<_>>();
+        for expected in [
+            "function 'Scaled'",
+            "function 'Doubled'",
+            "measure 'Orders'[Double Sales]",
+        ] {
+            assert!(found.iter().any(|l| l == expected), "{found:?}");
+        }
+        // A parameter named like a table is not the table.
+        let orders = model.table("Orders").unwrap().id;
+        let found = object_dependents(&d, orders).unwrap();
+        assert!(
+            !found
+                .dependents
+                .iter()
+                .any(|d| d.location.starts_with("function")),
+            "{found:#?}"
+        );
     }
 
     #[test]

@@ -695,6 +695,7 @@ pub enum ObjectKindDto {
     TablePermission,
     Culture,
     Perspective,
+    Function,
     Report,
     Page,
     Visual,

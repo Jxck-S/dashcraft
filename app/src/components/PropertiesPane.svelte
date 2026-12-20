@@ -187,6 +187,7 @@
     tablePermission: 'Table permission',
     culture: 'Culture',
     perspective: 'Perspective',
+    function: 'Function',
     report: 'Report',
     page: 'Page',
     visual: 'Visual',

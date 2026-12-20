@@ -4,10 +4,11 @@ use std::borrow::Cow;
 
 use pbi_model::{
     Annotation, CalculationGroup, CalculationGroupExpression, CalculationItem, Cardinality, Column,
-    ColumnKind, CrossFilter, Culture, DataType, ExpressionKind, Hierarchy, KPI_MEMBERS, Kpi, Level,
-    Measure, Model, NamedExpression, Partition, PartitionMode, PartitionSource, Perspective,
-    PropValue, PropertyBag, QueryGroup, Relationship, Role, SecurityFilteringBehavior, SummarizeBy,
-    TMDL_EXTENDED_PROPERTY, TMSL_EXTENDED_PROPERTIES, Table, TablePermission, Variation,
+    ColumnKind, CrossFilter, Culture, DataType, ExpressionKind, Function, Hierarchy, KPI_MEMBERS,
+    Kpi, Level, Measure, Model, NamedExpression, Partition, PartitionMode, PartitionSource,
+    Perspective, PropValue, PropertyBag, QueryGroup, Relationship, Role, SecurityFilteringBehavior,
+    SummarizeBy, TMDL_EXTENDED_PROPERTY, TMSL_EXTENDED_PROPERTIES, Table, TablePermission,
+    Variation,
 };
 use serde_json::Value;
 
@@ -90,6 +91,7 @@ fn write_model(m: &Model, style: KeyOrder) -> Value {
         "queryGroups",
         list(&m.query_groups, style, write_query_group),
     );
+    w.put_collection("functions", list(&m.functions, style, write_function));
     w.put("annotations", &Annotations, &m.annotations);
     w.finish(order::MODEL, style)
 }
@@ -556,6 +558,17 @@ fn write_perspective(p: &Perspective, style: KeyOrder) -> Value {
     w.put("description", &OPT_MULTI, &p.description);
     w.put("annotations", &Annotations, &p.annotations);
     w.finish(order::PERSPECTIVE, style)
+}
+
+fn write_function(f: &Function, style: KeyOrder) -> Value {
+    let mut w = ObjWriter::new(&f.extra);
+    w.put("name", &REQ_SINGLE, &f.name);
+    w.put("description", &OPT_MULTI, &f.description);
+    w.put("expression", &REQ_MULTI, &f.expression);
+    w.put("isHidden", &FLAG, &f.is_hidden);
+    w.put("lineageTag", &OPT_SINGLE, &f.lineage_tag);
+    w.put("annotations", &Annotations, &f.annotations);
+    w.finish(order::FUNCTION, style)
 }
 
 fn write_query_group(g: &QueryGroup, style: KeyOrder) -> Value {

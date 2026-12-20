@@ -71,6 +71,8 @@ pub(crate) struct Changes {
     groups: HashSet<ObjectId>,
     /// Measures (name keys, new spelling) whose expression changed.
     measures: HashSet<String>,
+    /// Model functions (name keys, new spelling) whose definition changed.
+    functions: HashSet<String>,
     relationships: bool,
     /// Tables (name keys, new spelling) marked or unmarked as a date table.
     date_tables: HashSet<String>,
@@ -182,7 +184,18 @@ impl Changes {
                 }
             }
         }
-        out.objects = object_ids(old) != object_ids(new);
+        for function in new.functions.iter().filter(|f| f.id.is_assigned()) {
+            if old
+                .functions
+                .iter()
+                .find(|f| f.id == function.id)
+                .is_some_and(|prior| prior.expression != function.expression)
+            {
+                out.functions.insert(name_key(&function.name));
+            }
+        }
+        out.objects =
+            object_ids(old) != object_ids(new) || function_names(old) != function_names(new);
         out.relationships = relationships_changed(old, new);
         out
     }
@@ -194,6 +207,7 @@ impl Changes {
             && self.queries.is_empty()
             && self.groups.is_empty()
             && self.measures.is_empty()
+            && self.functions.is_empty()
             && !self.relationships
             && self.date_tables.is_empty()
             && !self.objects
@@ -254,6 +268,12 @@ fn source_columns(table: &Table) -> Vec<(String, DataType)> {
         .into_iter()
         .map(|c| (c.source, c.data_type))
         .collect()
+}
+
+/// The name keys of the model's functions: a call resolves by name, so a
+/// renamed, created or deleted function changes what calls resolve to.
+fn function_names(model: &Model) -> HashSet<String> {
+    model.functions.iter().map(|f| name_key(&f.name)).collect()
 }
 
 fn object_ids(model: &Model) -> HashSet<ObjectId> {
@@ -336,6 +356,9 @@ fn resolved(model: &Model, home: &str, expr: &str) -> HashSet<Target> {
             }
             Dependency::Measure(m) => target(model.find_measure(m).map(|(_, x)| x.id), || {
                 format!("m\0{}", name_key(m))
+            }),
+            Dependency::Function(f) => target(model.function(f).map(|x| x.id), || {
+                format!("f\0{}", name_key(f))
             }),
         })
         .collect()
@@ -643,14 +666,17 @@ pub(crate) fn recalculate(
             })
         });
         let deps = (!changes.measures.is_empty()
+            || !changes.functions.is_empty()
             || !changes.date_tables.is_empty()
             || !changes.converted.is_empty())
         .then(|| pbi_dax::transitive_dependencies(new, Some(&home.name), expr).ok())
         .flatten()
         .unwrap_or_default();
-        let uses_changed_measure = deps.iter().any(
-            |d| matches!(d, Dependency::Measure(m) if changes.measures.contains(&name_key(m))),
-        );
+        let uses_changed_measure = deps.iter().any(|d| match d {
+            Dependency::Measure(m) => changes.measures.contains(&name_key(m)),
+            Dependency::Function(f) => changes.functions.contains(&name_key(f)),
+            Dependency::Table(_) | Dependency::Column { .. } => false,
+        });
         let uses_date_table = deps.iter().any(|d| {
             d.table()
                 .is_some_and(|t| changes.date_tables.contains(&name_key(t)))
@@ -664,7 +690,7 @@ pub(crate) fn recalculate(
         let uses_converted = deps.iter().any(|d| match d {
             Dependency::Column { table, column } => changes.converts(table, Some(column)),
             Dependency::Table(t) => changes.converts(t, None),
-            Dependency::Measure(_) => false,
+            Dependency::Measure(_) | Dependency::Function(_) => false,
         });
         if ((changes.relationships || converted_key) && across_tables)
             || uses_changed_measure
@@ -786,7 +812,11 @@ pub(crate) fn recompute_derived(
     recalculated: &[Recalculated],
     changes: &Changes,
 ) -> bool {
-    if recalculated.is_empty() && changes.measures.is_empty() && changes.date_tables.is_empty() {
+    if recalculated.is_empty()
+        && changes.measures.is_empty()
+        && changes.functions.is_empty()
+        && changes.date_tables.is_empty()
+    {
         return false;
     }
     let mut any = false;
@@ -812,6 +842,7 @@ pub(crate) fn recompute_derived(
                 pbi_dax::transitive_dependencies(model, Some(&table), dax).is_ok_and(|deps| {
                     deps.iter().any(|d| match d {
                         Dependency::Measure(m) => changes.measures.contains(&name_key(m)),
+                        Dependency::Function(f) => changes.functions.contains(&name_key(f)),
                         Dependency::Table(t) => {
                             recomputed(t, None) || changes.date_tables.contains(&name_key(t))
                         }

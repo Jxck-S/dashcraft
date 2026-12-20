@@ -12,9 +12,9 @@ use std::collections::{HashMap, HashSet};
 
 use pbi_model::{
     Annotation, CalculationGroup, CalculationGroupExpression, CalculationItem, Cardinality, Column,
-    ColumnKind, CrossFilter, Culture, Database, ExpressionKind, Hierarchy, Level, Measure, Model,
-    NamedExpression, Partition, PartitionMode, PartitionSource, Perspective, PropValue,
-    PropertyBag, QueryGroup, RawObject, Relationship, Role, SecurityFilteringBehavior,
+    ColumnKind, CrossFilter, Culture, Database, ExpressionKind, Function, Hierarchy, Level,
+    Measure, Model, NamedExpression, Partition, PartitionMode, PartitionSource, Perspective,
+    PropValue, PropertyBag, QueryGroup, RawObject, Relationship, Role, SecurityFilteringBehavior,
     TMDL_EXTENDED_PROPERTY, TMSL_EXTENDED_PROPERTIES, Table, TableKind, TablePermission, Variation,
 };
 
@@ -157,12 +157,23 @@ fn write_files(
         ("dataSources.tmdl", &extras.data_sources),
         ("functions.tmdl", &extras.functions),
     ] {
-        if items.is_empty() {
+        let typed: &[Function] = if path == "functions.tmdl" {
+            &model.functions
+        } else {
+            &[]
+        };
+        if items.is_empty() && typed.is_empty() {
             continue;
         }
         let mut out = new();
-        for (i, (k, v)) in items.iter().enumerate() {
+        for (i, f) in typed.iter().enumerate() {
             if i > 0 {
+                out.blank();
+            }
+            out.function(f);
+        }
+        for (i, (k, v)) in items.iter().enumerate() {
+            if i > 0 || !typed.is_empty() {
                 out.blank();
             }
             out.prop(0, k, v, 0);
@@ -1425,6 +1436,20 @@ impl Out {
         self.extras_scalars(1, &c.extra, skip);
         self.extras_objects(1, &c.extra, skip);
         self.annotations(1, &c.annotations);
+    }
+
+    /// A user-defined function. Power BI Desktop's exact property order is
+    /// not verified (GT-4); this follows the measure's: description,
+    /// definition, `isHidden`, `lineageTag`, other properties, annotations.
+    fn function(&mut self, f: &Function) {
+        self.description(0, f.description.as_deref());
+        let head = format!("function {}", quote_name(&f.name));
+        self.expr(0, &head, &f.expression, false);
+        self.flag(1, "isHidden", f.is_hidden);
+        self.text(1, "lineageTag", f.lineage_tag.as_deref());
+        self.extras_scalars(1, &f.extra, &[]);
+        self.extras_objects(1, &f.extra, &[]);
+        self.annotations(1, &f.annotations);
     }
 
     fn perspective(&mut self, p: &Perspective) {

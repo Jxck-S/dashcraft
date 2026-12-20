@@ -266,7 +266,7 @@ fn dependency_nodes(model: &Model, dep: &Dependency, home: usize, home_node: Nod
             }
             out
         }
-        Dependency::Measure(_) => Vec::new(),
+        Dependency::Measure(_) | Dependency::Function(_) => Vec::new(),
     }
 }
 
