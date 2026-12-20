@@ -1984,8 +1984,26 @@ function and use it in measures.
   Desktop: GT-4 for the file layout Desktop's DAX query view or TOM writes (property order in
   `functions.tmdl`, `ref function` lines in `model.tmdl`, kept as read; the TOM JSON key order;
   which names Desktop accepts).
-- [ ] **M11.10 Model settings.** Discourage implicit measures, compatibility level (raise only, with
+- [x] **M11.10 Model settings.** Discourage implicit measures, compatibility level (raise only, with
   a feature check, M26.4), model culture, default summarization, auto date/time (M10.9).
+  Done: `model.settings.get` reports the settings, the compatibility features in use and the
+  levels a raise accepts; `model.settings.update` sets any of discourage implicit measures (not
+  off while a calculation group exists), the compatibility level (raise only, to a level DashCraft
+  knows, never below what the model's features need: the table in
+  `crates/pbi-model/src/compatibility.rs`, levels from the TOM keyword catalog where verified,
+  the rest GT-4 unverified), the model culture and the locale for import (`sourceQueryCulture`),
+  both exact `pbi-locale` cultures, and auto date/time (the M10.9 plan, `model.autoDateTime.set`
+  stays) as one undo step; only the given fields change, and set-and-revert leaves every Acme TMDL
+  file byte-identical (`crates/pbi-ops/tests/model_settings.rs`). With implicit measures
+  discouraged, `report.visual.addField` and `moveField` refuse a column in a summarizing well
+  (Values, Y, Size, …; table and matrix rows/columns and field parameters are allowed). Default
+  summarization is not a TOM model property (each column's `summarizeBy`, `model.column.update`),
+  so there is no model-level setting. App: Options → CURRENT FILE → **Regional settings** (model
+  culture, locale for import) and **Model** (discourage implicit measures, compatibility level
+  with Raise) (`app/tests/modelSettings.test.ts`). Open: `report.visual.changeType` and the Data
+  pane's Σ do not check the setting yet; the model Properties pane stays read-only; GT-4 for the
+  unverified minimum levels and the locale-for-import mapping; GT-2 for Desktop's exact refusal
+  of implicit measures.
 - [ ] **M11.11 Self-referencing relationships.** Confirm Desktop's behaviour (GT-4); keep the
   `ENG007` diagnostic if Desktop refuses them, else implement.
 

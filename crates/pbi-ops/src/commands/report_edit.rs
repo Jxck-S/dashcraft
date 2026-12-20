@@ -3,7 +3,8 @@
 use pbi_model::{
     AddPage, AddVisual, AddVisualField, ChangeVisualType, DeletePage, DeleteVisual, FieldExpr,
     HistoryResult, MoveVisualField, ObjectId, Page, Position, RemoveVisualField, RenamePage,
-    Report, Visual, has_series_y_exclusion, names_eq, wells_for_visual_type,
+    Report, Visual, has_series_y_exclusion, names_eq, well_summarizes_columns,
+    wells_for_visual_type,
 };
 use pbi_session::Session;
 use schemars::JsonSchema;
@@ -201,6 +202,34 @@ fn parse_field_ref(session: &Session, report_idx: usize, raw: &str) -> Result<Fi
     } else {
         Ok(FieldExpr::column(table, prop))
     }
+}
+
+/// Refuses a column (an implicit measure) in a well that summarizes
+/// columns when the model discourages implicit measures (M11.10).
+fn check_implicit_measure(
+    session: &Session,
+    visual_type: &str,
+    role: &str,
+    field: &FieldExpr,
+) -> Result<(), OpError> {
+    if field.is_measure() || !well_summarizes_columns(visual_type, role) {
+        return Ok(());
+    }
+    let document = session.document();
+    let Some(model) = document.model.as_ref() else {
+        return Ok(());
+    };
+    // A field parameter's column switches between fields; it is not summarized.
+    let is_field_parameter = field
+        .entity()
+        .and_then(|t| model.table(t))
+        .is_some_and(pbi_core::field_parameter::is_field_parameter);
+    if model.discourage_implicit_measures && !is_field_parameter {
+        return Err(OpError::invalid_params(format!(
+            "the model discourages implicit measures: the '{role}' well of a {visual_type} takes measures, not columns to summarize"
+        )));
+    }
+    Ok(())
 }
 
 fn next_page_display_name(report: &Report) -> String {
@@ -567,6 +596,7 @@ impl Command for ReportVisualAddField {
         let name = visual.name.clone();
         let id = visual.id;
         let field = parse_field_ref(session, ri, &p.field)?;
+        check_implicit_measure(session, &visual.visual_type, &p.role, &field)?;
         apply_visual_edit(
             ws,
             ctx,
@@ -706,6 +736,11 @@ impl Command for ReportVisualMoveField {
             .visuals
             .get(idx)
             .ok_or_else(|| OpError::not_found("no such visual"))?;
+        if let Some(to_role) = p.to_role.as_deref().filter(|r| *r != p.role)
+            && let Some(moved) = visual.projections_for(&p.role).nth(p.index)
+        {
+            check_implicit_measure(entry.session(), &visual.visual_type, to_role, &moved.field)?;
+        }
         let name = visual.name.clone();
         let id = visual.id;
         apply_visual_edit(

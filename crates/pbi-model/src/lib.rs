@@ -37,6 +37,7 @@ mod macros;
 mod serde_util;
 
 pub mod command;
+pub mod compatibility;
 pub mod diagram;
 pub mod document;
 pub mod filter_paths;
@@ -62,10 +63,14 @@ pub use command::{
     MoveVisualField, RemoveVisualField, RenameColumn, RenameExpression, RenameMeasure, RenamePage,
     RenameTable, ReplaceModelStructure, ReplaceObjects, SetCalculationGroup, SetColumnProperties,
     SetCulture, SetDescription, SetDiagramLayout, SetDiscourageImplicitMeasures,
-    SetFilterDefinition, SetFunction, SetMeasureExpression, SetMeasureProperties, SetPerspective,
-    SetRelationshipProperties, SetRole, SetTableDefinition, SetVisualObjects, SetVisualPosition,
-    Snapshot, UpdateHierarchy, is_valid_culture_name, is_valid_function_name, is_valid_pbir_name,
-    synonym_target_exists, translation_target_exists,
+    SetFilterDefinition, SetFunction, SetMeasureExpression, SetMeasureProperties, SetModelSettings,
+    SetPerspective, SetRelationshipProperties, SetRole, SetTableDefinition, SetVisualObjects,
+    SetVisualPosition, Snapshot, UpdateHierarchy, is_valid_culture_name, is_valid_function_name,
+    is_valid_pbir_name, synonym_target_exists, translation_target_exists,
+};
+pub use compatibility::{
+    COMPATIBILITY_FEATURES, CompatibilityFeature, KNOWN_COMPATIBILITY_LEVELS, features_in_use,
+    is_known_compatibility_level, required_compatibility_level,
 };
 pub use diagram::{Diagram, DiagramLayout, DiagramLayoutError, DiagramNode};
 pub use document::{
@@ -90,7 +95,9 @@ pub use report::{
     Page, PageRect, Position, Projection, Report, ReportMeasure, ResourceItem, ResourcePackage,
     ResourceRef, ThemeRef, Visual, VisualInteraction, VisualKind,
 };
-pub use report_wells::{WellSpec, has_series_y_exclusion, well_spec, wells_for_visual_type};
+pub use report_wells::{
+    WellSpec, has_series_y_exclusion, well_spec, well_summarizes_columns, wells_for_visual_type,
+};
 pub use rewrite::{Rename, renames_between};
 pub use semantic::{
     AutoDatePlan, AutoDateStyle, CalculationGroup, CalculationGroupExpression, CalculationItem,
