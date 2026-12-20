@@ -8399,6 +8399,12 @@ export interface OpsCommands {
   'model.translation.set': { params: TranslationSetParams; output: CultureEditOut }
   /** Sets the Q&A synonyms of a table, column or measure in a culture's linguistic schema (the default culture when none is named), in one undo step; other terms and the rest of the schema are kept. */
   'model.synonyms.set': { params: SynonymsSetParams; output: SynonymsEditOut }
+  /** Adds a user-defined DAX function to the model, `(params) => body`, that measures, calculated columns and queries call by name. */
+  'model.function.create': { params: FunctionCreateParams; output: FunctionEditOut }
+  /** Renames a user-defined function or changes its definition or description in one undo step; the calculated columns that call it are recomputed. */
+  'model.function.update': { params: FunctionUpdateParams; output: FunctionEditOut }
+  /** Deletes a user-defined function (undoable) and lists the measures, columns, tables and functions that call it, which fail until they are changed; `dryRun` only lists them. */
+  'model.function.delete': { params: FunctionDeleteParams; output: FunctionEditOut }
   /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
   'model.hierarchy.create': { params: CreateHierarchyParams; output: HierarchyCreateOut }
   /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
@@ -8695,6 +8701,9 @@ export const OPS_META = {
   'model.culture.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.translation.set': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.synonyms.set': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.function.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.function.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.function.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -8979,6 +8988,12 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelTranslationSet: (params: TranslationSetParams, options?: O) => run('model.translation.set', params, options),
     /** Sets the Q&A synonyms of a table, column or measure in a culture's linguistic schema (the default culture when none is named), in one undo step; other terms and the rest of the schema are kept. */
     modelSynonymsSet: (params: SynonymsSetParams, options?: O) => run('model.synonyms.set', params, options),
+    /** Adds a user-defined DAX function to the model, `(params) => body`, that measures, calculated columns and queries call by name. */
+    modelFunctionCreate: (params: FunctionCreateParams, options?: O) => run('model.function.create', params, options),
+    /** Renames a user-defined function or changes its definition or description in one undo step; the calculated columns that call it are recomputed. */
+    modelFunctionUpdate: (params: FunctionUpdateParams, options?: O) => run('model.function.update', params, options),
+    /** Deletes a user-defined function (undoable) and lists the measures, columns, tables and functions that call it, which fail until they are changed; `dryRun` only lists them. */
+    modelFunctionDelete: (params: FunctionDeleteParams, options?: O) => run('model.function.delete', params, options),
     /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
     modelHierarchyCreate: (params: CreateHierarchyParams, options?: O) => run('model.hierarchy.create', params, options),
     /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
