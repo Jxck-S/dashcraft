@@ -2004,8 +2004,18 @@ function and use it in measures.
   pane's Σ do not check the setting yet; the model Properties pane stays read-only; GT-4 for the
   unverified minimum levels and the locale-for-import mapping; GT-2 for Desktop's exact refusal
   of implicit measures.
-- [ ] **M11.11 Self-referencing relationships.** Confirm Desktop's behaviour (GT-4); keep the
+- [x] **M11.11 Self-referencing relationships.** Confirm Desktop's behaviour (GT-4); keep the
   `ENG007` diagnostic if Desktop refuses them, else implement.
+  Done (acceptance 7): Desktop refuses them. Its engine rejects a relationship from a table to
+  itself, active, inactive or on one column (*"The table 'Emp' has a relationship to itself: … This
+  is not supported."*; ground-truth suite `model-edits`, recorded from Desktop 2.161 by
+  `scripts/groundtruth/Record-ModelEdits.ps1`, GT-4 session s26), and it does not open a project
+  whose TMDL has one. DashCraft keeps refusing the edit (`model.relationship.create`, `REL001`)
+  and ignoring such a relationship on load (`ENG007` warning); both messages cite Desktop and point
+  to `PATH` for parent-child hierarchies. `model_edits_match_power_bi_desktop` in
+  `crates/pbi-session/tests/groundtruth.rs` checks the edit check against the recording. Open:
+  DashCraft still opens a file with one (with the warning) where Desktop stops with "Issues were
+  found"; the dialog's text was not recorded.
 
 **Crates and layers.** `pbi-model` (objects exist; new commands), `pbi-tmdl`, `pbi-tmsl`,
 `pbi-engine` (OLS enforcement, security evaluation), `pbi-dax` (field parameter and UDF

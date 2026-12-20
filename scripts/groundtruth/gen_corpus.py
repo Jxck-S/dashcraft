@@ -1631,6 +1631,33 @@ def tmdl_modeling_suite() -> dict:
     )
 
 
+def model_edits_suite() -> dict:
+    """Model edits that Power BI Desktop's engine accepts or refuses (Record-ModelEdits.ps1 makes
+    each one with TOM on the open dax-lab model, then removes it). Checked by
+    `crates/pbi-session/tests/groundtruth.rs` (`model_edits_match_power_bi_desktop`)."""
+    edits = [
+        # M11.11: a relationship from a table to itself (Emp is a parent-child table for PATH).
+        ("relationship/self-active", "Emp.Parent", "Emp.Id", "true"),
+        ("relationship/self-inactive", "Emp.Parent", "Emp.Id", "false"),
+        ("relationship/self-same-column", "Emp.Id", "Emp.Id", "false"),
+        # The control: a relationship between two tables.
+        ("relationship/other-table", "Sales.Date", "Date.Date", "true"),
+    ]
+    cases = [
+        {"id": cid, "query": tmdl_spec(edit="createRelationship", fromColumn=f, toColumn=t, isActive=a)}
+        for cid, f, t, a in edits
+    ]
+    doc = suite(
+        "model-edits",
+        "Whether Power BI Desktop's engine accepts model edits of the dax-lab model (relationships from a table to itself)",
+        "dax-lab",
+        ["Emp", "Sales", "Date"],
+        cases,
+    )
+    doc["language"] = "edit"
+    return doc
+
+
 def render(doc: dict) -> str:
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 
@@ -1657,6 +1684,7 @@ def main() -> int:
         tmdl_catalog_suite(),
         tmdl_validity_suite(),
         tmdl_modeling_suite(),
+        model_edits_suite(),
         *sample_suites(),
     ]
     stale = []

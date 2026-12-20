@@ -19,7 +19,8 @@ temporary hidden table of any open model (or the one on -Port), which is deleted
 recording keeps each case's value as typed JSON ("value") or its error ("error").
 
 Corpora with "language": "tmdl" are skipped: Record-Tmdl.ps1 records them with Microsoft's TOM
-library instead of Desktop.
+library instead of Desktop. So are corpora with "language": "edit" (model edits, not queries):
+Record-ModelEdits.ps1 records them.
 
 .EXAMPLE
 pwsh scripts/groundtruth/Record-GroundTruth.ps1 -Refresh
@@ -50,6 +51,7 @@ $refreshed = @{}
 foreach ($file in $Corpus) {
     $suite = Get-Content -Raw $file | ConvertFrom-Json -NoEnumerate
     if ($suite.PSObject.Properties['language'] -and $suite.language -eq 'tmdl') { continue } # Record-Tmdl.ps1
+    if ($suite.PSObject.Properties['language'] -and $suite.language -eq 'edit') { continue } # Record-ModelEdits.ps1
     $isM = [bool]($suite.PSObject.Properties['language'] -and $suite.language -eq 'm')
     $instancePort = if ($Port) { $Port }
     elseif ($isM) {

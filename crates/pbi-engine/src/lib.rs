@@ -94,11 +94,13 @@
 //!
 //! # Not implemented yet
 //!
-//! Self-referencing relationships, object-level security,
+//! Object-level security,
 //! multi-column (tuple) filters other than whole-table filters, projecting
 //! a table filter when one of its columns is overridden (`remove_column`
 //! leaves table filters intact), and VertiPaq-style compressed storage
 //! (tables are plain Arrow batches plus lazily built dictionaries).
+//! Relationships from a table to itself are ignored with `ENG007` by
+//! design: Power BI Desktop refuses them too.
 
 pub mod engine;
 pub mod error;
