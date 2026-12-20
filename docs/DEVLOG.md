@@ -25,7 +25,7 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   field is described by its reason). New fuzz target `linguistic`.
 - **Why**: DESKTOP-PLAN M11.8 (the base of M23.5 Q&A and M23.6 Q&A setup); GAPS §4 gains a
   *Q&A linguistic schema* row (3).
-- **Numbers**: 2 new commands (173 → 175). `crates/pbi-ops/tests/synonyms.rs` 6 tests (set,
+- **Numbers**: 2 new commands (176 → 178). `crates/pbi-ops/tests/synonyms.rs` 6 tests (set,
   undo, redo, renames and deletes, errors, save and reopen; every Acme TMDL file byte-identical
   after adding and removing synonyms; a Desktop-shaped schema edited losslessly, generated term
   → `Deleted`, `Weight` spellings kept, table delete and undo; XML read-only; PBIT round
