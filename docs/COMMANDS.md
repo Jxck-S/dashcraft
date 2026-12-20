@@ -138,6 +138,8 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.table.markAsDate`](#modeltablemarkasdate) | Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step. | M A |
 | [`model.autoDateTime.get`](#modelautodatetimeget) | The file's auto date/time option, the hidden local date table of each date column and the date columns turning it on would cover. | A |
 | [`model.autoDateTime.set`](#modelautodatetimeset) | Turns the file's auto date/time option on or off as one undoable edit: on adds a hidden local date table, relationship and variation for every eligible date column; off removes them. | M A |
+| [`model.settings.get`](#modelsettingsget) | The model's settings: discourage implicit measures, compatibility level (needed and raisable levels), culture, locale for import and auto date/time. | A |
+| [`model.settings.update`](#modelsettingsupdate) | Sets model settings as one undo step: discourage implicit measures, compatibility level (raise only), culture, locale for import and auto date/time; others are kept. | M A |
 | [`model.table.delete`](#modeltabledelete) | Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. | M A |
 | [`model.enterData`](#modelenterdata) | Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. | M A |
 | [`model.enterData.update`](#modelenterdataupdate) | Replaces the columns and rows of a table created with Enter data as one undoable edit; kept columns keep their identity, lineage tags, measures and relationships, and the table is loaded again. | M A |
@@ -1149,6 +1151,37 @@ Result:
 Examples:
 
 - The option and the local date tables: `{"docId":"d1"}`
+
+### `model.settings.get`
+
+**Model settings.** The model's settings: discourage implicit measures, compatibility level (needed and raisable levels), culture, locale for import and auto date/time.
+
+_agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `discourageImplicitMeasures` | boolean | `discourageImplicitMeasures`: report authoring refuses to summarize a column (only measures in value wells). |
+| `hasCalculationGroups` | boolean | Whether the model has a calculation group, which needs `discourageImplicitMeasures` on. |
+| `compatibilityLevel`? | integer \| null | The database's `compatibilityLevel` (absent when the file has none). |
+| `requiredCompatibilityLevel`? | integer \| null | The lowest level the model's features need (absent when none of the features DashCraft checks is in use). |
+| `compatibilityFeatures` | CompatibilityFeatureOut[] | The features that set `requiredCompatibilityLevel`. |
+| `raisableCompatibilityLevels` | integer[] | The levels `model.settings.update` accepts: known levels above the current one and not below the required one (empty when the model has no database). |
+| `culture`? | string \| null | The model's `culture` (absent when the file has none). |
+| `sourceQueryCulture`? | string \| null | The model's `sourceQueryCulture` (Desktop's locale for import). |
+| `supportedCultures` | string[] | The culture tags accepted for `culture` and `sourceQueryCulture`. |
+| `autoDateTime` | boolean | The auto date/time option (`model.autoDateTime.get`). |
+
+Examples:
+
+- The model's settings: `{"docId":"d1"}`
 
 ### `model.enterData.get`
 
@@ -4395,6 +4428,41 @@ Examples:
 
 - Turn auto date/time on: `{"docId":"d1","enabled":true}`
 - Turn it off (removes the local date tables): `{"docId":"d1","enabled":false}`
+
+### `model.settings.update`
+
+**Update model settings.** Sets model settings as one undo step: discourage implicit measures, compatibility level (raise only), culture, locale for import and auto date/time; others are kept.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `discourageImplicitMeasures` (optional) | boolean \| null | Discourage implicit measures; cannot be turned off while the model has a calculation group. |
+| `compatibilityLevel` (optional) | integer \| null | A new compatibility level: raise only, to a known level not below what the model's features need. |
+| `culture` (optional) | string \| null | The model's culture (a supported culture tag, such as `en-US`). |
+| `sourceQueryCulture` (optional) | string \| null | The model's `sourceQueryCulture` (Desktop's locale for import). |
+| `autoDateTime` (optional) | boolean \| null | The auto date/time option (as `model.autoDateTime.set`). |
+| `identifiers` (optional) | string[] | GUIDs for the tables auto date/time creates, used in order; when absent or used up, the session generates them. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The local date tables the edit computed (absent when none). |
+| `settings` | ModelSettingsOut | The settings after the edit. |
+
+Examples:
+
+- Discourage implicit measures: `{"docId":"d1","discourageImplicitMeasures":true}`
+- Raise the compatibility level and set the culture: `{"docId":"d1","compatibilityLevel":1702,"culture":"de-DE"}`
+- Turn off auto date/time: `{"docId":"d1","autoDateTime":false}`
 
 ### `model.table.delete`
 

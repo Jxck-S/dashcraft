@@ -7,6 +7,29 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-19
 
+### Model settings (M11.10)
+
+- **What**: `pbi-model`: `SetModelSettings` (discourage implicit measures, compatibility level,
+  culture, `sourceQueryCulture`; the inverse restores the old values) and `compatibility.rs`
+  (the known levels and a table of the minimum level per feature DashCraft models, verified
+  against the TOM keyword catalog or marked GT-4 unverified); `well_summarizes_columns` in
+  `report_wells.rs`. `pbi-ops` `commands/model_settings.rs`: `model.settings.get` and
+  `model.settings.update` (raise only, to a known level not below what the model uses; exact
+  `pbi-locale` cultures; auto date/time through the M10.9 plan shared with
+  `model.autoDateTime.set`; one `CommandGroup`, one undo step). `report.visual.addField` and
+  `moveField` refuse a column in a summarizing well when implicit measures are discouraged
+  (field parameters allowed). New edge `pbi-ops → pbi-locale` (L5 → L0). App: Options →
+  CURRENT FILE → **Regional settings** and **Model** (`ModelSettingsOptionsPage.svelte`,
+  `app/src/lib/modelSettings.ts`).
+- **Why**: DESKTOP-PLAN M11.10. Default summarization is each column's `summarizeBy`
+  (`model.column.update`), not a TOM model property, so it gets no model-level setting.
+- **Numbers**: 2 new commands (181 → 183). `crates/pbi-ops/tests/model_settings.rs` 5 tests
+  (one undo step, refusals without an edit, the feature check on a 1500 copy, every Acme TMDL
+  file byte-identical after set and revert, discouraged implicit measures in the wells);
+  5 unit tests in `pbi-model` and `pbi-ops`; `app/tests/modelSettings.test.ts` 5 tests. Open:
+  `report.visual.changeType` and the Data pane's Σ; GT-4 for the unverified levels and the
+  locale-for-import mapping; GT-2 for Desktop's refusal of implicit measures.
+
 ### User-defined model functions (M11.9)
 
 - **What**: `pbi-model` types model functions (`semantic/function.rs`; `CreateFunction`,

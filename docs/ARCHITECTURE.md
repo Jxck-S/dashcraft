@@ -68,6 +68,7 @@ graph TD
   ops --> session
   ops --> render
   ops --> engine
+  ops --> locale[pbi-locale]
   render --> session
   render --> dax
   render --> engine

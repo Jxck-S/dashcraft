@@ -24,6 +24,7 @@ mod perspective;
 mod rename;
 mod report;
 mod role;
+mod settings;
 mod snapshot;
 mod structure;
 
@@ -55,6 +56,7 @@ pub use report::{
     MoveVisualField, RemoveVisualField, RenamePage, is_valid_pbir_name,
 };
 pub use role::{CreateRole, DeleteRole, SetRole};
+pub use settings::SetModelSettings;
 pub use snapshot::{ReplaceObjects, Snapshot};
 pub use structure::{
     CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship, CreateTable, DeleteColumn,

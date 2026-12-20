@@ -20,6 +20,7 @@ pub mod kpi;
 pub mod lint;
 pub mod m;
 pub mod meta;
+pub mod model_settings;
 pub mod model_view;
 pub mod number_format;
 pub mod pdf;
@@ -137,6 +138,8 @@ pub fn catalog() -> Registry {
         .with::<edit::ModelTableMarkAsDate>()
         .with::<auto_date_time::ModelAutoDateTimeGet>()
         .with::<auto_date_time::ModelAutoDateTimeSet>()
+        .with::<model_settings::ModelSettingsGet>()
+        .with::<model_settings::ModelSettingsUpdate>()
         .with::<edit::ModelTableDelete>()
         .with::<enter_data::ModelEnterData>()
         .with::<enter_data::ModelEnterDataUpdate>()

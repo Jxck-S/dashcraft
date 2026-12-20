@@ -1229,6 +1229,18 @@ export interface CommandsListParams {
   agentSafe?: boolean
 }
 
+/** A modeled feature and the lowest compatibility level it needs. */
+export interface CompatibilityFeatureOut {
+  id: string
+  description: string
+  minLevel: number
+  /**
+   * Whether the level comes from the TMDL ground truth (else from
+   * Microsoft's documentation, not yet checked against Desktop).
+   */
+  verified: boolean
+}
+
 /** Parquet compression. */
 export type CompressionParam = 'zstd' | 'snappy' | 'none'
 
@@ -5207,6 +5219,86 @@ export interface ModelRelationshipsOut {
   relationships: ModelRelationshipOut[]
 }
 
+export interface ModelSettingsGetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+}
+
+/** Result of `model.settings.get` (and the settings after an update). */
+export interface ModelSettingsOut {
+  /**
+   * `discourageImplicitMeasures`: report authoring refuses to summarize
+   * a column (only measures in value wells).
+   */
+  discourageImplicitMeasures: boolean
+  /**
+   * Whether the model has a calculation group, which needs
+   * `discourageImplicitMeasures` on.
+   */
+  hasCalculationGroups: boolean
+  /** The database's `compatibilityLevel` (absent when the file has none). */
+  compatibilityLevel?: number | null
+  /**
+   * The lowest level the model's features need (absent when none of the
+   * features DashCraft checks is in use).
+   */
+  requiredCompatibilityLevel?: number | null
+  /** The features that set `requiredCompatibilityLevel`. */
+  compatibilityFeatures: CompatibilityFeatureOut[]
+  /**
+   * The levels `model.settings.update` accepts: known levels above the
+   * current one and not below the required one (empty when the model has
+   * no database).
+   */
+  raisableCompatibilityLevels: number[]
+  /** The model's `culture` (absent when the file has none). */
+  culture?: string | null
+  /** The model's `sourceQueryCulture` (Desktop's locale for import). */
+  sourceQueryCulture?: string | null
+  /** The culture tags accepted for `culture` and `sourceQueryCulture`. */
+  supportedCultures: string[]
+  /** The auto date/time option (`model.autoDateTime.get`). */
+  autoDateTime: boolean
+}
+
+/** Result of `model.settings.update`. */
+export interface ModelSettingsUpdateOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /** The local date tables the edit computed (absent when none). */
+  recalculated?: RecalculatedOut[]
+  /** The settings after the edit. */
+  settings: ModelSettingsOut
+}
+
+export interface ModelSettingsUpdateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * Discourage implicit measures; cannot be turned off while the model
+   * has a calculation group.
+   */
+  discourageImplicitMeasures?: boolean | null
+  /**
+   * A new compatibility level: raise only, to a known level not below
+   * what the model's features need.
+   */
+  compatibilityLevel?: number | null
+  /** The model's culture (a supported culture tag, such as `en-US`). */
+  culture?: string | null
+  /** The model's `sourceQueryCulture` (Desktop's locale for import). */
+  sourceQueryCulture?: string | null
+  /** The auto date/time option (as `model.autoDateTime.set`). */
+  autoDateTime?: boolean | null
+  /**
+   * GUIDs for the tables auto date/time creates, used in order; when
+   * absent or used up, the session generates them.
+   */
+  identifiers?: string[]
+}
+
 export interface ModelSourceOut {
   /** `tmdl`, `tmsl` or `abf`. */
   kind: string
@@ -8333,6 +8425,10 @@ export interface OpsCommands {
   'model.autoDateTime.get': { params: AutoDateTimeGetParams; output: AutoDateTimeOut }
   /** Turns the file's auto date/time option on or off as one undoable edit: on adds a hidden local date table, relationship and variation for every eligible date column; off removes them. */
   'model.autoDateTime.set': { params: AutoDateTimeSetParams; output: AutoDateTimeSetOut }
+  /** The model's settings: discourage implicit measures, compatibility level (needed and raisable levels), culture, locale for import and auto date/time. */
+  'model.settings.get': { params: ModelSettingsGetParams; output: ModelSettingsOut }
+  /** Sets model settings as one undo step: discourage implicit measures, compatibility level (raise only), culture, locale for import and auto date/time; others are kept. */
+  'model.settings.update': { params: ModelSettingsUpdateParams; output: ModelSettingsUpdateOut }
   /** Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
   'model.table.delete': { params: DeleteTableParams; output: ObjectDeleteOut }
   /** Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. */
@@ -8668,6 +8764,8 @@ export const OPS_META = {
   'model.table.markAsDate': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.autoDateTime.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.autoDateTime.set': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.settings.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.settings.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.table.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.enterData': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.enterData.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -8922,6 +9020,10 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelAutoDateTimeGet: (params: AutoDateTimeGetParams, options?: O) => run('model.autoDateTime.get', params, options),
     /** Turns the file's auto date/time option on or off as one undoable edit: on adds a hidden local date table, relationship and variation for every eligible date column; off removes them. */
     modelAutoDateTimeSet: (params: AutoDateTimeSetParams, options?: O) => run('model.autoDateTime.set', params, options),
+    /** The model's settings: discourage implicit measures, compatibility level (needed and raisable levels), culture, locale for import and auto date/time. */
+    modelSettingsGet: (params: ModelSettingsGetParams, options?: O) => run('model.settings.get', params, options),
+    /** Sets model settings as one undo step: discourage implicit measures, compatibility level (raise only), culture, locale for import and auto date/time; others are kept. */
+    modelSettingsUpdate: (params: ModelSettingsUpdateParams, options?: O) => run('model.settings.update', params, options),
     /** Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
     modelTableDelete: (params: DeleteTableParams, options?: O) => run('model.table.delete', params, options),
     /** Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. */

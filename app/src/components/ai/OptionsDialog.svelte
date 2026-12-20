@@ -5,14 +5,17 @@
   import AiOptionsPage from './AiOptionsPage.svelte'
   import AutoRecoveryOptionsPage from '../AutoRecoveryOptionsPage.svelte'
   import DataLoadOptionsPage from '../DataLoadOptionsPage.svelte'
+  import ModelSettingsOptionsPage from '../ModelSettingsOptionsPage.svelte'
   import { NOT_AVAILABLE } from '../../lib/shell'
   import type { AiStatusOut } from '../../lib/ops'
 
   // File → Options and settings → Options, as in Power BI Desktop: a dialog with the pages in a
-  // left column (GLOBAL, CURRENT FILE). DashCraft has three pages, Auto recovery (Global), AI and the
-  // current file's Data Load (Auto date/time); Desktop's other pages are listed disabled. Settings apply as soon as they are changed, so the
+  // left column (GLOBAL, CURRENT FILE). DashCraft has Auto recovery (Global), AI and the current file's
+  // Data Load (Auto date/time), Regional settings (model culture, locale for import) and Model (discourage
+  // implicit measures, compatibility level; Desktop shows these in the model's Properties pane) pages;
+  // Desktop's other pages are listed disabled. Settings apply as soon as they are changed, so the
   // dialog has a single Close button.
-  type Page = 'ai' | 'autoRecovery' | 'dataLoad'
+  type Page = 'ai' | 'autoRecovery' | 'dataLoad' | 'regional' | 'model'
   let {
     status,
     demo,
@@ -39,7 +42,7 @@ ull without one. */
   let page = $state<Page>(untrack(() => initial))
 
   const GLOBAL = ['Data Load', 'Power Query Editor', 'DirectQuery', 'Security', 'Privacy', 'Regional settings', 'Diagnostics', 'Preview features']
-  const CURRENT = ['Regional settings', 'Privacy', 'Auto recovery', 'Report settings']
+  const CURRENT = ['Privacy', 'Auto recovery', 'Report settings']
 </script>
 
 <Modal title="Options" width={940} {onclose}>
@@ -74,6 +77,20 @@ ull without one. */
         title="The current file's Data Load options: Auto date/time"
         onclick={() => (page = 'dataLoad')}>Data Load</button
       >
+      <button
+        class="page-item"
+        class:active={page === 'regional'}
+        aria-current={page === 'regional' ? 'page' : undefined}
+        title="The current file's regional settings: model culture and locale for import"
+        onclick={() => (page = 'regional')}>Regional settings</button
+      >
+      <button
+        class="page-item"
+        class:active={page === 'model'}
+        aria-current={page === 'model' ? 'page' : undefined}
+        title="The model's settings: discourage implicit measures and compatibility level"
+        onclick={() => (page = 'model')}>Model</button
+      >
       {#each CURRENT as name (name)}
         <button class="page-item" disabled title={NOT_AVAILABLE}>{name}</button>
       {/each}
@@ -84,6 +101,10 @@ ull without one. */
       {:else if page === 'dataLoad'}
         {#key docId}
           <DataLoadOptionsPage {docId} {editable} onchanged={onfilechanged} />
+        {/key}
+      {:else if page === 'regional' || page === 'model'}
+        {#key `${docId}:${page}`}
+          <ModelSettingsOptionsPage {docId} {editable} section={page} onchanged={onfilechanged} />
         {/key}
       {:else}
         <AutoRecoveryOptionsPage />
