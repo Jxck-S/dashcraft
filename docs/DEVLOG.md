@@ -7,6 +7,31 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-19
 
+### M11 acceptance: advanced modeling and security complete
+
+- **What**: the Acme generator (`scripts/examples/gen_acme.py`) adds the OLS role
+  `Customer Privacy` (Customers[Email] `metadataPermission: none`) and the culture `de-DE`
+  (captions of the Orders objects on the Overview page), with `objectLevelSecurity` and `culture`
+  in `expected.json`/`EXPECTED.md` and checks in `check_acme.py`. Tests:
+  `acme_customer_privacy_role_hides_only_the_email_column` (`roles.rs`),
+  `acme_second_culture_relabels_and_is_recreated_byte_identical` (`translations.rs`) and the
+  table-driven `acme_files_stay_byte_identical_after_adding_and_removing_each_m11_object`
+  (`save.rs`, nine object kinds; perspectives, cultures, synonyms and functions have their own). The model doc lists each role's hidden tables and columns.
+  Ground truth: `acme-calcgroup-rls` gains 6 OLS cases (including the OLS and RLS mix that
+  Desktop refuses too); the groundtruth test turns a refused View as into an error outcome.
+  `GENERATESERIES` over doubles now adds the step repeatedly, as Desktop does (it had rounded
+  `start + k × step`; `GENERATESERIES(0, 0.3, 0.1)` has 3 rows in Desktop). App: Manage roles,
+  Perspectives, Translations and the calculation items stay focusable while an edit applies,
+  offset focus rings on primary buttons, 24 px targets, `aria-controls` only when expanded; new
+  `scripts/app-checks/advanced-modeling-a11y.mjs` and
+  [accessibility/m11-advanced-modeling.md](accessibility/m11-advanced-modeling.md).
+- **Why**: DESKTOP-PLAN M11 acceptance criteria 1–7; M11 ticked in DESKTOP-PLAN and ROADMAP.
+- **Numbers**: `acme-calcgroup-rls` 32 of 32 and `dax-functions` 574 of 574 identical to Power BI
+  Desktop 2.161; `check_acme.py` all checks pass; A1–A5 audit 94 passed, 0 failed. Open: A6
+  (screen-reader journeys through the M11 editors); `format-cultures` and `tmdl-modeling` are
+  still unrecorded. Commits a7bfce6 (example and tests), d29ef9c (ground truth,
+  `GENERATESERIES`), 4b35793 (app accessibility) and the docs commit after them.
+
 ### Self-referencing relationships decided from Desktop (M11.11)
 
 - **What**: new ground-truth suite `model-edits` (`"language": "edit"`, `gen_corpus.py`

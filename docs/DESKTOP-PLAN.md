@@ -53,7 +53,7 @@ there; this table is an orientation, not a claim that every remaining gap has be
 | Rendering fidelity | Deterministic SVG, PNG and vector PDF with bundled fonts, snapshots of every Acme page, and all 39 expected card values asserted; no Power BI golden images are committed | 3.2 |
 | Performance | `cargo xtask perf` budgets with baseline scenarios and additional edit, refresh, DAX-scale and relationship-validation scenarios; see [perf.md](perf.md) for what is and is not in the baseline | 4.6 |
 | Registry, MCP, AI | `pbi-ops` with 149 core commands plus 9 opt-in AI commands; CLI, RPC, MCP and app adapters; undoable model/report editing and save commands. Broader editing and agent-client verification remain | 3.4 |
-| App UX | Desktop-style shell and interactive Report/Table/Model/DAX/TMDL views; report pages and visuals are editable, and the core modeling editors (M10) are complete. Advanced modeling, most of the Format pane and Power Query editing remain | 2.3 |
+| App UX | Desktop-style shell and interactive Report/Table/Model/DAX/TMDL views; report pages and visuals are editable, and the modeling editors of M10 and M11 (calculation groups, parameters, roles, perspectives, translations, synonyms, functions) are complete. Most of the Format pane and Power Query editing remain | 2.3 |
 | Platform and packaging | CI on macOS, Windows, Linux; dmg, msi, nsis, AppImage, deb; unsigned; no auto-update | 2.7 |
 | Security and fuzzing | No `unsafe`, bounded readers and containers, 22 fuzz targets, `cargo-deny` and hardened CI; the legal review of ADR-0003 and further security gaps remain | 3.3 |
 
@@ -1708,6 +1708,11 @@ objects are deleted (report lint flags them; Desktop shows broken visuals).
 
 ## M11: Advanced modeling and security
 
+**Status: Complete (2026-12-19).** M11.1–M11.11 are implemented (#179–#189) and acceptance
+criteria 1–4, 6 and 7 pass (*Acceptance progress* below). Criterion 5 passes A1–A5; its A6
+(screen-reader journeys through the new editors) is a follow-up, as for M9 and M10. The items'
+Open notes on Desktop's serialization (GT-4) stay open.
+
 **Goal.** Author the advanced model features: calculation groups, field and what-if parameters,
 security roles with row- and object-level security, perspectives, translations, Q&A synonyms and
 user-defined functions.
@@ -1799,8 +1804,9 @@ function and use it in measures.
   outside the range, fractional whole numbers, more than four decimals in a fixed decimal,
   magnitudes above 1E15 and more than 100,000 values; above 1,000 values a warning says
   Desktop's slicer samples them (`crates/pbi-ops/tests/what_if.rs`,
-  `crates/pbi-core/src/what_if.rs`). `GENERATESERIES` now computes `start + k × increment`
-  without drift (`GENERATESERIES(0, 1, 0.1)` has 11 exact values); the renderer draws single
+  `crates/pbi-core/src/what_if.rs`). `GENERATESERIES` adds a double increment
+  repeatedly as Desktop does (recorded: `GENERATESERIES(0, 0.3, 0.1)` stops at 0.2; fixed decimals
+  are exact); the renderer draws single
   value sliders with one handle and the canvas filters them with `column = value`
   (`canvas.setRange` with a step), so measures using `[<Name> Value]` follow the slider. In the
   app, Modeling → **New parameter → Numeric range** opens the Parameters dialog (Desktop's
@@ -1812,7 +1818,7 @@ function and use it in measures.
   `CURRENCY` arguments and no format string for decimal and fixed parameters, the slider's
   position, size and `'Single'` mode literal, the default name and undo label, whether
   Desktop allows a default outside the range, the 100,000 value cap (Desktop's own limit is
-  unknown), and `GENERATESERIES`'s rounding of decimal steps (GT-2).
+  unknown). `GENERATESERIES`'s decimal steps are recorded from Desktop 2.161 (GT-2, `dax-functions`).
 - [x] **M11.4 Roles and RLS editor.** Manage roles: create, rename, delete; table filters as DAX or
   a simple rule builder; members kept as text; test with View as (exists). Role filters that read
   another secured table are evaluated under security, closing the gap in GAPS section 4.
@@ -1922,7 +1928,7 @@ function and use it in measures.
   auto date/time levels. App: Modeling → **Translations** (cultures list, Add, Delete, and a grid
   of caption, description and display folder per object with search and filters) and a culture
   choice in View as (`app/tests/translations.test.ts`, `scripts/app-checks/translations.mjs`).
-  Open: acceptance 2 (a second Acme culture with translated captions, generator work); PBIX
+  Acceptance 2's second culture is the generated Acme `de-DE` (see *Acceptance progress*). Open: PBIX
   metadata (`ObjectTranslation`) is not read yet. Open against Desktop: GT-4 for the TMDL
   Desktop's TMDL view or TOM writes for a new culture (file layout, `ref cultureInfo` order,
   blank lines); GT-2 for how the Desktop-hosted engine applies a culture's captions.
@@ -2053,6 +2059,50 @@ metadata, perspectives, functions, field-parameter extended properties).
 
 **Tests.** Command tests per object; security tests in `pbi-session` and `pbi-engine`; field
 parameter query tests; TMDL writer tests; Data pane and View as app tests.
+
+*Acceptance progress* (2026-12-19; criteria 1–4, 6 and 7 met, 5 met for A1–A5):
+
+1. `acme_time_calc_is_recreated_byte_identical` (`crates/pbi-ops/tests/calc_groups.rs`) recreates
+   `Time Calc` through `model.calcGroup.create` and `model.calcItem.*` and compares the table file
+   byte for byte; the expected values pass in `calculation_group_and_unrelated_filter_match_expected`
+   (`crates/pbi-session/tests/acceptance.rs`).
+2. Three generator cases in `scripts/examples/gen_acme.py`, with values in `EXPECTED.md` and
+   `expected.json`, checked by `scripts/examples/check_acme.py`:
+   - the field parameter `Sales Metric` switches a chart between Total Sales and Units Sold
+     (`acme_sales_metric_switches_a_chart_between_total_sales_and_units_sold`,
+     `crates/pbi-ops/tests/field_parameters.rs`);
+   - the OLS role `Customer Privacy` hides `Customers[Email]`: queries naming it fail under the
+     role, every other row count and measure is unchanged
+     (`acme_customer_privacy_role_hides_only_the_email_column`, `crates/pbi-ops/tests/roles.rs`);
+   - the culture `de-DE` translates the Orders captions on the Overview page; views through it
+     relabel the cards and keep the values, and removing and recreating it is byte-identical
+     (`acme_second_culture_relabels_and_is_recreated_byte_identical`,
+     `crates/pbi-ops/tests/translations.rs`).
+3. The cross-table role filters of M11.4 cleared the last RLS `knownEngineGap`: `expected.json`
+   has `"knownEngineGaps": []`, and `row_level_security_matches_expected`
+   (`crates/pbi-session/tests/acceptance.rs`) and
+   `role_filters_reading_other_secured_tables_see_only_their_allowed_rows`
+   (`crates/pbi-session/tests/security.rs`) pass.
+4. `acme_files_stay_byte_identical_after_adding_and_removing_each_m11_object`
+   (`crates/pbi-ops/tests/save.rs`) adds and removes a calculation group, a calculation item, a
+   field parameter, a what-if parameter, a role, a row filter, a table and a column object
+   permission and a translation, saving after each, and compares every Acme file byte for byte;
+   perspectives, cultures, synonyms and functions have the same test in `perspectives.rs`,
+   `translations.rs`, `synonyms.rs` and `functions.rs`
+   (`acme_files_stay_byte_identical_after_adding_and_removing_a_perspective`, `…_a_culture`,
+   `…_synonyms`, `…_a_function`).
+5. A1–A5 pass for Manage roles, Perspectives, Translations, the calculation group section and
+   the Synonyms fields ([m11-advanced-modeling.md](accessibility/m11-advanced-modeling.md),
+   `scripts/app-checks/advanced-modeling-a11y.mjs`, 94 checks). A6 is open: the NVDA, VoiceOver
+   and Orca journeys of `scripts/app-checks/screen-reader.mjs` do not visit these editors yet;
+   the UI Automation tree (A3) is the evidence until they do.
+6. GT-2 with Power BI Desktop 2.161: `acme-calcgroup-rls` (32 cases: calculation items, every
+   RLS role and user, and the OLS role, whose queries on the hidden column fail in Desktop too)
+   and `dax-functions` (574, including the `GENERATESERIES` cases of M11.3) match the recordings
+   (`cargo test -p pbi-session --test groundtruth`).
+7. M11.11 was decided from the Desktop recording (#189, suite `model-edits`): Desktop refuses
+   self-referencing relationships, so DashCraft keeps refusing the edit (`REL001`) and ignoring one
+   on load (`ENG007`).
 
 **Depends on.** M10. **Blocked by.** GT-2 for criterion 6, GT-4 for criterion 7. **Size.** L.
 
