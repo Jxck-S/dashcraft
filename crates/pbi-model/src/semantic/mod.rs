@@ -14,6 +14,7 @@ mod auto_date;
 mod calc_group;
 mod expression;
 mod kpi;
+mod linguistic;
 mod model;
 mod perspective;
 mod relationship;
@@ -29,6 +30,10 @@ pub use auto_date::{
 pub use calc_group::{CalculationGroup, CalculationGroupExpression, CalculationItem};
 pub use expression::{NamedExpression, parse_m_record, split_m_meta};
 pub use kpi::{KPI_MEMBERS, Kpi};
+pub use linguistic::{
+    LinguisticSchema, MAX_SYNONYM_LEN, MAX_SYNONYMS, SynonymEntity, SynonymError, SynonymTarget,
+    SynonymTerm,
+};
 pub use model::{
     ColumnPermission, Culture, Database, FieldKind, MemberShape, MetadataPermission, Model,
     QueryGroup, Role, TablePermission,

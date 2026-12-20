@@ -123,7 +123,7 @@ pub struct CultureOut {
     pub name: String,
     /// Its translated objects, in file order.
     pub translations: Vec<TranslationOut>,
-    /// It carries linguistic metadata (Q&A synonyms), kept as is.
+    /// It carries linguistic metadata (Q&A synonyms, edited by\n    /// model.synonyms.set and kept as is otherwise).
     pub linguistic_metadata: bool,
 }
 
@@ -241,7 +241,7 @@ pub struct CultureEditOut {
     pub view_as: ViewAsOut,
 }
 
-fn model_of(document: &Document) -> Result<&Model, OpError> {
+pub(super) fn model_of(document: &Document) -> Result<&Model, OpError> {
     document
         .model
         .as_ref()

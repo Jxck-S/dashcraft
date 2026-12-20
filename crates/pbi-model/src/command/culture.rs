@@ -4,12 +4,17 @@
 //! edited through [`Culture`]'s accessors; unknown properties, annotations
 //! and the linguistic metadata are carried along unchanged.
 
+use std::collections::{HashMap, HashSet};
+
 use super::Snapshot;
 use super::{Applied, ChangeEvent, Command, CommandError, expect_kind, model, model_mut};
 use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
 use crate::names::names_eq;
-use crate::semantic::{Culture, Model, TranslationKind, TranslationTarget};
+use crate::semantic::{
+    Culture, Model, ObjectTranslation, SynonymEntity, SynonymTarget, TranslationKind,
+    TranslationTarget,
+};
 
 /// Whether `name` is a culture name (a BCP 47 language tag such as `en-US`,
 /// `pt-PT`, `zh-Hans-CN`): hyphen-separated ASCII letter or digit
@@ -47,7 +52,8 @@ pub fn translation_target_exists(model: &Model, target: &TranslationTarget) -> b
 /// Checks `culture` against `model`, where `id` is the culture it replaces
 /// (unassigned for a new one) and `previous` its current value: a valid
 /// culture name no other culture uses, and every translation that is new
-/// or changed naming an object of the model.
+/// or changed naming an object of the model, and so every new or changed
+/// synonym entity.
 fn check_culture(
     model: &Model,
     id: ObjectId,
@@ -72,9 +78,11 @@ fn check_culture(
             });
         }
     }
+    // Hashed lookups: a culture may hold many translations and entities.
     let before = previous.map(Culture::translations).unwrap_or_default();
+    let before: HashSet<&ObjectTranslation> = before.iter().collect();
     for t in culture.translations() {
-        if before.contains(&t) || translation_target_exists(model, &t.target) {
+        if translation_target_exists(model, &t.target) || before.contains(&t) {
             continue;
         }
         return Err(CommandError::Rejected(format!(
@@ -83,7 +91,35 @@ fn check_culture(
             t.target.label()
         )));
     }
+    let before = previous.map(Culture::synonym_entities).unwrap_or_default();
+    let before: HashMap<&str, &SynonymEntity> =
+        before.iter().map(|e| (e.key.as_str(), e)).collect();
+    for e in culture.synonym_entities() {
+        let Some(target) = &e.target else {
+            continue;
+        };
+        if synonym_target_exists(model, target) || before.get(e.key.as_str()) == Some(&&e) {
+            continue;
+        }
+        return Err(CommandError::Rejected(format!(
+            "culture '{}': the model has no {} for synonyms",
+            culture.name,
+            target.label()
+        )));
+    }
     Ok(())
+}
+
+/// Whether `model` has the table, or the column, measure or hierarchy of
+/// it, that a linguistic-schema entity binds to.
+#[must_use]
+pub fn synonym_target_exists(model: &Model, target: &SynonymTarget) -> bool {
+    model
+        .table(&target.table)
+        .is_some_and(|t| match &target.field {
+            None => true,
+            Some(f) => t.column(f).is_some() || t.measure(f).is_some() || t.hierarchy(f).is_some(),
+        })
 }
 
 /// Snapshots of the cultures `edit` changes (it returns whether it did),
@@ -679,6 +715,219 @@ mod tests {
                 ],
             );
             check(&mut doc, DeleteTable { table }, &[]);
+        }
+    }
+
+    #[test]
+    fn renames_and_deletes_keep_synonyms_in_step_and_undo_exactly() {
+        use crate::command::{
+            DeleteColumn, DeleteMeasure, DeleteTable, MoveMeasure, RenameColumn, RenameMeasure,
+            RenameTable,
+        };
+        let mut doc = sample_document();
+        let mut c = Culture {
+            name: "en-US".into(),
+            ..Culture::default()
+        };
+        for (target, term) in [
+            (SynonymTarget::table("Stores"), "shops"),
+            (SynonymTarget::field("Stores", "Sales Status"), "status"),
+            (SynonymTarget::field("Stores", "Store Count"), "outlets"),
+        ] {
+            c.set_synonyms(&target, &[term.to_owned()], MemberShape::Tmdl)
+                .unwrap();
+        }
+        CreateCulture {
+            culture: c,
+            index: None,
+        }
+        .apply(&mut doc)
+        .unwrap();
+        let targets = |doc: &Document| -> Vec<String> {
+            cultures(doc)[0]
+                .synonym_entities()
+                .iter()
+                .filter_map(|e| e.target.as_ref().map(SynonymTarget::label))
+                .collect()
+        };
+        let run = |doc: &mut Document, command: Box<dyn Command>, expected: &[&str]| {
+            let before = doc.clone();
+            let mut history = History::new();
+            history.execute_boxed(doc, command).unwrap();
+            assert_eq!(targets(doc), expected);
+            history.undo(doc).unwrap();
+            assert_eq!(doc.model, before.model);
+        };
+        let table = id_of(&doc, "Stores", None);
+        let column = id_of(
+            &doc,
+            "Stores",
+            Some((TranslationKind::Column, "Sales Status")),
+        );
+        let measure = id_of(
+            &doc,
+            "Stores",
+            Some((TranslationKind::Measure, "Store Count")),
+        );
+        let unknown = id_of(&doc, "Unknown Store Orders", None);
+        let all = [
+            "table 'Stores'",
+            "'Stores'[Sales Status]",
+            "'Stores'[Store Count]",
+        ];
+        run(
+            &mut doc,
+            Box::new(RenameTable {
+                table,
+                new_name: "Shops".into(),
+            }),
+            &[
+                "table 'Shops'",
+                "'Shops'[Sales Status]",
+                "'Shops'[Store Count]",
+            ],
+        );
+        run(
+            &mut doc,
+            Box::new(RenameColumn {
+                column,
+                new_name: "Area".into(),
+            }),
+            &[all[0], "'Stores'[Area]", all[2]],
+        );
+        run(
+            &mut doc,
+            Box::new(RenameMeasure {
+                measure,
+                new_name: "Outlets".into(),
+            }),
+            &[all[0], all[1], "'Stores'[Outlets]"],
+        );
+        run(
+            &mut doc,
+            Box::new(MoveMeasure {
+                measure,
+                table: unknown,
+                index: None,
+            }),
+            &[all[0], all[1], "'Unknown Store Orders'[Store Count]"],
+        );
+        run(&mut doc, Box::new(DeleteMeasure { measure }), &all[..2]);
+        run(
+            &mut doc,
+            Box::new(DeleteColumn { column }),
+            &[all[0], all[2]],
+        );
+        run(&mut doc, Box::new(DeleteTable { table }), &[]);
+
+        // A new entity must bind an object of the model.
+        let mut missing = cultures(&doc)[0].clone();
+        missing
+            .set_synonyms(
+                &SynonymTarget::field("Stores", "Nope"),
+                &["x".to_owned()],
+                MemberShape::Tmdl,
+            )
+            .unwrap();
+        let err = SetCulture {
+            culture: missing,
+            label: "Edit synonyms".into(),
+        }
+        .apply(&mut doc)
+        .unwrap_err();
+        assert!(matches!(err, CommandError::Rejected(_)), "{err:?}");
+    }
+
+    /// Edits, renames and deletes of large metadata stay correct (Desktop
+    /// writes one entity per table, column and measure; a file may hold many
+    /// more). The lookups are hashed; the former quadratic ones took about 5x
+    /// longer here.
+    #[test]
+    fn large_linguistic_metadata_edits_and_undoes() {
+        use crate::command::{DeleteColumn, RenameTable};
+        use std::fmt::Write as _;
+        const ENTITIES: usize = 50_000;
+        let mut text = String::from(
+            "{\n  \"Version\": \"1.0.0\",\n  \"Language\": \"en-US\",\n  \"Entities\": {",
+        );
+        let mut relationships = String::new();
+        for i in 0..ENTITIES {
+            let sep = if i == 0 { "" } else { "," };
+            // Leftovers of fields the model no longer has.
+            write!(
+                text,
+                "{sep}\n    \"stores.f{i}\": {{ \"Definition\": {{ \"Binding\": \
+                 {{ \"ConceptualEntity\": \"Stores\", \"ConceptualProperty\": \"F{i}\" }} }}, \
+                 \"State\": \"Generated\", \"Terms\": [ {{ \"f{i}\": {{ \"State\": \"Generated\" }} }} ] }}"
+            )
+            .unwrap();
+            if i < ENTITIES / 10 {
+                write!(
+                relationships,
+                "{sep}\n    \"r{i}\": {{ \"Roles\": {{ \"a\": {{ \"Target\": {{ \"Entity\": \"stores.f{i}\" }} }} }} }}"
+            )
+            .unwrap();
+            }
+        }
+        text.push_str(",\n    \"stores.sales_status\": { \"Definition\": { \"Binding\": { \"ConceptualEntity\": \"Stores\", \"ConceptualProperty\": \"Sales Status\" } }, \"State\": \"Generated\", \"Terms\": [ { \"status\": { \"State\": \"Generated\" } } ] }");
+        write!(
+            text,
+            "\n  }},\n  \"Relationships\": {{{relationships}\n  }}\n}}"
+        )
+        .unwrap();
+
+        let mut doc = sample_document();
+        CreateCulture {
+            culture: Culture {
+                name: "en-US".into(),
+                ..Culture::default()
+            },
+            index: None,
+        }
+        .apply(&mut doc)
+        .unwrap();
+        doc.model.as_mut().unwrap().cultures[0].linguistic_metadata = Some(text);
+        let mut history = History::new();
+        let mut c = cultures(&doc)[0].clone();
+        c.set_synonyms(
+            &SynonymTarget::table("Stores"),
+            &["shops".to_owned()],
+            MemberShape::Tmdl,
+        )
+        .unwrap();
+        history
+            .execute(
+                &mut doc,
+                SetCulture {
+                    culture: c,
+                    label: "Edit synonyms".into(),
+                },
+            )
+            .unwrap();
+        let table = id_of(&doc, "Stores", None);
+        history
+            .execute(
+                &mut doc,
+                RenameTable {
+                    table,
+                    new_name: "Shops".into(),
+                },
+            )
+            .unwrap();
+        let column = id_of(
+            &doc,
+            "Shops",
+            Some((TranslationKind::Column, "Sales Status")),
+        );
+        history.execute(&mut doc, DeleteColumn { column }).unwrap();
+        let entities = cultures(&doc)[0].synonym_entities();
+        assert_eq!(entities.len(), ENTITIES + 1);
+        assert_eq!(
+            entities[ENTITIES].target,
+            Some(SynonymTarget::table("Shops"))
+        );
+        for _ in 0..3 {
+            history.undo(&mut doc).unwrap();
         }
     }
 }

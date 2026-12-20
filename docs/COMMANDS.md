@@ -113,6 +113,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`security.roles`](#securityroles) | The model's row-level security roles (permission, DAX table filters, members, dynamic or not) and the current "View as" state. | A |
 | [`model.perspectives`](#modelperspectives) | The model's perspectives with their tables, columns, measures and hierarchies (a perspective lists objects; it is not security). | A |
 | [`model.cultures`](#modelcultures) | The model's cultures with their translated captions, descriptions and display folders, and the objects that can be translated. | A |
+| [`model.synonyms`](#modelsynonyms) | The Q&A synonyms of tables, columns and measures per culture: the entities of each culture's linguistic schema with their terms and states. | A |
 | [`model.setMeasureExpression`](#modelsetmeasureexpression) | Replaces a measure's DAX expression as one undoable document edit. | M A |
 | [`model.object.rename`](#modelobjectrename) | Renames a table, column, measure or M query/parameter as one undoable edit; DAX, M and report references follow and loaded data is kept. dryRun previews it. | M A |
 | [`model.object.setDescription`](#modelobjectsetdescription) | Sets or clears the description of a table, column, measure or other model object as one undoable edit. | M A |
@@ -169,6 +170,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.culture.create`](#modelculturecreate) | Adds a culture (a language such as pt-PT) to translate captions, descriptions and display folders into (a DashCraft addition; Desktop has no translation editor). | M A |
 | [`model.culture.delete`](#modelculturedelete) | Deletes a culture with its translations (undoable); it leaves an active "View as". | M A |
 | [`model.translation.set`](#modeltranslationset) | Sets or clears the translated caption, description and/or display folder of the model, a table, column, measure, hierarchy or level in a culture, in one undo step. | M A |
+| [`model.synonyms.set`](#modelsynonymsset) | Sets the Q&A synonyms of a table, column or measure in a culture's linguistic schema (the default culture when none is named), in one undo step; other terms and the rest of the schema are kept. | M A |
 | [`model.hierarchy.create`](#modelhierarchycreate) | Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. | M A |
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
 | [`model.hierarchy.update`](#modelhierarchyupdate) | Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. | M A |
@@ -1011,6 +1013,31 @@ Result:
 Examples:
 
 - Cultures of d1: `{"docId":"d1"}`
+
+### `model.synonyms`
+
+**Q&A synonyms.** The Q&A synonyms of tables, columns and measures per culture: the entities of each culture's linguistic schema with their terms and states.
+
+_agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `culture` (optional) | string \| null | Only this culture (its name, case-insensitive); absent: every culture. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `defaultCulture`? | string \| null | The model's default culture (`culture` of the model), if set; the one `model.synonyms.set` edits when none is named. |
+| `cultures` | SynonymCultureOut[] | The cultures' linguistic schemas, in model order. |
+
+Examples:
+
+- Synonyms of d1: `{"docId":"d1"}`
+- One culture: `{"docId":"d1","culture":"en-US"}`
 
 ### `model.measure.kpi.get`
 
@@ -5296,6 +5323,41 @@ Examples:
 - Caption of a table: `{"docId":"d1","culture":"pt-PT","table":"Stores","caption":"Lojas"}`
 - Caption and display folder of a measure: `{"docId":"d1","culture":"pt-PT","table":"Orders","measure":"Total Sales","caption":"Vendas totais","displayFolder":"Vendas"}`
 - Clear a column caption: `{"docId":"d1","culture":"pt-PT","table":"Stores","column":"Region","caption":null}`
+
+### `model.synonyms.set`
+
+**Set Q&A synonyms.** Sets the Q&A synonyms of a table, column or measure in a culture's linguistic schema (the default culture when none is named), in one undo step; other terms and the rest of the schema are kept.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `culture` (optional) | string \| null | The culture (its name, case-insensitive). Absent: the model's default culture (`en-US` when it has none), added in the same undo step when the model does not have it yet. |
+| `table` | string | The table, or the table of the column or measure. |
+| `column` (optional) | string \| null | A column of `table`. |
+| `measure` (optional) | string \| null | A measure of `table`. |
+| `synonyms` | string[] | The synonyms Q&A should use for the object, in order (an empty list removes them all). Blank and repeated (ignoring case) ones are ignored; at most 256 of at most 512 characters. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `createdCulture`? | boolean | The culture was added by this edit (the default culture was missing). |
+| `synonyms` | string[] | The object's synonyms after the edit. |
+| `culture`? | SynonymCultureOut \| null | The culture's linguistic schema after the edit. |
+
+Examples:
+
+- Synonyms of a table: `{"docId":"d1","table":"Stores","synonyms":["shops","outlets"]}`
+- Synonyms of a measure in a culture: `{"docId":"d1","culture":"en-US","table":"Orders","measure":"Total Sales","synonyms":["revenue","turnover"]}`
+- Remove the synonyms of a column: `{"docId":"d1","table":"Stores","column":"Region","synonyms":[]}`
 
 ### `model.hierarchy.create`
 

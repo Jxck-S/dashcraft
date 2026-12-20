@@ -28,6 +28,7 @@ pub mod render;
 pub mod report_edit;
 pub mod roles;
 pub mod security;
+pub mod synonyms;
 pub mod tmdl;
 pub mod transform;
 pub mod what_if;
@@ -109,6 +110,7 @@ pub fn catalog() -> Registry {
         .with::<security::SecurityRoles>()
         .with::<perspectives::ModelPerspectives>()
         .with::<cultures::ModelCultures>()
+        .with::<synonyms::ModelSynonyms>()
         // edit
         .with::<edit::ModelSetMeasureExpression>()
         .with::<edit::ModelObjectRename>()
@@ -166,6 +168,7 @@ pub fn catalog() -> Registry {
         .with::<cultures::ModelCultureCreate>()
         .with::<cultures::ModelCultureDelete>()
         .with::<cultures::ModelTranslationSet>()
+        .with::<synonyms::ModelSynonymsSet>()
         .with::<edit::ModelHierarchyCreate>()
         .with::<edit::ModelHierarchyDelete>()
         .with::<edit::ModelHierarchyUpdate>()
