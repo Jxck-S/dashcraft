@@ -450,7 +450,8 @@ fn check_relationship(model: &Model, new: &Relationship) -> Result<(), CommandEr
     }
     if names_eq(&new.from.table, &new.to.table) {
         return Err(CommandError::Rejected(format!(
-            "a relationship joins two different tables; both ends are on '{}'",
+            "a relationship joins two different tables; both ends are on '{}' (Power BI Desktop \
+             refuses a relationship from a table to itself; use PATH for a parent-child hierarchy)",
             new.from.table
         )));
     }

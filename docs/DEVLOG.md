@@ -7,6 +7,25 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-19
 
+### Self-referencing relationships decided from Desktop (M11.11)
+
+- **What**: new ground-truth suite `model-edits` (`"language": "edit"`, `gen_corpus.py`
+  `model_edits_suite`) and recorder `scripts/groundtruth/Record-ModelEdits.ps1`: each case is a
+  model edit made with TOM on the dax-lab model open in Desktop and saved to its engine; the
+  recording keeps `ok` or `refused` and the engine's message (GT-4 session s26, Desktop 2.161).
+  Desktop refuses a relationship from a table to itself (active, inactive, one column): *The table
+  'Emp' has a relationship to itself … This is not supported.*, and does not open a project whose
+  TMDL has one. So `ENG007` stays: its message (`pbi-engine`) and the `CreateRelationship`
+  refusal (`pbi-model`) cite Desktop and point to `PATH`. `pbi-session`'s groundtruth test
+  `model_edits_match_power_bi_desktop` checks `validate_relationship_edit` against the recording;
+  `xtask groundtruth` and `Record-GroundTruth.ps1` know the new language.
+- **Why**: DESKTOP-PLAN M11.11 (acceptance 7); GAPS §4 *Self-referencing relationships* ❌ 0 → ✅ 4
+  (§4 average 3.9 → 4.1).
+- **Numbers**: 4 recorded cases (3 refused, 1 control accepted), all matching; 1 new engine unit
+  test. Open: DashCraft opens a file with such a relationship (with the warning) where Desktop
+  stops with "Issues were found"; `tmdl-modeling` (whose `relationship/same-table` case TOM's
+  reader loads: the reader does not check it) and `format-cultures` are still unrecorded.
+
 ### Model settings (M11.10)
 
 - **What**: `pbi-model`: `SetModelSettings` (discourage implicit measures, compatibility level,

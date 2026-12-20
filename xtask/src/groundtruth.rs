@@ -20,6 +20,10 @@ use serde_json::Value;
 
 use crate::util::workspace_root;
 
+const RECORD_DESKTOP: &str = "Record-GroundTruth.ps1";
+const RECORD_TMDL: &str = "Record-Tmdl.ps1";
+const RECORD_EDITS: &str = "Record-ModelEdits.ps1";
+
 const USAGE: &str = "\
 usage: cargo xtask groundtruth [--check]
 
@@ -39,7 +43,8 @@ struct SuiteStatus {
     /// Version of the oracle: `2.159…` (Desktop) or `TOM 19.118.3`.
     oracle: Option<String>,
     has_recording: bool,
-    tmdl: bool,
+    /// The script that records the suite (by the corpus's `language`).
+    recorder: &'static str,
 }
 
 impl SuiteStatus {
@@ -65,23 +70,20 @@ pub fn main(args: &[String]) -> Result<bool> {
     print_table(&statuses);
     let incomplete: Vec<&SuiteStatus> = statuses.iter().filter(|s| !s.is_complete()).collect();
     if !incomplete.is_empty() {
-        let list = |tmdl: bool| {
-            incomplete
+        for (recorder, needs) in [
+            (RECORD_DESKTOP, "Windows + Power BI Desktop"),
+            (RECORD_TMDL, "PowerShell 7"),
+            (RECORD_EDITS, "Windows + Power BI Desktop"),
+        ] {
+            let list = incomplete
                 .iter()
-                .filter(|s| s.tmdl == tmdl)
+                .filter(|s| s.recorder == recorder)
                 .map(|s| s.suite.as_str())
                 .collect::<Vec<_>>()
-                .join(", ")
-        };
-        let desktop = list(false);
-        if !desktop.is_empty() {
-            println!(
-                "\nto record: {desktop} (scripts/groundtruth/Record-GroundTruth.ps1, Windows + Power BI Desktop)"
-            );
-        }
-        let tom = list(true);
-        if !tom.is_empty() {
-            println!("\nto record: {tom} (scripts/groundtruth/Record-Tmdl.ps1, PowerShell 7)");
+                .join(", ");
+            if !list.is_empty() {
+                println!("\nto record: {list} (scripts/groundtruth/{recorder}, {needs})");
+            }
         }
     }
     println!(
@@ -168,7 +170,11 @@ fn status(
                 .map(str::to_owned)
                 .or_else(|| r["oracle"]["version"].as_str().map(|v| format!("TOM {v}")))
         }),
-        tmdl: corpus["language"] == "tmdl",
+        recorder: match corpus["language"].as_str() {
+            Some("tmdl") => RECORD_TMDL,
+            Some("edit") => RECORD_EDITS,
+            _ => RECORD_DESKTOP,
+        },
         ..SuiteStatus::default()
     };
     for case in cases(corpus) {
@@ -246,6 +252,8 @@ mod tests {
             json!({"oracle": {"version": "19.118.3"}, "cases": [{"id": "a", "query": "q"}]});
         let s = status("t", &corpus, Some(&recording), None);
         assert_eq!(s.oracle.as_deref(), Some("TOM 19.118.3"));
-        assert!(s.tmdl && s.is_complete());
+        assert!(s.recorder == RECORD_TMDL && s.is_complete());
+        let corpus = json!({"language": "edit", "cases": [{"id": "a", "query": "q"}]});
+        assert_eq!(status("e", &corpus, None, None).recorder, RECORD_EDITS);
     }
 }
