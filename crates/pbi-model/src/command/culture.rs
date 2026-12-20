@@ -4,12 +4,17 @@
 //! edited through [`Culture`]'s accessors; unknown properties, annotations
 //! and the linguistic metadata are carried along unchanged.
 
+use std::collections::{HashMap, HashSet};
+
 use super::Snapshot;
 use super::{Applied, ChangeEvent, Command, CommandError, expect_kind, model, model_mut};
 use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
 use crate::names::names_eq;
-use crate::semantic::{Culture, Model, SynonymTarget, TranslationKind, TranslationTarget};
+use crate::semantic::{
+    Culture, Model, ObjectTranslation, SynonymEntity, SynonymTarget, TranslationKind,
+    TranslationTarget,
+};
 
 /// Whether `name` is a culture name (a BCP 47 language tag such as `en-US`,
 /// `pt-PT`, `zh-Hans-CN`): hyphen-separated ASCII letter or digit
@@ -73,9 +78,11 @@ fn check_culture(
             });
         }
     }
+    // Hashed lookups: a culture may hold many translations and entities.
     let before = previous.map(Culture::translations).unwrap_or_default();
+    let before: HashSet<&ObjectTranslation> = before.iter().collect();
     for t in culture.translations() {
-        if before.contains(&t) || translation_target_exists(model, &t.target) {
+        if translation_target_exists(model, &t.target) || before.contains(&t) {
             continue;
         }
         return Err(CommandError::Rejected(format!(
@@ -85,11 +92,13 @@ fn check_culture(
         )));
     }
     let before = previous.map(Culture::synonym_entities).unwrap_or_default();
+    let before: HashMap<&str, &SynonymEntity> =
+        before.iter().map(|e| (e.key.as_str(), e)).collect();
     for e in culture.synonym_entities() {
         let Some(target) = &e.target else {
             continue;
         };
-        if before.contains(&e) || synonym_target_exists(model, target) {
+        if synonym_target_exists(model, target) || before.get(e.key.as_str()) == Some(&&e) {
             continue;
         }
         return Err(CommandError::Rejected(format!(
@@ -827,5 +836,101 @@ mod tests {
         .apply(&mut doc)
         .unwrap_err();
         assert!(matches!(err, CommandError::Rejected(_)), "{err:?}");
+    }
+
+    /// Edits, renames and deletes stay linear in the size of the metadata
+    /// (Desktop writes one entity per table, column and measure; a file may
+    /// hold many more).
+    #[test]
+    fn large_linguistic_metadata_edits_quickly() {
+        use crate::command::{DeleteColumn, RenameTable};
+        use std::fmt::Write as _;
+        const ENTITIES: usize = 50_000;
+        let mut text = String::from(
+            "{\n  \"Version\": \"1.0.0\",\n  \"Language\": \"en-US\",\n  \"Entities\": {",
+        );
+        let mut relationships = String::new();
+        for i in 0..ENTITIES {
+            let sep = if i == 0 { "" } else { "," };
+            // Leftovers of fields the model no longer has.
+            write!(
+                text,
+                "{sep}\n    \"stores.f{i}\": {{ \"Definition\": {{ \"Binding\": \
+                 {{ \"ConceptualEntity\": \"Stores\", \"ConceptualProperty\": \"F{i}\" }} }}, \
+                 \"State\": \"Generated\", \"Terms\": [ {{ \"f{i}\": {{ \"State\": \"Generated\" }} }} ] }}"
+            )
+            .unwrap();
+            if i < ENTITIES / 10 {
+                write!(
+                relationships,
+                "{sep}\n    \"r{i}\": {{ \"Roles\": {{ \"a\": {{ \"Target\": {{ \"Entity\": \"stores.f{i}\" }} }} }} }}"
+            )
+            .unwrap();
+            }
+        }
+        text.push_str(",\n    \"stores.sales_status\": { \"Definition\": { \"Binding\": { \"ConceptualEntity\": \"Stores\", \"ConceptualProperty\": \"Sales Status\" } }, \"State\": \"Generated\", \"Terms\": [ { \"status\": { \"State\": \"Generated\" } } ] }");
+        write!(
+            text,
+            "\n  }},\n  \"Relationships\": {{{relationships}\n  }}\n}}"
+        )
+        .unwrap();
+
+        let started = std::time::Instant::now();
+        let mut doc = sample_document();
+        CreateCulture {
+            culture: Culture {
+                name: "en-US".into(),
+                ..Culture::default()
+            },
+            index: None,
+        }
+        .apply(&mut doc)
+        .unwrap();
+        doc.model.as_mut().unwrap().cultures[0].linguistic_metadata = Some(text);
+        let mut history = History::new();
+        let mut c = cultures(&doc)[0].clone();
+        c.set_synonyms(
+            &SynonymTarget::table("Stores"),
+            &["shops".to_owned()],
+            MemberShape::Tmdl,
+        )
+        .unwrap();
+        history
+            .execute(
+                &mut doc,
+                SetCulture {
+                    culture: c,
+                    label: "Edit synonyms".into(),
+                },
+            )
+            .unwrap();
+        let table = id_of(&doc, "Stores", None);
+        history
+            .execute(
+                &mut doc,
+                RenameTable {
+                    table,
+                    new_name: "Shops".into(),
+                },
+            )
+            .unwrap();
+        let column = id_of(
+            &doc,
+            "Shops",
+            Some((TranslationKind::Column, "Sales Status")),
+        );
+        history.execute(&mut doc, DeleteColumn { column }).unwrap();
+        let entities = cultures(&doc)[0].synonym_entities();
+        assert_eq!(entities.len(), ENTITIES + 1);
+        assert_eq!(
+            entities[ENTITIES].target,
+            Some(SynonymTarget::table("Shops"))
+        );
+        for _ in 0..3 {
+            history.undo(&mut doc).unwrap();
+        }
+        let elapsed = started.elapsed();
+        // About 9 s in a debug build; the former quadratic lookups took 43 s.
+        assert!(elapsed.as_secs() < 30, "{elapsed:?}");
     }
 }

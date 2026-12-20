@@ -228,7 +228,7 @@ impl TranslationTarget {
 }
 
 /// The translations of one object in a culture.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ObjectTranslation {
     pub target: TranslationTarget,

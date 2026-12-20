@@ -7,6 +7,9 @@
 //! New values are written in the text's own style (indent unit, newline,
 //! colon spacing; compact when the text is on one line).
 
+use std::collections::{HashMap, VecDeque};
+use std::hash::{BuildHasher, Hash, Hasher, RandomState};
+
 use serde_json::Value;
 
 /// Largest text parsed (bytes).
@@ -183,10 +186,16 @@ impl<'a> JsonText<'a> {
                 let colon = members
                     .first()
                     .map_or(self.style.colon.as_str(), |m| self.slice(m.colon));
+                // Keys are unique here (checked above): index them once.
+                let index: HashMap<&str, usize> = members
+                    .iter()
+                    .enumerate()
+                    .map(|(i, m)| (m.key.as_str(), i))
+                    .collect();
                 out.push('{');
                 let last = nm.len() - 1;
                 for (i, (key, value)) in nm.iter().enumerate() {
-                    match members.iter().position(|m| m.key == *key) {
+                    match index.get(key.as_str()).copied() {
                         Some(at) => {
                             let m = members.get(at)?;
                             out.push_str(self.slice(m.lead));
@@ -306,24 +315,47 @@ struct Shape {
     close: String,
 }
 
-/// For each item of `new`, the item of `old` it keeps: an equal unused
-/// one (the same position first), else the one at its position when both
-/// are objects or both arrays (edited in place).
+/// For each item of `new`, the item of `old` it keeps: the equal one at
+/// the same position, else the first unused equal one (found by a
+/// fingerprint, so the match is linear in the size of the arrays), else
+/// the one at its position when both are objects or both arrays (edited
+/// in place).
 fn match_items(old: &[Value], new: &[Value]) -> Vec<Option<usize>> {
     let mut used = vec![false; old.len()];
     let mut assigned = vec![None; new.len()];
     for (j, value) in new.iter().enumerate() {
-        let same_place = old.get(j).is_some_and(|o| o == value) && !used[j];
-        let found = if same_place {
-            Some(j)
-        } else {
-            old.iter()
-                .enumerate()
-                .position(|(i, o)| !used[i] && o == value)
-        };
-        if let Some(i) = found {
-            used[i] = true;
-            assigned[j] = Some(i);
+        if old.get(j).is_some_and(|o| o == value) {
+            used[j] = true;
+            assigned[j] = Some(j);
+        }
+    }
+    if assigned.iter().any(Option::is_none) {
+        let state = RandomState::new();
+        let mut buckets: HashMap<u64, VecDeque<usize>> = HashMap::new();
+        for (i, o) in old.iter().enumerate() {
+            if !used[i] {
+                buckets
+                    .entry(fingerprint(&state, o))
+                    .or_default()
+                    .push_back(i);
+            }
+        }
+        for (j, value) in new.iter().enumerate() {
+            if assigned[j].is_some() {
+                continue;
+            }
+            let Some(bucket) = buckets.get_mut(&fingerprint(&state, value)) else {
+                continue;
+            };
+            // Equal values share a bucket; another value there is a rare
+            // fingerprint collision.
+            let Some(at) = bucket.iter().position(|&i| old.get(i) == Some(value)) else {
+                continue;
+            };
+            if let Some(i) = bucket.remove(at) {
+                used[i] = true;
+                assigned[j] = Some(i);
+            }
         }
     }
     for (j, value) in new.iter().enumerate() {
@@ -340,6 +372,31 @@ fn match_items(old: &[Value], new: &[Value]) -> Vec<Option<usize>> {
         }
     }
     assigned
+}
+
+/// A hash of alue consistent with its equality: equal values (objects
+/// with the same members in any order) have the same fingerprint.
+fn fingerprint(state: &RandomState, value: &Value) -> u64 {
+    let mut h = state.build_hasher();
+    match value {
+        Value::Null => 0u8.hash(&mut h),
+        Value::Bool(b) => (1u8, b).hash(&mut h),
+        Value::Number(n) => (2u8, n).hash(&mut h),
+        Value::String(s) => (3u8, s).hash(&mut h),
+        Value::Array(items) => {
+            4u8.hash(&mut h);
+            for v in items {
+                fingerprint(state, v).hash(&mut h);
+            }
+        }
+        Value::Object(map) => {
+            let members = map.iter().fold(0u64, |acc, (k, v)| {
+                acc.wrapping_add(state.hash_one((k, fingerprint(state, v))))
+            });
+            (5u8, map.len(), members).hash(&mut h);
+        }
+    }
+    h.finish()
 }
 
 /// The text's style: its newline, indent unit and colon, read from the
@@ -711,5 +768,24 @@ mod tests {
         // Duplicate keys parse; a rewrite falls back to the value's text.
         let dup = JsonText::parse("{\"a\": 1, \"a\": 2}").unwrap();
         assert_eq!(dup.rewrite(&json!({"a": 3})), "{\"a\": 3}");
+    }
+
+    #[test]
+    fn large_reordered_arrays_keep_every_item_text() {
+        const ITEMS: usize = 30_000;
+        let items: Vec<String> = (0..ITEMS)
+            .map(|i| format!("{{\"n\": {i}, \"w\": 0.50}}"))
+            .collect();
+        let text = format!("[{}]", items.join(", "));
+        let started = std::time::Instant::now();
+        let parsed = JsonText::parse(&text).unwrap();
+        let mut value = parsed.value().clone();
+        let array = value.as_array_mut().unwrap();
+        array.reverse();
+        array.remove(ITEMS / 2);
+        let out = parsed.rewrite(&value);
+        assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+        assert_eq!(out.matches("0.50").count(), ITEMS - 1);
+        assert_eq!(JsonText::parse(&out).unwrap().value(), &value);
     }
 }

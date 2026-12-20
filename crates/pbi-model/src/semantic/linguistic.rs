@@ -21,6 +21,8 @@
 //! deleting an object removes its entities and the linguistic
 //! relationships that refer to them.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -218,10 +220,11 @@ impl Culture {
     #[must_use]
     pub fn synonyms(&self, target: &SynonymTarget) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
         for e in self.synonym_entities() {
             if e.target.as_ref().is_some_and(|t| t.matches(target)) {
                 for s in e.synonyms() {
-                    if !out.iter().any(|o| o.to_lowercase() == s.to_lowercase()) {
+                    if seen.insert(s.to_lowercase()) {
                         out.push(s);
                     }
                 }
@@ -328,13 +331,22 @@ impl Culture {
     /// Table `table` was deleted: removes the entities bound to it or its
     /// columns and measures.
     pub fn remove_synonym_table(&mut self, table: &str) -> bool {
-        self.edit_schema(|root| remove_bound(root, table, None))
+        self.edit_schema(|root| remove_bound(root, |b| binds(b, table, None)))
     }
 
     /// Column or measure `field` of `table` was deleted: removes the
     /// entities bound to it.
     pub fn remove_synonym_field(&mut self, table: &str, field: &str) -> bool {
-        self.edit_schema(|root| remove_bound(root, table, Some(field)))
+        self.edit_schema(|root| remove_bound(root, |b| binds(b, table, Some(field))))
+    }
+
+    /// Removes the entities bound to exactly `target` (an object the model
+    /// no longer has, whose leftover synonyms are cleared) and the
+    /// relationships that refer to them, whatever their terms' states.
+    pub fn remove_synonym_target(&mut self, target: &SynonymTarget) -> bool {
+        self.edit_schema(|root| {
+            remove_bound(root, |b| plain_target(b).is_some_and(|t| t.matches(target)))
+        })
     }
 
     /// Adds the TMDL `contentType: json` of JSON metadata when missing.
@@ -455,9 +467,10 @@ fn term(value: &Value) -> Option<SynonymTerm> {
 /// Trimmed, non-blank, unique (ignoring case) terms within the caps.
 fn clean_terms(synonyms: &[String]) -> Result<Vec<String>, SynonymError> {
     let mut out: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
     for s in synonyms {
         let s = s.trim();
-        if s.is_empty() || out.iter().any(|o| o.to_lowercase() == s.to_lowercase()) {
+        if s.is_empty() || !seen.insert(s.to_lowercase()) {
             continue;
         }
         if s.chars().count() > MAX_SYNONYM_LEN {
@@ -499,9 +512,11 @@ fn edit_terms(root: &mut Map<String, Value>, target: &SynonymTarget, wanted: &[S
         })
         .map(|(k, _)| k.clone())
         .collect();
+    let wanted_folded: HashSet<String> = wanted.iter().map(|w| w.to_lowercase()).collect();
     let mut changed = false;
-    let mut present: Vec<String> = Vec::new();
-    let mut emptied = Vec::new();
+    // The wanted terms found, folded.
+    let mut present: HashSet<String> = HashSet::new();
+    let mut emptied: HashSet<String> = HashSet::new();
     for key in &bound {
         let Some(Value::Object(entity)) = entities.get_mut(key) else {
             continue;
@@ -510,7 +525,7 @@ fn edit_terms(root: &mut Map<String, Value>, target: &SynonymTarget, wanted: &[S
             continue;
         };
         let before = terms.len();
-        terms.retain_mut(|entry| keep_term(entry, wanted, &mut present, &mut changed));
+        terms.retain_mut(|entry| keep_term(entry, &wanted_folded, &mut present, &mut changed));
         changed |= terms.len() != before;
         if terms.is_empty()
             && before > 0
@@ -518,19 +533,21 @@ fn edit_terms(root: &mut Map<String, Value>, target: &SynonymTarget, wanted: &[S
                 .keys()
                 .all(|k| k == DEFINITION || k == STATE || k == TERMS)
         {
-            emptied.push(key.clone());
+            emptied.insert(key.clone());
         }
     }
     let missing: Vec<&String> = wanted
         .iter()
-        .filter(|w| !present.iter().any(|p| p.to_lowercase() == w.to_lowercase()))
+        .filter(|w| !present.contains(&w.to_lowercase()))
         .collect();
     if !missing.is_empty() {
         let new_terms = missing.iter().map(|w| authored(w));
         let first = bound.first().and_then(|k| entities.get_mut(k));
         match first.and_then(Value::as_object_mut) {
             Some(entity) => {
-                emptied.retain(|k| Some(k) != bound.first());
+                if let Some(first) = bound.first() {
+                    emptied.remove(first);
+                }
                 match entity.get_mut(TERMS) {
                     Some(Value::Array(terms)) => terms.extend(new_terms),
                     _ => {
@@ -545,8 +562,8 @@ fn edit_terms(root: &mut Map<String, Value>, target: &SynonymTarget, wanted: &[S
         }
         changed = true;
     }
-    for key in emptied {
-        entities.shift_remove(&key);
+    if !emptied.is_empty() {
+        entities.retain(|k, _| !emptied.contains(k));
     }
     if entities.is_empty() && (had_entities || changed) {
         root.shift_remove(ENTITIES);
@@ -558,8 +575,8 @@ fn edit_terms(root: &mut Map<String, Value>, target: &SynonymTarget, wanted: &[S
 /// `present` and sets `changed` when the entry is edited.
 fn keep_term(
     entry: &mut Value,
-    wanted: &[String],
-    present: &mut Vec<String>,
+    wanted: &HashSet<String>,
+    present: &mut HashSet<String>,
     changed: &mut bool,
 ) -> bool {
     let Some(map) = entry.as_object_mut() else {
@@ -572,14 +589,9 @@ fn keep_term(
         return true;
     };
     let state = props.get(STATE).and_then(Value::as_str).map(str::to_owned);
-    let is_wanted = wanted
-        .iter()
-        .any(|w| w.to_lowercase() == term.to_lowercase());
-    let seen = present
-        .iter()
-        .any(|p| p.to_lowercase() == term.to_lowercase());
-    if is_wanted && !seen {
-        present.push(term.clone());
+    let folded = term.to_lowercase();
+    if wanted.contains(&folded) && !present.contains(&folded) {
+        present.insert(folded);
         if matches!(state.as_deref(), Some(SUGGESTED | DELETED)) {
             set_state(props, AUTHORED);
             *changed = true;
@@ -704,53 +716,53 @@ fn walk_bindings(root: &mut Map<String, Value>, f: &mut impl FnMut(&mut Map<Stri
     }
 }
 
-/// Removes the entities bound to `table` (to its `field` when given) and
-/// the relationships that refer to them or bind to the object.
-fn remove_bound(root: &mut Map<String, Value>, table: &str, field: Option<&str>) -> bool {
-    let mut removed: Vec<String> = Vec::new();
+/// Removes the entities whose binding satisfies `bound` and the
+/// relationships that refer to them or hold such a binding.
+fn remove_bound(
+    root: &mut Map<String, Value>,
+    bound: impl Fn(&Map<String, Value>) -> bool,
+) -> bool {
+    let mut removed: HashSet<String> = HashSet::new();
     if let Some(Value::Object(entities)) = root.get_mut(ENTITIES) {
-        removed = entities
-            .iter()
-            .filter(|(_, v)| {
-                v.get(DEFINITION)
-                    .and_then(|d| d.get(BINDING))
-                    .and_then(Value::as_object)
-                    .is_some_and(|b| binds(b, table, field))
-            })
-            .map(|(k, _)| k.clone())
-            .collect();
-        for key in &removed {
-            entities.shift_remove(key);
-        }
+        // `retain`, not a `shift_remove` per key: one pass over the map.
+        entities.retain(|k, v| {
+            let gone = v
+                .get(DEFINITION)
+                .and_then(|d| d.get(BINDING))
+                .and_then(Value::as_object)
+                .is_some_and(&bound);
+            if gone {
+                removed.insert(k.clone());
+            }
+            !gone
+        });
     }
     let mut changed = !removed.is_empty();
     if let Some(Value::Object(relationships)) = root.get_mut(RELATIONSHIPS) {
-        let gone: Vec<String> = relationships
-            .iter()
-            .filter(|(_, v)| refers(v, &removed, table, field))
-            .map(|(k, _)| k.clone())
-            .collect();
-        for key in &gone {
-            relationships.shift_remove(key);
-        }
-        changed |= !gone.is_empty();
+        let before = relationships.len();
+        relationships.retain(|_, v| !refers(v, &removed, &bound));
+        changed |= relationships.len() != before;
     }
     changed
 }
 
 /// Whether `value` holds an `"Entity": <one of keys>` member or a binding
-/// to the object.
-fn refers(value: &Value, keys: &[String], table: &str, field: Option<&str>) -> bool {
+/// satisfying `bound`.
+fn refers(
+    value: &Value,
+    keys: &HashSet<String>,
+    bound: &impl Fn(&Map<String, Value>) -> bool,
+) -> bool {
     match value {
         Value::Object(map) => {
             let entity_ref = map
                 .get("Entity")
                 .and_then(Value::as_str)
-                .is_some_and(|e| keys.iter().any(|k| k == e));
-            let binding = map.get(ENTITY).is_some_and(Value::is_string) && binds(map, table, field);
-            entity_ref || binding || map.values().any(|v| refers(v, keys, table, field))
+                .is_some_and(|e| keys.contains(e));
+            let binding = map.get(ENTITY).is_some_and(Value::is_string) && bound(map);
+            entity_ref || binding || map.values().any(|v| refers(v, keys, bound))
         }
-        Value::Array(items) => items.iter().any(|v| refers(v, keys, table, field)),
+        Value::Array(items) => items.iter().any(|v| refers(v, keys, bound)),
         _ => false,
     }
 }

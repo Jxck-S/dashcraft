@@ -443,6 +443,106 @@ async fn desktop_linguistic_schema_is_edited_losslessly() {
     );
 }
 
+/// Synonyms Desktop generated for a column the model no longer has are
+/// cleared by removing the entity and the relationships that refer to it;
+/// the culture's other edits accept the leftover; undo restores it.
+#[tokio::test(flavor = "multi_thread")]
+async fn leftover_synonyms_of_a_missing_column_are_cleared() {
+    let Some(acme) = fixture(ACME) else {
+        return;
+    };
+    let dir = tmp_dir("pbi-ops-synonyms-leftover-");
+    copy_dir(&acme, dir.path());
+    let def = dir.path().join(DEF);
+    let model_tmdl = def.join("model.tmdl");
+    let model_text = fs::read_to_string(&model_tmdl).unwrap();
+    fs::write(&model_tmdl, format!("{model_text}ref cultureInfo en-US\n")).unwrap();
+    fs::create_dir_all(def.join("cultures")).unwrap();
+    let metadata = r#"{
+  "Version": "2.0.0",
+  "Language": "en-US",
+  "Entities": {
+    "stores": {
+      "Definition": { "Binding": { "ConceptualEntity": "Stores" } },
+      "State": "Generated",
+      "Terms": [ { "store": { "State": "Generated" } } ]
+    },
+    "stores.legacy_code": {
+      "Definition": {
+        "Binding": { "ConceptualEntity": "Stores", "ConceptualProperty": "Legacy Code" }
+      },
+      "State": "Generated",
+      "Terms": [ { "legacy code": { "State": "Generated" } } ]
+    }
+  },
+  "Relationships": {
+    "stores_has_legacy_code": {
+      "Binding": { "ConceptualEntity": "Stores" },
+      "State": "Generated",
+      "Roles": {
+        "stores": { "Target": { "Entity": "stores" } },
+        "stores.legacy_code": { "Target": { "Entity": "stores.legacy_code" } }
+      }
+    }
+  }
+}"#;
+    let body: String = metadata.lines().map(|l| format!("\t\t\t{l}\n")).collect();
+    let culture_path = def.join("cultures/en-US.tmdl");
+    fs::write(
+        &culture_path,
+        format!("cultureInfo en-US\n\n\tlinguisticMetadata =\n{body}\t\tcontentType: json\n"),
+    )
+    .unwrap();
+    let before = walk(dir.path());
+
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": dir.path().join("AcmeOutfitters.pbip"), "autoRefresh": false}))
+        .await;
+    assert_eq!(
+        synonyms_of(&r, &doc, "en-US", "Stores", "Legacy Code").await,
+        json!(["legacy code"])
+    );
+    // Editing another object leaves the leftover entity alone.
+    set(
+        &r,
+        &doc,
+        json!({"table": "Stores", "synonyms": ["store", "shop"]}),
+    )
+    .await;
+    r.run("doc.undo", json!({"docId": doc})).await;
+
+    // Only clearing is accepted for an object the model does not have.
+    let p =
+        json!({"docId": doc, "table": "Stores", "column": "Legacy Code", "synonyms": ["old code"]});
+    let e = r.try_run("model.synonyms.set", p).await.unwrap_err();
+    assert_eq!(e.code, OpErrorCode::NotFound, "{e:?}");
+
+    let out = set(
+        &r,
+        &doc,
+        json!({"table": "Stores", "column": "Legacy Code", "synonyms": []}),
+    )
+    .await;
+    assert_eq!(out["synonyms"], json!([]), "{out}");
+    let out = r.run("model.synonyms", json!({"docId": doc})).await;
+    let entities = out["cultures"][0]["entities"].as_array().unwrap();
+    assert_eq!(entities.len(), 1, "{out}");
+    assert_eq!(entities[0]["table"], "Stores");
+    r.run("doc.save", json!({"docId": doc})).await;
+    let text = fs::read_to_string(&culture_path).unwrap();
+    assert!(!text.contains("legacy"), "{text}");
+    assert!(!text.contains("Roles"), "{text}");
+
+    r.run("doc.undo", json!({"docId": doc})).await;
+    assert_eq!(
+        synonyms_of(&r, &doc, "en-US", "Stores", "Legacy Code").await,
+        json!(["legacy code"])
+    );
+    r.run("doc.save", json!({"docId": doc})).await;
+    assert_same_files(dir.path(), &before);
+}
+
 /// XML linguistic metadata (older models) is read-only.
 #[tokio::test(flavor = "multi_thread")]
 async fn xml_linguistic_metadata_is_not_editable() {

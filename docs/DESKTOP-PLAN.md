@@ -1946,7 +1946,10 @@ function and use it in measures.
   a table, column or measure in one culture as one undo step, adding the model's default culture
   (else en-US) in the same step when the model has none. Renames keep the entity keys and rewrite
   the bindings (Desktop's keys are derived names that it does not need to match); deletes of
-  tables, columns and measures remove the bound entities, and undo restores them; adding and
+  tables, columns and measures remove the bound entities, and undo restores them; clearing the
+  leftover synonyms of an object the model no longer has removes its entities and the
+  relationships that refer to them; edits are linear in the metadata's size (50k entities edited,
+  renamed and deleted in crates/pbi-model tests); adding and
   removing synonyms leaves every Acme TMDL file byte-identical and a Desktop-shaped schema is
   edited losslessly (`crates/pbi-ops/tests/synonyms.rs`). App: the Properties pane has a
   **Synonyms** field per culture for the selected table, column or measure, as Desktop's Model

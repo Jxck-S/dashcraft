@@ -279,7 +279,7 @@ fn requested_target(
     model: &Model,
     culture: Option<&Culture>,
     p: &SynonymsSetParams,
-) -> Result<(SynonymTarget, &'static str), OpError> {
+) -> Result<(SynonymTarget, bool), OpError> {
     let trimmed = |v: &Option<String>| {
         v.as_deref()
             .map(str::trim)
@@ -335,7 +335,11 @@ fn requested_target(
             target.label()
         )));
     }
-    Ok((target, kind))
+    // A field of the other kind with that name keeps its entities.
+    Ok((
+        target.clone(),
+        exists || synonym_target_exists(model, &target),
+    ))
 }
 
 fn synonym_error(e: SynonymError) -> OpError {
@@ -426,13 +430,20 @@ impl Command for ModelSynonymsSet {
                         .find(|c| names_eq(&c.name, name.trim()))
                 }
             };
-            let (target, _) = requested_target(model, existing, &p)?;
+            let (target, exists) = requested_target(model, existing, &p)?;
             match existing {
                 Some(old) => {
                     let mut culture = old.clone();
-                    culture
-                        .set_synonyms(&target, &p.synonyms, shape_of(model, old))
-                        .map_err(synonym_error)?;
+                    if exists {
+                        culture
+                            .set_synonyms(&target, &p.synonyms, shape_of(model, old))
+                            .map_err(synonym_error)?;
+                    } else {
+                        // Leftovers of an object the model no longer has: its
+                        // entities go (kept as Deleted terms, they would bind
+                        // to nothing).
+                        culture.remove_synonym_target(&target);
+                    }
                     let label = format!("Edit synonyms of {} ({})", target.label(), old.name);
                     let command =
                         CommandGroup::new(label.clone()).with(SetCulture { culture, label });

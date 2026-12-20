@@ -15,18 +15,21 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   order, unknown keys, number spellings and other entities stay byte for byte); generated terms
   no longer wanted become `Deleted`, new terms and entities `Authored`; XML metadata is
   read-only. `SetCulture` carries the edit; renames of tables, columns and measures rewrite the
-  entity bindings (keys kept) and deletes remove the bound entities, undo restores them.
+  entity bindings (keys kept) and deletes remove the bound entities, undo restores them;
+  clearing the leftover synonyms of an object the model no longer has removes its entities and
+  their relationships. Rewrites and culture checks use hashed lookups (linear: 50k entities edited,
+  renamed and deleted in 9 s in a debug build, 43 s before).
   `pbi-ops` `model.synonyms` and `model.synonyms.set` (adds the default culture, else
   en-US, in the same undo step when the model has none). App: a **Synonyms** field per culture in
   the Properties pane for tables, columns and measures (`app/src/lib/synonyms.ts`; a read-only
   field is described by its reason). New fuzz target `linguistic`.
 - **Why**: DESKTOP-PLAN M11.8 (the base of M23.5 Q&A and M23.6 Q&A setup); GAPS §4 gains a
   *Q&A linguistic schema* row (3).
-- **Numbers**: 2 new commands (173 → 175). `crates/pbi-ops/tests/synonyms.rs` 5 tests (set,
+- **Numbers**: 2 new commands (173 → 175). `crates/pbi-ops/tests/synonyms.rs` 6 tests (set,
   undo, redo, renames and deletes, errors, save and reopen; every Acme TMDL file byte-identical
   after adding and removing synonyms; a Desktop-shaped schema edited losslessly, generated term
   → `Deleted`, `Weight` spellings kept, table delete and undo; XML read-only; PBIT round
-  trip); `pbi-model` +12 unit tests; app unit tests 223 (+5 in `app/tests/synonyms.test.ts`);
+  trip; leftovers of a missing column cleared); `pbi-model` +14 unit tests; app unit tests 223 (+5 in `app/tests/synonyms.test.ts`);
   `scripts/app-checks/synonyms.mjs` 19/19 and `translations.mjs` 33/33 on Windows / WebView2;
   fuzz targets 21 → 22 (200k mutations of `linguistic` clean in a local harness).
 - **Open against Desktop**: GT-4 for the JSON Desktop writes for authored terms and new entities
