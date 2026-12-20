@@ -227,6 +227,34 @@ fn normalized_across_formats<T: serde::Serialize>(value: &T) -> Value {
     v
 }
 
+/// The column permissions and translations of `model`, typed, removed from
+/// the `extra` bags they are stored in.
+#[allow(clippy::type_complexity)]
+fn security_and_translations(
+    model: &mut Model,
+) -> (
+    Vec<(String, String, Vec<pbi_model::ColumnPermission>)>,
+    Vec<(String, Vec<pbi_model::ObjectTranslation>)>,
+) {
+    let mut permissions = Vec::new();
+    for role in &mut model.roles {
+        for permission in &mut role.table_permissions {
+            let columns = permission.column_permissions();
+            if !columns.is_empty() {
+                permissions.push((role.name.clone(), permission.table.clone(), columns));
+            }
+            permission.extra.shift_remove("columnPermission");
+            permission.extra.shift_remove("columnPermissions");
+        }
+    }
+    let mut translations = Vec::new();
+    for culture in &mut model.cultures {
+        translations.push((culture.name.clone(), culture.translations()));
+        culture.extra.shift_remove("translations");
+    }
+    (permissions, translations)
+}
+
 fn model(doc: &OpenedDocument) -> &Model {
     doc.document.model.as_ref().expect("model")
 }
@@ -340,7 +368,7 @@ fn assert_acme_model(model: &Model) {
         (rel.to.table.as_str(), rel.to.column.as_str()),
         ("Customers", "Customer ID")
     );
-    assert_eq!(model.roles.len(), 2);
+    assert_eq!(model.roles.len(), 3);
     let param = model.expression("StorageContainerUrl").expect("parameter");
     assert!(param.is_parameter());
 }
@@ -377,7 +405,7 @@ fn pbip_project_reads_model_and_three_reports() {
         }) => {
             assert_eq!(folder, MODEL_FOLDER);
             assert_eq!(definition_dir, &format!("{MODEL_FOLDER}/definition"));
-            assert_eq!(files.len(), 17);
+            assert_eq!(files.len(), 19);
         }
         other => panic!("unexpected model source {other:?}"),
     }
@@ -1356,10 +1384,15 @@ fn pbit_export_round_trip() {
             }
         }
     }
-    let expected = Some(expected);
+    let mut actual = doc.model.clone().unwrap();
+    // Object-level security and translations keep each format's own shape in
+    // `extra`: compare them typed, then leave them out of the comparison.
+    let typed = security_and_translations(&mut actual);
+    assert!(!typed.0.is_empty() && !typed.1.is_empty(), "{typed:?}");
+    assert_eq!(typed, security_and_translations(&mut expected));
     assert_eq!(
-        normalized_across_formats(&doc.model),
-        normalized_across_formats(&expected)
+        normalized_across_formats(&Some(actual)),
+        normalized_across_formats(&Some(expected.clone()))
     );
     assert_eq!(doc.reports.len(), 1);
     let (a, b) = (&doc.reports[0], &opened.document.reports[0]);
@@ -1376,7 +1409,9 @@ fn pbit_export_round_trip() {
     save_as_pbip(&again, &out, &SaveOptions::default()).unwrap();
     let project = open(&out);
     assert_eq!(project.document.model_status, ModelStatus::Local);
-    assert_eq!(normalized(&project.document.model), normalized(&expected));
+    let mut saved = project.document.model.clone().unwrap();
+    assert_eq!(security_and_translations(&mut saved), typed);
+    assert_eq!(normalized(&saved), normalized(&expected));
     assert_eq!(
         project.document.reports[0].dataset_reference,
         DatasetReference::ByPath {

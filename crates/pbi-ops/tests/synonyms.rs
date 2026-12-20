@@ -91,7 +91,12 @@ async fn synonyms_are_set_with_undo_and_follow_renames_and_deletes() {
         return;
     };
     let out = r.run("model.synonyms", json!({"docId": doc})).await;
-    assert_eq!(out, json!({"defaultCulture": "en-US", "cultures": []}));
+    // The example's de-DE culture translates captions and has no synonyms.
+    assert_eq!(
+        out,
+        json!({"defaultCulture": "en-US",
+               "cultures": [{"name": "de-DE", "editable": true, "entities": []}]})
+    );
 
     // No culture named: the default culture, created in the same step.
     let out = set(
@@ -114,7 +119,14 @@ async fn synonyms_are_set_with_undo_and_follow_renames_and_deletes() {
     );
     r.run("doc.undo", json!({"docId": doc})).await;
     let cultures = r.run("model.cultures", json!({"docId": doc})).await;
-    assert_eq!(cultures["cultures"], json!([]), "undo removes the culture");
+    assert!(
+        cultures["cultures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["name"] != "en-US"),
+        "undo removes the culture"
+    );
     r.run("doc.redo", json!({"docId": doc})).await;
     assert_eq!(
         synonyms_of(&r, &doc, "en-US", "Stores", "").await,
@@ -296,7 +308,9 @@ async fn acme_files_stay_byte_identical_after_adding_and_removing_synonyms() {
         p["synonyms"] = json!([]);
         set(&r, &doc, p).await;
     }
-    let out = r.run("model.synonyms", json!({"docId": doc})).await;
+    let out = r
+        .run("model.synonyms", json!({"docId": doc, "culture": "en-US"}))
+        .await;
     assert_eq!(out["cultures"][0]["entities"], json!([]), "{out}");
     r.run(
         "model.culture.delete",
@@ -382,7 +396,9 @@ async fn desktop_linguistic_schema_is_edited_losslessly() {
     let doc = r
         .open(json!({"path": dir.path().join("AcmeOutfitters.pbip"), "autoRefresh": false}))
         .await;
-    let out = r.run("model.synonyms", json!({"docId": doc})).await;
+    let out = r
+        .run("model.synonyms", json!({"docId": doc, "culture": "en-US"}))
+        .await;
     let stores = &out["cultures"][0]["entities"][0];
     assert_eq!(out["cultures"][0]["version"], "2.0.0");
     assert_eq!(
@@ -432,10 +448,14 @@ async fn desktop_linguistic_schema_is_edited_losslessly() {
         json!({"docId": doc, "table": "Stores"}),
     )
     .await;
-    let out = r.run("model.synonyms", json!({"docId": doc})).await;
+    let out = r
+        .run("model.synonyms", json!({"docId": doc, "culture": "en-US"}))
+        .await;
     assert_eq!(out["cultures"][0]["entities"], json!([]), "{out}");
     r.run("doc.undo", json!({"docId": doc})).await;
-    let out = r.run("model.synonyms", json!({"docId": doc})).await;
+    let out = r
+        .run("model.synonyms", json!({"docId": doc, "culture": "en-US"}))
+        .await;
     assert_eq!(
         out["cultures"][0]["entities"].as_array().unwrap().len(),
         2,
@@ -525,7 +545,9 @@ async fn leftover_synonyms_of_a_missing_column_are_cleared() {
     )
     .await;
     assert_eq!(out["synonyms"], json!([]), "{out}");
-    let out = r.run("model.synonyms", json!({"docId": doc})).await;
+    let out = r
+        .run("model.synonyms", json!({"docId": doc, "culture": "en-US"}))
+        .await;
     let entities = out["cultures"][0]["entities"].as_array().unwrap();
     assert_eq!(entities.len(), 1, "{out}");
     assert_eq!(entities[0]["table"], "Stores");
@@ -565,10 +587,18 @@ async fn xml_linguistic_metadata_is_not_editable() {
     let doc = r
         .open(json!({"path": dir.path().join("AcmeOutfitters.pbip"), "autoRefresh": false}))
         .await;
-    let out = r.run("model.synonyms", json!({"docId": doc})).await;
+    let out = r
+        .run("model.synonyms", json!({"docId": doc, "culture": "en-US"}))
+        .await;
+    let en_us = out["cultures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "en-US")
+        .unwrap();
     assert_eq!(
-        out["cultures"],
-        json!([{"name": "en-US", "editable": false, "entities": []}])
+        en_us,
+        &json!({"name": "en-US", "editable": false, "entities": []})
     );
     let e = r
         .try_run(

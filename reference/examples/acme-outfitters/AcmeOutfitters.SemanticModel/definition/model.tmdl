@@ -38,3 +38,6 @@ ref table 'Last Refreshed'
 
 ref role 'Region West'
 ref role 'Store Manager'
+ref role 'Customer Privacy'
+
+ref cultureInfo de-DE

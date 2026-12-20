@@ -753,6 +753,116 @@ async fn acme_region_west_is_recreated_byte_identical() {
     }
 }
 
+/// Acceptance 2 (the `objectLevelSecurity` case of `expected.json`): the
+/// committed `Customer Privacy` role hides `Customers[Email]` and nothing
+/// else. Queries naming the column fail, every row count and measure keeps
+/// its value, and combining the role with a row-filter role is refused.
+/// Deleted and recreated through the commands, it saves byte-identical.
+#[tokio::test(flavor = "multi_thread")]
+async fn acme_customer_privacy_role_hides_only_the_email_column() {
+    let (Some(acme), Some(map), Some(exp)) = (fixture(ACME), fixture(BLOB_MAP), expected()) else {
+        return;
+    };
+    let ols = &exp.0["objectLevelSecurity"];
+    let role = ols["role"].as_str().unwrap();
+    let dir = tmp_dir("pbi-ops-roles-acme-privacy-");
+    copy_dir(&acme, dir.path());
+    let mut before = walk(dir.path());
+    before.sort();
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": dir.path().join("AcmeOutfitters.pbip"),
+                     "blobMap": s(&map), "source": "query"}))
+        .await;
+
+    let out = r
+        .run("security.viewAs", json!({"docId": doc, "roles": [role]}))
+        .await;
+    assert_eq!(out["viewAs"]["hiddenObjects"], ols["hiddenObjects"]);
+    for (name, rows) in exp.row_counts() {
+        assert_eq!(table(&out, name)["rows"], rows, "{name}");
+    }
+    for query in ols["failingQueries"].as_array().unwrap() {
+        let e = r
+            .try_run("dax.query", json!({"docId": doc, "query": query}))
+            .await
+            .unwrap_err();
+        assert!(e.message.contains("Customers[Email]"), "{query}: {e:?}");
+    }
+    for case in ols["queries"].as_array().unwrap() {
+        let q = r
+            .run("dax.query", json!({"docId": doc, "query": case["query"]}))
+            .await;
+        let want: Vec<&Value> = case["row"].as_object().unwrap().values().collect();
+        let got: Vec<&Value> = q["tables"][0]["rows"][0]
+            .as_array()
+            .unwrap()
+            .iter()
+            .collect();
+        assert_eq!(got, want, "{}", case["query"]);
+    }
+    let all = r.run("measures.values", json!({"docId": doc})).await;
+    for (name, _, formatted) in exp.measures() {
+        let m = all["measures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["name"] == name)
+            .unwrap();
+        assert_eq!(m["formatted"], formatted, "{name}");
+    }
+    let e = r
+        .try_run(
+            "security.viewAs",
+            json!({"docId": doc, "roles": ols["refusedWith"]["roles"]}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, OpErrorCode::Unsupported, "{e:?}");
+
+    // Recreated through the commands: every file is byte-identical.
+    r.run("security.viewAs", json!({"docId": doc, "roles": []}))
+        .await;
+    let description = model(&r, &doc)
+        .role(role)
+        .unwrap()
+        .description
+        .clone()
+        .unwrap();
+    r.run("security.role.delete", json!({"docId": doc, "role": role}))
+        .await;
+    r.run("doc.save", json!({"docId": doc})).await;
+    r.run(
+        "security.role.create",
+        json!({"docId": doc, "name": role, "description": description}),
+    )
+    .await;
+    for column in ols["hiddenObjects"]["columns"].as_array().unwrap() {
+        r.run(
+            "security.role.setObjectPermission",
+            json!({"docId": doc, "role": role, "table": column["table"],
+                   "columnPermissions": [{"column": column["name"], "metadataPermission": "none"}]}),
+        )
+        .await;
+    }
+    r.run("doc.save", json!({"docId": doc})).await;
+    let mut after = walk(dir.path());
+    after.sort();
+    let rel = |p: &PathBuf| p.strip_prefix(dir.path()).unwrap().display().to_string();
+    assert_eq!(
+        after.iter().map(|(p, _)| rel(p)).collect::<Vec<_>>(),
+        before.iter().map(|(p, _)| rel(p)).collect::<Vec<_>>()
+    );
+    for ((path, bytes), (_, original)) in after.iter().zip(&before) {
+        assert_eq!(
+            String::from_utf8_lossy(bytes),
+            String::from_utf8_lossy(original),
+            "{}",
+            rel(path)
+        );
+    }
+}
+
 /// Rules on a date column compile to `DATE(…)` (`+ TIME(…)`) and "View as"
 /// shows the rows of those dates (counted by the dates as text); a date
 /// that does not exist is refused and changes nothing.

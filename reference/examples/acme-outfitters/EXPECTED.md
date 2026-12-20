@@ -289,6 +289,53 @@ cross-filters both ways but applies security in one direction only.
 | Store Manager | nobody@acmeoutfitters.example | 0 | 400 | 120 | 0 | 0 | 0 | 1600 | 731 | 6 | 1 | 4 | (Blank) | (Blank) |
 | Region West, Store Manager | riley.chen@acmeoutfitters.example | 880 | 400 | 120 | 4 | 24 | 34 | 1600 | 731 | 6 | 1 | 4 | $196,776.65 | $185,500 |
 
+## Object-level security
+
+Role `Customer Privacy` has no row filter and hides `Customers[Email]`. View as the role: every table keeps its rows (rowCounts) and every measure its unfiltered value (measures.unfiltered); only queries naming a hidden column fail.
+
+Fail under the role: `EVALUATE VALUES(Customers[Email])`; `EVALUATE ROW("n", DISTINCTCOUNT(Customers[Email]))`.
+
+`EVALUATE ROW("Customers", COUNTROWS(Customers), "Email Domains", DISTINCTCOUNT(Customers[Email Domain]))` under the role: Customers 400, Email Domains 4.
+
+Viewing Customer Privacy, Region West together is refused: object-level security of one role combined with row filters of another.
+
+## Second culture
+
+`cultures/de-DE.tmdl` translates captions only. View as the culture: the Data pane and the visuals show the captions; queries are unchanged (rowCounts, measures.unfiltered).
+
+| Object | Caption |
+|---|---|
+| Orders | Bestellungen |
+| [Total Sales] (Orders) | Gesamtumsatz |
+| [Margin %] (Orders) | Marge % |
+| [Order Count] (Orders) | Anzahl Bestellungen |
+| [Units Sold] (Orders) | Verkaufte Einheiten |
+| [Active Customers] (Orders) | Aktive Kunden |
+| [Avg Order Value] (Orders) | Durchschnittlicher Bestellwert |
+| Customers | Kunden |
+| Customers[Segment] | Kundensegment |
+| [Customer Count] (Customers) | Anzahl Kunden |
+| Products | Produkte |
+| Products[Product Name] | Produktname |
+| Products[Category] | Kategorie |
+| Stores | Filialen |
+| Stores[Store Name] | Filialname |
+| Stores[Channel] | Kanal |
+| Date | Datum |
+| Date[Year] | Jahr |
+| Date[Month] | Monat |
+| Date[Quarter] | Quartal |
+
+Acme Outfitters - Overview / Executive Summary, `kpis` under de-DE:
+
+| Measure | Label | Expected |
+|---|---|---|
+| Total Sales | Gesamtumsatz | $457,432.15 |
+| Order Count | Anzahl Bestellungen | 2,024 |
+| Avg Order Value | Durchschnittlicher Bestellwert | $226.00 |
+| Margin % | Marge % | 45.3% |
+| Active Customers | Aktive Kunden | 374 |
+
 ## Report filter on an unrelated table
 
 Acme Outfitters - Online: `'Web Sessions'[Device] in ['Mobile']`. Web Sessions has no relationship, so the filter changes only the

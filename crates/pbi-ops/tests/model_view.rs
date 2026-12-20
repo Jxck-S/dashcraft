@@ -328,8 +328,9 @@ async fn the_model_explorer_lists_desktop_sections() {
     assert!(!names(&section("tables"), "name").contains(&"Time Calc".to_owned()));
     assert_eq!(
         names(&section("roles"), "name"),
-        ["Region West", "Store Manager"]
+        ["Region West", "Store Manager", "Customer Privacy"]
     );
+    assert_eq!(names(&section("cultures"), "name"), ["de-DE"]);
     assert_eq!(section("roles")[0]["children"][0]["name"], "Stores");
     let relationships = section("relationships");
     assert_eq!(relationships.as_array().unwrap().len(), 8);

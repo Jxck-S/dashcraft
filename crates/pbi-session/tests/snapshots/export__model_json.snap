@@ -19,7 +19,7 @@ expression: "serde_json::to_string_pretty(&json).unwrap()"
     "relationships": 8,
     "parameters": 1,
     "expressions": 2,
-    "roles": 2
+    "roles": 3
   },
   "tables": [
     {
@@ -1479,6 +1479,19 @@ expression: "serde_json::to_string_pretty(&json).unwrap()"
         {
           "table": "Stores",
           "filterExpression": "Stores[Manager Email] = USERPRINCIPALNAME()"
+        }
+      ]
+    },
+    {
+      "name": "Customer Privacy",
+      "description": "Object-level security: hides the customers' email addresses; every value stays the same.",
+      "modelPermission": "read",
+      "tablePermissions": [
+        {
+          "table": "Customers",
+          "hiddenColumns": [
+            "Email"
+          ]
         }
       ]
     }

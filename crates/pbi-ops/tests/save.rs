@@ -1303,6 +1303,7 @@ async fn column_and_table_deletes_save_and_reopen() {
 
     let out = r.run("doc.save", json!({"docId": doc})).await;
     let model_files = [
+        "cultures/de-DE.tmdl",
         "model.tmdl",
         "relationships.tmdl",
         "roles/Region West.tmdl",
@@ -1338,6 +1339,11 @@ async fn column_and_table_deletes_save_and_reopen() {
             "{saved}"
         );
     }
+    let culture = saved("cultures/de-DE.tmdl");
+    assert!(
+        !culture.contains("table Stores") && culture.contains("table Customers"),
+        "{culture}"
+    );
 
     let fresh = Runner::new();
     let reopened = fresh
@@ -1364,7 +1370,7 @@ async fn column_and_table_deletes_save_and_reopen() {
     r.run("doc.undo", json!({"docId": doc})).await;
     r.run("doc.undo", json!({"docId": doc})).await;
     let out = r.run("doc.save", json!({"docId": doc})).await;
-    assert_eq!(sorted(&out["written"]).len(), 6, "{out}");
+    assert_eq!(sorted(&out["written"]).len(), 7, "{out}");
     assert!(
         files(dir.path()) == before,
         "undoing both deletes saves the original project"
@@ -2663,6 +2669,11 @@ async fn edits_save_like_power_bi_desktop() {
     let dir = tmp_dir("gt4-");
     copy_dir(&acme, dir.path());
     let def = dir.path().join(DEF);
+    // Desktop saved `before/` from an earlier example: its roles and
+    // cultures (none) replace the example's.
+    for folder in ["roles", "cultures"] {
+        fs::remove_dir_all(def.join(folder)).unwrap();
+    }
     copy_dir(&session.join("before"), &def);
     let before = files(&def);
     let after = files(&session.join("after"));
@@ -2759,5 +2770,151 @@ async fn edits_save_like_power_bi_desktop() {
         }
         let actual = new_ids(&text(&saved[file]), &known);
         pretty_assertions::assert_eq!(actual, expected, "{file}");
+    }
+}
+
+/// M11 acceptance 4: adding each new object kind of M11 and removing it again
+/// leaves every file of the Acme Outfitters project byte-identical, saved
+/// after each step. (Perspectives, new cultures, synonyms and functions have
+/// their own tests in `perspectives.rs`, `translations.rs`, `synonyms.rs`
+/// and `functions.rs`.)
+#[tokio::test(flavor = "multi_thread")]
+async fn acme_files_stay_byte_identical_after_adding_and_removing_each_m11_object() {
+    let Some(acme) = fixture(ACME) else {
+        return;
+    };
+    let cases: &[(&str, &[(&str, Value)], &[(&str, Value)])] = &[
+        (
+            "calculation group",
+            &[(
+                "model.calcGroup.create",
+                json!({"name": "Scenario",
+                "items": [{"name": "Base", "expression": "SELECTEDMEASURE()"}]}),
+            )],
+            &[("model.table.delete", json!({"table": "Scenario"}))],
+        ),
+        (
+            "calculation item",
+            &[(
+                "model.calcItem.create",
+                json!({"table": "Time Calc", "name": "QTD",
+                "expression": "CALCULATE(SELECTEDMEASURE(), DATESQTD('Date'[Date]))"}),
+            )],
+            &[(
+                "model.calcItem.delete",
+                json!({"table": "Time Calc", "item": "QTD"}),
+            )],
+        ),
+        (
+            "field parameter",
+            &[(
+                "model.fieldParameter.create",
+                json!({"name": "Breakdown", "fields": [
+                {"table": "Stores", "field": "Region"}, {"table": "Products", "field": "Category"}]}),
+            )],
+            &[("model.table.delete", json!({"table": "Breakdown"}))],
+        ),
+        (
+            "what-if parameter",
+            &[(
+                "model.whatIf.create",
+                json!({"name": "Discount", "minimum": 0, "maximum": 0.5,
+                "increment": 0.05, "default": 0.1, "dataType": "decimal"}),
+            )],
+            &[("model.table.delete", json!({"table": "Discount"}))],
+        ),
+        (
+            "role",
+            &[(
+                "security.role.create",
+                json!({"name": "Auditor", "description": "Reads all",
+                "tablePermissions": [{"table": "Stores", "filterExpression": "Stores[Region] = \"East\""}]}),
+            )],
+            &[("security.role.delete", json!({"role": "Auditor"}))],
+        ),
+        (
+            "table permission",
+            &[(
+                "security.role.setTablePermission",
+                json!({"role": "Region West", "table": "Products",
+                "filterExpression": "Products[Category] <> \"Gift Cards\""}),
+            )],
+            &[(
+                "security.role.setTablePermission",
+                json!({"role": "Region West", "table": "Products",
+                "filterExpression": null}),
+            )],
+        ),
+        (
+            "table object permission",
+            &[(
+                "security.role.setObjectPermission",
+                json!({"role": "Customer Privacy",
+                "table": "Web Sessions", "metadataPermission": "none"}),
+            )],
+            &[(
+                "security.role.setObjectPermission",
+                json!({"role": "Customer Privacy",
+                "table": "Web Sessions", "metadataPermission": "default"}),
+            )],
+        ),
+        (
+            "column object permission",
+            &[(
+                "security.role.setObjectPermission",
+                json!({"role": "Customer Privacy",
+                "table": "Customers", "columnPermissions": [{"column": "City", "metadataPermission": "none"}]}),
+            )],
+            &[(
+                "security.role.setObjectPermission",
+                json!({"role": "Customer Privacy",
+                "table": "Customers", "columnPermissions": [{"column": "City", "metadataPermission": "default"}]}),
+            )],
+        ),
+        (
+            "translation",
+            &[(
+                "model.translation.set",
+                json!({"culture": "de-DE", "table": "Stores",
+                "column": "Region", "caption": "Gebiet"}),
+            )],
+            &[(
+                "model.translation.set",
+                json!({"culture": "de-DE", "table": "Stores",
+                "column": "Region", "caption": null}),
+            )],
+        ),
+    ];
+    let dir = tmp_dir("pbi-ops-save-m11-bytes-");
+    copy_dir(&acme, dir.path());
+    let before = files(dir.path());
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": dir.path().join("AcmeOutfitters.pbip"), "autoRefresh": false}))
+        .await;
+    for (kind, add, remove) in cases {
+        for (steps, removed) in [(add, false), (remove, true)] {
+            for (id, params) in steps.iter() {
+                let mut p = params.clone();
+                p["docId"] = json!(doc);
+                r.try_run(id, p)
+                    .await
+                    .unwrap_or_else(|e| panic!("{kind}: {id}: {e:?}"));
+            }
+            r.run("doc.save", json!({"docId": doc})).await;
+            let now = files(dir.path());
+            if removed {
+                assert_eq!(
+                    now.keys().collect::<Vec<_>>(),
+                    before.keys().collect::<Vec<_>>(),
+                    "{kind}"
+                );
+                for (path, bytes) in &now {
+                    assert!(bytes == &before[path], "{kind}: {path} changed");
+                }
+            } else {
+                assert!(now != before, "{kind}: adding saved nothing");
+            }
+        }
     }
 }

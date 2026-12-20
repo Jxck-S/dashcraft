@@ -63,7 +63,7 @@ try {
 
   check('the document opens', await waitFor(`${title}.includes('AcmeOutfitters')`, 60000))
   check('Modeling → Manage roles opens the dialog', await openRoles())
-  check('it lists the model roles', await waitFor(`${roles}.join('|') === 'Region West|Store Manager'`, 5000), JSON.stringify(await evaluate(roles)))
+  check('it lists the model roles', await waitFor(`${roles}.join('|') === 'Region West|Store Manager|Customer Privacy'`, 5000), JSON.stringify(await evaluate(roles)))
   check('the first role is selected', await waitFor(`${nameField}?.value === 'Region West'`, 5000), await evaluate(`${nameField}?.value`))
 
   // New, rename.
@@ -140,7 +140,7 @@ try {
   await click(button('Delete'))
   check('Delete asks first', await waitFor(`!!${button('Delete role')}`, 5000))
   await click(button('Delete role'))
-  check('Delete removes the role', await waitFor(`${roles}.join('|') === 'Region West|Store Manager'`, 10000), JSON.stringify(await evaluate(roles)))
+  check('Delete removes the role', await waitFor(`${roles}.join('|') === 'Region West|Store Manager|Customer Privacy'`, 10000), JSON.stringify(await evaluate(roles)))
   check('QAT Undo names the delete', await waitFor(`${qatUndo}.includes('Undo Delete role')`, 5000), await evaluate(qatUndo))
   await closeRoles()
   await evaluate(`document.activeElement?.blur(), true`)
@@ -160,6 +160,7 @@ try {
   check('and its object-level security', /\ttablePermission Customers\r?\n\r?\n\t\tcolumnPermission Email\r?\n\t\t\tmetadataPermission: none\r?\n/.test(saved), saved)
   check('Region West.tmdl is unchanged', readFileSync(join(rolesDir, 'Region West.tmdl'), 'utf8') === fixture('Region West.tmdl'))
   check('Store Manager.tmdl is unchanged', readFileSync(join(rolesDir, 'Store Manager.tmdl'), 'utf8') === fixture('Store Manager.tmdl'))
+  check('Customer Privacy.tmdl is unchanged', readFileSync(join(rolesDir, 'Customer Privacy.tmdl'), 'utf8') === fixture('Customer Privacy.tmdl'))
 } catch (e) {
   check('no error', false, e.message)
 } finally {

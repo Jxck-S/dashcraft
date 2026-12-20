@@ -1,6 +1,6 @@
 // M11.7 translations check of the desktop app (Windows, WebView2): Modeling → Translations opens
-// the Translations dialog (a DashCraft addition: Desktop has no translation editor); Add creates
-// the culture pt-PT (one undo step), an invalid or duplicate language tag is refused in place, and
+// the Translations dialog (a DashCraft addition: Desktop has no translation editor) with Acme's
+// de-DE culture and its captions; Add creates the culture pt-PT (one undo step), an invalid or duplicate language tag is refused in place, and
 // the caption cell of a measure translates it (Enter commits; one undo step). View as the culture
 // shows the caption in the Data pane (the name stays in the tooltip) and in the visuals; Stop
 // viewing shows the names again. Ctrl+S writes cultures/pt-PT.tmdl; Delete removes the culture and
@@ -26,6 +26,7 @@ const menuItem = (label) => `[...document.querySelectorAll('.menu [role="menuite
 const button = (label) => `[...${TRANSLATIONS}.querySelectorAll('button')].find((b) => b.textContent.trim() === ${js(label)})`
 const cell = (label) => `${TRANSLATIONS}?.querySelector(${js(`input[aria-label="${label}"]`)})`
 const CAPTION = "Caption of measure 'Orders'[Total Sales] in pt-PT"
+const GERMAN = "Caption of measure 'Orders'[Total Sales] in de-DE"
 const dataTable = (table) => `[...document.querySelectorAll('[role="tree"] > li')].find((li) => li.querySelector('.table-row .name')?.textContent === ${js(table)})`
 const fields = (table) => `[...(${dataTable(table)}?.querySelectorAll('ul .name') ?? [])].map((n) => n.textContent)`
 const canvasText = `[...document.querySelectorAll('.svg-layer svg text')].map((t) => t.textContent).join('|')`
@@ -57,6 +58,7 @@ try {
     await evaluate(`${tab('Modeling')}?.click(), true`)
     return (await ribbonCommand('security', 'Translations')) && (await waitFor(`!!${TRANSLATIONS}`, 5000))
   }
+  const selectCulture = (name) => click(`${TRANSLATIONS}?.querySelector(${js(`input[name="culture"][value="${name}"]`)})`)
   const closeTranslations = async () => {
     await click(button('Close'))
     return waitFor(`!${TRANSLATIONS}`, 5000)
@@ -71,7 +73,8 @@ try {
   check('the document opens', await waitFor(`${title}.includes('AcmeOutfitters')`, 60000))
   check('the canvas shows Total Sales', await waitFor(`${canvasText}.includes('Total Sales')`, 30000), (await evaluate(canvasText)).slice(0, 300))
   check('Modeling → Translations opens the dialog', await openTranslations())
-  check('Acme has no cultures', await waitFor(`${cultures}.length === 0`, 5000), JSON.stringify(await evaluate(cultures)))
+  check('Acme has its de-DE culture', await waitFor(`${cultures}.join('|') === 'de-DE'`, 5000), JSON.stringify(await evaluate(cultures)))
+  check('with its captions', await waitFor(`${cell(GERMAN)}?.value === 'Gesamtumsatz'`, 5000), String(await evaluate(`${cell(GERMAN)}?.value`)))
 
   // An invalid tag is refused in place; Add creates pt-PT.
   await fill(newField, 'not a tag', false)
@@ -79,7 +82,7 @@ try {
   await evaluate(`(() => { const f = ${newField}; f.focus(); f.select(); return true })()`)
   await key('Backspace', 'Backspace', 8)
   await fill(newField, 'pt-PT')
-  check('Add creates pt-PT', await waitFor(`${cultures}.join('|') === 'pt-PT'`, 10000), `${JSON.stringify(await evaluate(cultures))} ${await evaluate(alert)}`)
+  check('Add creates pt-PT', await waitFor(`${cultures}.join('|') === 'de-DE|pt-PT'`, 10000), `${JSON.stringify(await evaluate(cultures))} ${await evaluate(alert)}`)
   check('QAT Undo names it', await waitFor(`${qatUndo}.includes("New culture 'pt-PT'")`, 5000), await evaluate(qatUndo))
   check('the title is marked', await waitFor(`${title}.includes('*')`, 5000))
   await fill(newField, 'PT-pt', false)
@@ -129,11 +132,12 @@ try {
   check('with the translated caption', saved.includes("measure 'Total Sales'") && saved.includes('Vendas totais'), saved)
 
   check('Translations opens again', await openTranslations())
-  check('pt-PT is selected', await waitFor(`${cultures}.join('|') === 'pt-PT' && !!${cell(CAPTION)}`, 5000))
+  await selectCulture('pt-PT')
+  check('pt-PT is selected', await waitFor(`${cultures}.join('|') === 'de-DE|pt-PT' && !!${cell(CAPTION)}`, 5000))
   await click(button('Delete'))
   check('Delete asks first', await waitFor(`!!${button('Delete culture')}`, 5000))
   await click(button('Delete culture'))
-  check('Delete removes the culture', await waitFor(`${cultures}.length === 0`, 10000), JSON.stringify(await evaluate(cultures)))
+  check('Delete removes the culture', await waitFor(`${cultures}.join('|') === 'de-DE'`, 10000), JSON.stringify(await evaluate(cultures)))
   check('QAT Undo names the delete', await waitFor(`${qatUndo}.includes('Undo Delete culture')`, 5000), await evaluate(qatUndo))
   await closeTranslations()
   await evaluate(`document.activeElement?.blur(), true`)
@@ -141,7 +145,10 @@ try {
   await sleep(500)
   check(
     'Ctrl+Z brings it back with its caption',
-    (await openTranslations()) && (await waitFor(`${cultures}.includes('pt-PT') && ${cell(CAPTION)}?.value === 'Vendas totais'`, 10000)),
+    (await openTranslations()) &&
+      (await waitFor(`${cultures}.includes('pt-PT')`, 10000)) &&
+      (await selectCulture('pt-PT')) &&
+      (await waitFor(`${cell(CAPTION)}?.value === 'Vendas totais'`, 10000)),
     JSON.stringify(await evaluate(cultures)),
   )
   await closeTranslations()

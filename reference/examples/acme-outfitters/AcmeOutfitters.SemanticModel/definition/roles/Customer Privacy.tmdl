@@ -1,0 +1,8 @@
+/// Object-level security: hides the customers' email addresses; every value stays the same.
+role 'Customer Privacy'
+	modelPermission: read
+
+	tablePermission Customers
+
+		columnPermission Email
+			metadataPermission: none
