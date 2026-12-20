@@ -1970,7 +1970,9 @@ function and use it in measures.
   DAX UDF machinery (`pbi-dax` `Model::functions`; a query's `DEFINE FUNCTION` shadows a model
   function of the same name); calculated columns that call a changed function are recalculated;
   the dependency graph, `dax.diagnostics`, completion and hover know them; calling a deleted
-  function returns the typed "not supported yet" error. `model.function.create`, `.update` (rename,
+  function returns the typed "not supported yet" error. Renaming a table, column or measure
+  rewrites function bodies in the same undo step (parameters are never taken for a table), and
+  deleting one lists the functions that use it and, through them, their callers. `model.function.create`, `.update` (rename,
   definition, description; a definition that does not parse is saved with a warning) and
   `.delete` (`dryRun`; lists the measures, columns and functions that call it, as the other delete
   commands do); the Model explorer's Functions section lists them with their parameters

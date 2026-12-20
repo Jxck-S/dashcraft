@@ -222,6 +222,87 @@ async fn functions_are_created_called_changed_and_deleted_with_undo() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn renames_and_deletes_follow_the_dax_in_function_bodies() {
+    let dir = tmp_dir("pbi-ops-functions-renames-");
+    let pbip = mini_pbip(dir.path());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    let original = "(n) => [Total] * n + 0 * SUM ( Sales[Amount] )";
+    r.run(
+        "model.function.create",
+        json!({"docId": doc, "name": "Sales.Scaled", "expression": original}),
+    )
+    .await;
+    r.run(
+        "model.measure.create",
+        json!({"docId": doc, "table": "Sales", "name": "Scaled", "expression": "Sales.Scaled ( 2 )"}),
+    )
+    .await;
+    let double = (MINI_TOTAL * 2) as f64;
+    assert_eq!(value(&r, &doc, "[Scaled]").await.as_f64(), Some(double));
+    let body = |r: &Runner| {
+        model(r, &doc)
+            .function("Sales.Scaled")
+            .unwrap()
+            .expression
+            .clone()
+    };
+
+    // Renaming a measure, a column and a table rewrites the body, in the same
+    // undo step; the dry run shows it.
+    let steps = [
+        (
+            json!({"docId": doc, "table": "Sales", "measure": "Total", "newName": "Gross"}),
+            "(n) => [Gross] * n + 0 * SUM ( Sales[Amount] )",
+        ),
+        (
+            json!({"docId": doc, "table": "Sales", "column": "Amount", "newName": "Revenue"}),
+            "(n) => [Gross] * n + 0 * SUM ( Sales[Revenue] )",
+        ),
+        (
+            json!({"docId": doc, "table": "Sales", "newName": "Orders"}),
+            "(n) => [Gross] * n + 0 * SUM ( Orders[Revenue] )",
+        ),
+    ];
+    for (params, after) in &steps {
+        let mut dry = params.clone();
+        dry["dryRun"] = json!(true);
+        let preview = r.run("model.object.rename", dry).await;
+        let rewrite = preview["rewrites"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["location"] == "function 'Sales.Scaled'")
+            .unwrap_or_else(|| panic!("{preview}"))
+            .clone();
+        assert_eq!(rewrite["after"], *after, "{preview}");
+        let out = r.run("model.object.rename", params.clone()).await;
+        assert_eq!(out["changed"], true, "{out}");
+        assert_eq!(body(&r), *after);
+    }
+    assert_eq!(value(&r, &doc, "[Scaled]").await.as_f64(), Some(double));
+    for _ in &steps {
+        r.run("doc.undo", json!({"docId": doc})).await;
+    }
+    assert_eq!(body(&r), original);
+    assert_eq!(value(&r, &doc, "[Scaled]").await.as_f64(), Some(double));
+
+    // A measure the function uses lists the function and what calls it.
+    let dry = r
+        .run(
+            "model.measure.delete",
+            json!({"docId": doc, "table": "Sales", "measure": "Total", "dryRun": true}),
+        )
+        .await;
+    let found = locations(&dry);
+    for expected in ["function 'Sales.Scaled'", "measure 'Sales'[Scaled]"] {
+        assert!(found.iter().any(|l| l == expected), "{found:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn function_edits_are_checked() {
     let dir = tmp_dir("pbi-ops-functions-check-");
     let pbip = mini_pbip(dir.path());

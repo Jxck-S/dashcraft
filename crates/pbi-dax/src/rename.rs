@@ -8,8 +8,8 @@
 
 use crate::eval::is_supported_function;
 use crate::syntax::{
-    Keyword, ParseError, Reference, Span, TokenKind, is_enum_keyword, parse_expression,
-    reference_sites, tokenize,
+    Expr, Keyword, ParseError, Reference, Span, TokenKind, is_enum_keyword, parse_expression,
+    parse_function_definition, reference_sites, tokenize,
 };
 
 /// A rename whose references should be rewritten. Names compare
@@ -44,9 +44,30 @@ pub enum NameChange<'a> {
 /// # Errors
 /// The expression does not parse; nothing is rewritten.
 pub fn rename_references(src: &str, change: &NameChange<'_>) -> Result<Option<String>, ParseError> {
-    let expr = parse_expression(src)?;
+    Ok(rename_in(src, &parse_expression(src)?, change))
+}
+
+/// [`rename_references`] for a user-defined function definition
+/// `(params) => body` (a model function's expression): only its body is
+/// rewritten, and the function's parameters, like variables, are never
+/// taken for a table.
+///
+/// # Errors
+/// The definition does not parse; nothing is rewritten.
+pub fn rename_function_references(
+    src: &str,
+    change: &NameChange<'_>,
+) -> Result<Option<String>, ParseError> {
+    Ok(rename_in(
+        src,
+        &parse_function_definition(src)?.body,
+        change,
+    ))
+}
+
+fn rename_in(src: &str, expr: &Expr, change: &NameChange<'_>) -> Option<String> {
     let mut edits: Vec<(Span, String)> = Vec::new();
-    for (reference, span) in reference_sites(&expr) {
+    for (reference, span) in reference_sites(expr) {
         match (&reference, change) {
             (Reference::Table(name), NameChange::Table { old, new }) if same(name, old) => {
                 edit_name(src, span, NamePart::Table, new, &mut edits);
@@ -94,7 +115,7 @@ pub fn rename_references(src: &str, change: &NameChange<'_>) -> Result<Option<St
         }
     }
     if edits.is_empty() {
-        return Ok(None);
+        return None;
     }
     edits.sort_by_key(|(span, _)| span.start);
     let mut out = String::with_capacity(src.len());
@@ -108,7 +129,7 @@ pub fn rename_references(src: &str, change: &NameChange<'_>) -> Result<Option<St
         at = span.end;
     }
     out.push_str(src.get(at..).unwrap_or(""));
-    Ok((out != src).then_some(out))
+    (out != src).then_some(out)
 }
 
 /// Whether `name` may be written without quotes as a table name.
@@ -264,6 +285,27 @@ mod tests {
                 .as_deref(),
             Some("[Sales [USD]]] / 'Orders'[Sales [USD]]]")
         );
+    }
+
+    #[test]
+    fn function_definitions_rewrite_their_body_not_their_parameters() {
+        let change = NameChange::Table {
+            old: "Orders",
+            new: "Sales",
+        };
+        let src = "(Orders, n : INT64) => COUNTROWS ( Orders ) + SUM ( 'Orders'[Qty] ) * n";
+        assert_eq!(
+            rename_function_references(src, &change).unwrap().as_deref(),
+            Some("(Orders, n : INT64) => COUNTROWS ( Orders ) + SUM ( 'Sales'[Qty] ) * n")
+        );
+        assert_eq!(
+            rename_function_references("() => COUNTROWS(Orders)", &change)
+                .unwrap()
+                .as_deref(),
+            Some("() => COUNTROWS(Sales)")
+        );
+        assert!(rename_references(src, &change).is_err());
+        assert!(rename_function_references("COUNTROWS(Orders)", &change).is_err());
     }
 
     #[test]
