@@ -165,7 +165,7 @@
         <div class="list" role="radiogroup" aria-labelledby="cultures-heading">
           {#each cultures as c (c.name)}
             <label class="item" class:selected={culture?.name === c.name}>
-              <input type="radio" name="culture" value={c.name} checked={culture?.name === c.name} onchange={() => select(c.name)} disabled={busy} />
+              <input type="radio" name="culture" value={c.name} checked={culture?.name === c.name} onchange={() => select(c.name)} />
               <span class="name">{c.name}</span>
               <span class="muted small" title="Objects with a translated caption">{captionCount(c, data.objects)} / {data.objects.length}</span>
             </label>
@@ -182,21 +182,20 @@
           placeholder="pt-PT"
           aria-invalid={nameProblem !== null}
           aria-describedby={nameProblem ? 'culture-new-error' : undefined}
-          disabled={busy}
           spellcheck="false"
           autocomplete="off"
         />
-        <button bind:this={addButton} onclick={() => void add()} disabled={busy || newName.trim() === '' || nameProblem !== null} title="Add a culture (a language tag such as pt-PT or de-DE)">
+        <button bind:this={addButton} onclick={() => void add()} disabled={newName.trim() === '' || nameProblem !== null} title="Add a culture (a language tag such as pt-PT or de-DE)">
           <Icon name="add" size={14} /> Add
         </button>
       </div>
       {#if nameProblem}<p id="culture-new-error" class="error small">{nameProblem}</p>{/if}
-      <button onclick={() => (confirmDelete = true)} disabled={busy || !culture} title={culture ? `Delete culture '${culture.name}' and its translations` : 'Select a culture first'}>Delete</button>
+      <button onclick={() => (confirmDelete = true)} disabled={!culture} title={culture ? `Delete culture '${culture.name}' and its translations` : 'Select a culture first'}>Delete</button>
       {#if confirmDelete && culture}
         <div class="confirm" role="group" aria-label="Confirm delete">
           <p class="small">Delete culture '{culture.name}' with its {culture.translations.length} translated objects? You can undo it.</p>
-          <button class="danger" onclick={() => void remove()} disabled={busy}>Delete culture</button>
-          <button onclick={() => (confirmDelete = false)} disabled={busy}>Keep it</button>
+          <button class="danger" onclick={() => void remove()}>Delete culture</button>
+          <button onclick={() => (confirmDelete = false)}>Keep it</button>
         </div>
       {/if}
       {#if culture?.linguisticMetadata}
@@ -242,7 +241,6 @@
                           aria-label={`${propertyLabel(p)} of ${kindLabel(o.kind).toLowerCase()} ${label} in ${culture.name}`}
                           onchange={(e) => void setValue(e.currentTarget, o, p)}
                           onkeydown={(e) => cellKeydown(e, o, p)}
-                          disabled={busy}
                           spellcheck="false"
                           autocomplete="off"
                         />

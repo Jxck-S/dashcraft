@@ -152,22 +152,28 @@
     queueMicrotask(() => newButton?.focus())
   }
 
-  async function applyMembership(next: ReturnType<typeof membershipOf>, message: string) {
+  async function applyMembership(box: HTMLInputElement, wasMixed: boolean, next: ReturnType<typeof membershipOf>, message: string) {
     if (!perspective) return
-    await edit(() => ops.modelPerspectiveUpdate(membershipParams(docId, perspective.name, next)), () => message)
+    const before = !box.checked
+    const out = await edit(() => ops.modelPerspectiveUpdate(membershipParams(docId, perspective.name, next)), () => message)
+    // A refused change (an edit in flight, an engine error) leaves the box showing the stored membership.
+    if (!out) {
+      box.checked = before
+      box.indeterminate = wasMixed
+    }
   }
 
-  function toggleTable(table: TableDto, on: boolean) {
+  function toggleTable(box: HTMLInputElement, table: TableDto, on: boolean, wasMixed: boolean) {
     if (!perspective) return
     const name = perspective.name
-    void applyMembership(setTable(membership, table.name, on), on ? `Perspective '${name}' shows all of '${table.name}'` : `Perspective '${name}' leaves out '${table.name}'`)
+    void applyMembership(box, wasMixed, setTable(membership, table.name, on), on ? `Perspective '${name}' shows all of '${table.name}'` : `Perspective '${name}' leaves out '${table.name}'`)
   }
 
-  function toggleMember(table: TableDto, kind: MemberKind, member: string, on: boolean) {
+  function toggleMember(box: HTMLInputElement, table: TableDto, kind: MemberKind, member: string, on: boolean) {
     if (!perspective) return
     const name = perspective.name
     const object = `'${table.name}'[${member}]`
-    void applyMembership(setMember(membership, table, kind, member, on), on ? `Perspective '${name}' shows ${object}` : `Perspective '${name}' leaves out ${object}`)
+    void applyMembership(box, false, setMember(membership, table, kind, member, on), on ? `Perspective '${name}' shows ${object}` : `Perspective '${name}' leaves out ${object}`)
   }
 
   function toggleExpanded(table: string) {
@@ -197,7 +203,7 @@
           {#each list as name (name)}
             {@const p = latest && same(latest.name, name) ? latest : perspectives.find((x) => same(x.name, name))}
             <label class="item" class:selected={perspective?.name === name}>
-              <input type="radio" name="perspective" value={name} checked={perspective?.name === name} onchange={() => select(name)} disabled={busy} />
+              <input type="radio" name="perspective" value={name} checked={perspective?.name === name} onchange={() => select(name)} />
               <span class="name">{name}</span>
               {#if p}<span class="muted small">{plural(memberCount(p, tables), 'object')}</span>{/if}
             </label>
@@ -205,14 +211,14 @@
         </div>
       {/if}
       <div class="actions">
-        <button bind:this={newButton} onclick={() => void create()} disabled={busy} title="Create a perspective (Perspective)"><Icon name="add" size={14} /> New</button>
-        <button onclick={() => (confirmDelete = true)} disabled={busy || !perspective} title={perspective ? `Delete perspective '${perspective.name}'` : 'Select a perspective first'}>Delete</button>
+        <button bind:this={newButton} onclick={() => void create()} title="Create a perspective (Perspective)"><Icon name="add" size={14} /> New</button>
+        <button onclick={() => (confirmDelete = true)} disabled={!perspective} title={perspective ? `Delete perspective '${perspective.name}'` : 'Select a perspective first'}>Delete</button>
       </div>
       {#if confirmDelete && perspective}
         <div class="confirm" role="group" aria-label="Confirm delete">
           <p class="small">Delete perspective '{perspective.name}'? You can undo it.</p>
-          <button class="danger" onclick={() => void remove()} disabled={busy}>Delete perspective</button>
-          <button onclick={() => (confirmDelete = false)} disabled={busy}>Keep it</button>
+          <button class="danger" onclick={() => void remove()}>Delete perspective</button>
+          <button onclick={() => (confirmDelete = false)}>Keep it</button>
         </div>
       {/if}
     </section>
@@ -231,13 +237,12 @@
             onchange={() => void rename()}
             aria-invalid={nameProblem !== null}
             aria-describedby={nameProblem ? 'perspective-name-error' : undefined}
-            disabled={busy}
             spellcheck="false"
             autocomplete="off"
           />
           {#if nameProblem}<p id="perspective-name-error" class="error small">{nameProblem}</p>{/if}
           <label for="perspective-description">Description</label>
-          <input id="perspective-description" type="text" bind:value={descriptionText} onkeydown={(e) => enter(e, () => void describe())} onchange={() => void describe()} disabled={busy} />
+          <input id="perspective-description" type="text" bind:value={descriptionText} onkeydown={(e) => enter(e, () => void describe())} onchange={() => void describe()} />
         </div>
         <h3 id="perspective-objects-heading">Objects</h3>
         <p class="muted small">Check a table for all its objects, also those added later; expand it to pick columns, measures and hierarchies.</p>
@@ -250,14 +255,14 @@
                 <button
                   class="twisty"
                   aria-expanded={open}
-                  aria-controls={`perspective-table-${i}`}
+                  aria-controls={open ? `perspective-table-${i}` : undefined}
                   aria-label={`${open ? 'Collapse' : 'Expand'} ${t.name}`}
                   onclick={() => toggleExpanded(t.name)}
                 >
                   <Icon name={open ? 'chevronDown' : 'chevron'} size={12} />
                 </button>
                 <label class="check">
-                  <input type="checkbox" checked={state === 'all'} use:mixed={state === 'some'} onchange={(e) => toggleTable(t, e.currentTarget.checked)} disabled={busy} />
+                  <input type="checkbox" checked={state === 'all'} use:mixed={state === 'some'} onchange={(e) => toggleTable(e.currentTarget, t, e.currentTarget.checked, state === 'some')} />
                   <span class="name">{t.name}</span>
                 </label>
                 <span class="muted small">{state === 'all' ? 'All objects' : state === 'some' ? 'Some objects' : ''}</span>
@@ -271,7 +276,7 @@
                         <legend class="small">{k.label}</legend>
                         {#each names as member (member)}
                           <label class="check">
-                            <input type="checkbox" checked={isMember(membership, t.name, k.kind, member)} onchange={(e) => toggleMember(t, k.kind, member, e.currentTarget.checked)} disabled={busy} />
+                            <input type="checkbox" checked={isMember(membership, t.name, k.kind, member)} onchange={(e) => toggleMember(e.currentTarget, t, k.kind, member, e.currentTarget.checked)} />
                             <span>{member}</span>
                           </label>
                         {/each}
@@ -383,10 +388,12 @@
     font-size: 12px;
   }
 
+  /* A 24 px row keeps each check box clear of its neighbours (WCAG 2.5.8). */
   label.check {
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    min-height: 24px;
     color: var(--color-text);
     font-size: 13px;
     cursor: pointer;
@@ -437,8 +444,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: none;
     background: none;
