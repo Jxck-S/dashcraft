@@ -62,7 +62,10 @@ The checks found these faults, all fixed before this record:
   while an edit was applied, and the calculation item buttons were disabled while a move ran. The
   control just used lost focus to the page. They now stay enabled (the editor is marked
   `aria-busy`, and a repeat while busy is ignored; a refused list or check box goes back to the
-  stored value). A move that disables the pressed button moves focus to the item's other move
+  stored value). A role, table, perspective or culture picked while an edit applies is put back,
+  with the focus, so the edit's result never lands on another selection (`keepRadio` in
+  `app/src/lib/focus.ts`; `scripts/app-checks/roles.mjs` clicks Region West during an Apply
+  members). A move that disables the pressed button moves focus to the item's other move
   button.
 - **Invisible focus ring on primary buttons.** *Apply filter* and the dialogs' primary *Close*
   drew a brand-coloured ring on a brand-coloured fill (1:1). The ring is now drawn 2 px outside

@@ -6,6 +6,7 @@
   import { ops, type ObjectPermissionParam, type RoleEditOut, type RuleJoin, type RuleOperator, type SecurityRoleOut } from '../lib/ops'
   import { OPERATORS, arity, filterOf, formatMembers, membersChanged, parseMembers, roleNameError, ruleParams, valuePlaceholder, type RuleDraft } from '../lib/roles'
   import { plural } from '../lib/format'
+  import { keepRadio, sameSelection } from '../lib/focus'
   import { OBJECT_PERMISSIONS, columnAccess, objectPermissionMessage, objectPermissionParams, securedCount, tableAccess } from '../lib/ols'
 
   // Modeling → Manage roles: Power BI Desktop's "Manage security roles" dialog (M11.4). Roles on
@@ -79,6 +80,17 @@
     mode = currentFilter.trim() !== '' ? 'dax' : 'rules'
   }
 
+  /** A role radio changed: while an edit applies, the role it started on stays selected. */
+  function pickRole(input: HTMLInputElement, name: string) {
+    if (busy) keepRadio(input, role?.name ?? null)
+    else selectRole(name)
+  }
+
+  function pickTable(input: HTMLInputElement, name: string) {
+    if (busy) keepRadio(input, table)
+    else selectTable(name)
+  }
+
   function selectRole(name: string | null) {
     selected = name
     latest = null
@@ -105,6 +117,7 @@
     busy = true
     error = null
     done = ''
+    const start = selected
     const result = await run()
     busy = false
     if (!result.ok) {
@@ -113,7 +126,8 @@
     }
     const out = result.value
     warnings = out.warnings ?? []
-    if (out.role) {
+    // Follows the returned role (a new or renamed one) only when the selection is the one the edit started on.
+    if (out.role && sameSelection(start, selected)) {
       latest = out.role
       selected = out.role.name
     }
@@ -124,7 +138,7 @@
 
   async function create() {
     const out = await edit(() => ops.securityRoleCreate({ docId }), (o) => `New role '${o.role?.name ?? ''}'`)
-    if (out?.role) {
+    if (out?.role && sameSelection(selected, out.role.name)) {
       const r = out.role
       nameText = r.name
       descriptionText = ''
@@ -142,7 +156,7 @@
     }
     const from = role.name
     const out = await edit(() => ops.securityRoleUpdate({ docId, role: from, name: nameText.trim() }), (o) => `Renamed role '${from}' to '${o.role?.name ?? ''}'`)
-    if (out?.role) nameText = out.role.name
+    if (out?.role && sameSelection(selected, out.role.name)) nameText = out.role.name
   }
 
   async function describe() {
@@ -156,7 +170,7 @@
     const name = role.name
     const members = parseMembers(membersText)
     const out = await edit(() => ops.securityRoleUpdate({ docId, role: name, members }), () => `Role '${name}' has ${plural(members.length, 'member')}`)
-    if (out?.role) membersText = formatMembers(out.role.memberNames ?? [])
+    if (out?.role && sameSelection(selected, out.role.name)) membersText = formatMembers(out.role.memberNames ?? [])
   }
 
   async function remove() {
@@ -183,7 +197,7 @@
       params = { docId, role: name, table: t, rules: built.rules, ruleJoin: join }
     } else params = { docId, role: name, table: t, filterExpression: daxText.trim() === '' ? null : daxText }
     const out = await edit(() => ops.securityRoleSetTablePermission(params), (o) => (filterOf(o.role, t) ? `Set the filter of role '${name}' on '${t}'` : `Cleared the filter of role '${name}' on '${t}'`))
-    if (out?.role) daxText = filterOf(out.role, t)
+    if (out?.role && sameSelection(selected, out.role.name) && table === t) daxText = filterOf(out.role, t)
   }
 
   /** Sets the role's object-level security on the selected table (`column` null) or one of its columns. */
@@ -203,7 +217,7 @@
     const name = role.name
     const t = table
     const out = await edit(() => ops.securityRoleSetTablePermission({ docId, role: name, table: t, filterExpression: null }), () => `Cleared the filter of role '${name}' on '${t}'`)
-    if (out) loadFilter()
+    if (out && sameSelection(selected, out.role?.name ?? name) && table === t) loadFilter()
   }
 
   function setDraft(i: number, patch: Partial<RuleDraft>) {
@@ -233,7 +247,7 @@
         <div class="list" role="radiogroup" aria-labelledby="roles-heading">
           {#each roles as r (r.name)}
             <label class="item" class:selected={role?.name === r.name}>
-              <input type="radio" name="role" value={r.name} checked={role?.name === r.name} onchange={() => selectRole(r.name)} />
+              <input type="radio" name="role" value={r.name} checked={role?.name === r.name} onchange={(e) => pickRole(e.currentTarget, r.name)} />
               <span class="name">{r.name}</span>
               {#if r.tablePermissions.some((p) => p.filterExpression)}
                 <span class="muted small">{plural(r.tablePermissions.filter((p) => p.filterExpression).length, 'filter')}</span>
@@ -261,7 +275,7 @@
         {#each tables as t (t.id)}
           {@const filtered = filterOf(role, t.name) !== ''}
           <label class="item" class:selected={table === t.name} title={filtered ? filterOf(role, t.name) : undefined}>
-            <input type="radio" name="role-table" value={t.name} checked={table === t.name} onchange={() => selectTable(t.name)} disabled={!role} />
+            <input type="radio" name="role-table" value={t.name} checked={table === t.name} onchange={(e) => pickTable(e.currentTarget, t.name)} disabled={!role} />
             <span class="name">{t.name}</span>
             {#if filtered}
               <span class="tag" role="img" aria-label="Filtered"><Icon name="filter" size={12} /></span>

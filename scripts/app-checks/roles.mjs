@@ -1,7 +1,8 @@
 // M11.4 / M11.5 roles check of the desktop app (Windows, WebView2): Modeling → Manage roles opens the
 // Manage roles dialog with Acme's roles; New creates 'Untitled' (one undo step), the Role name
 // field renames it, the rule builder sets its Stores filter (compiled to DAX), a DAX syntax error
-// is kept with a warning, members are kept as text, object security hides Customers[Email] and a
+// is kept with a warning, members are kept as text, picking another role while an edit applies
+// keeps the role the edit started on, object security hides Customers[Email] and a
 // duplicate name is refused in place; View as the new role hides Email in the Data pane; Delete
 // removes it and Ctrl+Z brings it back; Ctrl+S writes roles/Region East.tmdl while the other role
 // files stay as they were.
@@ -98,6 +99,22 @@ try {
   await fill(`document.querySelector('#role-members')`, 'east.manager@acme.example', false)
   await click(button('Apply members'))
   check('members are kept as text', await waitFor(`${status}.includes('1 member')`, 10000), `${await evaluate(status)} ${await evaluate(alert)}`)
+
+  // Picking another role while an edit applies keeps the role the edit started on.
+  await evaluate(`(() => { const f = document.querySelector('#role-members'); f.value = 'east.manager@acme.example\\neast.lead@acme.example'; f.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
+  await sleep(100)
+  check(
+    'Region West is clicked while Apply members runs',
+    await evaluate(`(() => { const b = ${button('Apply members')}; if (!b || b.disabled) return false; b.click(); ${radio('role', 'Region West')}.click(); return true })()`),
+  )
+  check('the members edit applies to Region East', await waitFor(`${status}.includes("Role 'Region East' has 2 members")`, 10000), `${await evaluate(status)} ${await evaluate(alert)}`)
+  check(
+    'Region East stays selected with its own fields',
+    await evaluate(
+      `${radio('role', 'Region East')}.checked && !${radio('role', 'Region West')}.checked && ${nameField}.value === 'Region East' && document.querySelector('#role-members').value.includes('east.lead@acme.example')`,
+    ),
+    `${await evaluate(`${nameField}.value`)} / ${await evaluate(`document.querySelector('#role-members').value`)}`,
+  )
 
   // Object-level security (M11.5): hide Customers[Email] from the role.
   const olsSelect = (label) =>

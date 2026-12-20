@@ -2,6 +2,7 @@
   import { untrack } from 'svelte'
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
+  import { keepRadio } from '../lib/focus'
   import { ops, type CultureEditOut, type CultureOut, type ModelCulturesOut, type TranslatableObjectOut } from '../lib/ops'
   import {
     captionCount,
@@ -62,6 +63,12 @@
   const nameProblem = $derived(newName.trim() === '' ? null : cultureNameError(newName, cultures))
   const rows = $derived(visibleObjects(data.objects, translations, query, untranslatedOnly, showHidden))
   const hiddenCount = $derived(data.objects.filter((o) => o.hidden).length)
+
+  /** A culture radio changed: while an edit applies, the culture it started on stays selected. */
+  function pick(input: HTMLInputElement, name: string) {
+    if (busy) keepRadio(input, culture?.name ?? null)
+    else select(name)
+  }
 
   function select(name: string) {
     selected = name
@@ -165,7 +172,7 @@
         <div class="list" role="radiogroup" aria-labelledby="cultures-heading">
           {#each cultures as c (c.name)}
             <label class="item" class:selected={culture?.name === c.name}>
-              <input type="radio" name="culture" value={c.name} checked={culture?.name === c.name} onchange={() => select(c.name)} />
+              <input type="radio" name="culture" value={c.name} checked={culture?.name === c.name} onchange={(e) => pick(e.currentTarget, c.name)} />
               <span class="name">{c.name}</span>
               <span class="muted small" title="Objects with a translated caption">{captionCount(c, data.objects)} / {data.objects.length}</span>
             </label>

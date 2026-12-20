@@ -5,6 +5,7 @@
   import type { TableDto } from '../lib/bindings'
   import { ops, type PerspectiveEditOut, type PerspectiveOut } from '../lib/ops'
   import { plural } from '../lib/format'
+  import { keepRadio, sameSelection } from '../lib/focus'
   import { isMember, memberCount, membersOf, membershipOf, membershipParams, perspectiveNameError, setMember, setTable, tableState, type MemberKind } from '../lib/perspectives'
 
   // Modeling → Perspectives (M11.6): a DashCraft addition, as Power BI Desktop has no perspective
@@ -75,6 +76,12 @@
     }
   }
 
+  /** A perspective radio changed: while an edit applies, the perspective it started on stays selected. */
+  function pick(input: HTMLInputElement, name: string) {
+    if (busy) keepRadio(input, perspective?.name ?? selected)
+    else select(name)
+  }
+
   function select(name: string | null) {
     selected = name
     latest = null
@@ -91,6 +98,7 @@
     busy = true
     error = null
     done = ''
+    const start = selected
     const result = await run()
     busy = false
     if (!result.ok) {
@@ -98,7 +106,8 @@
       return null
     }
     const out = result.value
-    if (out.perspective) {
+    // Follows the returned perspective (a new or renamed one) only when the selection is the one the edit started on.
+    if (out.perspective && sameSelection(start, selected)) {
       latest = out.perspective
       selected = out.perspective.name
     }
@@ -113,9 +122,11 @@
       const name = out.perspective.name
       created = [...created, name]
       removed = removed.filter((r) => !same(r, name))
-      nameText = name
-      descriptionText = ''
-      queueMicrotask(() => document.getElementById('perspective-name')?.focus())
+      if (sameSelection(selected, name)) {
+        nameText = name
+        descriptionText = ''
+        queueMicrotask(() => document.getElementById('perspective-name')?.focus())
+      }
     }
   }
 
@@ -129,7 +140,7 @@
     const out = await edit(() => ops.modelPerspectiveUpdate({ docId, perspective: from, name: nameText.trim() }), (o) => `Renamed perspective '${from}' to '${o.perspective?.name ?? ''}'`)
     if (out?.perspective) {
       const to = out.perspective.name
-      nameText = to
+      if (sameSelection(selected, to)) nameText = to
       created = [...created.filter((n) => !same(n, from)), to]
       removed = [...removed.filter((n) => !same(n, to)), from]
     }
@@ -203,7 +214,7 @@
           {#each list as name (name)}
             {@const p = latest && same(latest.name, name) ? latest : perspectives.find((x) => same(x.name, name))}
             <label class="item" class:selected={perspective?.name === name}>
-              <input type="radio" name="perspective" value={name} checked={perspective?.name === name} onchange={() => select(name)} />
+              <input type="radio" name="perspective" value={name} checked={perspective?.name === name} onchange={(e) => pick(e.currentTarget, name)} />
               <span class="name">{name}</span>
               {#if p}<span class="muted small">{plural(memberCount(p, tables), 'object')}</span>{/if}
             </label>
