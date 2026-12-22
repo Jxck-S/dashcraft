@@ -189,10 +189,12 @@ Installers for macOS, Windows and Linux are built by the release workflow
   and external changes, reading-view parity), v0.4.0 (Excel data and the Applied Steps
   preview, report authoring and field wells, column and relationship editors, PDF export, maps
   and ribbon charts, cultures), v0.5.0 (the first Format pane slice and the column editor's
-  data types, format presets and hidden toggle) and v0.6.0 (the modeling core: new columns,
+  data types, format presets and hidden toggle), v0.6.0 (the modeling core: new columns,
   measures and tables, Enter data, formats and KPIs, hierarchies, relationships, groups and
-  bins, auto date/time, Model and Table view editing); later work is in `dev` under
-  `[Unreleased]` in the [CHANGELOG](CHANGELOG.md).
+  bins, auto date/time, Model and Table view editing) and v0.7.0 (advanced modeling and
+  security: calculation groups, field and what-if parameters, roles, RLS and OLS,
+  perspectives, translations, synonyms, user-defined functions, model settings); later work
+  is in `dev` under `[Unreleased]` in the [CHANGELOG](CHANGELOG.md).
 - **Where it stands:** each area is scored 0–5 against Power BI Desktop in
   [docs/GAPS.md](docs/GAPS.md). The viewer scores 3–5 and the core modeling editors 4; report
   editing and the Power Query editor, 2–3.

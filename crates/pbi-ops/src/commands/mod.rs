@@ -59,7 +59,7 @@ pub const SINCE_0_5_0: &str = "0.5.0";
 /// Version that added the commands registered after 0.5.0.
 pub const SINCE_0_6_0: &str = "0.6.0";
 
-/// Version that ships the commands added after 0.6.0 (unreleased).
+/// Version that added the commands registered after 0.6.0.
 pub const SINCE_0_7_0: &str = "0.7.0";
 
 /// Defaults of [`CommandMeta`]: agent-safe, read-only, quick.

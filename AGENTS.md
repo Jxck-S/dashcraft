@@ -27,6 +27,9 @@ reimplementation of Power BI Desktop ([ADR-0004](docs/adr/0004-desktop-ready-arc
   `v0.6.0` completes M10 (modeling core: new columns, measures and tables, Enter data, formats,
   dynamic format strings and KPIs, hierarchies, relationships, groups and bins, auto date/time,
   Model and Table view editing, dependency-aware delete; 149 registry commands).
+  `v0.7.0` completes M11 (advanced modeling and security: calculation groups, field and what-if
+  parameters, roles, RLS and OLS, perspectives, translations, synonyms, user-defined functions,
+  model settings; 183 registry commands).
   Later work is under `[Unreleased]`. Details:
   [docs/ROADMAP.md](docs/ROADMAP.md), [CHANGELOG.md](CHANGELOG.md), [docs/GAPS.md](docs/GAPS.md).
 - Product name: **DashCraft** (§10, [ADR-0009](docs/adr/0009-naming-dashcraft.md),

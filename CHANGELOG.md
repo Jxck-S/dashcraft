@@ -4,6 +4,10 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-22 — Advanced modeling and security
+
+Completes advanced modeling and security (DESKTOP-PLAN M11): calculation groups and items; field parameters and numeric range (what-if) parameters with single value sliders; roles with DAX or rule-built row filters, cross-table row-level security and object-level security under View as; perspectives, translations and cultures, and Q&A synonyms; user-defined model functions; model settings (discourage implicit measures, compatibility level, culture, locale for import). Self-referencing relationships stay refused, as Power BI Desktop refuses them (recorded ground truth). 34 new registry commands (183 in all). The Acme Outfitters example gains an object-level security role and a `de-DE` culture, and the calculation-group, row-level and object-level security cases match Power BI Desktop's recorded results. Dependencies: Tauri 2.13.1, read-fonts 0.47, rusqlite 0.44, tokio 1.54.2, Svelte 5.61 and Vite 8.4.2.
+
 ### Added
 - M11 (advanced modeling and security) is complete (DESKTOP-PLAN M11 acceptance): the Acme Outfitters example gains the object-level security role `Customer Privacy` (hides Customers[Email]; queries on it fail, every other value is unchanged) and a `de-DE` culture with translated captions, with their expected values in `EXPECTED.md`; the model doc and data dictionary (`dashcraft export --model`) list each role's hidden tables and columns; the Power BI Desktop ground truth `acme-calcgroup-rls` adds the object-level security cases.
 - Model settings (DESKTOP-PLAN M11.10): `model.settings.get`/`update` read and set discourage implicit measures (report authoring then keeps columns out of summarizing wells), the compatibility level (raise only, checked against the features the model uses), the model culture, the locale for import and auto date/time as one undo step; the app's Options → Current file gains **Regional settings** and **Model** pages.
