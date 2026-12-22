@@ -1644,12 +1644,29 @@ impl Command for SetTableDefinition {
                 retyped.push((column.id, lost));
             }
         }
-        // The perspectives drop the columns the table no longer has.
+        // Object-level security, perspectives and cultures drop the columns the
+        // table no longer has.
         let gone: Vec<&str> = old
             .columns
             .iter()
             .filter(|c| new.column(&c.name).is_none())
             .map(|c| c.name.as_str())
+            .collect();
+        let roles: Vec<Snapshot> = model
+            .roles
+            .iter()
+            .filter_map(|role| {
+                let mut role = role.clone();
+                let mut changed = false;
+                for p in &mut role.table_permissions {
+                    if names_eq(&p.table, &old.name) {
+                        for c in &gone {
+                            changed |= p.remove_column_permission(c);
+                        }
+                    }
+                }
+                changed.then_some(Snapshot::Role(role))
+            })
             .collect();
         let mut perspectives = perspective_snapshots(model, |p| {
             gone.iter().fold(false, |changed, c| {
@@ -1673,6 +1690,7 @@ impl Command for SetTableDefinition {
             }
         }
         let mut items = vec![Snapshot::Table(table)];
+        items.extend(roles);
         items.extend(perspectives);
         let replace = ReplaceObjects {
             label: self.label(),
