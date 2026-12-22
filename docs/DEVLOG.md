@@ -5,6 +5,29 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-22
+
+### Release v0.7.0
+
+- **What**: version 0.7.0 (`scripts/set-version.sh`: `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`,
+  `app/package.json`, `app/package-lock.json`). CHANGELOG `[Unreleased]` moved under `[0.7.0] —
+  Advanced modeling and security` with a summary; new empty `[Unreleased]`. The 34 new commands
+  already say `since 0.7.0`, so `docs/COMMANDS.md` is unchanged; `THIRD_PARTY_NOTICES.md`
+  regenerated after the Dependabot bumps (#191–#196). Release status in README, AGENTS.md §1,
+  ROADMAP (v0.7.0 row, an "In v0.7.0" table, M11 marked released), DESKTOP-PLAN (baseline
+  through v0.7.0, registry count, M11 status), the GAPS §9 registry row and the MCP example's
+  `serverInfo.version`.
+- **Why**: DESKTOP-PLAN M11, advanced modeling and security, is complete (#179–#190). A release
+  review of `v0.6.0..dev` found no critical or high issue; its one medium finding (a table
+  definition change that drops a column kept the roles' OLS `columnPermission` entries for it)
+  is fixed in this release: `SetTableDefinition` removes them like `DeleteColumn`, in the same
+  undo step (`redefining_a_table_drops_the_column_permissions_of_removed_columns`).
+- **Numbers**: 183 `pbi-ops` commands (149 in v0.6.0) plus 9 `ai.*` commands; `cargo test --locked
+  --no-fail-fast` 2,118 passed, 0 failed, 2 ignored (Windows); `cargo test -p dashcraft-app` 32
+  passed; app `npm test` 242 passed; `cargo xtask perf --quick`: 14 ok, 3 over target (P05 373 ms,
+  P18 476 ms, known misses; P09 55.6 ms, 48.2 ms within target in a full run), 0 over max; the
+  release workflow dry run built all 14 targets.
+
 ## 2026-12-19
 
 ### M11 acceptance: advanced modeling and security complete
