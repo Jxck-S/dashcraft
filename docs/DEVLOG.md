@@ -5,6 +5,27 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-23
+
+### BIcraft port guideline (ADR-0031)
+
+- **What**:
+  - New [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md):
+    - port BIcraft where it is ahead, under MIT with attribution from the first copied commit;
+    - the app moves to egui, superseding ADR-0001; Tauri stays until the parity checklist passes, accessibility included;
+    - PBIX writing and encoders are in scope;
+    - four modes from one registry: local, own `dashcraft-server`, Microsoft Fabric, and the Power BI service and Microsoft services;
+    - network only opt-in and user-initiated; embedded scripts still never run.
+  - New playbook [PORTING-BICRAFT.md](PORTING-BICRAFT.md): non-negotiables, the wave workflow with a pinned BIcraft SHA (baseline `688fe94`, v0.13.0), attribution mechanics, a map of all 76 BIcraft crates to DashCraft targets, phases 0–6, and a per-wave checklist.
+  - Related updates:
+    - AGENTS.md: rules 1, 5 and 9, §1 and §4;
+    - Copilot instructions;
+    - ADR index;
+    - DESKTOP-PLAN: non-goals, M27 and M30;
+    - ROADMAP: M27, M30 and the new phase list.
+- **Why**: the owner wants DashCraft to be a superset of BIcraft that runs everywhere a Power BI user works; future agents need one guide for the port.
+- **Numbers**: docs only; no code ported yet.
+
 ## 2026-12-22
 
 ### Release v0.7.0

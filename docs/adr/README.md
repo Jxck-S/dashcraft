@@ -2,9 +2,9 @@
 
 | ADR | Title | Status |
 |---|---|---|
-| [0001](0001-ui-tauri-svelte.md) | Desktop UI with Tauri 2, Svelte 5 and TypeScript | Accepted |
+| [0001](0001-ui-tauri-svelte.md) | Desktop UI with Tauri 2, Svelte 5 and TypeScript | Superseded by ADR-0031 (Tauri stays until the egui app reaches parity) |
 | [0002](0002-arrow-datafusion.md) | Data engine on Apache Arrow and DataFusion | Accepted |
-| [0003](0003-vertipaq-xpress9-cleanroom.md) | Clean-room XPress9, ABF and VertiPaq decoding (with license research) | Accepted (legal review pending on UNVERIFIED items) |
+| [0003](0003-vertipaq-xpress9-cleanroom.md) | Clean-room XPress9, ABF and VertiPaq decoding (with license research) | Accepted (legal review pending on UNVERIFIED items; "no encoders" superseded by ADR-0031) |
 | [0004](0004-desktop-ready-architecture.md) | Desktop-ready architecture | Accepted |
 | [0005](0005-rust-svg-renderer.md) | Report rendering in Rust (DataView → scene graph → SVG) | Accepted (§6 interaction superseded by ADR-0006) |
 | [0006](0006-interaction-state.md) | Report interaction state lives outside the document | Accepted |
@@ -21,5 +21,6 @@
 | [0021](0021-offline-geodata.md) | Offline maps and geodata: public-domain Natural Earth boundaries and places bundled in `pbi-render` within a 512 KiB budget, offline geocoding only, a vector basemap without tiles | Accepted |
 | [0029](0029-tmdl-reader-ground-truth.md) | Ground truth from Microsoft's TMDL reader: TOM's `TmdlSerializer` as a black-box oracle for TMDL validity, under ADR-0011's rules (0016 to 0028 are reserved for the proposals in DESKTOP-PLAN) | Accepted |
 | [0030](0030-screen-readers-in-ci.md) | Screen-reader smoke tests in CI: Guidepup drives NVDA, VoiceOver and Orca on hosted runners along each milestone's journey; Narrator's evidence is the UI Automation tree; a person listens before the 1.0 audit | Accepted |
+| [0031](0031-bicraft-port-and-platform-expansion.md) | Port BIcraft where it is ahead (with attribution from the first commit), move the app to egui, write PBIX, and run local, on an own server, on Fabric and on the Power BI service; network only opt-in and user-initiated; playbook in [PORTING-BICRAFT.md](../PORTING-BICRAFT.md) | Accepted |
 
 New ADRs use the next number and the sections Status, Context, Decision, Alternatives considered, Consequences. To change a decision, write a new ADR and mark the old one "Superseded by ADR-NNNN". Don't rewrite history.

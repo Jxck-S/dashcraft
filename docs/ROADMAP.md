@@ -189,11 +189,24 @@ for 1.0.
 - [ ] [M24](DESKTOP-PLAN.md#m24-desktop-shell-ribbon-settings-performance-analyzer-and-documents): Desktop shell (ribbon, Options, Performance analyzer, Optimize, documents, export, opt-in update checks).
 - [ ] [M25](DESKTOP-PLAN.md#m25-accessibility-and-localization): accessibility and localization.
 - [ ] [M26](DESKTOP-PLAN.md#m26-file-formats-and-desktop-interoperability): file formats and Desktop interoperability (output contract verified, PBIT parity, upgrades, sensitivity-label preservation).
-- [ ] [M27](DESKTOP-PLAN.md#m27-pbix-writing-optional): PBIX writing (optional, legal-gated, outside the default build).
+- [ ] [M27](DESKTOP-PLAN.md#m27-pbix-writing-optional): PBIX writing (in scope under [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md): ported from BIcraft; the ADR-0003 legal review stays open).
 - [ ] [M28](DESKTOP-PLAN.md#m28-ai-assisted-editing-optional): AI-assisted editing (optional).
 - [ ] [M29](DESKTOP-PLAN.md#m29-custom-visuals-sandbox-optional): custom visuals sandbox (optional, ADR-gated).
-- [ ] [M30](DESKTOP-PLAN.md#m30-online-integration-optional): online integration: network connectors and the service (optional, ADR-gated).
+- [ ] [M30](DESKTOP-PLAN.md#m30-online-integration-optional): online integration: network connectors and the service (in scope under ADR-0031, extended with an own server and Microsoft Fabric).
 - [ ] [M31](DESKTOP-PLAN.md#m31-verification-and-10): verification and 1.0 (ground truth, goldens, differential suites, accessibility audit, signing, update installs).
+
+### BIcraft port and platform expansion ([ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md))
+
+Playbook: [PORTING-BICRAFT.md](PORTING-BICRAFT.md). Each phase runs in waves of one subsystem, with
+attribution from the first copied commit.
+
+- [x] Phase 0: ADR-0031 and the playbook.
+- [ ] Phase 1: inventory at the pinned BIcraft commit; a "BIcraft parity" section in [GAPS.md](GAPS.md).
+- [ ] Phase 2: formats and engines (PBIX writer and XPress9 encoder, three-way merge, templates, visuals, BPA rules, DAX/M gaps, engine scale).
+- [ ] Phase 3: connectors (`pbi-net`, `pbi-auth`, `pbi-connect` and families), opt-in and user-initiated.
+- [ ] Phase 4: `dashcraft-server` (sign-in, access levels, embedding, Docker/Helm) and `pbi-cloud` (Fabric, Power BI service, OneLake, Microsoft Graph).
+- [ ] Phase 5: the egui app beside Tauri, a browser build, Tauri retired at the parity checklist (accessibility included).
+- [ ] Phase 6: packaging cleanup (same installers without Tauri, portable archives, server images).
 
 The items below predate the plan; each is annotated with the plan step that now owns it.
 
@@ -218,7 +231,7 @@ The items below predate the plan; each is annotated with the plan step that now 
 - [ ] AI visuals and scatter play-axis animation (→ M23.2–M23.5, M21.8).
 - [x] Object-level security; RLS role filters that read other secured tables (→ M11.5, M11.4).
 - [ ] Fabric remote mode for `byConnection` reports (optional; device-code auth, credentials in the OS keychain) (→ M30.4).
-- Out of scope: DirectQuery live execution; publishing to the Power BI service in v1; writing PBIX; executing custom visuals, R/Python visuals or custom connectors (→ [non-goals](DESKTOP-PLAN.md#explicit-non-goals); writing PBIX is reconsidered only in the optional, legal-gated M27, custom visuals only in the optional, ADR-gated M29, publishing only in the optional M30.5).
+- Out of scope: executing custom visuals, R/Python visuals or custom connectors (→ [non-goals](DESKTOP-PLAN.md#explicit-non-goals); custom visuals only in the optional, ADR-gated M29). DirectQuery, publishing to the Power BI service and writing PBIX moved into scope with [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md).
 
 ## v1 acceptance criteria
 
