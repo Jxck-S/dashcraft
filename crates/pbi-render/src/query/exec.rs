@@ -209,13 +209,6 @@ pub(crate) fn run_visual_with_base(
     if limits.cancel.is_cancelled() {
         return Err(VisualQueryError::new(visual, "the query was cancelled").cancelled());
     }
-    let builder = env.builder();
-    let mut fields = plan_fields(&env.model, &builder, visual, shape)
-        .map_err(|e| VisualQueryError::new(visual, e.message).with_field(e.field))?;
-    if fields.is_empty() {
-        return Ok(DataView::empty());
-    }
-    let visible = fields.len();
     let filters = match page_base {
         Some(base) => {
             super::context::visual_filters_with_base(env, report, page, visual, state, limits, base)
@@ -223,6 +216,21 @@ pub(crate) fn run_visual_with_base(
         None => visual_filters(env, report, page, visual, state, limits),
     };
     let mut warnings = filters.warnings.clone();
+    let expanded = super::field_param::expand(env, visual, &filters.context, limits);
+    let visual = match &expanded {
+        Some((v, problems)) => {
+            warnings.extend(problems.iter().cloned());
+            v
+        }
+        None => visual,
+    };
+    let builder = env.builder();
+    let mut fields = plan_fields(&env.model, &builder, visual, shape)
+        .map_err(|e| VisualQueryError::new(visual, e.message).with_field(e.field))?;
+    if fields.is_empty() {
+        return Ok(DataView::empty());
+    }
+    let visible = fields.len();
     let cf_warning = |m: String| QueryWarning::new(WarningScope::Visual, m).not_applied();
     let spec = CfSpec::parse(visual);
     warnings.extend(spec.diagnostics.iter().cloned().map(cf_warning));

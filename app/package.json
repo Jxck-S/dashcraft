@@ -1,14 +1,14 @@
 {
   "name": "dashcraft-app",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json && npm run test",
-    "test": "node --test tests/markdown.test.ts tests/editing.test.ts tests/daxEditor.test.ts tests/focus.test.ts tests/lineDiff.test.ts tests/drillthrough.test.ts tests/slicerRange.test.ts tests/powerQuery.test.ts tests/canvasEdit.test.ts tests/modeling.test.ts tests/dataTree.test.ts tests/formatPane.test.ts tests/formatString.test.ts tests/enterData.test.ts tests/tableview.test.ts tests/diagram.test.ts tests/deletion.test.ts tests/groups.test.ts tests/autoDate.test.ts",
+    "test": "node --test tests/markdown.test.ts tests/editing.test.ts tests/daxEditor.test.ts tests/focus.test.ts tests/lineDiff.test.ts tests/drillthrough.test.ts tests/slicerRange.test.ts tests/powerQuery.test.ts tests/canvasEdit.test.ts tests/modeling.test.ts tests/dataTree.test.ts tests/formatPane.test.ts tests/formatString.test.ts tests/enterData.test.ts tests/tableview.test.ts tests/diagram.test.ts tests/deletion.test.ts tests/groups.test.ts tests/autoDate.test.ts tests/calcGroups.test.ts tests/fieldParameters.test.ts tests/roles.test.ts tests/ols.test.ts tests/perspectives.test.ts tests/translations.test.ts tests/whatIf.test.ts tests/synonyms.test.ts tests/functions.test.ts tests/modelSettings.test.ts",
     "tauri": "tauri",
     "bindings": "cargo test -p dashcraft-app --lib export_bindings",
     "gen:ops": "node scripts/gen-ops.mjs --write",
@@ -20,12 +20,12 @@
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
-    "@tauri-apps/cli": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
     "@tsconfig/svelte": "^5.0.9",
-    "@types/node": "^26.6.11",
-    "svelte": "^5.60.2",
-    "svelte-check": "^4.7.9",
+    "@types/node": "^26.6.12",
+    "svelte": "^5.61.0",
+    "svelte-check": "^4.8.0",
     "typescript": "~6.0.3",
-    "vite": "^8.4.1"
+    "vite": "^8.4.2"
   }
 }

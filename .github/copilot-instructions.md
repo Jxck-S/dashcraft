@@ -22,12 +22,20 @@ cargo clippy -p <crate> --all-targets --no-deps -- -D warnings
 cargo test -p <crate> <test_name_filter>
 cargo test -p <crate> --test <integration_test> <test_name_filter>
 
+# Run one app test file or an app test filter
+(cd app && node --test tests/editing.test.ts)
+(cd app && node --test --test-name-pattern=<pattern> tests/editing.test.ts)
+
 # App frontend
 cd app && npm run check && npm run build
 ```
 
 For workspace-specific gates, fixtures, snapshots, performance checks and generated files, follow
 [AGENTS.md §7](../AGENTS.md#7-build-test-validate).
+
+The app crate is outside the default Cargo members. Run its checks explicitly with
+`cargo clippy -p dashcraft-app --all-targets -- -D warnings` and
+`cargo test -p dashcraft-app`; do not require it for every default-member iteration.
 
 ## Architecture and extension points
 
@@ -48,6 +56,30 @@ Preserve format fidelity: unknown fields and source details must round-trip, mod
 crashing. Engine entry points are async and cancellable. New parsers need bounded input handling
 and a fuzz target; new DAX functions, visuals, formats and registry commands each have their
 documented coverage/catalog update requirements in `AGENTS.md` §8 and `docs/ARCHITECTURE.md`.
+
+## Change scope
+
+- User-facing capabilities start in `pbi-ops`, with camelCase `deny_unknown_fields` parameters,
+  JSON-Schema-bearing outputs and metadata. The CLI, app, RPC and MCP surfaces should remain thin
+  adapters over `Registry::execute`.
+- Mutations use `pbi_model::Command`/undo history; do not mutate model structs directly from
+  front-end or CLI code. Preserve unknown fields in format-specific `extra`/CST bags and keep view
+  state separate from document state.
+- Do not add an upward or cyclic crate dependency. The root
+  `[workspace.dependencies]` is orchestrator-owned; a new dependency or edge requires the layer
+  checker and architecture documentation to be updated together.
+- Keep scratch output and private/performance renders under `target/`. Tests use only synthetic
+  Acme Outfitters data or committed/licensed fixtures; optional golden and downloaded files may
+  print `SKIP: <file> missing` and must not be committed.
+- When changing an operation or DTO, regenerate
+  `docs/COMMANDS.md` with `dashcraft commands --markdown`, app registry bindings with
+  `cd app && npm run gen:ops`, and app IPC bindings with `cd app && npm run bindings` when IPC
+  changed. A registry/DTO change must have a test through `Registry::execute`.
+
+Before finishing a user-visible change, use `AGENTS.md` §8: run the touched-crate gates, update
+relevant support matrices and docs, add a `CHANGELOG.md` `[Unreleased]` line, and append a dated
+`docs/DEVLOG.md` entry. Before a commit, scan staged names for private fixtures, credentials and
+real report data.
 
 ## Where to find what
 

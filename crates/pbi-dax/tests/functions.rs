@@ -452,6 +452,23 @@ fn table_cases() -> Vec<(&'static str, Value)> {
             i(6),
         ),
         ("SUMX(GENERATESERIES(1, 4), [Value])", i(10)),
+        // Double steps add up with their rounding error, as in Power BI
+        // Desktop (ground truth `dax-functions`): the end can be missed and
+        // 0.05 + 0.05 + 0.05 is not 0.15. Fixed decimals are exact.
+        ("COUNTROWS(GENERATESERIES(0, 0.3, 0.1))", i(3)),
+        ("COUNTROWS(GENERATESERIES(0, 1, 0.05))", i(20)),
+        (
+            "CONCATENATEX(GENERATESERIES(0, 0.3, 0.1), [Value], \",\")",
+            s("0,0.1,0.2"),
+        ),
+        (
+            "COUNTROWS(FILTER(GENERATESERIES(0, 1, 0.05), [Value] = 0.15))",
+            Value::Blank,
+        ),
+        (
+            "CONCATENATEX(GENERATESERIES(CURRENCY(0), CURRENCY(0.1), CURRENCY(0.05)), [Value], \",\")",
+            s("0,0.05,0.1"),
+        ),
         ("COUNTROWS(KEEPFILTERS(Product))", expect_error()),
         // KEEPFILTERS on the table of an iterator: context transition
         // intersects with the outer filters instead of replacing them.

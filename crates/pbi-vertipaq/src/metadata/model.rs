@@ -17,9 +17,9 @@ use std::collections::HashMap;
 
 use pbi_model::{
     Annotation, Cardinality, Column, ColumnKind, ColumnRef, Culture, ExpressionKind, Hierarchy,
-    Level, Measure, Model, NamedExpression, Origin, Partition, PartitionSource, Perspective,
-    PropValue, PropertyBag, QueryGroup, RawObject, Relationship, Role, Table, TablePermission,
-    tmdl_name,
+    Level, Measure, MemberShape, Model, NamedExpression, Origin, Partition, PartitionSource,
+    Perspective, PerspectiveTable, PropValue, PropertyBag, QueryGroup, RawObject, Relationship,
+    Role, Table, TablePermission, tmdl_name,
 };
 
 use super::ModelOptions;
@@ -42,9 +42,14 @@ pub(crate) struct Catalog {
     pub data_sources: Rows,
     pub roles: Rows,
     pub table_permissions: Rows,
+    pub column_permissions: Rows,
     pub cultures: Rows,
     pub linguistic_metadata: Rows,
     pub perspectives: Rows,
+    pub perspective_tables: Rows,
+    pub perspective_columns: Rows,
+    pub perspective_measures: Rows,
+    pub perspective_hierarchies: Rows,
     pub variations: Rows,
     pub calculation_groups: Rows,
     pub calculation_items: Rows,
@@ -106,6 +111,18 @@ fn group_by<'a>(rows: &'a Rows, column: &str) -> HashMap<i64, Vec<Row<'a>>> {
         }
     }
     map
+}
+
+/// The `MetadataPermission` of a `TablePermission` or `ColumnPermission`
+/// row as TMDL text ([MS-SSAS-T] MetadataPermission: 1 None, 2 Read; 0 or
+/// missing is the default, written as nothing).
+fn metadata_permission_text(row: Row<'_>) -> Option<String> {
+    let code = row.i64("MetadataPermission").filter(|&c| c != 0)?;
+    Some(match code {
+        1 => "none".to_owned(),
+        2 => "read".to_owned(),
+        other => format!("metadataPermission{other}"),
+    })
 }
 
 impl<'a> Mapper<'a> {
@@ -254,16 +271,7 @@ impl<'a> Mapper<'a> {
             .collect();
         model.roles = self.roles();
         model.cultures = self.cultures();
-        model.perspectives = cat
-            .perspectives
-            .iter()
-            .map(|row| Perspective {
-                name: row.string("Name").unwrap_or_default(),
-                description: row.string("Description"),
-                annotations: self.annotations(object_type::PERSPECTIVE, row.id()),
-                ..Perspective::default()
-            })
-            .collect();
+        model.perspectives = self.perspectives();
         model
     }
 
@@ -945,8 +953,85 @@ impl<'a> Mapper<'a> {
             .collect()
     }
 
+    /// The perspectives with their membership ([MS-SSAS-T]
+    /// `PerspectiveTable` (PerspectiveID, TableID, IncludeAll) and
+    /// `PerspectiveColumn`/`PerspectiveMeasure`/`PerspectiveHierarchy`
+    /// (PerspectiveTableID and the member's ID)), in TMDL shape.
+    fn perspectives(&self) -> Vec<Perspective> {
+        let tables_by_perspective = group_by(&self.cat.perspective_tables, "PerspectiveID");
+        // Perspective table ID → member names, each a member of the
+        // perspective table's own table (by `names`: ID → (table ID, name)).
+        let table_of: HashMap<i64, Option<i64>> = self
+            .cat
+            .perspective_tables
+            .iter()
+            .map(|pt| (pt.id(), pt.i64("TableID")))
+            .collect();
+        let members =
+            |rows: &Rows, id_column: &str, names: &dyn Fn(i64) -> Option<(i64, String)>| {
+                let mut map: HashMap<i64, Vec<String>> = HashMap::new();
+                for row in rows.iter() {
+                    let Some(pt) = row.i64("PerspectiveTableID") else {
+                        continue;
+                    };
+                    if let Some((table, name)) = row.i64(id_column).and_then(names)
+                        && table_of.get(&pt).copied().flatten() == Some(table)
+                    {
+                        map.entry(pt).or_default().push(name);
+                    }
+                }
+                map
+            };
+        let named = |rows: &Rows, id: i64| {
+            let row = rows.by_id(id)?;
+            Some((row.i64("TableID")?, row.string("Name")?))
+        };
+        let columns = members(&self.cat.perspective_columns, "ColumnID", &|id| {
+            self.column_names.get(&id).cloned()
+        });
+        let measures = members(&self.cat.perspective_measures, "MeasureID", &|id| {
+            named(&self.cat.measures, id)
+        });
+        let hierarchies = members(&self.cat.perspective_hierarchies, "HierarchyID", &|id| {
+            named(&self.cat.hierarchies, id)
+        });
+        self.cat
+            .perspectives
+            .iter()
+            .map(|row| {
+                let tables: Vec<PerspectiveTable> = tables_by_perspective
+                    .get(&row.id())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|pt| {
+                        let id = pt.id();
+                        let list = |map: &HashMap<i64, Vec<String>>| {
+                            map.get(&id).cloned().unwrap_or_default()
+                        };
+                        Some(PerspectiveTable {
+                            table: self.table_name(pt.i64("TableID"))?.to_owned(),
+                            include_all: pt.flag("IncludeAll"),
+                            columns: list(&columns),
+                            measures: list(&measures),
+                            hierarchies: list(&hierarchies),
+                        })
+                    })
+                    .collect();
+                let mut perspective = Perspective {
+                    name: row.string("Name").unwrap_or_default(),
+                    description: row.string("Description"),
+                    annotations: self.annotations(object_type::PERSPECTIVE, row.id()),
+                    ..Perspective::default()
+                };
+                perspective.set_tables(&tables, MemberShape::Tmdl);
+                perspective
+            })
+            .collect()
+    }
+
     fn roles(&self) -> Vec<Role> {
         let permissions_by_role = group_by(&self.cat.table_permissions, "RoleID");
+        let columns_by_permission = group_by(&self.cat.column_permissions, "TablePermissionID");
         self.cat
             .roles
             .iter()
@@ -957,22 +1042,48 @@ impl<'a> Mapper<'a> {
                     .into_iter()
                     .flatten()
                     .filter_map(|tp| {
-                        let table = self.table_name(tp.i64("TableID"))?.to_owned();
+                        let table_id = tp.i64("TableID");
+                        let table = self.table_name(table_id)?.to_owned();
                         let mut permission = TablePermission {
                             table,
                             filter_expression: tp.string("FilterExpression"),
                             annotations: self.annotations(object_type::TABLE_PERMISSION, tp.id()),
                             ..TablePermission::default()
                         };
-                        if let Some(code) = tp.i64("MetadataPermission").filter(|&c| c != 0) {
-                            let value = match code {
-                                1 => "none".to_owned(),
-                                2 => "read".to_owned(),
-                                other => format!("metadataPermission{other}"),
-                            };
+                        if let Some(value) = metadata_permission_text(*tp) {
                             permission
                                 .extra
                                 .insert("metadataPermission".into(), PropValue::Text(value));
+                        }
+                        let mut columns: Vec<PropValue> = columns_by_permission
+                            .get(&tp.id())
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|cp| {
+                                let (column_table, name) =
+                                    self.column_names.get(&cp.i64("ColumnID")?)?;
+                                if Some(*column_table) != table_id {
+                                    return None;
+                                }
+                                let value = metadata_permission_text(*cp)?;
+                                Some(PropValue::Object(Box::new(RawObject {
+                                    name: Some(name.clone()),
+                                    properties: std::iter::once((
+                                        "metadataPermission".to_owned(),
+                                        PropValue::Text(value),
+                                    ))
+                                    .collect(),
+                                    ..RawObject::default()
+                                })))
+                            })
+                            .collect();
+                        let columns = match columns.len() {
+                            0 => None,
+                            1 => columns.pop(),
+                            _ => Some(PropValue::List(columns)),
+                        };
+                        if let Some(columns) = columns {
+                            permission.extra.insert("columnPermission".into(), columns);
                         }
                         Some(permission)
                     })

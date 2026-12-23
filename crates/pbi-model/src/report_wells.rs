@@ -99,7 +99,12 @@ const NO_WELLS: &[WellSpec] = &[];
 
 /// Data roles accepted by `visual_type` in display order.
 pub fn wells_for_visual_type(visual_type: &str) -> &'static [WellSpec] {
-    match visual_type {
+    known_wells(visual_type).unwrap_or(DEFAULT_WELLS)
+}
+
+/// The wells of a visual type DashCraft knows, `None` for other types.
+fn known_wells(visual_type: &str) -> Option<&'static [WellSpec]> {
+    Some(match visual_type {
         "barChart"
         | "columnChart"
         | "clusteredBarChart"
@@ -126,8 +131,8 @@ pub fn wells_for_visual_type(visual_type: &str) -> &'static [WellSpec] {
         "map" | "filledMap" | "shapeMap" | "azureMap" => MAP_WELLS,
         "" | "textbox" | "image" | "shape" | "basicShape" | "actionButton"
         | "bookmarkNavigator" | "pageNavigator" | "group" => NO_WELLS,
-        _ => DEFAULT_WELLS,
-    }
+        _ => return None,
+    })
 }
 
 /// Well metadata for `role` on `visual_type`.
@@ -135,6 +140,19 @@ pub fn well_spec(visual_type: &str, role: &str) -> Option<&'static WellSpec> {
     wells_for_visual_type(visual_type)
         .iter()
         .find(|w| w.role == role)
+}
+
+/// Whether a column bound to `role` on `visual_type` is summarized (an
+/// implicit measure, such as the Sum of a numeric column in a chart's
+/// values). Table and multi-row card values group columns instead, and
+/// visual types without a known well list are not judged.
+pub fn well_summarizes_columns(visual_type: &str, role: &str) -> bool {
+    if matches!(visual_type, "tableEx" | "table" | "multiRowCard")
+        || known_wells(visual_type).is_none()
+    {
+        return false;
+    }
+    well_spec(visual_type, role).is_some_and(|w| w.accepts_measures)
 }
 
 /// True when `Series` (Legend) and multiple `Y` values cannot coexist.

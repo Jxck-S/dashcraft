@@ -14,8 +14,8 @@ use crate::props::Origin;
 use crate::query::Filter;
 use crate::report::{Page, Report, Visual};
 use crate::semantic::{
-    Column, Culture, Database, Hierarchy, Level, Measure, Model, NamedExpression, Partition,
-    Perspective, QueryGroup, Relationship, Role, Table, TablePermission,
+    Column, Culture, Database, Function, Hierarchy, Level, Measure, Model, NamedExpression,
+    Partition, Perspective, QueryGroup, Relationship, Role, Table, TablePermission,
 };
 
 string_enum! {
@@ -202,6 +202,7 @@ pub enum ObjectKind {
     TablePermission,
     Culture,
     Perspective,
+    Function,
     Report,
     Page,
     Visual,
@@ -260,6 +261,9 @@ pub enum ObjectPath {
     Perspective {
         perspective: usize,
     },
+    Function {
+        function: usize,
+    },
     Report {
         report: usize,
     },
@@ -307,6 +311,7 @@ impl ObjectPath {
             ObjectPath::TablePermission { .. } => ObjectKind::TablePermission,
             ObjectPath::Culture { .. } => ObjectKind::Culture,
             ObjectPath::Perspective { .. } => ObjectKind::Perspective,
+            ObjectPath::Function { .. } => ObjectKind::Function,
             ObjectPath::Report { .. } => ObjectKind::Report,
             ObjectPath::Page { .. } => ObjectKind::Page,
             ObjectPath::Visual { .. } => ObjectKind::Visual,
@@ -335,6 +340,7 @@ pub enum ObjectRef<'a> {
     TablePermission(&'a Role, &'a TablePermission),
     Culture(&'a Culture),
     Perspective(&'a Perspective),
+    Function(&'a Function),
     Report(&'a Report),
     Page(&'a Report, &'a Page),
     Visual(&'a Report, &'a Page, &'a Visual),
@@ -365,6 +371,7 @@ impl ObjectRef<'_> {
             ObjectRef::TablePermission(..) => ObjectKind::TablePermission,
             ObjectRef::Culture(_) => ObjectKind::Culture,
             ObjectRef::Perspective(_) => ObjectKind::Perspective,
+            ObjectRef::Function(_) => ObjectKind::Function,
             ObjectRef::Report(_) => ObjectKind::Report,
             ObjectRef::Page(..) => ObjectKind::Page,
             ObjectRef::Visual(..) => ObjectKind::Visual,
@@ -391,6 +398,7 @@ impl ObjectRef<'_> {
             ObjectRef::TablePermission(_, p) => &p.table,
             ObjectRef::Culture(c) => &c.name,
             ObjectRef::Perspective(p) => &p.name,
+            ObjectRef::Function(f) => &f.name,
             ObjectRef::Report(r) => &r.name,
             ObjectRef::Page(_, p) => &p.name,
             ObjectRef::Visual(_, _, v) => &v.name,
@@ -413,6 +421,7 @@ impl ObjectRef<'_> {
             ObjectRef::QueryGroup(g) => g.description.as_deref(),
             ObjectRef::Role(r) => r.description.as_deref(),
             ObjectRef::Perspective(p) => p.description.as_deref(),
+            ObjectRef::Function(f) => f.description.as_deref(),
             _ => None,
         }
     }
@@ -547,6 +556,9 @@ impl Document {
             ObjectPath::Perspective { perspective } => {
                 ObjectRef::Perspective(model()?.perspectives.get(perspective)?)
             }
+            ObjectPath::Function { function } => {
+                ObjectRef::Function(model()?.functions.get(function)?)
+            }
             ObjectPath::Report { report: r } => ObjectRef::Report(report(r)?),
             ObjectPath::ReportFilter { report: r, filter } => {
                 let rp = report(r)?;
@@ -670,6 +682,7 @@ impl Document {
             ObjectPath::Perspective { perspective } => {
                 &mut model.perspectives.get_mut(perspective)?.id
             }
+            ObjectPath::Function { function } => &mut model.functions.get_mut(function)?.id,
             _ => return None,
         })
     }
@@ -822,6 +835,9 @@ impl Document {
             }
             for (i, p) in m.perspectives.iter().enumerate() {
                 f(p.id, ObjectPath::Perspective { perspective: i })?;
+            }
+            for (i, x) in m.functions.iter().enumerate() {
+                f(x.id, ObjectPath::Function { function: i })?;
             }
         }
         for (ri, r) in self.reports.iter().enumerate() {

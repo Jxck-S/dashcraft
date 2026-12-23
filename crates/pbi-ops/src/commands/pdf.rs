@@ -161,6 +161,7 @@ impl Command for ExportPdf {
                     .pages
                     .get(pi)
                     .ok_or_else(|| OpError::not_found("no such page"))?;
+                let page = &*resolve::culture_page(&session, &revision.document, page);
                 let page_start = Instant::now();
                 let rendered = render_report_page(&env, &report, page, &theme, &state, &opts);
                 if cancel.is_cancelled() {

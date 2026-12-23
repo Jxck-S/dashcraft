@@ -93,6 +93,12 @@ pub enum SessionError {
     /// A role name that is not in the model ("View as").
     #[error("role '{0}' is not in the model")]
     UnknownRole(String),
+    /// A perspective name that is not in the model ("View as").
+    #[error("perspective '{0}' is not in the model")]
+    UnknownPerspective(String),
+    /// A culture name that is not in the model ("View as").
+    #[error("culture '{0}' is not in the model")]
+    UnknownCulture(String),
     /// A role's row filter expression could not be evaluated ("View as").
     #[error("role '{role}': the filter on '{table}' cannot be evaluated: {message}")]
     RoleFilter {
@@ -102,6 +108,31 @@ pub enum SessionError {
         table: String,
         /// Why.
         message: String,
+    },
+    /// A role's row filters read each other's tables in a cycle (the
+    /// filter on A reads secured table B, whose filter reads A), so none
+    /// of them can be evaluated under security ("View as" fails closed).
+    #[error(
+        "role '{role}': the filters on {} read each other's secured tables in a cycle",
+        tables.iter().map(|t| format!("'{t}'")).collect::<Vec<_>>().join(", ")
+    )]
+    RoleFilterCycle {
+        /// Role name.
+        role: String,
+        /// Tables whose filters form the cycle, in model order.
+        tables: Vec<String>,
+    },
+    /// "View as" roles that combine object-level security of one role with
+    /// row-level security of another: not supported (Power BI raises an
+    /// error at query time).
+    #[error(
+        "role '{ols_role}' secures tables or columns (object-level security) and role '{rls_role}' filters rows: object- and row-level security from different roles cannot be combined"
+    )]
+    ObjectSecurityMix {
+        /// A role with object-level security.
+        ols_role: String,
+        /// Another role with row filters.
+        rls_role: String,
     },
     /// An `.xlsx` workbook or sheet/table could not be read or converted.
     #[error("cannot read XLSX{}: {reason}", item.as_deref().map_or_else(String::new, |n| format!(" '{n}'")))]

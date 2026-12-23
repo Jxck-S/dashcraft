@@ -15,6 +15,9 @@
 //! text exactly, date/times to the millisecond, rows as a multiset unless
 //! the query has `ORDER BY`, errors only by parity (both sides fail).
 //! Volatile cases compare the columns and the row count only.
+//! `model-edits` (`"language": "edit"`) holds model edits instead of
+//! queries: whether Desktop's engine accepted each one
+//! (`Record-ModelEdits.ps1`) against whether DashCraft's edit check refuses it.
 //!
 //! A report per suite is written to `target/tmp/groundtruth/<suite>.md`,
 //! and new mismatches as proposed ledger entries to
@@ -28,7 +31,8 @@ use std::sync::Arc;
 
 use chrono::{NaiveDateTime, TimeZone};
 use pbi_model::{
-    Cardinality, ColumnKind, CrossFilter, DataType, Model, SecurityFilteringBehavior, SummarizeBy,
+    Cardinality, ColumnKind, ColumnRef, CreateRelationship, CrossFilter, DataType, Model,
+    Relationship, SecurityFilteringBehavior, SummarizeBy,
 };
 use pbi_session::{
     CancellationToken, FilterSpec, FixedClock, RefreshOptions, Session, SessionOptions, Value,
@@ -763,6 +767,8 @@ async fn run_suite(suite: &str) {
     let deviations = ledger(suite);
 
     let mut current_view: Option<(Vec<String>, Option<String>)> = None;
+    // A refused View as (Desktop refuses the same combinations) fails every case under it.
+    let mut refused_view: Option<String> = None;
     let mut not_recorded = Vec::new();
     let mut stale_query = Vec::new();
     let mut passed = 0usize;
@@ -780,16 +786,25 @@ async fn run_suite(suite: &str) {
         }
         let view = view_key(case);
         if view != current_view {
+            refused_view = None;
             match &view {
-                Some((roles, user)) => session
-                    .set_view_as(ViewAs::roles(roles, user.clone()), CancellationToken::new())
-                    .await
-                    .unwrap_or_else(|e| panic!("{id}: view as {roles:?}: {e}")),
+                Some((roles, user)) => {
+                    if let Err(e) = session
+                        .set_view_as(ViewAs::roles(roles, user.clone()), CancellationToken::new())
+                        .await
+                    {
+                        session.clear_view_as();
+                        refused_view = Some(format!("view as {roles:?}: {e}"));
+                    }
+                }
                 None => session.clear_view_as(),
             }
             current_view = view;
         }
-        let ours = run_case(&session, case).await;
+        let ours = match &refused_view {
+            Some(e) => Outcome::Error(e.clone()),
+            None => run_case(&session, case).await,
+        };
         match compare(case, rec, &ours) {
             None => passed += 1,
             Some((kind, detail)) => mismatches.push((id.to_owned(), kind, detail)),
@@ -961,6 +976,63 @@ async fn samples_corporate_spend() {
 #[tokio::test(flavor = "multi_thread")]
 async fn samples_regional_sales() {
     run_suite("samples-regional-sales").await;
+}
+
+/// `model-edits` (`"language": "edit"`, recorded by `Record-ModelEdits.ps1`):
+/// DashCraft refuses exactly the edits Desktop's engine refused (M11.11:
+/// a relationship from a table to itself).
+#[tokio::test(flavor = "multi_thread")]
+async fn model_edits_match_power_bi_desktop() {
+    let root = reference_root().join("groundtruth");
+    let recording_path = root.join("recordings/model-edits.json");
+    if !recording_path.exists() {
+        println!("SKIP: {} missing", recording_path.display());
+        return;
+    }
+    let corpus = read_json(&root.join("corpus/model-edits.json"));
+    let recording = read_json(&recording_path);
+    let Some(session) = open_fixture(corpus["fixture"].as_str().unwrap()).await else {
+        return;
+    };
+    let recorded: HashMap<&str, &Json> = recording["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["id"].as_str().unwrap(), c))
+        .collect();
+    let column = |spec: &HashMap<&str, &str>, key: &str| {
+        let (table, column) = spec[key].split_once('.').unwrap();
+        ColumnRef::new(table, column)
+    };
+    let mut checked = 0;
+    for case in corpus["cases"].as_array().unwrap() {
+        let id = case["id"].as_str().unwrap();
+        let query = case["query"].as_str().unwrap();
+        let rec = recorded[id];
+        assert_eq!(rec["query"], case["query"], "{id}: re-record");
+        let spec: HashMap<&str, &str> = query.lines().filter_map(|l| l.split_once(": ")).collect();
+        assert_eq!(spec["edit"], "createRelationship", "{id}");
+        let mut r = Relationship::new(
+            "probe",
+            column(&spec, "fromColumn"),
+            column(&spec, "toColumn"),
+        );
+        r.is_active = spec["isActive"] == "true";
+        let check = session.validate_relationship_edit(&CreateRelationship {
+            relationship: r,
+            index: None,
+        });
+        let desktop_refused = rec["verdict"] == "refused";
+        assert_eq!(
+            !check.errors.is_empty(),
+            desktop_refused,
+            "{id}: Desktop {} it ({}); DashCraft: {check:?}",
+            rec["verdict"],
+            rec["error"]
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, recorded.len());
 }
 
 #[test]

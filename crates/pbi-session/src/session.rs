@@ -32,7 +32,7 @@ use crate::options::{SessionLimits, SessionOptions};
 use crate::recalc::{Changes, recalculate, recompute_derived};
 use crate::removed::{DataPlan, RemovedData};
 use crate::report::{Recalculated, TableRefresh};
-use crate::security::{ActiveView, ViewAs};
+use crate::security::{ActiveView, HiddenObjects, ViewAs, follow_roles};
 
 /// An edit ready to publish (see [`Session::execute_document_command`]).
 struct PreparedEdit {
@@ -111,6 +111,15 @@ impl State {
     fn query_engine(&self) -> &Engine {
         self.view.as_ref().map_or(&self.engine, |v| &v.engine)
     }
+
+    /// The model queries read: the session model without what the active
+    /// view's object-level security hides.
+    fn query_model(&self) -> Arc<Model> {
+        match self.view.as_ref().and_then(|v| v.objects.as_ref()) {
+            Some(objects) => objects.model(&self.model),
+            None => Arc::clone(&self.model),
+        }
+    }
 }
 
 struct Inner {
@@ -162,7 +171,8 @@ pub struct RevisionSnapshot {
     /// The document (model, reports) of `revision`.
     pub document: Arc<Document>,
     /// The session model of `revision`: the document model plus the active
-    /// derived columns.
+    /// derived columns, without what the active "View as" object-level
+    /// security hides.
     pub model: Arc<Model>,
     /// The engine snapshot queries read ("View as" applied).
     pub snapshot: Arc<EngineSnapshot>,
@@ -400,7 +410,7 @@ impl Session {
         RevisionSnapshot {
             revision: state.document_revision,
             document: Arc::clone(&opened.document),
-            model: Arc::clone(&state.model),
+            model: state.query_model(),
             snapshot: state.query_engine().snapshot(),
             clock: Arc::clone(&self.inner.clock),
         }
@@ -816,7 +826,10 @@ impl Session {
                     && p.only_created_in(old, new)
             })
             .cloned();
-        let view = state.view.as_ref().map(|v| v.view.clone());
+        let view = state
+            .view
+            .as_ref()
+            .and_then(|v| follow_roles(old, new, v.view.clone()));
         let base = state.engine.clone();
         drop(state);
         renames.apply_to_derived(&mut derived, new);
@@ -898,6 +911,20 @@ impl Session {
             state.recalculated.1 = edit.recalculated;
             if let Some(engine) = edit.engine {
                 state.engine = engine;
+            }
+            // The view follows renamed roles and drops deleted ones.
+            let followed = state
+                .view
+                .as_ref()
+                .map(|v| follow_roles(&state.model, &edit.model, v.view.clone()));
+            match followed {
+                Some(None) => state.view = None,
+                Some(Some(settings)) => {
+                    if let Some(v) = state.view.as_mut() {
+                        v.view = settings;
+                    }
+                }
+                None => {}
             }
             state.model = edit.model;
             state.derived = edit.derived;
@@ -1404,10 +1431,15 @@ impl Session {
         self.inner.limits
     }
 
-    pub(crate) fn snapshot_model_and_revision(&self) -> (Arc<EngineSnapshot>, Arc<Model>, u64) {
+    /// The engine snapshot and model queries read ("View as" applied), the
+    /// full session model and the revision, captured together.
+    pub(crate) fn snapshot_model_and_revision(
+        &self,
+    ) -> (Arc<EngineSnapshot>, Arc<Model>, Arc<Model>, u64) {
         let state = self.read();
         (
             state.query_engine().snapshot(),
+            state.query_model(),
             Arc::clone(&state.model),
             state.document_revision,
         )
@@ -1442,6 +1474,15 @@ impl Session {
 
     pub(crate) fn active_view_error(&self) -> Option<String> {
         self.read().view.as_ref().and_then(|v| v.error.clone())
+    }
+
+    pub(crate) fn active_view_hidden(&self) -> HiddenObjects {
+        self.read()
+            .view
+            .as_ref()
+            .and_then(|v| v.objects.as_ref())
+            .map(|o| o.hidden.clone())
+            .unwrap_or_default()
     }
 
     /// Rebuilds the active view for the current unrestricted engine (after

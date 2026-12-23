@@ -574,6 +574,22 @@ fn features_map_rarer_objects() {
             .starts_with("<LinguisticSchema")
     );
     assert!(de.extra.contains_key("translations"));
+    assert_eq!(de.translation_shape(), Some(pbi_model::MemberShape::Tmsl));
+    let captions: Vec<(String, Option<String>)> = de
+        .translations()
+        .into_iter()
+        .map(|t| (t.target.label(), t.caption))
+        .collect();
+    assert_eq!(
+        captions,
+        [
+            ("table 'Sales'".to_owned(), Some("Umsätze".to_owned())),
+            (
+                "measure 'Sales'[Total Sales]".to_owned(),
+                Some("Gesamtumsatz".to_owned())
+            ),
+        ]
+    );
 
     let role = m.role("region managers").unwrap();
     assert_eq!(role.model_permission.as_deref(), Some("read"));
@@ -676,6 +692,102 @@ fn edits_win_over_shadows() {
     assert!(!rel.contains_key("crossFilteringBehavior"));
     assert_eq!(rel["isActive"], json!(true));
     assert_eq!(out["model"]["tables"][1]["isHidden"], json!(true));
+}
+
+/// M11.6: perspective membership reads as typed tables, an edit writes
+/// TOM's `tables` shape, and putting it back writes the file byte-identical.
+#[test]
+fn perspective_membership_is_typed_and_edits_round_trip() {
+    use pbi_model::{MemberShape, PerspectiveTable};
+    let text = data("features.bim");
+    let loaded = read_bim(&text).unwrap();
+    let mut model = loaded.model.clone();
+    let before = model.perspectives[0].tables();
+    assert_eq!(
+        before,
+        [PerspectiveTable {
+            table: "Sales".into(),
+            columns: vec!["Amount".into()],
+            measures: vec!["Total Sales".into()],
+            hierarchies: vec!["Calendar".into()],
+            ..PerspectiveTable::default()
+        }]
+    );
+    let edited = [
+        PerspectiveTable {
+            table: "Sales".into(),
+            measures: vec!["Total Sales".into()],
+            ..PerspectiveTable::default()
+        },
+        PerspectiveTable {
+            table: "Legacy".into(),
+            include_all: true,
+            ..PerspectiveTable::default()
+        },
+    ];
+    model.perspectives[0].set_tables(&edited, MemberShape::Tmdl);
+    let out = to_json(&model, &loaded.write_options());
+    assert_eq!(
+        out["model"]["perspectives"][0]["tables"],
+        json!([
+            {"name": "Sales", "measures": [{"name": "Total Sales"}]},
+            {"name": "Legacy", "includeAll": true}
+        ])
+    );
+    let reread = read_bim(&write_text(&model, &loaded.write_options())).unwrap();
+    assert_eq!(reread.model.perspectives[0].tables(), edited);
+
+    model.perspectives[0].set_tables(&before, MemberShape::Tmsl);
+    assert_eq!(write_text(&model, &loaded.write_options()), text);
+}
+
+/// M11.9: the model's `functions` array reads as typed functions with
+/// unknown keys kept, writes back byte-identically, and an added function
+/// is written in TOM's shape (multi-line expressions as arrays).
+#[test]
+fn functions_are_typed_and_round_trip() {
+    let text = r#"{
+  "name": "M",
+  "compatibilityLevel": 1702,
+  "model": {
+    "culture": "en-US",
+    "functions": [
+      {
+        "name": "AddOne",
+        "description": "Adds one.",
+        "expression": "(x : INT64) => x + 1",
+        "lineageTag": "f1",
+        "x-future": [1, 2],
+        "annotations": [{"name": "A", "value": "1"}]
+      }
+    ]
+  }
+}"#;
+    let loaded = read_bim(text).unwrap();
+    let f = &loaded.model.functions[0];
+    assert_eq!(f.name, "AddOne");
+    assert_eq!(f.expression, "(x : INT64) => x + 1");
+    assert_eq!(f.description.as_deref(), Some("Adds one."));
+    assert_eq!(f.lineage_tag.as_deref(), Some("f1"));
+    assert_eq!(f.annotations[0].name, "A");
+    assert!(f.extra.contains_key("x-future"));
+    assert!(!loaded.model.extra.contains_key("functions"));
+    let once = write_text(&loaded.model, &loaded.write_options());
+    assert_eq!(value(&once), value(text));
+
+    let mut model = loaded.model.clone();
+    model
+        .functions
+        .push(pbi_model::Function::new("Twice", "(x) =>\n\tx * 2"));
+    let out = to_json(&model, &loaded.write_options());
+    assert_eq!(
+        out["model"]["functions"][1],
+        json!({"name": "Twice", "expression": ["(x) =>", "\tx * 2"]})
+    );
+    let reread = read_bim(&write_text(&model, &loaded.write_options())).unwrap();
+    assert_eq!(reread.model.functions[1].expression, "(x) =>\n\tx * 2");
+    model.functions.pop();
+    assert_eq!(write_text(&model, &loaded.write_options()), once);
 }
 
 /// M10.2: unmarking a date table drops the table's `dataCategory` and the

@@ -20,7 +20,7 @@ Acme Outfitters: a synthetic outdoor-gear retailer (fictional data, DashCraft ex
 | Relationships | 8 |
 | Parameters | 1 |
 | Shared expressions | 2 |
-| Roles | 2 |
+| Roles | 3 |
 
 ## Relationships
 
@@ -894,3 +894,11 @@ Row filter on `Stores`:
 ```dax
 Stores[Manager Email] = USERPRINCIPALNAME()
 ```
+
+### Customer Privacy
+
+Object-level security: hides the customers' email addresses; every value stays the same.
+
+Model permission: read.
+
+Hides columns of `Customers`: `Email`.

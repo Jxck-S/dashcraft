@@ -34,7 +34,9 @@ check DashCraft against it with `python3 scripts/examples/check_acme.py`. Paths 
 
 `expected.json` (`schemaVersion` 1) has `rowCounts` (after the M steps), `rawCsvRows`,
 `dataQuality`, `calculatedTables`, `measures.unfiltered` and `measures.byReport` (every measure,
-raw `value` and `formatted`), `calculationGroup`, `rls` (visible rows and totals per role/user),
+raw `value` and `formatted`), `calculationGroup`, `fieldParameter` (values per selection), `rls`
+(visible rows and totals per role/user), `objectLevelSecurity` (the `Customer Privacy` role: queries on
+Customers[Email] fail, the other values are unchanged), `culture` (the de-DE captions),
 `unrelatedReportFilter`, and `reports[].pages[]` with `cards[]` (one per card value: `visual` id,
 `visualKey`, `visualType`, `measure`, `value`, `formatted`) and `visuals[]` (table/matrix totals and
 rows, KPI, gauge, pie). An entry with `knownEngineGap` is an expectation DashCraft does not meet yet.

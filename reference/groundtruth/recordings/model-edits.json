@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "suite": "model-edits",
+  "desktop": { "version": "2.161.851.0", "engine": "17.0.103.16" },
+  "oracle": { "name": "Microsoft.AnalysisServices (TOM) against Power BI Desktop's engine", "version": "19.118.3" },
+  "recordedOn": "2026-12-19",
+  "cases": [
+    {
+      "id": "relationship/self-active",
+      "query": "edit: createRelationship\nfromColumn: Emp.Parent\ntoColumn: Emp.Id\nisActive: true\n",
+      "verdict": "refused",
+      "error": "The table 'Emp' has a relationship to itself: 'DashCraft ground-truth probe'. This is not supported."
+    },
+    {
+      "id": "relationship/self-inactive",
+      "query": "edit: createRelationship\nfromColumn: Emp.Parent\ntoColumn: Emp.Id\nisActive: false\n",
+      "verdict": "refused",
+      "error": "The table 'Emp' has a relationship to itself: 'DashCraft ground-truth probe'. This is not supported."
+    },
+    {
+      "id": "relationship/self-same-column",
+      "query": "edit: createRelationship\nfromColumn: Emp.Id\ntoColumn: Emp.Id\nisActive: false\n",
+      "verdict": "refused",
+      "error": "The table 'Emp' has a relationship to itself: 'DashCraft ground-truth probe'. This is not supported."
+    },
+    {
+      "id": "relationship/other-table",
+      "query": "edit: createRelationship\nfromColumn: Sales.Date\ntoColumn: Date.Date\nisActive: true\n",
+      "verdict": "ok"
+    }
+  ]
+}

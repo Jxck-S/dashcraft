@@ -13,12 +13,18 @@
 //!   stay valid across renames and reorders.
 //! - Report what changed as [`ChangeEvent`]s so a UI can refresh.
 
+mod calc_group;
+mod culture;
 mod edit;
+mod function;
 mod history;
 mod layout;
 mod model_structure;
+mod perspective;
 mod rename;
 mod report;
+mod role;
+mod settings;
 mod snapshot;
 mod structure;
 
@@ -30,18 +36,27 @@ use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
 use crate::semantic::Model;
 
+pub use calc_group::{SetCalculationGroup, SetDiscourageImplicitMeasures};
+pub use culture::{
+    CreateCulture, DeleteCulture, SetCulture, is_valid_culture_name, synonym_target_exists,
+    translation_target_exists,
+};
 pub use edit::{
     MarkAsDateTable, MoveVisual, SetColumnProperties, SetDescription, SetFilterDefinition,
     SetMeasureExpression, SetMeasureProperties, SetVisualObjects, SetVisualPosition,
 };
+pub use function::{CreateFunction, DeleteFunction, SetFunction, is_valid_function_name};
 pub use history::{History, HistoryResult};
 pub use layout::SetDiagramLayout;
 pub use model_structure::ReplaceModelStructure;
+pub use perspective::{CreatePerspective, DeletePerspective, SetPerspective};
 pub use rename::{MoveMeasure, RenameColumn, RenameExpression, RenameMeasure, RenameTable};
 pub use report::{
     AddPage, AddVisual, AddVisualField, ChangeVisualType, DeletePage, DeleteVisual,
     MoveVisualField, RemoveVisualField, RenamePage, is_valid_pbir_name,
 };
+pub use role::{CreateRole, DeleteRole, SetRole};
+pub use settings::SetModelSettings;
 pub use snapshot::{ReplaceObjects, Snapshot};
 pub use structure::{
     CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship, CreateTable, DeleteColumn,

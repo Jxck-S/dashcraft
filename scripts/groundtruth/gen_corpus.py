@@ -439,10 +439,30 @@ def acme_calcgroup_rls_suite(expected: dict) -> dict:
             }
         )
         cases.append({"id": f"rls/{key}/stores", "query": "EVALUATE 'Stores'", **base})
+    ols = expected["objectLevelSecurity"]
+    base = {"viewAs": {"roles": [ols["role"]]}}
+    key = slug(ols["role"])
+    counts = ", ".join(f"{dax_string(t)}, COUNTROWS({table_ref(t)})" for t in ACME_TABLES)
+    cases.append({"id": f"ols/{key}/visible-rows", "query": f"EVALUATE ROW({counts})", **base})
+    cols = ", ".join(f"{dax_string(m)}, {measure_ref(m)}" for m in rls_measures)
+    cases.append({"id": f"ols/{key}/measures", "query": f"EVALUATE ROW({cols})", **base})
+    for i, q in enumerate(ols["queries"]):
+        cases.append({"id": f"ols/{key}/query-{i + 1}", "query": q["query"], **base})
+    for i, q in enumerate(ols["failingQueries"]):
+        cases.append({"id": f"ols/{key}/hidden-{i + 1}", "query": q, **base})
+    refused = ols["refusedWith"]["roles"]
+    cases.append(
+        {
+            "id": f"ols/{slug('-'.join(refused))}/refused",
+            "query": "EVALUATE ROW(\"Total Sales\", [Total Sales])",
+            "viewAs": {"roles": refused},
+        }
+    )
     return suite(
         "acme-calcgroup-rls",
-        "Acme Outfitters calculation-group items by month and year, and the two roles "
-        "(static Region West; dynamic Store Manager for one user)",
+        "Acme Outfitters calculation-group items by month and year, the two row-level roles "
+        "(static Region West; dynamic Store Manager for one user) and the object-level role "
+        "Customer Privacy",
         "acme",
         ACME_TABLES,
         cases,
@@ -1631,6 +1651,33 @@ def tmdl_modeling_suite() -> dict:
     )
 
 
+def model_edits_suite() -> dict:
+    """Model edits that Power BI Desktop's engine accepts or refuses (Record-ModelEdits.ps1 makes
+    each one with TOM on the open dax-lab model, then removes it). Checked by
+    `crates/pbi-session/tests/groundtruth.rs` (`model_edits_match_power_bi_desktop`)."""
+    edits = [
+        # M11.11: a relationship from a table to itself (Emp is a parent-child table for PATH).
+        ("relationship/self-active", "Emp.Parent", "Emp.Id", "true"),
+        ("relationship/self-inactive", "Emp.Parent", "Emp.Id", "false"),
+        ("relationship/self-same-column", "Emp.Id", "Emp.Id", "false"),
+        # The control: a relationship between two tables.
+        ("relationship/other-table", "Sales.Date", "Date.Date", "true"),
+    ]
+    cases = [
+        {"id": cid, "query": tmdl_spec(edit="createRelationship", fromColumn=f, toColumn=t, isActive=a)}
+        for cid, f, t, a in edits
+    ]
+    doc = suite(
+        "model-edits",
+        "Whether Power BI Desktop's engine accepts model edits of the dax-lab model (relationships from a table to itself)",
+        "dax-lab",
+        ["Emp", "Sales", "Date"],
+        cases,
+    )
+    doc["language"] = "edit"
+    return doc
+
+
 def render(doc: dict) -> str:
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 
@@ -1657,6 +1704,7 @@ def main() -> int:
         tmdl_catalog_suite(),
         tmdl_validity_suite(),
         tmdl_modeling_suite(),
+        model_edits_suite(),
         *sample_suites(),
     ]
     stale = []

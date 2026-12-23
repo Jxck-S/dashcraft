@@ -373,7 +373,7 @@ pub struct RoleDoc {
     pub table_permissions: Vec<TablePermissionDoc>,
 }
 
-/// A role's row filter on one table.
+/// A role's row filter and object-level security on one table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TablePermissionDoc {
@@ -382,6 +382,12 @@ pub struct TablePermissionDoc {
     /// DAX row filter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter_expression: Option<String>,
+    /// The table is hidden from the role (`metadataPermission: none`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hides_table: bool,
+    /// Columns hidden from the role, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_columns: Vec<String>,
 }
 
 /// Builds the model doc of `model`. Session derived columns (see
@@ -654,6 +660,13 @@ fn role_doc(r: &Role, options: &ModelDocOptions) -> RoleDoc {
                     .filter_expression
                     .as_deref()
                     .and_then(|f| expression(f, options)),
+                hides_table: p.hides_table(),
+                hidden_columns: p
+                    .column_permissions()
+                    .into_iter()
+                    .filter(|c| c.hides())
+                    .map(|c| c.column)
+                    .collect(),
             })
             .collect(),
     }

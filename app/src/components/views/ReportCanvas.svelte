@@ -12,7 +12,7 @@
   import type { MenuItem } from '../../lib/shell'
   import { visualKind } from '../../lib/visuals'
   import { applyMoveDelta, applyResizeDelta, headerShown, keyboardEdit, nudgeDeltaForKey, type ResizeHandle, type VisualRect } from '../../lib/canvasEdit'
-  import { handleX, parseRangeInput, periodFor, rangeBound, rangeText, relativePeriods, step, valueAt } from '../../lib/slicerRange'
+  import { handleX, parseRangeInput, periodFor, rangeBound, rangeText, relativePeriods, snap, step, valueAt } from '../../lib/slicerRange'
   import type { RangeBound, RangeOut, RelativeAnchorArg, RelativeOut, RelativePeriodArg } from '../../lib/ops'
 
   /*
@@ -829,14 +829,19 @@
   }
 
   function commitRange(visual: string, r: RangeOut, which: 'low' | 'high', value: number) {
+    if (r.single) {
+      void setRange(visual, rangeBound(r, value), null)
+      return
+    }
     const other = which === 'low' ? r.high : r.low
     const otherBound = other == null ? null : rangeBound(r, other)
     const v = rangeBound(r, value)
     void setRange(visual, which === 'low' ? v : otherBound, which === 'low' ? otherBound : v)
   }
 
-  /** The value of a dragged handle, kept between the other handle and the data range. */
+  /** The value of a dragged handle, kept between the other handle and the data range (a single value slider's on its steps). */
   function clampHandle(r: RangeOut, which: 'low' | 'high', v: number): number {
+    if (r.single) return Math.min(r.max ?? v, Math.max(r.min ?? v, snap(r, v)))
     const lo = which === 'low' ? (r.min ?? v) : (bound(r, 'low') ?? r.min ?? v)
     const hi = which === 'high' ? (r.max ?? v) : (bound(r, 'high') ?? r.max ?? v)
     return Math.min(hi, Math.max(lo, v))
@@ -886,6 +891,10 @@
     const v = text === '' ? null : parseRangeInput(r, text)
     if (text !== '' && v == null) {
       input.value = which === 'low' ? r.lowText : r.highText
+      return
+    }
+    if (r.single) {
+      void setRange(visual, typeof v === 'number' ? snap(r, v) : v, null)
       return
     }
     const other = which === 'low' ? r.high : r.low
@@ -1189,7 +1198,7 @@
             <input
               class="chrome-control range-box"
               type="text"
-              aria-label={which === 'low' ? 'Start of the range' : 'End of the range'}
+              aria-label={r.single ? 'Value' : which === 'low' ? 'Start of the range' : 'End of the range'}
               style:left={px(box.x)}
               style:top={px(box.y)}
               style:width={px(box.width)}
@@ -1208,7 +1217,7 @@
                 class:dragging={drag?.visual === visual && drag.which === which}
                 role="slider"
                 tabindex="0"
-                aria-label={which === 'low' ? 'Range start' : 'Range end'}
+                aria-label={r.single ? 'Value' : which === 'low' ? 'Range start' : 'Range end'}
                 aria-valuemin={r.min}
                 aria-valuemax={r.max}
                 aria-valuenow={v}

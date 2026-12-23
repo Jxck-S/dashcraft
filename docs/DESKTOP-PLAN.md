@@ -37,7 +37,7 @@ publishing). Only behaviour is described here: no text, code, icons or images ar
 
 ## Current baseline
 
-What exists through `v0.6.0` and the work recorded through 2026-12-18, from [GAPS.md](GAPS.md)
+What exists through `v0.7.0` and the work recorded through 2026-12-22, from [GAPS.md](GAPS.md)
 (targeted status refresh; 0 = nothing, 5 = complete and verified) and the
 [CHANGELOG](../CHANGELOG.md). The GAPS averages below match the area scores currently recorded
 there; this table is an orientation, not a claim that every remaining gap has been re-scored.
@@ -52,10 +52,10 @@ there; this table is an orientation, not a claim that every remaining gap has be
 | Interactions | Cross-filter and highlight, drill and drillthrough, report-page tooltips, bookmarks, synced and range slicers, visual menus, and reading-state persistence; known fidelity limits and M20 filter-pane editing remain | 3.4 |
 | Rendering fidelity | Deterministic SVG, PNG and vector PDF with bundled fonts, snapshots of every Acme page, and all 39 expected card values asserted; no Power BI golden images are committed | 3.2 |
 | Performance | `cargo xtask perf` budgets with baseline scenarios and additional edit, refresh, DAX-scale and relationship-validation scenarios; see [perf.md](perf.md) for what is and is not in the baseline | 4.6 |
-| Registry, MCP, AI | `pbi-ops` with 149 core commands plus 9 opt-in AI commands; CLI, RPC, MCP and app adapters; undoable model/report editing and save commands. Broader editing and agent-client verification remain | 3.4 |
-| App UX | Desktop-style shell and interactive Report/Table/Model/DAX/TMDL views; report pages and visuals are editable, and the core modeling editors (M10) are complete. Advanced modeling, most of the Format pane and Power Query editing remain | 2.3 |
+| Registry, MCP, AI | `pbi-ops` with 183 core commands plus 9 opt-in AI commands; CLI, RPC, MCP and app adapters; undoable model/report editing and save commands. Broader editing and agent-client verification remain | 3.4 |
+| App UX | Desktop-style shell and interactive Report/Table/Model/DAX/TMDL views; report pages and visuals are editable, and the modeling editors of M10 and M11 (calculation groups, parameters, roles, perspectives, translations, synonyms, functions) are complete. Most of the Format pane and Power Query editing remain | 2.3 |
 | Platform and packaging | CI on macOS, Windows, Linux; dmg, msi, nsis, AppImage, deb; unsigned; no auto-update | 2.7 |
-| Security and fuzzing | No `unsafe`, bounded readers and containers, 21 fuzz targets, `cargo-deny` and hardened CI; the legal review of ADR-0003 and further security gaps remain | 3.3 |
+| Security and fuzzing | No `unsafe`, bounded readers and containers, 22 fuzz targets, `cargo-deny` and hardened CI; the legal review of ADR-0003 and further security gaps remain | 3.3 |
 
 The M6 editing foundation is exposed through the registry and app: model edits, undo/redo,
 revisioned state, PBIP save and Save As, plus report-page and visual authoring. M10 (modeling
@@ -1708,6 +1708,11 @@ objects are deleted (report lint flags them; Desktop shows broken visuals).
 
 ## M11: Advanced modeling and security
 
+**Status: Complete (2026-12-19); released in `v0.7.0`.** M11.1–M11.11 are implemented (#179–#190) and acceptance
+criteria 1–4, 6 and 7 pass (*Acceptance progress* below). Criterion 5 passes A1–A5; its A6
+(screen-reader journeys through the new editors) is a follow-up, as for M9 and M10. The items'
+Open notes on Desktop's serialization (GT-4) stay open.
+
 **Goal.** Author the advanced model features: calculation groups, field and what-if parameters,
 security roles with row- and object-level security, perspectives, translations, Q&A synonyms and
 user-defined functions.
@@ -1720,34 +1725,303 @@ function and use it in measures.
 
 **Scope**
 
-- [ ] **M11.1 Calculation groups editor.** Create groups and items, ordinal, precedence, format
+- [x] **M11.1 Calculation groups editor.** Create groups and items, ordinal, precedence, format
   string expressions, selection expressions (multiple or empty, no selection), the "discourage
   implicit measures" switch Desktop turns on with them.
-- [ ] **M11.2 Field parameters.** Create and edit (fields, order, display names), written as
+  *Progress:* `model.calcGroup.create` makes a group in Desktop's shape (a `Name` column, here
+  named as given, with `sourceColumn: Name` sorted by a hidden int64 `Ordinal`, partition
+  `= calculationGroup`, lineage tags from the injectable generator, the next free precedence, a
+  first item) and turns on `discourageImplicitMeasures` in the same undo step;
+  `model.calcGroup.get`/`update` (precedence, description, the multiple-or-empty and no-selection
+  expressions with their format string expressions, set or cleared) and
+  `model.calcItem.create`/`update`/`delete`/`move` (name, expression, description, format string
+  expression; ordinals renumbered 0..n on create, delete and move); delete a group with
+  `model.table.delete`. Duplicate item names and a precedence another group has are refused, DAX
+  parse errors kept with a warning as for measures; one undo step each with Desktop-like labels,
+  journaled, recalculated without a refresh (the group's rows are rebuilt and measures under its
+  items change at once), saved in place to TMDL and `model.bim`. Deleting Acme's `Time Calc` and
+  recreating it through the commands saves `Time Calc.tmdl` byte for byte and keeps the
+  `expected.json` calculation-group values (`crates/pbi-ops/tests/calc_groups.rs`). In the app,
+  Modeling and Model view Home → **Calculation group** creates one and opens its first item in
+  the formula bar (`Name = expression`, a rename and the new DAX as one undo step); the Model
+  explorer selects items; the Properties pane edits precedence, selection expressions and items
+  (add, move up and down, delete, format string expression) (`app/tests/calcGroups.test.ts`,
+  `scripts/app-checks/calc-groups.mjs`). Open against Desktop (GT-4): Desktop 2.159 saves items
+  without `ordinal` and the group without a partition, while we follow the committed example's
+  shape; the default names and precedence, the undo labels and whether Desktop refuses (rather
+  than warns about) a duplicate precedence are unverified; item renames do not follow into DAX
+  string literals or report filters on the item; GT-2 differential tests of edited groups.
+- [x] **M11.2 Field parameters.** Create and edit (fields, order, display names), written as
   Desktop writes them; reports that use field parameters query the selected fields (reading
   support in `pbi-render`).
-- [ ] **M11.3 Numeric range (what-if) parameters.** Table, value measure and slicer created in one
+  *Progress:* `model.fieldParameter.create` (name, default `Parameter` numbered when taken;
+  fields as measures or columns with display names; description) writes the shape of the
+  Desktop-saved Corporate Spend sample: a calculated table whose partition is
+  `{ ("Display", NAMEOF('Table'[Field]), 0), … }`, a display column (`[Value1]`) with
+  `relatedColumnDetails` grouped by a hidden `<Name> Fields` column (`[Value2]`) and both sorted
+  by a hidden int64 `<Name> Order` column (`[Value3]`, `formatString: 0`), lineage tags from the
+  injectable generator; `model.fieldParameter.update` replaces the fields, their order and display
+  names (rewriting the partition only: columns, lineage tags and unknown properties kept) and the
+  description; `model.fieldParameter.get` reads any parameter, also one without
+  `ParameterMetadata`; delete with `model.table.delete`. Unknown fields, repeated display names
+  and a parameter listing its own columns are refused; one undo step each, journaled, computed
+  without a refresh, saved in place to TMDL and `model.bim`
+  (`crates/pbi-ops/tests/field_parameters.rs`, `crates/pbi-core/src/field_parameter.rs`). The DAX
+  evaluator already had `NAMEOF` and table constructors. Visuals using a parameter (Desktop's
+  `queryState.<role>.fieldParameters`, or the display column bound directly) query the fields of
+  the parameter's rows visible in the visual's filter context, in order, labelled with their
+  display names (nothing selected: every field); slicers list the rows; exports follow
+  (`crates/pbi-render/tests/field_parameters.rs`, docs/VISUALS.md). Acceptance criterion 2
+  (part): the generator's `fieldParameter` case, *Sales Metric* switching a column chart by
+  region between Total Sales and Units Sold, with the values per selection, is checked through
+  the registry and `check_acme.py`. In the app, Modeling → **New parameter → Fields** and
+  **Edit fields** (also in Table tools for a selected parameter) open the Parameters dialog:
+  search and add fields, Alt+Up / Alt+Down or buttons to reorder, display names, Remove
+  (`app/tests/fieldParameters.test.ts`, `scripts/app-checks/field-parameters.mjs`).
+  Open against Desktop (GT-4): the hidden column names `<Name> Fields` / `<Name> Order` (the
+  sample keeps `Parameter Fields` after a rename), whether Desktop writes `ParameterMetadata`
+  on the fields column (the sample has none; we write `{"version":3,"kind":2}` on one line), the
+  table's `PBI_Id` annotation (not written), the default name and the undo labels; whether a
+  slicer selection filters the display or the fields column; matrix `active` flags with several
+  selected fields. Not yet: authoring Desktop's resolved projections plus `fieldParameters`
+  (`report.visual.addField` binds the display column), *Add slicer to this page*, drill
+  hierarchies through a parameter on a chart's axis; GT-2 differential tests of parameter
+  queries.
+- [x] **M11.3 Numeric range (what-if) parameters.** Table, value measure and slicer created in one
   transaction.
-- [ ] **M11.4 Roles and RLS editor.** Manage roles: create, rename, delete; table filters as DAX or
+  *Progress:* `model.whatIf.create` (name, default `Parameter` numbered when the table or its
+  `<Name> Value` measure is taken; data type whole, decimal or fixed decimal; minimum, maximum,
+  increment, optional default; description) adds, as one undo step, a calculated table
+  `<Name>` whose partition is `GENERATESERIES(min, max, increment)` (fixed decimals as
+  `CURRENCY(…)`), its column `<Name>` (`[Value]`, int64 with `formatString: 0`, double or
+  decimal, `summarizeBy: none`, `extendedProperty ParameterMetadata = {"version":0}`), the
+  measure `<Name> Value = SELECTEDVALUE('<Name>'[<Name>], default)` on that table and, with
+  `addSlicer` (Desktop's *Add slicer to this page*), a single value slider (`mode 'Single'`) on
+  the chosen page whose saved selection is the default; lineage tags come from the injectable
+  generator. `model.whatIf.update` rewrites the range, data type, default and description
+  (columns, tags and unknown properties kept); `model.whatIf.get` reads one; delete with
+  `model.table.delete`. Refused: minimum above maximum, an increment of 0 or less, a default
+  outside the range, fractional whole numbers, more than four decimals in a fixed decimal,
+  magnitudes above 1E15 and more than 100,000 values; above 1,000 values a warning says
+  Desktop's slicer samples them (`crates/pbi-ops/tests/what_if.rs`,
+  `crates/pbi-core/src/what_if.rs`). `GENERATESERIES` adds a double increment
+  repeatedly as Desktop does (recorded: `GENERATESERIES(0, 0.3, 0.1)` stops at 0.2; fixed decimals
+  are exact); the renderer draws single
+  value sliders with one handle and the canvas filters them with `column = value`
+  (`canvas.setRange` with a step), so measures using `[<Name> Value]` follow the slider. In the
+  app, Modeling → **New parameter → Numeric range** opens the Parameters dialog (Desktop's
+  defaults: whole numbers 0 to 20 by 1; *Add slicer to this page* in the Report view); the
+  canvas slider snaps to the increment (`app/tests/whatIf.test.ts`,
+  `scripts/app-checks/what-if.mjs`). Open against Desktop (GT-4): `ParameterMetadata`
+  `{"version":0}` and the partition and measure placement (the Regional Sales sample's what-if
+  table, saved by an older Desktop, has a hidden `Blank` column and a GUID partition name),
+  `CURRENCY` arguments and no format string for decimal and fixed parameters, the slider's
+  position, size and `'Single'` mode literal, the default name and undo label, whether
+  Desktop allows a default outside the range, the 100,000 value cap (Desktop's own limit is
+  unknown). `GENERATESERIES`'s decimal steps are recorded from Desktop 2.161 (GT-2, `dax-functions`).
+- [x] **M11.4 Roles and RLS editor.** Manage roles: create, rename, delete; table filters as DAX or
   a simple rule builder; members kept as text; test with View as (exists). Role filters that read
   another secured table are evaluated under security, closing the gap in GAPS section 4.
-- [ ] **M11.5 Object-level security.** Table and column permissions per role; the engine hides
+  *Progress:* `security.role.create` (name, default `Untitled` numbered when taken, description,
+  model permission `read` by default, members, table filters), `security.role.update` (rename,
+  description, model permission, members as a text list), `security.role.delete` and
+  `security.role.setTablePermission` (set or clear a table's DAX filter, or build it from rules
+  `{column, operator, values}` with `ruleJoin` and/or: `=`, `<>`, `>`, `>=`, `<`, `<=`, `IN`,
+  `NOT … IN`, `CONTAINSSTRING`, `ISBLANK`, `NOT ISBLANK`, compiled to `Table[Column] …` DAX).
+  Duplicate names are refused; a filter whose DAX does not parse is kept with a warning (View as
+  with the role shows no rows until it is fixed); clearing a filter keeps a permission that carries
+  object-level security or annotations. Members are typed (`Role::members`) over the model's own
+  shape: TMDL `member` objects and TMSL `members` keep their other properties (`memberType`,
+  `identityProvider`, …) and convert when a project is saved to the other format. One undo step
+  each with labels (`New role 'Untitled'`, `Rename role 'A' to 'B'`, `Edit filter of role 'R' on
+  'T'`), journaled; an active View as follows renamed and deleted roles and changed filters at
+  once. Saved in place to `roles/*.tmdl` (a renamed role's old file deleted, untouched files byte
+  for byte) and `model.bim`/PBIT `DataModelSchema`, object-level security and unknown fields kept;
+  recreating Acme's `Region West` from a rule saves byte for byte and keeps the `expected.json`
+  RLS values (`crates/pbi-ops/tests/roles.rs`). Engine: each role's filters are evaluated in
+  dependency order on the data secured by that role's filters on the tables they read (`RELATED`,
+  `LOOKUPVALUE`, `CALCULATE` or `FILTER` over another secured table), then roles are united; a
+  cycle between filters fails closed with `RoleFilterCycle`
+  (`crates/pbi-session/tests/security.rs`). In the app, Modeling → **Manage roles** lists roles
+  (New, Delete with a confirmation), tables (filtered ones marked) and the selected role's name,
+  description and members, with the filter built from rules or typed in a DAX editor
+  (`app/tests/roles.test.ts`, `scripts/app-checks/roles.mjs`). Open against Desktop: GT-4 for the
+  saved shape of new and edited roles (default name, the DAX Desktop's rule builder writes, member
+  shapes Desktop writes, undo labels), and GT-2 differential tests of cross-table and multi-role
+  results (we evaluate each role's filters under that role only, then unite; Desktop's behaviour
+  for a filter reading a table secured only by another checked role is unrecorded). Desktop's
+  dialog stages edits until Save; ours applies each one as an undo step.
+- [x] **M11.5 Object-level security.** Table and column permissions per role; the engine hides
   secured objects from queries under the role (queries that reference them fail as Desktop's do)
   and the Data pane hides them under View as; editor in the roles dialog.
-- [ ] **M11.6 Perspectives.** Editor (tables, columns, measures, hierarchies); the Data pane can be
+  *Progress:* `security.role.setObjectPermission` sets a role's `metadataPermission` on a table
+  (`none`, `read` or `default`, which removes it) and per column (`columnPermissions`), one undo
+  step (`Edit object security of role 'R' on 'T'`), journaled; a permission left with nothing in it
+  is removed, unknown columns are refused, and a table that is the one side of one active
+  relationship and the many side of another (it would break a relationship chain) is refused.
+  `Role`/`TablePermission` type the TMDL `metadataPermission`/`columnPermission` and TMSL
+  `metadataPermission`/`columnPermissions` over the file's own shape (unchanged files stay byte
+  for byte, unknown properties kept) and convert them on save to the other format. Under View as
+  (`pbi-session`), the tables and columns the viewed roles hide leave the query model and the
+  engine copy (relationships touching a hidden table are dropped; relationships on a hidden column
+  keep filtering), so DAX queries, visuals and measures that name them fail with `Cannot find
+  column T[C].`, measures reading them (also through other measures) are listed with that error,
+  and every other value is unchanged (`crates/pbi-session/tests/security.rs`; Acme with
+  `Customers[Email]` and `Web Sessions` hidden keeps the other `expected.json` measures and the
+  Executive Summary cards, `crates/pbi-ops/tests/roles.rs`). Following Microsoft Learn's OLS
+  articles, object security of one role combined with row filters of another is refused
+  (`ObjectSecurityMix`, an `unsupported` error); one role may have both. `security.viewAs`
+  reports `hiddenObjects` and leaves hidden tables out; the app's Data pane hides them, and Manage
+  roles has an **Object security** section (*Table* and per-column *Read*/*None*;
+  `app/tests/ols.test.ts`, `scripts/app-checks/roles.mjs`). Open against Desktop: GT-2 for an
+  object hidden by one viewed role and granted by another (we show it: access is united, as the
+  docs say for permissions in general, unrecorded for OLS), calculated columns and tables reading a
+  secured column (they keep their values), sort-by columns and hierarchies on secured columns,
+  Desktop's exact error text (*The column … cannot be found or may not be used in this
+  expression*) and exact relationship-chain rule, and View as with an RLS role and an OLS role;
+  GT-4 for the shape Tabular Editor or Desktop's TMDL view writes for new permissions.
+- [x] **M11.6 Perspectives.** Editor (tables, columns, measures, hierarchies); the Data pane can be
   filtered by a perspective; used by personalize visuals (M20.10).
-- [ ] **M11.7 Translations and cultures.** Editor grid for captions, descriptions and display
+  *Progress:* `Perspective` types its membership (`PerspectiveTable`: `includeAll` and the
+  `PerspectiveColumn`/`PerspectiveMeasure`/`PerspectiveHierarchy` members, as in TOM) over the
+  file's own shape: TMDL `perspectiveTable`/`perspectiveColumn`/`perspectiveMeasure`/
+  `perspectiveHierarchy`/`includeAll` and TMSL `perspectives[].tables[].columns[].name` etc.;
+  unchanged files stay byte for byte, unknown properties are kept, and save converts the shape to
+  the other format. The PBIX metadata reader reads the `Perspective*` tables ([MS-SSAS-T]).
+  `model.perspectives` lists them; `model.perspective.create` (default name *Perspective*),
+  `model.perspective.update` (rename, description, membership: per table all objects, also
+  later ones, or chosen columns, measures and hierarchies) and `model.perspective.delete` are one
+  undo step each. Renames of tables, columns, measures and hierarchies rename the
+  members; deletes remove them and undo restores them (`pbi-model` command tests,
+  `crates/pbi-ops/tests/perspectives.rs`); adding and removing a perspective leaves every Acme
+  TMDL file byte-identical. `security.viewAs` takes a `perspective`: it reports
+  `perspectiveObjects` for the Data pane and restricts no query (row counts, measures and DAX
+  unchanged; a perspective is not security, as in Analysis Services); it combines with roles.
+  App: Modeling → **Perspectives** (a DashCraft addition: Desktop has no perspective editor;
+  Tabular Editor has one) and a perspective choice in View as (`app/tests/perspectives.test.ts`,
+  `scripts/app-checks/perspectives.mjs`). Open against Desktop: GT-4 for the TMDL Desktop's TMDL
+  view or TOM writes for a new perspective (member order, blank lines, `includeAll` with listed
+  members); GT-2 for how the Desktop-hosted engine and Excel's *Analyze in Excel* field list treat a
+  perspective (we only narrow the Data pane). Personalize visuals uses it in M20.10.
+- [x] **M11.7 Translations and cultures.** Editor grid for captions, descriptions and display
   folders per culture; "view as culture" applies translated names in the Data pane and visuals.
   Desktop has no such editor (it relies on the TMDL view and external tools); this is a DashCraft
   addition on the same file format.
-- [ ] **M11.8 Q&A linguistic schema.** Synonyms per object and the culture's linguistic metadata,
+  *Progress:* a culture's translations are typed in the model (`semantic/translation.rs`: caption,
+  description and display folder of the model, tables, columns, measures, hierarchies and levels,
+  as TOM's `ObjectTranslation`) over the file's own shape: TMDL `cultures/<name>.tmdl` with
+  `cultureInfo` → `translations` → `model Model` → `table` → `column`/`measure`/`hierarchy` →
+  `level`, and TMSL `cultures[].translations.model.tables[]` with `translatedCaption`,
+  `translatedDescription` and `translatedDisplayFolder`; unchanged files stay byte for byte,
+  annotations, linguistic metadata (M11.8) and perspective, role and KPI translations are kept,
+  and save converts the shape to the other format. `model.cultures` lists the cultures and the
+  translatable objects; `model.culture.create` (a BCP 47 language tag such as `pt-PT`),
+  `model.culture.delete` and `model.translation.set` (set or, blank, clear one property) are one
+  undo step each. Renames of tables, columns, measures, hierarchies and levels rename their
+  translations; deletes remove them and undo restores them; adding and removing a culture leaves
+  every Acme TMDL file byte-identical (`crates/pbi-ops/tests/translations.rs`). `security.viewAs`
+  takes a `culture`: it reports the captions and translated display folders for the Data pane
+  (names in the tooltip) and the canvas, `render.page` and PDF label fields with the captions
+  (table and matrix headers, axes, legends, card labels, auto titles, slicer headers, drill
+  labels); queries are unchanged (not security) and it combines with roles and a perspective.
+  Not translated: the aggregation prefix (*Sum of*), titles and text typed in the report, and the
+  auto date/time levels. App: Modeling → **Translations** (cultures list, Add, Delete, and a grid
+  of caption, description and display folder per object with search and filters) and a culture
+  choice in View as (`app/tests/translations.test.ts`, `scripts/app-checks/translations.mjs`).
+  Acceptance 2's second culture is the generated Acme `de-DE` (see *Acceptance progress*). Open: PBIX
+  metadata (`ObjectTranslation`) is not read yet. Open against Desktop: GT-4 for the TMDL
+  Desktop's TMDL view or TOM writes for a new culture (file layout, `ref cultureInfo` order,
+  blank lines); GT-2 for how the Desktop-hosted engine applies a culture's captions.
+- [x] **M11.8 Q&A linguistic schema.** Synonyms per object and the culture's linguistic metadata,
   edited and saved; used by the offline Q&A of M23.5 and its setup in M23.6.
-- [ ] **M11.9 User-defined functions.** Model functions created, edited and deleted (Model explorer
+  *Progress:* a culture's `linguisticMetadata` (Desktop's Q&A schema: `Version`, `Language`,
+  `Entities` keyed by names such as `orders.total_sales` with a `Definition.Binding` to a
+  `ConceptualEntity` and optional `ConceptualProperty`, `State`, and `Terms` of
+  `{ "<term>": { "State": "Authored"|"Generated"|"Suggested"|"Deleted", "Weight": … } }`) is read
+  into a typed synonyms view (`semantic/linguistic.rs`) with bounded parsing (32 MiB, depth 127,
+  4 M nodes; 256 synonyms of at most 512 characters per object; fuzz target `linguistic`) and
+  edited in the text (`json_text.rs`): only the touched entity's `Terms` change, so key order,
+  unknown keys, number spellings, phrasings, relationships and other entities stay as written and
+  unchanged metadata stays byte-identical, in TMDL (`linguisticMetadata` with `contentType: json`)
+  and TMSL (`linguisticMetadata.content` object). Setting synonyms keeps the wanted terms Desktop
+  generated, makes wanted suggested or deleted ones `Authored`, marks generated terms no longer
+  wanted `Deleted` (Desktop's way of rejecting a generated term), removes dropped authored ones
+  and leaves other suggestions as they are; new terms and new entities are
+  `Authored`. XML linguistic metadata (older files) is read-only (Unsupported). `model.synonyms`
+  lists each culture's entities and synonyms; `model.synonyms.set` sets or clears the synonyms of
+  a table, column or measure in one culture as one undo step, adding the model's default culture
+  (else en-US) in the same step when the model has none. Renames keep the entity keys and rewrite
+  the bindings (Desktop's keys are derived names that it does not need to match); deletes of
+  tables, columns and measures remove the bound entities, and undo restores them; clearing the
+  leftover synonyms of an object the model no longer has removes its entities and the
+  relationships that refer to them; edits are linear in the metadata's size (50k entities edited,
+  renamed and deleted in crates/pbi-model tests); adding and
+  removing synonyms leaves every Acme TMDL file byte-identical and a Desktop-shaped schema is
+  edited losslessly (`crates/pbi-ops/tests/synonyms.rs`). App: the Properties pane has a
+  **Synonyms** field per culture for the selected table, column or measure, as Desktop's Model
+  view Properties pane (`app/tests/synonyms.test.ts`, `scripts/app-checks/synonyms.mjs`).
+  Open: hierarchy and level synonyms, phrasings and the rest of Q&A setup (M23.6). Open against
+  Desktop: GT-4 for the JSON Desktop writes for authored terms and new entities (key form,
+  collisions, `Weight`), whether it re-keys entities on rename, and how it cleans up the schema's
+  relationships and phrasings on delete.
+- [x] **M11.9 User-defined functions.** Model functions created, edited and deleted (Model explorer
   node, TMDL); evaluation semantics completed in M13.2.
-- [ ] **M11.10 Model settings.** Discourage implicit measures, compatibility level (raise only, with
+  *Done:* a model function is typed in the model (`semantic/function.rs`: name, `(params) => body`
+  expression, description, `isHidden`, lineage tag, annotations, unknown properties kept) with
+  `CreateFunction`, `UpdateFunction` and `DeleteFunction` commands (`command/function.rs`, one undo
+  step each). TMDL reads and writes `function 'Name' = …` (a `.` in the name is quoted) in
+  `definition/functions.tmdl` with `///` descriptions; TMSL reads and writes `model.functions[]`;
+  unchanged files stay byte for byte and adding then removing a function leaves every Acme TMDL
+  file byte-identical. Measures, calculated columns and queries call model functions through the
+  DAX UDF machinery (`pbi-dax` `Model::functions`; a query's `DEFINE FUNCTION` shadows a model
+  function of the same name); calculated columns that call a changed function are recalculated;
+  the dependency graph, `dax.diagnostics`, completion and hover know them; calling a deleted
+  function returns the typed "not supported yet" error. Renaming a table, column or measure
+  rewrites function bodies in the same undo step (parameters are never taken for a table), and
+  deleting one lists the functions that use it and, through them, their callers. `model.function.create`, `.update` (rename,
+  definition, description; a definition that does not parse is saved with a warning) and
+  `.delete` (`dryRun`; lists the measures, columns and functions that call it, as the other delete
+  commands do); the Model explorer's Functions section lists them with their parameters
+  (`crates/pbi-ops/tests/functions.rs`). App: Model view → Data pane → **Model** → Functions:
+  **New function** (+), **Edit function** (⋯ or double-click) with Delete (`FunctionDialog.svelte`,
+  `app/tests/functions.test.ts`).
+  *Open:* `EXPR` parameters are bound by value (M13.2); a rename does not rewrite the DAX that calls
+  the function (its callers are listed); PBIX metadata functions are not read. Open against
+  Desktop: GT-4 for the file layout Desktop's DAX query view or TOM writes (property order in
+  `functions.tmdl`, `ref function` lines in `model.tmdl`, kept as read; the TOM JSON key order;
+  which names Desktop accepts).
+- [x] **M11.10 Model settings.** Discourage implicit measures, compatibility level (raise only, with
   a feature check, M26.4), model culture, default summarization, auto date/time (M10.9).
-- [ ] **M11.11 Self-referencing relationships.** Confirm Desktop's behaviour (GT-4); keep the
+  Done: `model.settings.get` reports the settings, the compatibility features in use and the
+  levels a raise accepts; `model.settings.update` sets any of discourage implicit measures (not
+  off while a calculation group exists), the compatibility level (raise only, to a level DashCraft
+  knows, never below what the model's features need: the table in
+  `crates/pbi-model/src/compatibility.rs`, levels from the TOM keyword catalog where verified,
+  the rest GT-4 unverified), the model culture and the locale for import (`sourceQueryCulture`),
+  both exact `pbi-locale` cultures, and auto date/time (the M10.9 plan, `model.autoDateTime.set`
+  stays) as one undo step; only the given fields change, and set-and-revert leaves every Acme TMDL
+  file byte-identical (`crates/pbi-ops/tests/model_settings.rs`). With implicit measures
+  discouraged, `report.visual.addField` and `moveField` refuse a column in a summarizing well
+  (Values, Y, Size, …; table and matrix rows/columns and field parameters are allowed). Default
+  summarization is not a TOM model property (each column's `summarizeBy`, `model.column.update`),
+  so there is no model-level setting. App: Options → CURRENT FILE → **Regional settings** (model
+  culture, locale for import) and **Model** (discourage implicit measures, compatibility level
+  with Raise) (`app/tests/modelSettings.test.ts`). Open: `report.visual.changeType` and the Data
+  pane's Σ do not check the setting yet; the model Properties pane stays read-only; GT-4 for the
+  unverified minimum levels and the locale-for-import mapping; GT-2 for Desktop's exact refusal
+  of implicit measures.
+- [x] **M11.11 Self-referencing relationships.** Confirm Desktop's behaviour (GT-4); keep the
   `ENG007` diagnostic if Desktop refuses them, else implement.
+  Done (acceptance 7): Desktop refuses them. Its engine rejects a relationship from a table to
+  itself, active, inactive or on one column (*"The table 'Emp' has a relationship to itself: … This
+  is not supported."*; ground-truth suite `model-edits`, recorded from Desktop 2.161 by
+  `scripts/groundtruth/Record-ModelEdits.ps1`, GT-4 session s26), and it does not open a project
+  whose TMDL has one. DashCraft keeps refusing the edit (`model.relationship.create`, `REL001`)
+  and ignoring such a relationship on load (`ENG007` warning); both messages cite Desktop and point
+  to `PATH` for parent-child hierarchies. `model_edits_match_power_bi_desktop` in
+  `crates/pbi-session/tests/groundtruth.rs` checks the edit check against the recording. Open:
+  DashCraft still opens a file with one (with the warning) where Desktop stops with "Issues were
+  found"; the dialog's text was not recorded.
 
 **Crates and layers.** `pbi-model` (objects exist; new commands), `pbi-tmdl`, `pbi-tmsl`,
 `pbi-engine` (OLS enforcement, security evaluation), `pbi-dax` (field parameter and UDF
@@ -1785,6 +2059,50 @@ metadata, perspectives, functions, field-parameter extended properties).
 
 **Tests.** Command tests per object; security tests in `pbi-session` and `pbi-engine`; field
 parameter query tests; TMDL writer tests; Data pane and View as app tests.
+
+*Acceptance progress* (2026-12-19; criteria 1–4, 6 and 7 met, 5 met for A1–A5):
+
+1. `acme_time_calc_is_recreated_byte_identical` (`crates/pbi-ops/tests/calc_groups.rs`) recreates
+   `Time Calc` through `model.calcGroup.create` and `model.calcItem.*` and compares the table file
+   byte for byte; the expected values pass in `calculation_group_and_unrelated_filter_match_expected`
+   (`crates/pbi-session/tests/acceptance.rs`).
+2. Three generator cases in `scripts/examples/gen_acme.py`, with values in `EXPECTED.md` and
+   `expected.json`, checked by `scripts/examples/check_acme.py`:
+   - the field parameter `Sales Metric` switches a chart between Total Sales and Units Sold
+     (`acme_sales_metric_switches_a_chart_between_total_sales_and_units_sold`,
+     `crates/pbi-ops/tests/field_parameters.rs`);
+   - the OLS role `Customer Privacy` hides `Customers[Email]`: queries naming it fail under the
+     role, every other row count and measure is unchanged
+     (`acme_customer_privacy_role_hides_only_the_email_column`, `crates/pbi-ops/tests/roles.rs`);
+   - the culture `de-DE` translates the Orders captions on the Overview page; views through it
+     relabel the cards and keep the values, and removing and recreating it is byte-identical
+     (`acme_second_culture_relabels_and_is_recreated_byte_identical`,
+     `crates/pbi-ops/tests/translations.rs`).
+3. The cross-table role filters of M11.4 cleared the last RLS `knownEngineGap`: `expected.json`
+   has `"knownEngineGaps": []`, and `row_level_security_matches_expected`
+   (`crates/pbi-session/tests/acceptance.rs`) and
+   `role_filters_reading_other_secured_tables_see_only_their_allowed_rows`
+   (`crates/pbi-session/tests/security.rs`) pass.
+4. `acme_files_stay_byte_identical_after_adding_and_removing_each_m11_object`
+   (`crates/pbi-ops/tests/save.rs`) adds and removes a calculation group, a calculation item, a
+   field parameter, a what-if parameter, a role, a row filter, a table and a column object
+   permission and a translation, saving after each, and compares every Acme file byte for byte;
+   perspectives, cultures, synonyms and functions have the same test in `perspectives.rs`,
+   `translations.rs`, `synonyms.rs` and `functions.rs`
+   (`acme_files_stay_byte_identical_after_adding_and_removing_a_perspective`, `…_a_culture`,
+   `…_synonyms`, `…_a_function`).
+5. A1–A5 pass for Manage roles, Perspectives, Translations, the calculation group section and
+   the Synonyms fields ([m11-advanced-modeling.md](accessibility/m11-advanced-modeling.md),
+   `scripts/app-checks/advanced-modeling-a11y.mjs`, 94 checks). A6 is open: the NVDA, VoiceOver
+   and Orca journeys of `scripts/app-checks/screen-reader.mjs` do not visit these editors yet;
+   the UI Automation tree (A3) is the evidence until they do.
+6. GT-2 with Power BI Desktop 2.161: `acme-calcgroup-rls` (32 cases: calculation items, every
+   RLS role and user, and the OLS role, whose queries on the hidden column fail in Desktop too)
+   and `dax-functions` (574, including the `GENERATESERIES` cases of M11.3) match the recordings
+   (`cargo test -p pbi-session --test groundtruth`).
+7. M11.11 was decided from the Desktop recording (#189, suite `model-edits`): Desktop refuses
+   self-referencing relationships, so DashCraft keeps refusing the edit (`REL001`) and ignoring one
+   on load (`ENG007`).
 
 **Depends on.** M10. **Blocked by.** GT-2 for criterion 6, GT-4 for criterion 7. **Size.** L.
 

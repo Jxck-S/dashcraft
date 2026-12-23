@@ -366,6 +366,14 @@ pub struct RangeOut {
     pub is_date: bool,
     /// A whole-number field.
     pub integer: bool,
+    /// A single value slider (what-if parameters): one box and one handle;
+    /// `canvas.setRange` selects the value `low`.
+    #[serde(default)]
+    pub single: bool,
+    /// A single value slider's step: the smallest gap between two of the
+    /// field's values (absent for other sliders).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<f64>,
 }
 
 /// Last, next or this period of a relative date slicer.
@@ -667,6 +675,9 @@ struct PageEntry {
     /// The `objects` of the page's slicers `initial` was read from: when
     /// they change (`report.state.persist`, undo), `initial` is read again.
     saved: Vec<serde_json::Value>,
+    /// The names of the page's slicers when `saved` was read: a slicer added
+    /// since starts at its saved selection.
+    slicers: Vec<String>,
     view: PageViewState,
     /// Viewport of the last `canvas.render` (later renders reuse it).
     viewport: Option<(f64, f64)>,
@@ -701,6 +712,8 @@ struct LastRender {
     model: Arc<Model>,
     /// The page as rendered (clicks read its fields).
     page: Arc<Page>,
+    /// The "view as" culture whose captions label the data.
+    culture: Option<String>,
     data: Arc<PageData>,
     interactions: Vec<VisualInteraction>,
 }
@@ -724,6 +737,7 @@ impl PageEntry {
             names: Arc::clone(model),
             problems,
             saved: slicer_objects_of(page).cloned().collect(),
+            slicers: slicer_names_of(page),
             view: PageViewState::new(),
             viewport: None,
             state_version: 0,
@@ -753,15 +767,40 @@ impl PageEntry {
     }
 
     /// Reads the saved slicer selections (`initial`) again when the page's
-    /// slicers were saved with another state since.
+    /// slicers were saved with another state since; a slicer added since
+    /// (`model.whatIf.create`'s slider, a redo) takes its saved selection,
+    /// the others keep the reader's.
     fn follow_page(&mut self, page: &Page) {
         if slicer_objects_of(page).eq(self.saved.iter()) {
             return;
         }
         let (initial, problems) = InteractionState::from_page(page);
+        let mut state = self.state.clone();
+        for v in page
+            .visuals
+            .iter()
+            .filter(|v| is_slicer_type(&v.visual_type))
+        {
+            let name = &v.name;
+            if self.slicers.contains(name) {
+                continue;
+            }
+            match initial.slicer_selections.get(name) {
+                Some(selection) => {
+                    state
+                        .slicer_selections
+                        .insert(name.clone(), selection.clone());
+                }
+                None => {
+                    state.slicer_selections.shift_remove(name);
+                }
+            }
+        }
         self.initial = initial;
         self.problems = problems;
         self.saved = slicer_objects_of(page).cloned().collect();
+        self.slicers = slicer_names_of(page);
+        self.set_state(state);
     }
 
     /// Replaces the interaction state; `true` if it changed.
@@ -779,6 +818,15 @@ impl PageEntry {
             OpError::invalid_params("the page has not been rendered yet: call canvas.render first")
         })
     }
+}
+
+/// The names of `page`'s slicers, in order.
+fn slicer_names_of(page: &Page) -> Vec<String> {
+    page.visuals
+        .iter()
+        .filter(|v| is_slicer_type(&v.visual_type))
+        .map(|v| v.name.clone())
+        .collect()
 }
 
 /// The `objects` of `page`'s slicers, in order.
@@ -836,6 +884,7 @@ struct Job {
     cached: Option<Arc<PageData>>,
     cancel: CancellationToken,
     active_bookmark: Option<String>,
+    culture: Option<String>,
 }
 
 impl CanvasStore {
@@ -859,7 +908,7 @@ impl CanvasStore {
 
     /// Starts a render: a newer generation; cancels the running renders of
     /// an older interaction state (and the oldest beyond [`MAX_RUNNING`]).
-    fn begin(&self, key: PageKey, page: &Page, env: &QueryEnv) -> Job {
+    fn begin(&self, key: PageKey, page: &Page, env: &QueryEnv, culture: Option<&str>) -> Job {
         let active_bookmark = self.active_bookmark(key.0);
         self.update(key, page, &env.model, |entry| {
             entry.generation = entry.generation.wrapping_add(1);
@@ -888,6 +937,7 @@ impl CanvasStore {
                     l.state_version == entry.state_version
                         && Arc::ptr_eq(&l.snapshot, &env.snapshot)
                         && Arc::ptr_eq(&l.model, &env.model)
+                        && l.culture.as_deref() == culture
                 })
                 .map(|l| Arc::clone(&l.data));
             Job {
@@ -902,6 +952,7 @@ impl CanvasStore {
                 cached,
                 cancel,
                 active_bookmark,
+                culture: culture.map(str::to_owned),
             }
         })
     }
@@ -1331,7 +1382,30 @@ impl Target {
     }
 
     fn report_and_page(&self) -> Result<(Report, Page), OpError> {
-        locate(&self.entry.session().document(), self.report, self.page)
+        let document = self.entry.session().document();
+        self.locate(&document)
+    }
+
+    /// The "view as" culture of the session, if any.
+    fn culture(&self) -> Option<String> {
+        self.entry.session().view_as().and_then(|v| v.culture)
+    }
+
+    /// The report and the page of document, the page labelled in the
+    /// "view as" culture ([pbi_model::Culture::translate_page_labels]).
+    fn locate(&self, document: &Document) -> Result<(Report, Page), OpError> {
+        let (report, mut page) = locate(document, self.report, self.page)?;
+        self.translate(document, &mut page);
+        Ok((report, page))
+    }
+
+    /// Labels page's fields in the "view as" culture of document's
+    /// model, if any.
+    fn translate(&self, document: &Document, page: &mut Page) {
+        let culture = self.culture();
+        if let Some(c) = culture.and_then(|c| document.model.as_ref()?.culture(&c)) {
+            c.translate_page_labels(page);
+        }
     }
 
     fn theme(&self) -> Arc<ThemeResolver> {
@@ -1414,10 +1488,14 @@ fn locate(document: &Document, report: usize, page: usize) -> Result<(Report, Pa
 /// and the data of one document revision.
 async fn render(target: &Target) -> Result<CanvasPageOut, OpError> {
     let revision = target.entry.session().revision_snapshot();
-    let (report, page) = locate(&revision.document, target.report, target.page)?;
+    let (report, page) = target.locate(&revision.document)?;
     let page = Arc::new(page);
     let env = target.env(&revision, &report);
-    let job = target.entry.canvas.begin(target.key(), &page, &env);
+    let culture = target.culture();
+    let job = target
+        .entry
+        .canvas
+        .begin(target.key(), &page, &env, culture.as_deref());
     let theme = target.theme();
     let entry = Arc::clone(&target.entry);
     let at = revision.revision;
@@ -1482,6 +1560,7 @@ fn run_job(
         snapshot: env.snapshot,
         model: env.model,
         page: shown,
+        culture: job.culture.clone(),
         data,
         interactions: rendered.interactions,
     };
@@ -1733,6 +1812,8 @@ fn interaction_out(i: &VisualInteraction, job: &Job, apply_button: bool) -> Canv
             high_text: r.high_text.clone(),
             is_date: r.is_date,
             integer: r.integer,
+            single: r.single,
+            step: r.step.filter(|v| v.is_finite()),
         }),
         relative: slicer
             .and_then(|s| s.relative.as_ref())
@@ -2367,7 +2448,11 @@ pub async fn set_range(
         let slicer = resolve::slicer(page, visual, field)?;
         let field = single_field(slicer)?;
         let data_type = field_type(&model, &field);
-        let condition = range_condition(&field, data_type.as_ref(), low, high)?;
+        let condition = if pbi_render::visuals::slicer::is_single_value(&theme, slicer) {
+            single_value_condition(&field, data_type.as_ref(), low.or(high))?
+        } else {
+            range_condition(&field, data_type.as_ref(), low, high)?
+        };
         let mut state = entry.state.clone();
         let selection = condition.map(|condition| SlicerSelection {
             values: Vec::new(),
@@ -2598,7 +2683,7 @@ pub async fn visual_data(
     cancel: CancellationToken,
 ) -> Result<VisualTable, OpError> {
     let revision = target.entry.session().revision_snapshot();
-    let (report, page) = locate(&revision.document, target.report, target.page)?;
+    let (report, page) = target.locate(&revision.document)?;
     let name = resolve::visual(&page, source_name(visual))?.name.clone();
     let state = target.update(|entry, _, _| entry.state.clone())?;
     let env = target.env(&revision, &report);
@@ -2747,6 +2832,35 @@ fn bound_number(b: &RangeBound) -> Option<f64> {
         RangeBound::Text(t) => t.trim().parse().ok(),
     }
     .filter(|n: &f64| n.is_finite())
+}
+
+/// The condition of a single value slider: the field equals `value`
+/// (`None` clears the selection).
+pub(crate) fn single_value_condition(
+    field: &FieldExpr,
+    data_type: Option<&DataType>,
+    value: Option<RangeBound>,
+) -> Result<Option<Condition>, OpError> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    if data_type == Some(&DataType::DateTime) {
+        return Err(OpError::invalid_params(
+            "a single value slider filters numbers, not dates",
+        ));
+    }
+    let v = bound_number(&value)
+        .ok_or_else(|| OpError::invalid_params(format!("'{value:?}' is not a number")))?;
+    let right = if data_type == Some(&DataType::Int64) && v.fract() == 0.0 && v.abs() < 9.0e15 {
+        Literal::integer(v as i64)
+    } else {
+        Literal::double(v)
+    };
+    Ok(Some(Condition::Comparison {
+        kind: ComparisonKind::Equal,
+        left: field.clone(),
+        right: FieldExpr::Literal(right),
+    }))
 }
 
 /// The condition of a range selection (see [`set_range`]).
@@ -3004,11 +3118,12 @@ pub async fn tooltip_page(target: &Target, hit: &str) -> Result<Option<TooltipPa
         &point,
         &tip,
     );
-    let page = report
+    let mut page = report
         .pages
         .get(tip.index)
         .cloned()
         .ok_or_else(|| OpError::not_found("the tooltip page is gone"))?;
+    target.translate(&revision.document, &mut page);
     let env = target.env(&revision, &report);
     let theme = target.theme();
     tokio::task::spawn_blocking(move || {
@@ -4176,6 +4291,7 @@ mod tests {
             snapshot: Arc::clone(&env.snapshot),
             model: Arc::clone(&env.model),
             page: Arc::new(Page::default()),
+            culture: job.culture.clone(),
             data: Arc::new(PageData::default()),
             interactions: Vec::new(),
         }
@@ -4191,8 +4307,8 @@ mod tests {
     fn newest_completed_render_wins_and_never_regresses() {
         let (store, env, page, key) = (CanvasStore::default(), env(), Page::default(), (1, 1));
         // Two renders of the same state (a scroll during a scroll): neither is cancelled.
-        let a = store.begin(key, &page, &env);
-        let b = store.begin(key, &page, &env);
+        let a = store.begin(key, &page, &env, None);
+        let b = store.begin(key, &page, &env, None);
         assert!(!a.cancel.is_cancelled());
         // The newer one finishes first; the older one can no longer replace it.
         assert!(store.finish(&b, done(&b, &env)).is_ok());
@@ -4201,21 +4317,21 @@ mod tests {
         assert_eq!(shown(&store, key), Some(b.generation));
 
         // In order: the older render is shown while the newer one is still running.
-        let c = store.begin(key, &page, &env);
-        let d = store.begin(key, &page, &env);
+        let c = store.begin(key, &page, &env, None);
+        let d = store.begin(key, &page, &env, None);
         assert!(store.finish(&c, done(&c, &env)).is_ok());
         assert_eq!(shown(&store, key), Some(c.generation));
         assert!(store.finish(&d, done(&d, &env)).is_ok());
         assert_eq!(shown(&store, key), Some(d.generation));
 
         // A new interaction state cancels the renders of the old one.
-        let e = store.begin(key, &page, &env);
+        let e = store.begin(key, &page, &env, None);
         store.update(key, &page, &env.model, |entry| {
             let mut state = entry.state.clone();
             state.selected_points = Some(PointSelection::default());
             assert!(entry.set_state(state));
         });
-        let f = store.begin(key, &page, &env);
+        let f = store.begin(key, &page, &env, None);
         assert!(e.cancel.is_cancelled() && !f.cancel.is_cancelled());
         assert!(store.finish(&e, done(&e, &env)).is_err());
         assert!(store.finish(&f, done(&f, &env)).is_ok());
@@ -4223,13 +4339,13 @@ mod tests {
 
         // At most MAX_RUNNING renders of one state run at once: the oldest is cancelled.
         let running: Vec<Job> = (0..=MAX_RUNNING)
-            .map(|_| store.begin(key, &page, &env))
+            .map(|_| store.begin(key, &page, &env, None))
             .collect();
         assert!(running.first().is_some_and(|j| j.cancel.is_cancelled()));
         assert!(running.iter().skip(1).all(|j| !j.cancel.is_cancelled()));
 
         // Closing the document cancels whatever still runs.
-        let g = store.begin(key, &page, &env);
+        let g = store.begin(key, &page, &env, None);
         store.cancel_all();
         assert!(g.cancel.is_cancelled());
         assert!(running.iter().all(|j| j.cancel.is_cancelled()));
@@ -4287,7 +4403,7 @@ mod tests {
     #[test]
     fn cached_query_results_are_reused_while_state_and_data_are_unchanged() {
         let (store, env, page, key) = (CanvasStore::default(), env(), Page::default(), (0, 0));
-        let a = store.begin(key, &page, &env);
+        let a = store.begin(key, &page, &env, None);
         assert!(a.cached.is_none());
         let data = Arc::new(PageData {
             id: PageData::next_id(),
@@ -4299,17 +4415,17 @@ mod tests {
         };
         assert!(store.finish(&a, last).is_ok());
         // Same state and snapshot: the same results (same render-cache id) are reused.
-        let b = store.begin(key, &page, &env);
+        let b = store.begin(key, &page, &env, None);
         assert!(b.cached.as_ref().is_some_and(|c| Arc::ptr_eq(c, &data)));
         // A new snapshot (data changed) or a new interaction state invalidates them.
         let other = super::tests::env();
-        assert!(store.begin(key, &page, &other).cached.is_none());
+        assert!(store.begin(key, &page, &other, None).cached.is_none());
         store.update(key, &page, &env.model, |entry| {
             let mut state = entry.state.clone();
             state.selected_points = Some(PointSelection::default());
             entry.set_state(state);
         });
-        assert!(store.begin(key, &page, &env).cached.is_none());
+        assert!(store.begin(key, &page, &env, None).cached.is_none());
     }
 
     #[test]

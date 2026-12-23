@@ -620,9 +620,7 @@ impl Interp<'_> {
             if found.is_none()
                 && let ExprKind::Call { name, .. } = &node.kind
                 && !functions::is_supported_function(name)
-                && !self
-                    .functions
-                    .contains_key(&pbi_model::names::name_key(name))
+                && !self.is_udf(name)
             {
                 found = Some(name.clone());
             }

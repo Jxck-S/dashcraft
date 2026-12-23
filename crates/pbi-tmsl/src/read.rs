@@ -2,8 +2,8 @@
 
 use pbi_model::{
     CalculationGroup, CalculationGroupExpression, CalculationItem, Cardinality, Column, ColumnKind,
-    CrossFilter, Culture, DataType, Database, ExpressionKind, Hierarchy, Level, Measure, Model,
-    NamedExpression, Partition, PartitionMode, PartitionSource, Perspective, PropValue,
+    CrossFilter, Culture, DataType, Database, ExpressionKind, Function, Hierarchy, Level, Measure,
+    Model, NamedExpression, Partition, PartitionMode, PartitionSource, Perspective, PropValue,
     PropertyBag, QueryGroup, Relationship, Role, SecurityFilteringBehavior, Severity, SummarizeBy,
     Table, TablePermission,
 };
@@ -87,6 +87,7 @@ fn read_model(value: &Value, pointer: String, cx: &mut ReadCx) -> Result<Model, 
     let roles = read_list(&mut r, "roles", cx, read_role)?;
     let expressions = read_list(&mut r, "expressions", cx, read_expression)?;
     let query_groups = read_list(&mut r, "queryGroups", cx, read_query_group)?;
+    let functions = read_list(&mut r, "functions", cx, read_function)?;
     let annotations = r.take_lenient("annotations", &Annotations, cx, ANNOTATIONS)?;
     Ok(Model {
         name,
@@ -102,6 +103,7 @@ fn read_model(value: &Value, pointer: String, cx: &mut ReadCx) -> Result<Model, 
         roles,
         cultures,
         perspectives,
+        functions,
         annotations,
         origin: cx.origin(r.pointer()),
         extra: r.finish(),
@@ -595,6 +597,28 @@ fn read_perspective(
         annotations,
         extra: r.finish(),
         ..Perspective::default()
+    })
+}
+
+fn read_function(value: &Value, pointer: String, cx: &mut ReadCx) -> Result<Function, TmslError> {
+    let mut r = ObjReader::new(value, pointer, cx)?;
+    let name = r.take("name", &REQ_SINGLE)?;
+    require_name(&name, "function", r.pointer(), cx);
+    let description = r.take("description", &OPT_MULTI)?;
+    let expression = r.take("expression", &REQ_MULTI)?;
+    let is_hidden = r.take("isHidden", &FLAG)?;
+    let lineage_tag = r.take("lineageTag", &OPT_SINGLE)?;
+    let annotations = r.take_lenient("annotations", &Annotations, cx, ANNOTATIONS)?;
+    Ok(Function {
+        name,
+        expression,
+        description,
+        is_hidden,
+        lineage_tag,
+        annotations,
+        origin: cx.origin(r.pointer()),
+        extra: r.finish(),
+        ..Function::default()
     })
 }
 

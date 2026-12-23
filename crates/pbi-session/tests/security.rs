@@ -19,8 +19,8 @@ use std::sync::Arc;
 
 use chrono::TimeZone;
 use pbi_session::{
-    CancellationToken, ColumnFilterSpec, FilterSpec, FixedClock, RefreshOptions, Session,
-    SessionError, SessionOptions, TableStatus, ViewAs,
+    CancellationToken, ColumnFilterSpec, FilterSpec, FixedClock, HiddenObjects, RefreshOptions,
+    Session, SessionError, SessionOptions, TableStatus, ViewAs,
 };
 
 fn bim(security: &str) -> String {
@@ -55,7 +55,9 @@ fn bim(security: &str) -> String {
         {{"name": "Customers", "expression": "COUNTROWS(Customer)"}},
         {{"name": "Regions", "expression": "COUNTROWS(Region)"}},
         {{"name": "All Total", "expression": "CALCULATE([Total], ALL(Sales))"}},
-        {{"name": "Me", "expression": "USERPRINCIPALNAME()"}}]}},
+        {{"name": "Me", "expression": "USERPRINCIPALNAME()"}},
+        {{"name": "Emails", "expression": "DISTINCTCOUNT(Customer[Email])"}},
+        {{"name": "Email Rows", "expression": "[Emails] + 0"}}]}},
     {{"name": "Scale",
       "calculationGroup": {{"precedence": 1, "calculationItems": [
         {{"name": "Same", "expression": "SELECTEDMEASURE()", "ordinal": 0}},
@@ -79,7 +81,31 @@ fn bim(security: &str) -> String {
     {{"name": "Self", "modelPermission": "read",
       "tablePermissions": [{{"name": "Customer", "filterExpression": "[Email] = USERPRINCIPALNAME()"}}]}},
     {{"name": "Broken", "modelPermission": "read",
-      "tablePermissions": [{{"name": "Customer", "filterExpression": "Customer[Nope] = 1"}}]}}
+      "tablePermissions": [{{"name": "Customer", "filterExpression": "Customer[Nope] = 1"}}]}},
+    {{"name": "East Customers", "modelPermission": "read",
+      "tablePermissions": [
+        {{"name": "Customer", "filterExpression": "NOT ISEMPTY(FILTER(Sales, Sales[Customer] = Customer[Customer]))"}},
+        {{"name": "Region", "filterExpression": "[Region] = \"East\""}}]}},
+    {{"name": "Big Regions", "modelPermission": "read",
+      "tablePermissions": [
+        {{"name": "Region", "filterExpression": "CALCULATE(SUM(Sales[Amount])) >= 12"}},
+        {{"name": "Sales", "filterExpression": "[Amount] > 5"}}]}},
+    {{"name": "Lookup", "modelPermission": "read",
+      "tablePermissions": [
+        {{"name": "Region", "filterExpression": "ISBLANK(LOOKUPVALUE(Customer[Email], Customer[Customer], \"C2\"))"}},
+        {{"name": "Customer", "filterExpression": "[Segment] = \"Retail\""}}]}},
+    {{"name": "Loop", "modelPermission": "read",
+      "tablePermissions": [
+        {{"name": "Region", "filterExpression": "COUNTROWS(Customer) > 0"}},
+        {{"name": "Customer", "filterExpression": "COUNTROWS(Region) > 0"}}]}},
+    {{"name": "No Email", "modelPermission": "read",
+      "tablePermissions": [{{"name": "Customer",
+        "columnPermissions": [{{"name": "Email", "metadataPermission": "none"}}]}}]}},
+    {{"name": "No Region", "modelPermission": "read",
+      "tablePermissions": [{{"name": "Region", "metadataPermission": "none"}}]}}
+  ],
+  "perspectives": [
+    {{"name": "Sales Only", "tables": [{{"name": "Sales", "measures": [{{"name": "Total"}}]}}]}}
   ]
 }}}}"##
     )
@@ -262,6 +288,50 @@ async fn unknown_roles_and_failing_filters_are_errors() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn role_filters_reading_other_secured_tables_see_only_their_allowed_rows() {
+    let s = session("oneDirection").await;
+
+    // FILTER over Sales, which the role's Region filter restricts to East
+    // (rows 0 and 2: C1 and C2). Unrestricted, C3 has sales too.
+    s.set_effective_roles(&["East Customers"], None)
+        .await
+        .unwrap();
+    assert_eq!(kpis(&s).await, kpi(["15", "2", "2", "1", "15"]));
+
+    // CALCULATE over Sales restricted to amounts above 5: East keeps 10
+    // (below 12), West 20, North 7, and Region's blank row (the unmatched
+    // South sale) 100. Unrestricted, East would have 15.
+    s.set_effective_roles(&["Big Regions"], None).await.unwrap();
+    assert_eq!(kpis(&s).await, kpi(["120", "2", "3", "1", "120"]));
+
+    // LOOKUPVALUE over Customer restricted to Retail: C2 is not visible,
+    // so every region passes (unrestricted, none would).
+    s.set_effective_roles(&["Lookup"], None).await.unwrap();
+    let v = kpis(&s).await;
+    assert_eq!(v[3], "3");
+    assert_eq!(v[0], "40");
+
+    // Filters that read each other's tables fail with a typed error; the
+    // previous view stays.
+    let err = s.set_effective_roles(&["Loop"], None).await.unwrap_err();
+    match &err {
+        SessionError::RoleFilterCycle { role, tables } => {
+            assert_eq!(role, "Loop");
+            assert_eq!(tables, &["Region", "Customer"]);
+        }
+        other => panic!("expected a cycle error, got {other:?}"),
+    }
+    assert_eq!(s.view_as().unwrap().roles, ["Lookup"]);
+
+    // Each role is evaluated under its own filters, then united: East
+    // alone allows all three customers.
+    s.set_effective_roles(&["East Customers", "East"], None)
+        .await
+        .unwrap();
+    assert_eq!(kpis(&s).await[2], "3");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn calculation_group_tables_load_and_apply_with_format_strings() {
     let s = session("oneDirection").await;
     let scale = s.tables().into_iter().find(|t| t.name == "Scale").unwrap();
@@ -290,4 +360,241 @@ async fn calculation_group_tables_load_and_apply_with_format_strings() {
         .await
         .unwrap();
     assert_eq!(total.display(), "30.00");
+}
+
+/// The error of a DAX query, or `None` when it succeeds.
+async fn query_error(session: &Session, dax: &str) -> Option<String> {
+    session
+        .dax_query(dax, &FilterSpec::new(), CancellationToken::new())
+        .await
+        .err()
+        .map(|e| e.to_string())
+}
+
+fn pair(table: &str, name: &str) -> (String, String) {
+    (table.to_owned(), name.to_owned())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn object_level_security_hides_columns_tables_and_dependent_measures() {
+    let s = session("oneDirection").await;
+    let before = values(&s, &FilterSpec::new()).await;
+    assert_eq!(
+        (before["Emails"].as_str(), before["Regions"].as_str()),
+        ("3", "3")
+    );
+
+    // A column secured with metadataPermission none: queries naming it fail,
+    // as do the measures reading it (directly or through other measures);
+    // every other value is unchanged (no row filter).
+    s.set_effective_roles(&["No Email"], None).await.unwrap();
+    assert_eq!(
+        s.view_as_hidden_objects(),
+        HiddenObjects {
+            tables: vec![],
+            columns: vec![pair("Customer", "Email")],
+            measures: vec![pair("Sales", "Emails"), pair("Sales", "Email Rows")],
+        }
+    );
+    let err = query_error(&s, "EVALUATE VALUES(Customer[Email])").await;
+    assert!(
+        err.as_deref().is_some_and(|e| e.contains("Email")),
+        "{err:?}"
+    );
+    assert_eq!(
+        query_error(&s, "EVALUATE VALUES(Customer[Segment])").await,
+        None
+    );
+    assert!(
+        query_error(&s, "EVALUATE ROW(\"x\", [Emails])")
+            .await
+            .is_some()
+    );
+    let after = s
+        .measures(&FilterSpec::new(), CancellationToken::new())
+        .await
+        .unwrap();
+    for m in &after {
+        if m.name.starts_with("Email") {
+            assert!(m.error.is_some() && m.value.is_none(), "{m:?}");
+        } else {
+            assert_eq!(m.display(), before[&m.name], "{}", m.name);
+        }
+    }
+    assert!(
+        s.model()
+            .table("Customer")
+            .unwrap()
+            .column("Email")
+            .is_some()
+    );
+
+    // A secured table: it, its relationships and the measures reading it
+    // disappear from queries; Sales keeps all rows.
+    s.set_effective_roles(&["No Region"], None).await.unwrap();
+    let hidden = s.view_as_hidden_objects();
+    assert_eq!(hidden.tables, ["Region"]);
+    assert_eq!(hidden.measures, [pair("Sales", "Regions")]);
+    assert!(
+        query_error(&s, "EVALUATE VALUES(Region[Region])")
+            .await
+            .is_some()
+    );
+    let v = values(&s, &FilterSpec::new()).await;
+    assert_eq!((v["Total"].as_str(), v["Rows"].as_str()), ("145", "6"));
+    assert!(v["Regions"].starts_with('⚠'), "{}", v["Regions"]);
+
+    // Several roles: an object stays visible when one of them grants it.
+    s.set_effective_roles(&["No Email", "No Region"], None)
+        .await
+        .unwrap();
+    assert!(s.view_as_hidden_objects().is_empty());
+
+    // Object security of one role cannot combine with row filters of
+    // another (a query-time error in Power BI): the view is refused.
+    let err = s
+        .set_effective_roles(&["No Email", "East"], None)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, SessionError::ObjectSecurityMix { ols_role, rls_role } if ols_role == "No Email" && rls_role == "East"),
+        "{err}"
+    );
+
+    s.clear_view_as();
+    assert!(s.view_as_hidden_objects().is_empty());
+    assert_eq!(values(&s, &FilterSpec::new()).await, before);
+}
+
+/// M11.6: a perspective in a view restricts no query (perspectives are not
+/// security), follows renames of the perspective and leaves the view when
+/// the perspective is deleted.
+#[tokio::test(flavor = "multi_thread")]
+async fn perspectives_in_a_view_restrict_nothing_and_follow_edits() {
+    let s = session("oneDirection").await;
+    let before = values(&s, &FilterSpec::new()).await;
+    let view = |perspective: &str| ViewAs {
+        perspective: Some(perspective.to_owned()),
+        ..ViewAs::default()
+    };
+    let err = s
+        .set_view_as(view("Nope"), CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, SessionError::UnknownPerspective(p) if p == "Nope"),
+        "{err}"
+    );
+    s.set_view_as(view("sales only"), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        s.view_as().unwrap().perspective.as_deref(),
+        Some("Sales Only")
+    );
+    assert!(s.view_as_hidden_objects().is_empty());
+    assert_eq!(values(&s, &FilterSpec::new()).await, before);
+    assert_eq!(
+        query_error(&s, "EVALUATE VALUES(Customer[Email])").await,
+        None
+    );
+
+    let mut renamed = s.model().perspective("Sales Only").unwrap().clone();
+    renamed.name = "Sales View".into();
+    s.execute_document_command(pbi_model::SetPerspective {
+        perspective: renamed,
+        label: "Rename perspective".into(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        s.view_as().unwrap().perspective.as_deref(),
+        Some("Sales View")
+    );
+    s.undo_document_command().await.unwrap();
+    assert_eq!(
+        s.view_as().unwrap().perspective.as_deref(),
+        Some("Sales Only")
+    );
+
+    // Deleting the view's only object stops it; with roles it stays.
+    s.execute_document_command(pbi_model::DeletePerspective {
+        perspective: s.model().perspective("Sales Only").unwrap().id,
+    })
+    .await
+    .unwrap();
+    assert_eq!(s.view_as(), None);
+    s.undo_document_command().await.unwrap();
+    s.set_view_as(
+        ViewAs {
+            roles: vec!["East".into()],
+            ..view("Sales Only")
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    s.execute_document_command(pbi_model::DeletePerspective {
+        perspective: s.model().perspective("Sales Only").unwrap().id,
+    })
+    .await
+    .unwrap();
+    let left = s.view_as().unwrap();
+    assert_eq!(
+        (left.roles.as_slice(), left.perspective),
+        (&["East".to_owned()][..], None)
+    );
+}
+
+/// M11.7: a culture in a view restricts no query, follows renames of the
+/// culture and leaves the view when the culture is deleted.
+#[tokio::test(flavor = "multi_thread")]
+async fn cultures_in_a_view_restrict_nothing_and_follow_edits() {
+    let s = session("oneDirection").await;
+    let before = values(&s, &FilterSpec::new()).await;
+    let view = |culture: &str| ViewAs {
+        culture: Some(culture.to_owned()),
+        ..ViewAs::default()
+    };
+    let err = s
+        .set_view_as(view("pt-PT"), CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, SessionError::UnknownCulture(c) if c == "pt-PT"),
+        "{err}"
+    );
+    s.execute_document_command(pbi_model::CreateCulture {
+        culture: pbi_model::Culture {
+            name: "pt-PT".into(),
+            ..pbi_model::Culture::default()
+        },
+        index: None,
+    })
+    .await
+    .unwrap();
+    s.set_view_as(view("PT-pt"), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(s.view_as().unwrap().culture.as_deref(), Some("pt-PT"));
+    assert_eq!(values(&s, &FilterSpec::new()).await, before);
+
+    let mut renamed = s.model().culture("pt-PT").unwrap().clone();
+    renamed.name = "pt-BR".into();
+    s.execute_document_command(pbi_model::SetCulture {
+        culture: renamed,
+        label: "Rename culture".into(),
+    })
+    .await
+    .unwrap();
+    assert_eq!(s.view_as().unwrap().culture.as_deref(), Some("pt-BR"));
+    s.undo_document_command().await.unwrap();
+    assert_eq!(s.view_as().unwrap().culture.as_deref(), Some("pt-PT"));
+
+    s.execute_document_command(pbi_model::DeleteCulture {
+        culture: s.model().culture("pt-PT").unwrap().id,
+    })
+    .await
+    .unwrap();
+    assert_eq!(s.view_as(), None);
 }

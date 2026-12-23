@@ -27,6 +27,9 @@ reimplementation of Power BI Desktop ([ADR-0004](docs/adr/0004-desktop-ready-arc
   `v0.6.0` completes M10 (modeling core: new columns, measures and tables, Enter data, formats,
   dynamic format strings and KPIs, hierarchies, relationships, groups and bins, auto date/time,
   Model and Table view editing, dependency-aware delete; 149 registry commands).
+  `v0.7.0` completes M11 (advanced modeling and security: calculation groups, field and what-if
+  parameters, roles, RLS and OLS, perspectives, translations, synonyms, user-defined functions,
+  model settings; 183 registry commands).
   Later work is under `[Unreleased]`. Details:
   [docs/ROADMAP.md](docs/ROADMAP.md), [CHANGELOG.md](CHANGELOG.md), [docs/GAPS.md](docs/GAPS.md).
 - Product name: **DashCraft** (§10, [ADR-0009](docs/adr/0009-naming-dashcraft.md),
@@ -68,7 +71,7 @@ and the crates that depend on it (`dashcraft-cli`, `dashcraft-app`).
 | tooling | `xtask` (`cargo xtask layers`, `cargo xtask perf`) | No crate may depend on it |
 
 Current edges: `cli → ops, ai, core, session, render, model`; `app → ops, ai, core, session, m,
-tmdl, model`; `ai → ops, session, dax, engine, model`; `ops → core, session, render, engine, model`; `render → session, dax, engine, pbir, locale,
+tmdl, model`; `ai → ops, session, dax, engine, model`; `ops → core, session, render, engine, locale, model`; `render → session, dax, engine, pbir, locale,
 model`; `session → core, m, dax, engine, vertipaq, model`; `core → tmdl, tmsl, pbir, vertipaq, dax,
 m, model`; `dax → engine, locale, model`; `engine, tmdl, tmsl, pbir, vertipaq → model`; `m → locale`; `model, locale → none`.
 Never add an upward or cyclic edge: put orchestration in `pbi-session` or `pbi-ops`. When an edge is
@@ -79,7 +82,7 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
 | `crates/<crate>/` | Library crates above; `crates/pbi-dax/FUNCTIONS.md` (DAX coverage, checked by tests), `crates/pbi-core/src/lint/RULES.md` (23 lint rules), `crates/pbi-vertipaq/FORMAT-NOTES.md` and `REFERENCES.md` |
 | `app/` | Tauri 2 + Svelte 5 + TypeScript front end; [app/README.md](app/README.md), [app/docs/desktop-ui-reference.md](app/docs/desktop-ui-reference.md) (every Desktop element and what we do with it) |
 | `xtask/`, `perf/` | Repo automation; perf scenarios (`budgets.toml`), per-machine `baseline.json`, shared `harness.rs` |
-| `fuzz/` | Own Cargo workspace, 21 `cargo-fuzz` targets, seeds, dictionaries, `run.sh` |
+| `fuzz/` | Own Cargo workspace, 22 `cargo-fuzz` targets, seeds, dictionaries, `run.sh` |
 | `reference/` | Fixtures (`$DASHCRAFT_REFERENCE` overrides; §7): `examples/acme-outfitters/` (synthetic PBIP + CSV; its `blob-map.json` maps `AzureStorage.Blobs` URLs to the local CSVs), `samples/microsoft/` (MIT samples); `reference/README.md` says which test uses what |
 | `docs/` | `ARCHITECTURE`, `ROADMAP`, `GAPS`, `DEVLOG`, `CLI` (every flag and JSON schema), `COMMANDS` (generated), `USER-GUIDE`, `VISUALS` (per-visual support, render verification), `perf`, `ci` (CI, release, fuzzing), `packaging`, `MCP` (MCP server), `AI` (opt-in AI), `adr/`, `research/` (*Craft reviews) |
 | `FORMATS.md` | Format support matrix; update when a reader or data path changes |

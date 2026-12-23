@@ -111,6 +111,9 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`report.visuals`](#reportvisuals) | The visuals of a page: type, title, position, bound fields and visual filters. | A |
 | [`report.filters`](#reportfilters) | A report's filters (plus a page's) translated to column filters, with the ones that cannot be applied (Top N, relative date…). | A |
 | [`security.roles`](#securityroles) | The model's row-level security roles (permission, DAX table filters, members, dynamic or not) and the current "View as" state. | A |
+| [`model.perspectives`](#modelperspectives) | The model's perspectives with their tables, columns, measures and hierarchies (a perspective lists objects; it is not security). | A |
+| [`model.cultures`](#modelcultures) | The model's cultures with their translated captions, descriptions and display folders, and the objects that can be translated. | A |
+| [`model.synonyms`](#modelsynonyms) | The Q&A synonyms of tables, columns and measures per culture: the entities of each culture's linguistic schema with their terms and states. | A |
 | [`model.setMeasureExpression`](#modelsetmeasureexpression) | Replaces a measure's DAX expression as one undoable document edit. | M A |
 | [`model.object.rename`](#modelobjectrename) | Renames a table, column, measure or M query/parameter as one undoable edit; DAX, M and report references follow and loaded data is kept. dryRun previews it. | M A |
 | [`model.object.setDescription`](#modelobjectsetdescription) | Sets or clears the description of a table, column, measure or other model object as one undoable edit. | M A |
@@ -135,6 +138,8 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.table.markAsDate`](#modeltablemarkasdate) | Marks a table as the date table with its date column after Desktop's checks over the loaded data, changes the date column, or unmarks it; one undo step. | M A |
 | [`model.autoDateTime.get`](#modelautodatetimeget) | The file's auto date/time option, the hidden local date table of each date column and the date columns turning it on would cover. | A |
 | [`model.autoDateTime.set`](#modelautodatetimeset) | Turns the file's auto date/time option on or off as one undoable edit: on adds a hidden local date table, relationship and variation for every eligible date column; off removes them. | M A |
+| [`model.settings.get`](#modelsettingsget) | The model's settings: discourage implicit measures, compatibility level (needed and raisable levels), culture, locale for import and auto date/time. | A |
+| [`model.settings.update`](#modelsettingsupdate) | Sets model settings as one undo step: discourage implicit measures, compatibility level (raise only), culture, locale for import and auto date/time; others are kept. | M A |
 | [`model.table.delete`](#modeltabledelete) | Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. | M A |
 | [`model.enterData`](#modelenterdata) | Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. | M A |
 | [`model.enterData.update`](#modelenterdataupdate) | Replaces the columns and rows of a table created with Enter data as one undoable edit; kept columns keep their identity, lineage tags, measures and relationships, and the table is loaded again. | M A |
@@ -142,6 +147,35 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`model.group.create`](#modelgroupcreate) | Adds a group column: named lists of values (with an optional Other group) or bins by size or count of a number or date column; one undoable edit. | M A |
 | [`model.group.update`](#modelgroupupdate) | Redefines a group or bin column (its groups, Other group, bin size or count) and optionally renames it, as one undoable edit. | M A |
 | [`model.group.get`](#modelgroupget) | Returns a group or bin column's definition, or a column's distinct values, range and suggested bin size for a new group. | A |
+| [`model.calcGroup.create`](#modelcalcgroupcreate) | Adds a calculation group in Power BI Desktop's shape (Name column sorted by a hidden Ordinal) with its items; turns on discourage implicit measures in the same undo step. | M A |
+| [`model.calcGroup.update`](#modelcalcgroupupdate) | Sets a calculation group's precedence, description and selection expressions (multiple or empty, no selection; null clears) as one undoable edit. | M A |
+| [`model.calcGroup.get`](#modelcalcgroupget) | A calculation group's column, precedence, items (with their expressions, ordinals and format string expressions) and selection expressions. | A |
+| [`model.calcGroup.delete`](#modelcalcgroupdelete) | Deletes a calculation group with its items as one undoable edit and lists what referred to it; dryRun only lists them. Discourage implicit measures stays on, as in Desktop. | M A |
+| [`model.calcItem.create`](#modelcalcitemcreate) | Adds a calculation item as one undoable edit and renumbers the items; the group's column has the row at once. DAX that does not parse is kept with a warning. | M A |
+| [`model.calcItem.update`](#modelcalcitemupdate) | Renames a calculation item or sets its expression, description or format string expression ("" clears) as one undoable edit; DAX that does not parse is kept with a warning. | M A |
+| [`model.calcItem.delete`](#modelcalcitemdelete) | Deletes a calculation item as one undoable edit and numbers the others again in order; the group's column loses the row at once. | M A |
+| [`model.calcItem.move`](#modelcalcitemmove) | Moves a calculation item to another position as one undoable edit and numbers the items again in order (the group's column sorts by them). | M A |
+| [`model.fieldParameter.create`](#modelfieldparametercreate) | Adds a field parameter (Modeling → New parameter → Fields) in Power BI Desktop's shape: a calculated table of NAMEOF references with display names and an order, computed at once; one undo step. | M A |
+| [`model.fieldParameter.update`](#modelfieldparameterupdate) | Sets a field parameter's fields (which, their order and display names) and description as one undoable edit; the table is computed again at once, its columns and lineage tags kept. | M A |
+| [`model.fieldParameter.get`](#modelfieldparameterget) | A field parameter's columns and fields in order: display name, table, measure or column, and order. | A |
+| [`model.whatIf.create`](#modelwhatifcreate) | Adds a what-if parameter in Power BI Desktop's shape: a GENERATESERIES table, a `<Name> Value` measure and optionally a single value slider on a page; one undo step. | M A |
+| [`model.whatIf.update`](#modelwhatifupdate) | Sets a what-if parameter's data type, range, increment, default and description as one undo step; the table is computed again, columns and lineage tags kept. | M A |
+| [`model.whatIf.get`](#modelwhatifget) | A what-if parameter's column, measure, data type, range, increment, default and value count. | A |
+| [`security.role.create`](#securityrolecreate) | Adds a row-level security role (Modeling → Manage roles → New) with its table filters (DAX or simple rules) and members as text. | M A |
+| [`security.role.update`](#securityroleupdate) | Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename. | M A |
+| [`security.role.delete`](#securityroledelete) | Deletes a row-level security role with its table filters (undoable); it leaves an active "View as". | M A |
+| [`security.role.setTablePermission`](#securityrolesettablepermission) | Sets or clears a role's DAX row filter on one table, given as DAX or as simple rules (column, operator, values) compiled to DAX; object-level security on the table is kept. | M A |
+| [`security.role.setObjectPermission`](#securityrolesetobjectpermission) | Hides a table or columns from a role's users (object-level security, metadataPermission none) or shows them again (read or default); the table's row filter is kept. | M A |
+| [`model.perspective.create`](#modelperspectivecreate) | Adds a perspective: tables with all or selected columns, measures and hierarchies (a DashCraft addition; Desktop has no perspective editor). | M A |
+| [`model.perspective.update`](#modelperspectiveupdate) | Renames a perspective, changes its description or sets its tables, columns, measures and hierarchies in one undo step; "View as" follows a rename. | M A |
+| [`model.perspective.delete`](#modelperspectivedelete) | Deletes a perspective (undoable); it leaves an active "View as". | M A |
+| [`model.culture.create`](#modelculturecreate) | Adds a culture (a language such as pt-PT) to translate captions, descriptions and display folders into (a DashCraft addition; Desktop has no translation editor). | M A |
+| [`model.culture.delete`](#modelculturedelete) | Deletes a culture with its translations (undoable); it leaves an active "View as". | M A |
+| [`model.translation.set`](#modeltranslationset) | Sets or clears the translated caption, description and/or display folder of the model, a table, column, measure, hierarchy or level in a culture, in one undo step. | M A |
+| [`model.synonyms.set`](#modelsynonymsset) | Sets the Q&A synonyms of a table, column or measure in a culture's linguistic schema (the default culture when none is named), in one undo step; other terms and the rest of the schema are kept. | M A |
+| [`model.function.create`](#modelfunctioncreate) | Adds a user-defined DAX function to the model, `(params) => body`, that measures, calculated columns and queries call by name. | M A |
+| [`model.function.update`](#modelfunctionupdate) | Renames a user-defined function or changes its definition or description in one undo step; the calculated columns that call it are recomputed. | M A |
+| [`model.function.delete`](#modelfunctiondelete) | Deletes a user-defined function (undoable) and lists the measures, columns, tables and functions that call it, which fail until they are changed; `dryRun` only lists them. | M A |
 | [`model.hierarchy.create`](#modelhierarchycreate) | Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. | M A |
 | [`model.hierarchy.delete`](#modelhierarchydelete) | Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. | M A |
 | [`model.hierarchy.update`](#modelhierarchyupdate) | Renames a user hierarchy, sets its description, display folder or hidden flag, and adds, removes, reorders or renames its levels as one undoable edit; report fields follow renamed levels. | M A |
@@ -179,7 +213,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`data.loadXlsx`](#dataloadxlsx) | Replaces a table's data with a sheet or table from an .xlsx workbook and recomputes what depends on it. | M L A |
 | [`data.addDerivedColumn`](#dataaddderivedcolumn) | Adds a session-only column (people parsing or a DAX expression), re-applied after every refresh; never saved to the model. | M A |
 | [`data.removeDerivedColumn`](#dataremovederivedcolumn) | Removes a session derived column from the table data and the session model. | M A |
-| [`security.viewAs`](#securityviewas) | Views the data as security roles and/or a user (row-level security, union of roles); empty roles and no user stop it. Visible rows per table. | M A |
+| [`security.viewAs`](#securityviewas) | Views the data as roles and/or a user (row-level security), a perspective or a culture (translated captions; neither is security). None stops it. | M A |
 | [`dax.query`](#daxquery) | Evaluates a DAX query (EVALUATE …) and returns columns and rows per result table; loads the data on first use. | L A |
 | [`dax.evaluateMeasure`](#daxevaluatemeasure) | One measure's value (raw and formatted, or ⚠ error with its DAX) under report/page and column filters. | A |
 | [`measures.values`](#measuresvalues) | Every measure's formatted value under optional report/page filters; failed measures show ⚠ and their DAX. | L A |
@@ -206,7 +240,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`canvas.click`](#canvasclick) | Applies a click on a hit region (slicer item, data point, button, dropdown) and returns the re-rendered page and any button action. | M L A |
 | [`canvas.scroll`](#canvasscroll) | Scrolls a table, matrix or slicer list by a delta (clamped to its range) and returns the re-rendered page. | M A |
 | [`canvas.setSlicer`](#canvassetslicer) | Replaces a slicer's selection by value (no hit ids needed) and returns the re-rendered page. | M L A |
-| [`canvas.setRange`](#canvassetrange) | Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day) and returns the re-rendered page. | M L A |
+| [`canvas.setRange`](#canvassetrange) | Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day), or a single value slider to the value `low`, and returns the re-rendered page. | M L A |
 | [`canvas.setRelativeDate`](#canvassetrelativedate) | Filters a date slicer to a relative period ("Last 3 months", "This year", "Next 2 hours") of the session clock and returns the re-rendered page. | M L A |
 | [`canvas.focus`](#canvasfocus) | Shows one visual filling the page (focus mode), optionally with its data as a table below it; without a visual goes back to the report. | M L A |
 | [`canvas.showAsTable`](#canvasshowastable) | Shows a visual with its data as a table below it, filling the page (focus mode); without a visual goes back to the report. | M L A |
@@ -939,6 +973,77 @@ Examples:
 
 - Roles of d1: `{"docId":"d1"}`
 
+### `model.perspectives`
+
+**Perspectives.** The model's perspectives with their tables, columns, measures and hierarchies (a perspective lists objects; it is not security).
+
+_agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id returned by `doc.open` (`d1`, …). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `perspectives` | PerspectiveOut[] | The model's perspectives, in model order. |
+
+Examples:
+
+- Perspectives of d1: `{"docId":"d1"}`
+
+### `model.cultures`
+
+**Cultures and translations.** The model's cultures with their translated captions, descriptions and display folders, and the objects that can be translated.
+
+_agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id returned by `doc.open` (`d1`, …). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `defaultCulture`? | string \| null | The model's default culture (`culture` of the model), if set. |
+| `cultures` | CultureOut[] | The model's cultures with their translations, in model order. |
+| `objects` | TranslatableObjectOut[] | The objects that can be translated, in model order: the model, then each table with its columns, measures, hierarchies and levels. |
+
+Examples:
+
+- Cultures of d1: `{"docId":"d1"}`
+
+### `model.synonyms`
+
+**Q&A synonyms.** The Q&A synonyms of tables, columns and measures per culture: the entities of each culture's linguistic schema with their terms and states.
+
+_agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `culture` (optional) | string \| null | Only this culture (its name, case-insensitive); absent: every culture. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `defaultCulture`? | string \| null | The model's default culture (`culture` of the model), if set; the one `model.synonyms.set` edits when none is named. |
+| `cultures` | SynonymCultureOut[] | The cultures' linguistic schemas, in model order. |
+
+Examples:
+
+- Synonyms of d1: `{"docId":"d1"}`
+- One culture: `{"docId":"d1","culture":"en-US"}`
+
 ### `model.measure.kpi.get`
 
 **Get a measure's KPI.** A measure's KPI: target, status (expression, thresholds, graphic) and trend.
@@ -1047,6 +1152,37 @@ Examples:
 
 - The option and the local date tables: `{"docId":"d1"}`
 
+### `model.settings.get`
+
+**Model settings.** The model's settings: discourage implicit measures, compatibility level (needed and raisable levels), culture, locale for import and auto date/time.
+
+_agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `discourageImplicitMeasures` | boolean | `discourageImplicitMeasures`: report authoring refuses to summarize a column (only measures in value wells). |
+| `hasCalculationGroups` | boolean | Whether the model has a calculation group, which needs `discourageImplicitMeasures` on. |
+| `compatibilityLevel`? | integer \| null | The database's `compatibilityLevel` (absent when the file has none). |
+| `requiredCompatibilityLevel`? | integer \| null | The lowest level the model's features need (absent when none of the features DashCraft checks is in use). |
+| `compatibilityFeatures` | CompatibilityFeatureOut[] | The features that set `requiredCompatibilityLevel`. |
+| `raisableCompatibilityLevels` | integer[] | The levels `model.settings.update` accepts: known levels above the current one and not below the required one (empty when the model has no database). |
+| `culture`? | string \| null | The model's `culture` (absent when the file has none). |
+| `sourceQueryCulture`? | string \| null | The model's `sourceQueryCulture` (Desktop's locale for import). |
+| `supportedCultures` | string[] | The culture tags accepted for `culture` and `sourceQueryCulture`. |
+| `autoDateTime` | boolean | The auto date/time option (`model.autoDateTime.get`). |
+
+Examples:
+
+- The model's settings: `{"docId":"d1"}`
+
 ### `model.enterData.get`
 
 **Read an Enter data table.** Returns the columns, types and rows stored in the query of a table created with Enter data (to edit them again), or says that the table is not one.
@@ -1115,6 +1251,103 @@ Examples:
 
 - Read a group: `{"docId":"d1","table":"Products","column":"Category (groups)"}`
 - Values of a column to group: `{"docId":"d1","table":"Products","column":"Category"}`
+
+### `model.calcGroup.get`
+
+**Calculation group.** A calculation group's column, precedence, items (with their expressions, ordinals and format string expressions) and selection expressions.
+
+_agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The calculation group's table name. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `tableId` | integer |  |
+| `name` | string | The table's name. |
+| `description`? | string \| null | The table's description. |
+| `column`? | string \| null | The column holding the items' names. |
+| `precedence` | integer | Higher applies first (outermost) when several groups apply to a measure; unique in the model. |
+| `items` | CalcItemOut[] | The items in ordinal order (the group's column sort order; items without an ordinal last). |
+| `multipleOrEmptySelectionExpression`? | SelectionExpressionParam \| null | Applied when several items, or none that exists, are selected. |
+| `noSelectionExpression`? | SelectionExpressionParam \| null | Applied when the group's column is not filtered. |
+| `discourageImplicitMeasures` | boolean | The model's "discourage implicit measures" option (on with a calculation group). |
+
+Examples:
+
+- Time calculations: `{"docId":"d1","table":"Time Calc"}`
+
+### `model.fieldParameter.get`
+
+**Field parameter.** A field parameter's columns and fields in order: display name, table, measure or column, and order.
+
+_agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The field parameter's table name. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `tableId` | integer |  |
+| `name` | string | The table's name. |
+| `description`? | string \| null |  |
+| `displayColumn` | string | The display column (the one to put on visuals and slicers). |
+| `fieldsColumn` | string | The hidden column holding the fields' `NAMEOF` references. |
+| `orderColumn`? | string \| null | The hidden order column (absent when the table has none). |
+| `fields` | FieldParameterFieldOut[] | The fields in order. |
+
+Examples:
+
+- Sales metric: `{"docId":"d1","table":"Sales Metric"}`
+
+### `model.whatIf.get`
+
+**What-if parameter.** A what-if parameter's column, measure, data type, range, increment, default and value count.
+
+_agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The what-if parameter's table name. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `tableId` | integer |  |
+| `name` | string | The table's name. |
+| `description`? | string \| null |  |
+| `column` | string | The value column (the one to put on a slicer). |
+| `measure`? | string \| null | The measure returning the selected value (absent when the model has none). |
+| `measureTable`? | string \| null | The measure's home table. |
+| `dataType` | `"whole"` \| `"decimal"` \| `"fixed"` | The data type of a what-if parameter. |
+| `minimum` | number |  |
+| `maximum` | number |  |
+| `increment` | number |  |
+| `default`? | number \| null | The measure's value when no single value is selected (absent: blank). |
+| `valueCount` | integer | How many values the table holds. |
+
+Examples:
+
+- Discount: `{"docId":"d1","table":"Discount"}`
 
 ### `model.dependencies`
 
@@ -1520,7 +1753,7 @@ Examples:
 
 ### `security.viewAs`
 
-**View as roles.** Views the data as security roles and/or a user (row-level security, union of roles); empty roles and no user stop it. Visible rows per table.
+**View as roles.** Views the data as roles and/or a user (row-level security), a perspective or a culture (translated captions; neither is security). None stops it.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -1529,22 +1762,26 @@ Parameters:
 | Field | Type | Description |
 |---|---|---|
 | `docId` | string | The document id from `doc.open` (`d1`, …). |
-| `roles` | string[] | Roles whose row filters apply (role names, case-insensitive); a row is visible if any role allows it. Empty with no `userName` and no `customData`: stop viewing as (all rows again). |
+| `roles` | string[] | Roles whose row filters apply (role names, case-insensitive); a row is visible if any role allows it. Empty with no `userName`, no `customData` and no `perspective`: stop viewing as (all rows again). |
 | `userName` (optional) | string \| null | The effective user ("Other user"): what `USERPRINCIPALNAME()` and `USERNAME()` return, for dynamic roles. Without roles it only sets the user. |
 | `customData` (optional) | string \| null | What `CUSTOMDATA()` returns. |
+| `perspective` (optional) | string \| null | A perspective (name, case-insensitive) whose objects the Data pane lists. It restricts no query and no row: perspectives are not security, as in Analysis Services. |
+| `culture` (optional) | string \| null | A culture (name, case-insensitive) whose translated captions the Data pane and the visuals show. It restricts no query and no row. |
 
 Result:
 
 | Field | Type | Description |
 |---|---|---|
 | `viewAs` | ViewAsOut | The view now in effect. |
-| `tables` | VisibleTableOut[] | Visible rows per table, in model order. |
+| `tables` | VisibleTableOut[] | Visible rows per table, in model order (without the tables object-level security hides). |
 | `generation` | integer | Data generation after the change (bumped when the view changed: cached results and renders are stale). |
 
 Examples:
 
 - One role: `{"docId":"d1","roles":["East"]}`
 - A dynamic role as a user: `{"docId":"d1","roles":["Managers"],"userName":"ann@contoso.com"}`
+- Only a perspective's objects (no row filter): `{"docId":"d1","roles":[],"perspective":"Store sales"}`
+- Translated captions of a culture: `{"docId":"d1","roles":[],"culture":"pt-PT"}`
 - Stop viewing as: `{"docId":"d1","roles":[]}`
 
 ## Dax
@@ -2376,7 +2613,7 @@ Examples:
 
 ### `canvas.setRange`
 
-**Set a range slicer.** Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day) and returns the re-rendered page.
+**Set a range slicer.** Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day), or a single value slider to the value `low`, and returns the re-rendered page.
 
 _mutates the document, long-running, agent-safe; since 0.3.0._
 
@@ -4192,6 +4429,41 @@ Examples:
 - Turn auto date/time on: `{"docId":"d1","enabled":true}`
 - Turn it off (removes the local date tables): `{"docId":"d1","enabled":false}`
 
+### `model.settings.update`
+
+**Update model settings.** Sets model settings as one undo step: discourage implicit measures, compatibility level (raise only), culture, locale for import and auto date/time; others are kept.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `discourageImplicitMeasures` (optional) | boolean \| null | Discourage implicit measures; cannot be turned off while the model has a calculation group. |
+| `compatibilityLevel` (optional) | integer \| null | A new compatibility level: raise only, to a known level not below what the model's features need. |
+| `culture` (optional) | string \| null | The model's culture (a supported culture tag, such as `en-US`). |
+| `sourceQueryCulture` (optional) | string \| null | The model's `sourceQueryCulture` (Desktop's locale for import). |
+| `autoDateTime` (optional) | boolean \| null | The auto date/time option (as `model.autoDateTime.set`). |
+| `identifiers` (optional) | string[] | GUIDs for the tables auto date/time creates, used in order; when absent or used up, the session generates them. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The local date tables the edit computed (absent when none). |
+| `settings` | ModelSettingsOut | The settings after the edit. |
+
+Examples:
+
+- Discourage implicit measures: `{"docId":"d1","discourageImplicitMeasures":true}`
+- Raise the compatibility level and set the culture: `{"docId":"d1","compatibilityLevel":1702,"culture":"de-DE"}`
+- Turn off auto date/time: `{"docId":"d1","autoDateTime":false}`
+
 ### `model.table.delete`
 
 **Delete a table.** Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them.
@@ -4389,6 +4661,876 @@ Examples:
 
 - Change the bin size: `{"docId":"d1","table":"Products","column":"List Price (bins)","binSize":250}`
 - Rename a group column: `{"docId":"d1","table":"Products","column":"Category (groups)","name":"Category Group"}`
+
+### `model.calcGroup.create`
+
+**Create a calculation group.** Adds a calculation group in Power BI Desktop's shape (Name column sorted by a hidden Ordinal) with its items; turns on discourage implicit measures in the same undo step.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` (optional) | string \| null | The table name, not used by another table (default `Calculation group`, numbered when taken). |
+| `column` (optional) | string \| null | The name of the column holding the items' names (default `Name`). |
+| `precedence` (optional) | integer \| null | Higher applies first when several groups apply to a measure; each group needs its own (default: one more than the model's highest, 0 for the first group). |
+| `description` (optional) | string \| null | The table's description. |
+| `items` (optional) | CalcItemParam[] \| null | The items, in order (default: one `Calculation item` returning `SELECTEDMEASURE()`, as Power BI Desktop creates; `[]` for none). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit (DAX that does not parse: the item returns an error until it is fixed); absent when none. |
+| `group` | CalcGroupOut | The group after the edit. |
+
+Examples:
+
+- A group with Desktop's first item: `{"docId":"d1"}`
+- Time calculations: `{"docId":"d1","name":"Time Calc","column":"Time Calculation","precedence":10,"items":[{"name":"Current","expression":"SELECTEDMEASURE()"},{"name":"YTD","expression":"CALCULATE(SELECTEDMEASURE(), DATESYTD('Date'[Date]))"}]}`
+
+### `model.calcGroup.update`
+
+**Change a calculation group.** Sets a calculation group's precedence, description and selection expressions (multiple or empty, no selection; null clears) as one undoable edit.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The calculation group's table name. |
+| `precedence` (optional) | integer \| null | Unique in the model. |
+| `description` (optional) | string \| null | The table's description (`""` clears it). |
+| `multipleOrEmptySelectionExpression` (optional) | SelectionExpressionParam \| null | Applied when several items, or none that exists, are selected (`null` clears it). |
+| `noSelectionExpression` (optional) | SelectionExpressionParam \| null | Applied when the group's column is not filtered (`null` clears it). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit (DAX that does not parse: the item returns an error until it is fixed); absent when none. |
+| `group` | CalcGroupOut | The group after the edit. |
+
+Examples:
+
+- Precedence: `{"docId":"d1","table":"Time Calc","precedence":20}`
+- Blank when several items are selected: `{"docId":"d1","table":"Time Calc","multipleOrEmptySelectionExpression":{"expression":"BLANK()"}}`
+- Clear the no-selection expression: `{"docId":"d1","table":"Time Calc","noSelectionExpression":null}`
+
+### `model.calcGroup.delete`
+
+**Delete a calculation group.** Deletes a calculation group with its items as one undoable edit and lists what referred to it; dryRun only lists them. Discourage implicit measures stays on, as in Desktop.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The calculation group's table name. |
+| `dryRun` (optional) | boolean | Only list what refers to the group (DAX, report fields and filters on its column); the document is unchanged. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
+| `objectId` | integer |  |
+| `kind` | string | `column`, `table` or `hierarchy`. |
+| `table` | string | The table, or the column's or hierarchy's table. |
+| `name` | string |  |
+| `dryRun` | boolean |  |
+| `dependents` | DependentOut[] | What refers to the object and breaks once it is deleted (DAX, report fields). A table's own measures, columns and expressions go with it and are not listed, nor is what is in `removed`. |
+| `removed` | string[] | What is deleted with the object: for a table, the relationships that join it and the role row filters on it; for a column, the relationships on it, its hierarchy levels (and a hierarchy left without levels) and other columns' sort by it (see `requiresCascade`); for both, the auto date/time local date tables of the date columns (with their relationships), which need no cascade. |
+| `requiresCascade` | boolean | `model.column.delete`: the column can only go with `cascade`, which also deletes what `removed` lists. |
+| `warnings` | string[] | References that cannot be confirmed (DAX that does not parse, ambiguous unqualified names, M queries naming a table). |
+
+Examples:
+
+- What a delete breaks: `{"docId":"d1","table":"Time Calc","dryRun":true}`
+- Delete: `{"docId":"d1","table":"Time Calc"}`
+
+### `model.calcItem.create`
+
+**Create a calculation item.** Adds a calculation item as one undoable edit and renumbers the items; the group's column has the row at once. DAX that does not parse is kept with a warning.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The calculation group's table name. |
+| `name` | string | The item's name, unique in the group. |
+| `expression` | string | The DAX expression; `SELECTEDMEASURE()` is the measure it applies to. |
+| `description` (optional) | string \| null |  |
+| `formatStringDefinition` (optional) | string \| null | A DAX expression returning the format string of the item's results. |
+| `index` (optional) | integer \| null | Its position, 0 first (default: last). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit (DAX that does not parse: the item returns an error until it is fixed); absent when none. |
+| `group` | CalcGroupOut | The group after the edit. |
+
+Examples:
+
+- Prior year: `{"docId":"d1","table":"Time Calc","name":"PY","expression":"CALCULATE(SELECTEDMEASURE(), SAMEPERIODLASTYEAR('Date'[Date]))"}`
+
+### `model.calcItem.update`
+
+**Change a calculation item.** Renames a calculation item or sets its expression, description or format string expression ("" clears) as one undoable edit; DAX that does not parse is kept with a warning.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The calculation group's table name. |
+| `item` | string | The item's current name. |
+| `name` (optional) | string \| null | A new name, unique in the group. DAX and report filters naming the item's old value are not rewritten. |
+| `expression` (optional) | string \| null |  |
+| `description` (optional) | string \| null | `""` clears it. |
+| `formatStringDefinition` (optional) | string \| null | A DAX expression returning the format string of the item's results (`""` clears it). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit (DAX that does not parse: the item returns an error until it is fixed); absent when none. |
+| `group` | CalcGroupOut | The group after the edit. |
+
+Examples:
+
+- Expression: `{"docId":"d1","table":"Time Calc","item":"YTD","expression":"CALCULATE(SELECTEDMEASURE(), DATESYTD('Date'[Date], \"6/30\"))"}`
+- Dynamic format string: `{"docId":"d1","table":"Time Calc","item":"YoY %","formatStringDefinition":"\"0.0%\""}`
+
+### `model.calcItem.delete`
+
+**Delete a calculation item.** Deletes a calculation item as one undoable edit and numbers the others again in order; the group's column loses the row at once.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The calculation group's table name. |
+| `item` | string | The item's name. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit (DAX that does not parse: the item returns an error until it is fixed); absent when none. |
+| `group` | CalcGroupOut | The group after the edit. |
+
+Examples:
+
+- Delete: `{"docId":"d1","table":"Time Calc","item":"PY"}`
+
+### `model.calcItem.move`
+
+**Move a calculation item.** Moves a calculation item to another position as one undoable edit and numbers the items again in order (the group's column sorts by them).
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The calculation group's table name. |
+| `item` | string | The item's name. |
+| `index` | integer | Its new position, 0 first (past the end: last). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit (DAX that does not parse: the item returns an error until it is fixed); absent when none. |
+| `group` | CalcGroupOut | The group after the edit. |
+
+Examples:
+
+- First: `{"docId":"d1","table":"Time Calc","item":"YTD","index":0}`
+
+### `model.fieldParameter.create`
+
+**Create a field parameter.** Adds a field parameter (Modeling → New parameter → Fields) in Power BI Desktop's shape: a calculated table of NAMEOF references with display names and an order, computed at once; one undo step.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` (optional) | string \| null | The table name, not used by another table (default `Parameter`, numbered when taken); also the display column's name. |
+| `fields` | FieldParameterFieldParam[] | The measures and columns, in order (at least one). |
+| `description` (optional) | string \| null | The table's description. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `parameter` | FieldParameterOut | The field parameter after the edit. |
+
+Examples:
+
+- Switch a chart between two measures: `{"docId":"d1","name":"Sales Metric","fields":[{"table":"Orders","field":"Total Sales"},{"table":"Orders","field":"Units Sold"}]}`
+
+### `model.fieldParameter.update`
+
+**Change a field parameter.** Sets a field parameter's fields (which, their order and display names) and description as one undoable edit; the table is computed again at once, its columns and lineage tags kept.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The field parameter's table name. |
+| `fields` (optional) | FieldParameterFieldParam[] \| null | The new fields, in order (at least one): they replace the parameter's, numbered 0, 1, …. |
+| `description` (optional) | string \| null | The table's description (`""` clears it). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `parameter` | FieldParameterOut | The field parameter after the edit. |
+
+Examples:
+
+- Reorder and rename: `{"docId":"d1","table":"Sales Metric","fields":[{"table":"Orders","field":"Units Sold","displayName":"Units"},{"table":"Orders","field":"Total Sales","displayName":"Sales"}]}`
+
+### `model.whatIf.create`
+
+**Create a what-if parameter.** Adds a what-if parameter in Power BI Desktop's shape: a GENERATESERIES table, a `<Name> Value` measure and optionally a single value slider on a page; one undo step.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` (optional) | string \| null | The table name, not used by another table (default `Parameter`, numbered when taken); also the column's name. The measure is `<name> Value`. |
+| `dataType` (optional) | `"whole"` \| `"decimal"` \| `"fixed"` | Whole (default), decimal or fixed decimal number. |
+| `minimum` | number | The first value. |
+| `maximum` | number | The last value (kept when the increment reaches it exactly). |
+| `increment` | number | The gap between two values (greater than 0). |
+| `default` (optional) | number \| null | The measure's value when no single value is selected (between the minimum and the maximum; absent: blank). The slider starts on it. |
+| `addSlicer` (optional) | boolean | Also add a single value slider on the parameter to a report page (Desktop's "Add slicer to this page"). |
+| `report` (optional) | string \| null | The slider's report (default: the first). |
+| `page` (optional) | string \| null | The slider's page (name, display name or position; default: the active page). |
+| `description` (optional) | string \| null | The table's description. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `parameter` | WhatIfOut | The parameter after the edit. |
+| `slicer`? | WhatIfSlicerOut \| null | The single value slider `model.whatIf.create` added. |
+| `warnings`? | string[] | Notes that did not stop the edit (more values than Power BI Desktop shows in a slicer); absent when none. |
+
+Examples:
+
+- A discount from 0 to 50 % in steps of 5, with a slider: `{"docId":"d1","name":"Discount","minimum":0,"maximum":50,"increment":5,"default":10,"addSlicer":true}`
+
+### `model.whatIf.update`
+
+**Change a what-if parameter.** Sets a what-if parameter's data type, range, increment, default and description as one undo step; the table is computed again, columns and lineage tags kept.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `tableId` (optional) | integer \| null | The table's id (instead of `table`). |
+| `table` (optional) | string \| null | The what-if parameter's table name. |
+| `dataType` (optional) | `"whole"` \| `"decimal"` \| `"fixed"` \| null | The new data type (default: unchanged). |
+| `minimum` (optional) | number \| null |  |
+| `maximum` (optional) | number \| null |  |
+| `increment` (optional) | number \| null |  |
+| `default` (optional) | number \| null | The new default. |
+| `clearDefault` (optional) | boolean | Remove the default (the measure returns blank without a single selection). |
+| `description` (optional) | string \| null | The table's description (`""` clears it). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none). |
+| `parameter` | WhatIfOut | The parameter after the edit. |
+| `slicer`? | WhatIfSlicerOut \| null | The single value slider `model.whatIf.create` added. |
+| `warnings`? | string[] | Notes that did not stop the edit (more values than Power BI Desktop shows in a slicer); absent when none. |
+
+Examples:
+
+- Widen the range: `{"docId":"d1","table":"Discount","maximum":80,"default":20}`
+
+### `security.role.create`
+
+**Create a security role.** Adds a row-level security role (Modeling → Manage roles → New) with its table filters (DAX or simple rules) and members as text.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` (optional) | string \| null | The role name, not used by another role (default `Untitled`, numbered when taken). |
+| `description` (optional) | string \| null |  |
+| `modelPermission` (optional) | string \| null | `read` (default, as Power BI Desktop), `readRefresh`, `refresh`, `administrator` or `none`. |
+| `members` (optional) | string[] | Members as text (user or group names; usually assigned in the Power BI service). |
+| `tablePermissions` (optional) | TablePermissionParam[] | Table filters, one per table. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `warnings`? | string[] | Problems that did not stop the edit (a filter whose DAX does not parse: "View as" with the role shows no rows until it is fixed); absent when none. |
+| `role`? | SecurityRoleOut \| null | The role after the edit (absent after `security.role.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows renamed and deleted roles and applies changed filters at once). |
+
+Examples:
+
+- An empty role named Untitled: `{"docId":"d1"}`
+- A region role with a DAX filter: `{"docId":"d1","name":"Region East","tablePermissions":[{"table":"Stores","filterExpression":"Stores[Region] = \"East\""}]}`
+- A role built from rules: `{"docId":"d1","name":"Big stores","members":["ann@contoso.com"],"tablePermissions":[{"table":"Stores","rules":[{"column":"Region","operator":"in","values":["East","West"]}]}]}`
+
+### `security.role.update`
+
+**Change a security role.** Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `role` | string | The role to change (its name, case-insensitive). |
+| `name` (optional) | string \| null | A new name, not used by another role (rename). |
+| `description` (optional) | string \| null | The description (`null` or empty clears it). |
+| `modelPermission` (optional) | string \| null | `read`, `readRefresh`, `refresh`, `administrator` or `none`. |
+| `members` (optional) | string[] \| null | The members as text, replacing the list (`[]` removes them all); kept members keep their member type and identity provider. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `warnings`? | string[] | Problems that did not stop the edit (a filter whose DAX does not parse: "View as" with the role shows no rows until it is fixed); absent when none. |
+| `role`? | SecurityRoleOut \| null | The role after the edit (absent after `security.role.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows renamed and deleted roles and applies changed filters at once). |
+
+Examples:
+
+- Rename: `{"docId":"d1","role":"Untitled","name":"Region East"}`
+- Members and description: `{"docId":"d1","role":"Region East","description":"Eastern stores","members":["ann@contoso.com","East managers"]}`
+
+### `security.role.delete`
+
+**Delete a security role.** Deletes a row-level security role with its table filters (undoable); it leaves an active "View as".
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `role` | string | The role to delete (its name, case-insensitive). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `warnings`? | string[] | Problems that did not stop the edit (a filter whose DAX does not parse: "View as" with the role shows no rows until it is fixed); absent when none. |
+| `role`? | SecurityRoleOut \| null | The role after the edit (absent after `security.role.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows renamed and deleted roles and applies changed filters at once). |
+
+Examples:
+
+- Delete a role: `{"docId":"d1","role":"Region East"}`
+
+### `security.role.setTablePermission`
+
+**Set a role's table filter.** Sets or clears a role's DAX row filter on one table, given as DAX or as simple rules (column, operator, values) compiled to DAX; object-level security on the table is kept.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `role` | string | The role (its name, case-insensitive). |
+| `table` | string | The filtered table. |
+| `filterExpression` (optional) | string \| null | The DAX row filter (a row is visible when it is TRUE); `null` or empty clears the table's filter. Give this or `rules`. |
+| `rules` (optional) | FilterRuleParam[] \| null | Simple rules compiled to the DAX filter, instead of `filterExpression`. |
+| `ruleJoin` (optional) | `"and"` \| `"or"` \| null | How `rules` combine (default `and`). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `warnings`? | string[] | Problems that did not stop the edit (a filter whose DAX does not parse: "View as" with the role shows no rows until it is fixed); absent when none. |
+| `role`? | SecurityRoleOut \| null | The role after the edit (absent after `security.role.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows renamed and deleted roles and applies changed filters at once). |
+
+Examples:
+
+- A DAX filter: `{"docId":"d1","role":"Region East","table":"Stores","filterExpression":"Stores[Region] = \"East\""}`
+- Rules: `{"docId":"d1","role":"Region East","table":"Stores","rules":[{"column":"Region","operator":"equals","values":["East"]},{"column":"Store Name","operator":"isNotBlank"}]}`
+- Clear the filter: `{"docId":"d1","role":"Region East","table":"Stores","filterExpression":null}`
+
+### `security.role.setObjectPermission`
+
+**Set a role's object-level security.** Hides a table or columns from a role's users (object-level security, metadataPermission none) or shows them again (read or default); the table's row filter is kept.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `role` | string | The role (its name, case-insensitive). |
+| `table` | string | The secured table. |
+| `metadataPermission` (optional) | `"none"` \| `"read"` \| `"default"` \| null | The table's object-level security (absent: unchanged). |
+| `columnPermissions` (optional) | ColumnPermissionParam[] | Column settings to apply, in order (others unchanged). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `warnings`? | string[] | Problems that did not stop the edit (a filter whose DAX does not parse: "View as" with the role shows no rows until it is fixed); absent when none. |
+| `role`? | SecurityRoleOut \| null | The role after the edit (absent after `security.role.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows renamed and deleted roles and applies changed filters at once). |
+
+Examples:
+
+- Hide a column: `{"docId":"d1","role":"Auditor","table":"Customers","columnPermissions":[{"column":"Email","metadataPermission":"none"}]}`
+- Hide a table: `{"docId":"d1","role":"Auditor","table":"Web Sessions","metadataPermission":"none"}`
+- Show them again: `{"docId":"d1","role":"Auditor","table":"Customers","metadataPermission":"default","columnPermissions":[{"column":"Email","metadataPermission":"default"}]}`
+
+### `model.perspective.create`
+
+**Create a perspective.** Adds a perspective: tables with all or selected columns, measures and hierarchies (a DashCraft addition; Desktop has no perspective editor).
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` (optional) | string \| null | The perspective name, not used by another perspective (default `Perspective`, numbered when taken). |
+| `description` (optional) | string \| null |  |
+| `tables` (optional) | PerspectiveTableParam[] | Its tables, each with all its objects or selected ones. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `perspective`? | PerspectiveOut \| null | The perspective after the edit (absent after `model.perspective.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows a renamed perspective and drops a deleted one). |
+
+Examples:
+
+- An empty perspective: `{"docId":"d1"}`
+- Store sales: `{"docId":"d1","name":"Store sales","tables":[{"table":"Stores","includeAll":true},{"table":"Orders","measures":["Total Sales"]}]}`
+
+### `model.perspective.update`
+
+**Change a perspective.** Renames a perspective, changes its description or sets its tables, columns, measures and hierarchies in one undo step; "View as" follows a rename.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `perspective` | string | The perspective to change (its name, case-insensitive). |
+| `name` (optional) | string \| null | A new name, not used by another perspective (rename). |
+| `description` (optional) | string \| null | The description (`null` or empty clears it). |
+| `tables` (optional) | PerspectiveTableParam[] \| null | The membership, replacing it (`[]` empties the perspective); kept tables and members keep their annotations and unknown properties. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `perspective`? | PerspectiveOut \| null | The perspective after the edit (absent after `model.perspective.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows a renamed perspective and drops a deleted one). |
+
+Examples:
+
+- Rename: `{"docId":"d1","perspective":"Perspective","name":"Store sales"}`
+- Set the membership: `{"docId":"d1","perspective":"Store sales","tables":[{"table":"Stores","columns":["Store Name","Region"],"hierarchies":["Geography"]}]}`
+
+### `model.perspective.delete`
+
+**Delete a perspective.** Deletes a perspective (undoable); it leaves an active "View as".
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `perspective` | string | The perspective to delete (its name, case-insensitive). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `perspective`? | PerspectiveOut \| null | The perspective after the edit (absent after `model.perspective.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it follows a renamed perspective and drops a deleted one). |
+
+Examples:
+
+- Delete a perspective: `{"docId":"d1","perspective":"Store sales"}`
+
+### `model.culture.create`
+
+**Add a culture.** Adds a culture (a language such as pt-PT) to translate captions, descriptions and display folders into (a DashCraft addition; Desktop has no translation editor).
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` | string | The culture name: a language tag such as `pt-PT` or `de-DE`, not used by another culture. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `culture`? | CultureOut \| null | The culture after the edit (absent after `model.culture.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it drops a deleted culture). |
+
+Examples:
+
+- Portuguese (Portugal): `{"docId":"d1","name":"pt-PT"}`
+
+### `model.culture.delete`
+
+**Delete a culture.** Deletes a culture with its translations (undoable); it leaves an active "View as".
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `culture` | string | The culture to delete (its name, case-insensitive). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `culture`? | CultureOut \| null | The culture after the edit (absent after `model.culture.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it drops a deleted culture). |
+
+Examples:
+
+- Delete a culture: `{"docId":"d1","culture":"pt-PT"}`
+
+### `model.translation.set`
+
+**Set a translation.** Sets or clears the translated caption, description and/or display folder of the model, a table, column, measure, hierarchy or level in a culture, in one undo step.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `culture` | string | The culture (its name, case-insensitive). |
+| `table` (optional) | string \| null | The table, or the table of the column, measure, hierarchy or level. Absent: the model itself. |
+| `column` (optional) | string \| null | A column of `table`. |
+| `measure` (optional) | string \| null | A measure of `table`. |
+| `hierarchy` (optional) | string \| null | A hierarchy of `table` (with `level`: a level of it). |
+| `level` (optional) | string \| null | A level of `hierarchy`. |
+| `caption` (optional) | string \| null | The translated caption (`null` or empty clears it). |
+| `description` (optional) | string \| null | The translated description (`null` or empty clears it). |
+| `displayFolder` (optional) | string \| null | The translated display folder of a column, measure or hierarchy (`null` or empty clears it). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `culture`? | CultureOut \| null | The culture after the edit (absent after `model.culture.delete`). |
+| `viewAs` | ViewAsOut | The "View as" state after the edit (it drops a deleted culture). |
+
+Examples:
+
+- Caption of a table: `{"docId":"d1","culture":"pt-PT","table":"Stores","caption":"Lojas"}`
+- Caption and display folder of a measure: `{"docId":"d1","culture":"pt-PT","table":"Orders","measure":"Total Sales","caption":"Vendas totais","displayFolder":"Vendas"}`
+- Clear a column caption: `{"docId":"d1","culture":"pt-PT","table":"Stores","column":"Region","caption":null}`
+
+### `model.synonyms.set`
+
+**Set Q&A synonyms.** Sets the Q&A synonyms of a table, column or measure in a culture's linguistic schema (the default culture when none is named), in one undo step; other terms and the rest of the schema are kept.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `culture` (optional) | string \| null | The culture (its name, case-insensitive). Absent: the model's default culture (`en-US` when it has none), added in the same undo step when the model does not have it yet. |
+| `table` | string | The table, or the table of the column or measure. |
+| `column` (optional) | string \| null | A column of `table`. |
+| `measure` (optional) | string \| null | A measure of `table`. |
+| `synonyms` | string[] | The synonyms Q&A should use for the object, in order (an empty list removes them all). Blank and repeated (ignoring case) ones are ignored; at most 256 of at most 512 characters. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `createdCulture`? | boolean | The culture was added by this edit (the default culture was missing). |
+| `synonyms` | string[] | The object's synonyms after the edit. |
+| `culture`? | SynonymCultureOut \| null | The culture's linguistic schema after the edit. |
+
+Examples:
+
+- Synonyms of a table: `{"docId":"d1","table":"Stores","synonyms":["shops","outlets"]}`
+- Synonyms of a measure in a culture: `{"docId":"d1","culture":"en-US","table":"Orders","measure":"Total Sales","synonyms":["revenue","turnover"]}`
+- Remove the synonyms of a column: `{"docId":"d1","table":"Stores","column":"Region","synonyms":[]}`
+
+### `model.function.create`
+
+**Create a function.** Adds a user-defined DAX function to the model, `(params) => body`, that measures, calculated columns and queries call by name.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `name` | string | The function name: a letter or `_` first, then letters, digits, `_` or `.` (`Sales.Net`); not used by another function or a DAX function. |
+| `expression` | string | The definition, `(params) => body`, e.g. `(amount) => amount * 0.9`. |
+| `description` (optional) | string \| null |  |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
+| `function`? | FunctionOut \| null | The function after the edit (absent after `model.function.delete`). |
+| `dryRun`? | boolean | `model.function.delete` with `dryRun`: nothing was changed. |
+| `dependents`? | DependentOut[] | After a delete or a rename: the DAX that calls the function by its old name and fails until it is changed (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit: a definition that does not parse, callers that cannot be confirmed (absent when none). |
+
+Examples:
+
+- A net amount function: `{"docId":"d1","name":"Sales.Net","expression":"(amount) => amount * 0.9"}`
+- Typed parameters and a description: `{"docId":"d1","name":"Ratio","expression":"(num : SCALAR NUMERIC VAL, den : SCALAR NUMERIC VAL) => DIVIDE ( num, den )","description":"num / den, BLANK when den is 0"}`
+
+### `model.function.update`
+
+**Change a function.** Renames a user-defined function or changes its definition or description in one undo step; the calculated columns that call it are recomputed.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `function` | string | The function to change (its name, case-insensitive). |
+| `name` (optional) | string \| null | A new name, not used by another function (rename). DAX that calls the old name is not rewritten; it is listed in `dependents`. |
+| `expression` (optional) | string \| null | A new definition, `(params) => body`. |
+| `description` (optional) | string \| null | The description (`null` or empty clears it). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
+| `function`? | FunctionOut \| null | The function after the edit (absent after `model.function.delete`). |
+| `dryRun`? | boolean | `model.function.delete` with `dryRun`: nothing was changed. |
+| `dependents`? | DependentOut[] | After a delete or a rename: the DAX that calls the function by its old name and fails until it is changed (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit: a definition that does not parse, callers that cannot be confirmed (absent when none). |
+
+Examples:
+
+- Change the definition: `{"docId":"d1","function":"Sales.Net","expression":"(amount) => amount * 0.8"}`
+- Rename: `{"docId":"d1","function":"Sales.Net","name":"Sales.NetAmount"}`
+
+### `model.function.delete`
+
+**Delete a function.** Deletes a user-defined function (undoable) and lists the measures, columns, tables and functions that call it, which fail until they are changed; `dryRun` only lists them.
+
+_mutates the document, agent-safe; since 0.7.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `function` | string | The function to delete (its name, case-insensitive). |
+| `dryRun` (optional) | boolean | List what calls the function without deleting it. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `changed` | boolean |  |
+| `revision` | integer |  |
+| `dirty` | boolean |  |
+| `changedObjectIds` | integer[] |  |
+| `recalculated`? | RecalculatedOut[] | The calculated tables and columns the edit recomputed over the loaded data, in order (absent when none); a failed one has no values until an edit or a refresh computes it again. |
+| `function`? | FunctionOut \| null | The function after the edit (absent after `model.function.delete`). |
+| `dryRun`? | boolean | `model.function.delete` with `dryRun`: nothing was changed. |
+| `dependents`? | DependentOut[] | After a delete or a rename: the DAX that calls the function by its old name and fails until it is changed (absent when none). |
+| `warnings`? | string[] | Problems that did not stop the edit: a definition that does not parse, callers that cannot be confirmed (absent when none). |
+
+Examples:
+
+- What calls it: `{"docId":"d1","function":"Sales.Net","dryRun":true}`
+- Delete a function: `{"docId":"d1","function":"Sales.Net"}`
 
 ### `model.hierarchy.create`
 

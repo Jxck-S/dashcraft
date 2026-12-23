@@ -19,7 +19,10 @@
 //! A table loaded by a self-contained "Enter data" query (its rows are in
 //! the query, see [`pbi_core::enter_data`]) is evaluated again when the edit
 //! creates it or changes its query or data columns, even if no other data
-//! is loaded: its query reads nothing outside the model.
+//! is loaded: its query reads nothing outside the model. So are the rows of
+//! a calculation group (one per item) when the edit creates it or changes
+//! its items' names, order or ordinals; the items' expressions need nothing
+//! (queries evaluate them on the current model).
 //!
 //! Renames alone invalidate nothing (expressions are compared after the
 //! renames are applied). Measures need no recalculation: queries evaluate
@@ -50,7 +53,7 @@ use crate::derived::{self, DerivedEntry, Failure, data_type_of, synthetic_column
 use crate::edit::ModelRenames;
 use crate::refresh::mquery::{data_columns, evaluate_table};
 use crate::refresh::plan::{Node, Plan, Source, node_label};
-use crate::refresh::{dax_status, m_status, millis, plain_error};
+use crate::refresh::{calculation_group_batch, dax_status, m_status, millis, plain_error};
 use crate::report::{ColumnRefresh, Recalculated, RefreshKind, TableRefresh, TableStatus};
 
 /// What an edit changed that calculated tables and columns may depend on.
@@ -63,8 +66,13 @@ pub(crate) struct Changes {
     created: HashSet<ObjectId>,
     /// "Enter data" tables whose query or data columns changed.
     queries: HashSet<ObjectId>,
+    /// Calculation-group tables the edit created or whose rows (the items'
+    /// names, order and ordinals) or columns changed.
+    groups: HashSet<ObjectId>,
     /// Measures (name keys, new spelling) whose expression changed.
     measures: HashSet<String>,
+    /// Model functions (name keys, new spelling) whose definition changed.
+    functions: HashSet<String>,
     relationships: bool,
     /// Tables (name keys, new spelling) marked or unmarked as a date table.
     date_tables: HashSet<String>,
@@ -107,6 +115,11 @@ impl Changes {
                         out.queries.insert(table.id);
                     }
                 }
+            }
+            if table.kind() == TableKind::CalculationGroup
+                && before.is_none_or(|b| group_rows(b) != group_rows(table))
+            {
+                out.groups.insert(table.id);
             }
             if table.kind() == TableKind::CalculatedTable {
                 match before {
@@ -171,7 +184,18 @@ impl Changes {
                 }
             }
         }
-        out.objects = object_ids(old) != object_ids(new);
+        for function in new.functions.iter().filter(|f| f.id.is_assigned()) {
+            if old
+                .functions
+                .iter()
+                .find(|f| f.id == function.id)
+                .is_some_and(|prior| prior.expression != function.expression)
+            {
+                out.functions.insert(name_key(&function.name));
+            }
+        }
+        out.objects =
+            object_ids(old) != object_ids(new) || function_names(old) != function_names(new);
         out.relationships = relationships_changed(old, new);
         out
     }
@@ -181,7 +205,9 @@ impl Changes {
         self.calc.is_empty()
             && self.created.is_empty()
             && self.queries.is_empty()
+            && self.groups.is_empty()
             && self.measures.is_empty()
+            && self.functions.is_empty()
             && !self.relationships
             && self.date_tables.is_empty()
             && !self.objects
@@ -211,12 +237,43 @@ fn single_query(table: &Table) -> Option<&str> {
     }
 }
 
+/// What the rows of a calculation-group table are built from: its columns
+/// and its items' names and ordinals, in order.
+type GroupRows = (
+    Vec<(String, ColumnKind, DataType)>,
+    Vec<(String, Option<i64>)>,
+);
+
+fn group_rows(table: &Table) -> GroupRows {
+    let columns = table
+        .columns
+        .iter()
+        .map(|c| (c.name.clone(), c.kind.clone(), c.data_type.clone()))
+        .collect();
+    let items = table
+        .effective_calculation_group()
+        .map(|g| {
+            g.calculation_items
+                .iter()
+                .map(|i| (i.name.clone(), i.ordinal))
+                .collect()
+        })
+        .unwrap_or_default();
+    (columns, items)
+}
+
 /// The source column and data type of each data column of `table`.
 fn source_columns(table: &Table) -> Vec<(String, DataType)> {
     data_columns(table)
         .into_iter()
         .map(|c| (c.source, c.data_type))
         .collect()
+}
+
+/// The name keys of the model's functions: a call resolves by name, so a
+/// renamed, created or deleted function changes what calls resolve to.
+fn function_names(model: &Model) -> HashSet<String> {
+    model.functions.iter().map(|f| name_key(&f.name)).collect()
 }
 
 fn object_ids(model: &Model) -> HashSet<ObjectId> {
@@ -299,6 +356,9 @@ fn resolved(model: &Model, home: &str, expr: &str) -> HashSet<Target> {
             }
             Dependency::Measure(m) => target(model.find_measure(m).map(|(_, x)| x.id), || {
                 format!("m\0{}", name_key(m))
+            }),
+            Dependency::Function(f) => target(model.function(f).map(|x| x.id), || {
+                format!("f\0{}", name_key(f))
             }),
         })
         .collect()
@@ -428,9 +488,21 @@ impl Run<'_> {
         }
     }
 
-    /// Computes and stores a calculated table or column, or evaluates an
-    /// "Enter data" table's query.
+    /// Computes and stores a calculated table or column, evaluates an
+    /// "Enter data" table's query, or builds a calculation group's rows.
     fn compute(&mut self, node: Node) -> Result<(), TableStatus> {
+        if let Node::Table(i) = node
+            && let Some(Source::CalculationGroup) = self.plan.sources.get(i)
+        {
+            let Some(table) = self.new.tables.get(i) else {
+                return Ok(());
+            };
+            let batch = calculation_group_batch(table).map_err(|e| plain_error(e, false))?;
+            return self
+                .engine
+                .load_table(&table.name, batch)
+                .map_err(|e| plain_error(format!("cannot store the table: {e}"), false));
+        }
         if let Node::Table(i) = node
             && let Some(Source::M(exprs)) = self.plan.sources.get(i)
         {
@@ -552,6 +624,7 @@ pub(crate) fn recalculate(
         if matches!(node, Node::Table(_)) && !calc_table {
             if let Some((id, home, _)) = node_definition(new, node)
                 && (changes.queries.contains(&id)
+                    || changes.groups.contains(&id)
                     || (changes.created.contains(&id)
                         && !tables.contains_key(&name_key(&home.name))))
             {
@@ -593,14 +666,17 @@ pub(crate) fn recalculate(
             })
         });
         let deps = (!changes.measures.is_empty()
+            || !changes.functions.is_empty()
             || !changes.date_tables.is_empty()
             || !changes.converted.is_empty())
         .then(|| pbi_dax::transitive_dependencies(new, Some(&home.name), expr).ok())
         .flatten()
         .unwrap_or_default();
-        let uses_changed_measure = deps.iter().any(
-            |d| matches!(d, Dependency::Measure(m) if changes.measures.contains(&name_key(m))),
-        );
+        let uses_changed_measure = deps.iter().any(|d| match d {
+            Dependency::Measure(m) => changes.measures.contains(&name_key(m)),
+            Dependency::Function(f) => changes.functions.contains(&name_key(f)),
+            Dependency::Table(_) | Dependency::Column { .. } => false,
+        });
         let uses_date_table = deps.iter().any(|d| {
             d.table()
                 .is_some_and(|t| changes.date_tables.contains(&name_key(t)))
@@ -614,7 +690,7 @@ pub(crate) fn recalculate(
         let uses_converted = deps.iter().any(|d| match d {
             Dependency::Column { table, column } => changes.converts(table, Some(column)),
             Dependency::Table(t) => changes.converts(t, None),
-            Dependency::Measure(_) => false,
+            Dependency::Measure(_) | Dependency::Function(_) => false,
         });
         if ((changes.relationships || converted_key) && across_tables)
             || uses_changed_measure
@@ -671,7 +747,7 @@ pub(crate) fn recalculate(
         let report = match node {
             Node::Table(i) => match run.plan.sources.get(i) {
                 Some(Source::Calculated) if data_loaded => true,
-                Some(Source::M(_)) if is_direct => true,
+                Some(Source::M(_) | Source::CalculationGroup) if is_direct => true,
                 _ => continue,
             },
             Node::Column(..) => match run.engine.table(&home.name) {
@@ -736,7 +812,11 @@ pub(crate) fn recompute_derived(
     recalculated: &[Recalculated],
     changes: &Changes,
 ) -> bool {
-    if recalculated.is_empty() && changes.measures.is_empty() && changes.date_tables.is_empty() {
+    if recalculated.is_empty()
+        && changes.measures.is_empty()
+        && changes.functions.is_empty()
+        && changes.date_tables.is_empty()
+    {
         return false;
     }
     let mut any = false;
@@ -762,6 +842,7 @@ pub(crate) fn recompute_derived(
                 pbi_dax::transitive_dependencies(model, Some(&table), dax).is_ok_and(|deps| {
                     deps.iter().any(|d| match d {
                         Dependency::Measure(m) => changes.measures.contains(&name_key(m)),
+                        Dependency::Function(f) => changes.functions.contains(&name_key(f)),
                         Dependency::Table(t) => {
                             recomputed(t, None) || changes.date_tables.contains(&name_key(t))
                         }

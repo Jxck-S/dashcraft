@@ -6,6 +6,9 @@
 import type { BlobMapDto, ColumnDto, MeasureDto, ReportThemeDto, TableDto } from './bindings'
 import { dataTypeLabel } from './data'
 import { groupBlocker } from './groups'
+import { calcGroupBlocker } from './calcGroups'
+import { fieldParameterBlocker } from './fieldParameters'
+import { rolesBlocker } from './roles'
 import {
   DATA_CATEGORIES,
   DATA_TYPES,
@@ -82,12 +85,26 @@ export interface RibbonActions {
   aiOptions: () => void
   /** Modeling → View as: the "View as roles" dialog. */
   viewAs: () => void
+  /** Modeling → Manage roles: the "Manage roles" dialog (create, rename, delete roles; table filters; members). */
+  manageRoles: () => void
+  /** Modeling → Perspectives: the Perspectives dialog (create, rename, delete perspectives; their tables and members). */
+  perspectives: () => void
+  /** Modeling → Translations: the Translations dialog (cultures; translated captions, descriptions and display folders). */
+  translations: () => void
   /** New column: a calculated column of `table`, written in the formula bar. */
   newColumn: (table: TableDto) => void
   /** New measure: a measure whose home table is `table`, written in the formula bar. */
   newMeasure: (table: TableDto) => void
   /** New table: a calculated table, written in the formula bar. */
   newTable: () => void
+  /** Calculation group: a new calculation group, shown in the Model view with its first item in the formula bar. */
+  newCalcGroup: () => void
+  /** New parameter → Fields: the Parameters dialog for a new field parameter (M11.2). */
+  newFieldParameter: () => void
+  /** New parameter → Numeric range: the Parameters dialog for a what-if parameter (M11.3). */
+  newWhatIf: () => void
+  /** Edit the selected field parameter's fields in the Parameters dialog. */
+  editFieldParameter: (tableId: number) => void
   /** Enter data: the Create Table dialog (a static table typed or pasted in). */
   enterData: () => void
   /** Measure tools → Home table: moves `measure` to the table named `table`. */
@@ -140,8 +157,13 @@ export interface RibbonContext {
   ai: { ready: boolean; reason: string | null }
   /** The currencies and date/time formats of the Formatting controls (`model.format.catalog`; `null` until loaded). */
   formatCatalog: FormatCatalog | null
-  /** Row-level security: the model's role count (`null` until known) and whether "View as" is active. */
-  security: { roles: number | null; active: boolean; label: string }
+  /**
+   * Row-level security and perspectives: the model's role and perspective counts (`null` until
+   * known) and whether "View as" is active.
+   */
+  security: { roles: number | null; perspectives: number | null; cultures?: number | null; active: boolean; label: string }
+  /** The selected table when it is a field parameter (`model.fieldParameter.get`), else `null`. */
+  fieldParameter: { tableId: number; name: string } | null
   act: RibbonActions
 }
 
@@ -204,7 +226,8 @@ function queries(ctx: RibbonContext): RibbonGroup {
 
 /** Home → Calculations: New measure and Quick measure (not available). */
 function calculations(ctx: RibbonContext): RibbonGroup {
-  return group('calculations', 'Calculations', newMeasure(ctx), off('quick-measure', 'Quick measure', 'quickMeasure'))
+  const quick = off('quick-measure', 'Quick measure', 'quickMeasure')
+  return ctx.view === 'model' ? group('calculations', 'Calculations', newMeasure(ctx), quick, calcGroup(ctx)) : group('calculations', 'Calculations', newMeasure(ctx), quick)
 }
 
 /**
@@ -292,6 +315,51 @@ function newTable(ctx: RibbonContext) {
   })
 }
 
+/** Calculation group (Modeling, Model view Home): a new calculation group with one item (M11.1). */
+function calcGroup(ctx: RibbonContext) {
+  const blocker = calcGroupBlocker(ctx.hasBackend && ctx.localModel)
+  return button('calculation-group', 'Calculation group', 'calcGroup', {
+    enabled: blocker === null,
+    title: blocker ?? 'Add a calculation group: items that change how measures calculate (time intelligence, currency); turns on Discourage implicit measures',
+    onclick: ctx.act.newCalcGroup,
+  })
+}
+
+/** New parameter (Modeling): Numeric range, a what-if parameter (M11.3), and Fields, a field parameter (M11.2); edits the selected field parameter. */
+function newParameter(ctx: RibbonContext) {
+  const blocker = fieldParameterBlocker(ctx.hasBackend && ctx.localModel)
+  const fp = ctx.fieldParameter
+  return button('new-parameter', 'New parameter', 'newParameter', {
+    enabled: blocker === null,
+    title: blocker ?? 'New parameter: a numeric range or fields report readers can switch',
+    menu: [
+      {
+        label: 'Numeric range',
+        icon: 'newParameter',
+        enabled: blocker === null,
+        title: blocker ?? 'Add a what-if parameter: a range of numbers, a measure returning the selected one and a slider',
+        onclick: ctx.act.newWhatIf,
+      },
+      {
+        label: 'Fields',
+        icon: 'newParameter',
+        enabled: blocker === null,
+        title: blocker ?? 'Add a field parameter: pick measures or columns, their order and display names',
+        onclick: ctx.act.newFieldParameter,
+      },
+      {
+        label: fp ? `Edit fields of '${fp.name}'` : 'Edit fields',
+        icon: 'settings',
+        enabled: blocker === null && fp !== null,
+        title: blocker ?? (fp ? `Change the fields, order and display names of '${fp.name}'` : 'Select a field parameter in the Data pane first'),
+        onclick: () => {
+          if (fp) ctx.act.editFieldParameter(fp.tableId)
+        },
+      },
+    ],
+  })
+}
+
 /** Table tools → Calendars → Mark as date table: a dropdown with Mark as date table and Date table settings. */
 function markDateTable(ctx: RibbonContext, t: TableDto) {
   const editable = ctx.hasBackend && ctx.localModel
@@ -343,26 +411,55 @@ function enterData(ctx: RibbonContext) {
   })
 }
 
-/** Security: Manage roles (not available) and View as (row-level security, `security.viewAs`). */
+/**
+ * Security: Manage roles (`security.role.*`), View as (row-level security, perspectives and
+ * cultures, `security.viewAs`), Perspectives (`model.perspective.*`) and Translations
+ * (`model.culture.*`, `model.translation.set`); the last two are DashCraft additions: Desktop has
+ * no perspective or translation editor.
+ */
 function security(ctx: RibbonContext): RibbonGroup {
-  const { roles, active, label } = ctx.security
-  const enabled = ctx.hasBackend && ctx.localModel && (roles ?? 0) > 0
+  const { roles, perspectives, active, label } = ctx.security
+  const cultures = ctx.security.cultures ?? null
+  const manage = ctx.hasBackend ? rolesBlocker(ctx.localModel) : 'Manage roles needs the desktop app'
+  const enabled = ctx.hasBackend && ctx.localModel && ((roles ?? 0) > 0 || (perspectives ?? 0) > 0 || (cultures ?? 0) > 0)
   const title = !ctx.hasBackend
     ? undefined
     : !ctx.localModel
       ? 'View as: needs a document with a local model'
       : roles == null
         ? 'View as: reading the roles…'
-        : roles === 0
-          ? 'View as: this model has no roles (row-level security)'
+        : roles === 0 && (perspectives ?? 0) === 0 && (cultures ?? 0) === 0
+          ? 'View as: this model has no roles (row-level security), perspectives or cultures'
           : active
             ? `View as roles: now viewing as ${label}. Change the roles or the user, or stop viewing`
             : 'View as roles: see the report and the data as members of security roles and / or another user (row-level security; nothing is saved)'
   return group(
     'security',
     'Security',
-    off('manage-roles', 'Manage roles', 'manageRoles'),
+    button('manage-roles', 'Manage roles', 'manageRoles', {
+      enabled: manage === null && roles != null,
+      title: manage ?? (roles == null ? 'Manage roles: reading the roles…' : 'Manage roles: create, rename and delete security roles and set their table filters (row-level security)'),
+      onclick: ctx.act.manageRoles,
+    }),
     button('view-as', 'View as', 'viewAs', { enabled, pressed: active, title, onclick: ctx.act.viewAs }),
+    button('perspectives', 'Perspectives', 'perspectives', {
+      enabled: manage === null && perspectives != null,
+      title: manage
+        ? manage.replace('Manage roles', 'Perspectives')
+        : perspectives == null
+          ? 'Perspectives: reading the perspectives…'
+          : 'Perspectives: named subsets of the tables, columns, measures and hierarchies (View as one to see only its objects in the Data pane; not security)',
+      onclick: ctx.act.perspectives,
+    }),
+    button('translations', 'Translations', 'language', {
+      enabled: manage === null && cultures != null,
+      title: manage
+        ? manage.replace('Manage roles', 'Translations')
+        : cultures == null
+          ? 'Translations: reading the cultures…'
+          : 'Translations: cultures with translated captions, descriptions and display folders (View as a culture to see its captions)',
+      onclick: ctx.act.translations,
+    }),
   )
 }
 
@@ -453,10 +550,10 @@ function modelingTab(ctx: RibbonContext): RibbonTab {
         off('quick-measure', 'Quick measure', 'quickMeasure'),
         newColumn(ctx),
         newTable(ctx),
-        off('calculation-group', 'Calculation group', 'calcGroup'),
+        calcGroup(ctx),
       ),
       aiGroup(ctx, selectedMeasure(ctx)),
-      group('parameters', 'Parameters', off('new-parameter', 'New parameter', 'newParameter')),
+      group('parameters', 'Parameters', newParameter(ctx)),
       group('page-refresh', 'Page refresh', off('change-detection', 'Change detection', 'pageRefresh')),
       security(ctx),
       group(
@@ -758,6 +855,20 @@ function tableTools(ctx: RibbonContext, t: TableDto): RibbonTab {
     group('relationships', 'Relationships', manageRelationships(ctx)),
     group('calculations', 'Calculations', newMeasure(ctx, t), off('quick-measure', 'Quick measure', 'quickMeasure'), newColumn(ctx, t), newTable(ctx)),
   ]
+  const fp = ctx.fieldParameter
+  if (fp && fp.tableId === t.id) {
+    groups.push(
+      group(
+        'field-parameter',
+        'Field parameter',
+        button('edit-field-parameter', 'Edit fields', 'newParameter', {
+          enabled: ctx.canEdit,
+          title: ctx.canEdit ? `Change the fields, order and display names of '${fp.name}'` : READ_ONLY,
+          onclick: () => ctx.act.editFieldParameter(fp.tableId),
+        }),
+      ),
+    )
+  }
   if (ctx.view === 'table') {
     const remote = t.kind === 'remote'
     groups.push(

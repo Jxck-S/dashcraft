@@ -317,6 +317,103 @@ export interface CacheOut {
   modified?: string | null
 }
 
+/** Result of a calculation group or item edit. */
+export interface CalcGroupEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The calculated tables and columns the edit recomputed over the
+   * loaded data, in order (absent when none).
+   */
+  recalculated?: RecalculatedOut[]
+  /**
+   * Problems that did not stop the edit (DAX that does not parse: the
+   * item returns an error until it is fixed); absent when none.
+   */
+  warnings?: string[]
+  /** The group after the edit. */
+  group: CalcGroupOut
+}
+
+/**
+ * A calculation group: its table, column, precedence, items and selection
+ * expressions.
+ */
+export interface CalcGroupOut {
+  tableId: number
+  /** The table's name. */
+  name: string
+  /** The table's description. */
+  description?: string | null
+  /** The column holding the items' names. */
+  column?: string | null
+  /**
+   * Higher applies first (outermost) when several groups apply to a
+   * measure; unique in the model.
+   */
+  precedence: number
+  /**
+   * The items in ordinal order (the group's column sort order; items
+   * without an ordinal last).
+   */
+  items: CalcItemOut[]
+  /** Applied when several items, or none that exists, are selected. */
+  multipleOrEmptySelectionExpression?: SelectionExpressionParam | null
+  /** Applied when the group's column is not filtered. */
+  noSelectionExpression?: SelectionExpressionParam | null
+  /**
+   * The model's "discourage implicit measures" option (on with a
+   * calculation group).
+   */
+  discourageImplicitMeasures: boolean
+}
+
+export interface CalcGroupTargetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The calculation group's table name. */
+  table?: string | null
+}
+
+/** A calculation item. */
+export interface CalcItemOut {
+  name: string
+  expression: string
+  /** Its position in the group's column sort order (absent when unset). */
+  ordinal?: number | null
+  description?: string | null
+  formatStringDefinition?: string | null
+}
+
+/** A calculation item to create. */
+export interface CalcItemParam {
+  /** The item's name: a value of the group's column, unique in the group. */
+  name: string
+  /** The DAX expression; `SELECTEDMEASURE()` is the measure it applies to. */
+  expression: string
+  description?: string | null
+  /**
+   * A DAX expression returning the format string of the item's results
+   * (dynamic format string).
+   */
+  formatStringDefinition?: string | null
+}
+
+export interface CalcItemTargetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The calculation group's table name. */
+  table?: string | null
+  /** The item's name. */
+  item: string
+}
+
 /** What was called (part of every capability result). */
 export interface CallInfo {
   capability: Capability
@@ -983,6 +1080,27 @@ export interface ColumnParams {
   filter?: string | null
 }
 
+/** Object-level security of one column of a role's table permission. */
+export interface ColumnPermissionOut {
+  column: string
+  /**
+   * `none` (hidden from the role), `read` or `default`; omitted when
+   * the entry sets none.
+   */
+  metadataPermission?: string | null
+}
+
+/** The object-level security of one column. */
+export interface ColumnPermissionParam {
+  /**
+   * A column of the table (case-insensitive); with `default`, also a
+   * column the role's permission names that the table no longer has,
+   * which removes that entry.
+   */
+  column: string
+  metadataPermission: ObjectPermissionParam
+}
+
 export interface ColumnRefOut {
   table: string
   column: string
@@ -1109,6 +1227,18 @@ export interface CommandsListParams {
   category?: Category | null
   /** Only the commands offered to agents. */
   agentSafe?: boolean
+}
+
+/** A modeled feature and the lowest compatibility level it needs. */
+export interface CompatibilityFeatureOut {
+  id: string
+  description: string
+  minLevel: number
+  /**
+   * Whether the level comes from the TMDL ground truth (else from
+   * Microsoft's documentation, not yet checked against Desktop).
+   */
+  verified: boolean
 }
 
 /** Parquet compression. */
@@ -1277,6 +1407,49 @@ export interface Counts {
   infos: number
 }
 
+export interface CreateCalcGroupParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The table name, not used by another table (default `Calculation
+   * group`, numbered when taken).
+   */
+  name?: string | null
+  /** The name of the column holding the items' names (default `Name`). */
+  column?: string | null
+  /**
+   * Higher applies first when several groups apply to a measure; each
+   * group needs its own (default: one more than the model's highest, 0
+   * for the first group).
+   */
+  precedence?: number | null
+  /** The table's description. */
+  description?: string | null
+  /**
+   * The items, in order (default: one `Calculation item` returning
+   * `SELECTEDMEASURE()`, as Power BI Desktop creates; `[]` for none).
+   */
+  items?: CalcItemParam[] | null
+}
+
+export interface CreateCalcItemParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The calculation group's table name. */
+  table?: string | null
+  /** The item's name, unique in the group. */
+  name: string
+  /** The DAX expression; `SELECTEDMEASURE()` is the measure it applies to. */
+  expression: string
+  description?: string | null
+  /** A DAX expression returning the format string of the item's results. */
+  formatStringDefinition?: string | null
+  /** Its position, 0 first (default: last). */
+  index?: number | null
+}
+
 export interface CreateColumnParams {
   /** The document id from `doc.open` (`d1`, …). */
   docId: string
@@ -1296,6 +1469,20 @@ export interface CreateColumnParams {
   displayFolder?: string | null
   description?: string | null
   isHidden?: boolean
+}
+
+export interface CreateFieldParameterParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The table name, not used by another table (default `Parameter`,
+   * numbered when taken); also the display column's name.
+   */
+  name?: string | null
+  /** The measures and columns, in order (at least one). */
+  fields: FieldParameterFieldParam[]
+  /** The table's description. */
+  description?: string | null
 }
 
 export interface CreateGroupParams {
@@ -1403,6 +1590,44 @@ export interface CreateTableParams {
   isHidden?: boolean
 }
 
+export interface CreateWhatIfParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The table name, not used by another table (default `Parameter`,
+   * numbered when taken); also the column's name. The measure is
+   * `<name> Value`.
+   */
+  name?: string | null
+  /** Whole (default), decimal or fixed decimal number. */
+  dataType?: WhatIfDataTypeArg
+  /** The first value. */
+  minimum: number
+  /** The last value (kept when the increment reaches it exactly). */
+  maximum: number
+  /** The gap between two values (greater than 0). */
+  increment: number
+  /**
+   * The measure's value when no single value is selected (between the
+   * minimum and the maximum; absent: blank). The slider starts on it.
+   */
+  default?: number | null
+  /**
+   * Also add a single value slider on the parameter to a report page
+   * (Desktop's "Add slicer to this page").
+   */
+  addSlicer?: boolean
+  /** The slider's report (default: the first). */
+  report?: string | null
+  /**
+   * The slider's page (name, display name or position; default: the
+   * active page).
+   */
+  page?: string | null
+  /** The table's description. */
+  description?: string | null
+}
+
 /**
  * A column of a table created or changed by `model.table.create` or
  * `model.table.update`.
@@ -1435,6 +1660,45 @@ export interface CsvParams {
    * (`65001`, `1252`). Default: BOM, else UTF-8, else Windows-1252.
    */
   encoding?: string | null
+}
+
+export interface CultureCreateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The culture name: a language tag such as `pt-PT` or `de-DE`, not
+   * used by another culture.
+   */
+  name: string
+}
+
+export interface CultureDeleteParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The culture to delete (its name, case-insensitive). */
+  culture: string
+}
+
+/** Result of a culture or translation edit. */
+export interface CultureEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /** The culture after the edit (absent after `model.culture.delete`). */
+  culture?: CultureOut | null
+  /** The "View as" state after the edit (it drops a deleted culture). */
+  viewAs: ViewAsOut
+}
+
+/** A culture of the model. */
+export interface CultureOut {
+  /** The culture name, e.g. `pt-PT`. */
+  name: string
+  /** Its translated objects, in file order. */
+  translations: TranslationOut[]
+  /** It carries linguistic metadata (Q&A synonyms, edited by\n    /// model.synonyms.set and kept as is otherwise). */
+  linguisticMetadata: boolean
 }
 
 /** A currency of the Currency dropdown. */
@@ -2088,6 +2352,20 @@ export interface DaxTokensParams {
   docId?: string | null
   /** The DAX text. */
   text: string
+}
+
+export interface DeleteCalcGroupParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The calculation group's table name. */
+  table?: string | null
+  /**
+   * Only list what refers to the group (DAX, report fields and filters on
+   * its column); the document is unchanged.
+   */
+  dryRun?: boolean
 }
 
 export interface DeleteColumnParams {
@@ -3157,8 +3435,8 @@ export interface ExplainMeasureParams {
 /** An object under a Model explorer item. */
 export interface ExplorerChildOut {
   /**
-   * The object's id (absent for objects without one: calculation items,
-   * functions).
+   * The object's id (absent for objects without one: calculation
+   * items).
    */
   id?: number | null
   name: string
@@ -3182,7 +3460,8 @@ export interface ExplorerItemOut {
   hidden?: boolean
   /**
    * A short description: a measure's table, a relationship's
-   * cardinality and cross-filter direction, an expression's kind.
+   * cardinality and cross-filter direction, an expression's kind, a
+   * function's parameters.
    */
   detail?: string | null
   children?: ExplorerChildOut[]
@@ -3403,6 +3682,76 @@ export interface FieldOut {
   displayName?: string | null
 }
 
+/** Result of a field-parameter edit. */
+export interface FieldParameterEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The calculated tables and columns the edit recomputed over the
+   * loaded data, in order (absent when none).
+   */
+  recalculated?: RecalculatedOut[]
+  /** The field parameter after the edit. */
+  parameter: FieldParameterOut
+}
+
+/** A field of a field parameter. */
+export interface FieldParameterFieldOut {
+  /** The name shown in slicers and visuals. */
+  displayName: string
+  /** The measure's home table or the column's table. */
+  table: string
+  /** The measure or column name. */
+  field: string
+  /** `measure` or `column`; absent when the model has no such field. */
+  kind?: string | null
+  /** The sort order (0, 1, … for parameters made here). */
+  order: number
+}
+
+/** A field of a field parameter to create or set. */
+export interface FieldParameterFieldParam {
+  /**
+   * The measure's or column's table (optional for a measure: measure
+   * names are unique in the model).
+   */
+  table?: string | null
+  /** The measure or column name. */
+  field: string
+  /**
+   * The name shown in slicers and visuals (default: the field's name);
+   * unique in the parameter.
+   */
+  displayName?: string | null
+}
+
+/** A field parameter: its table, columns and fields. */
+export interface FieldParameterOut {
+  tableId: number
+  /** The table's name. */
+  name: string
+  description?: string | null
+  /** The display column (the one to put on visuals and slicers). */
+  displayColumn: string
+  /** The hidden column holding the fields' `NAMEOF` references. */
+  fieldsColumn: string
+  /** The hidden order column (absent when the table has none). */
+  orderColumn?: string | null
+  /** The fields in order. */
+  fields: FieldParameterFieldOut[]
+}
+
+export interface FieldParameterTargetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The field parameter's table name. */
+  table?: string | null
+}
+
 /** A field reference (column, measure, aggregation, hierarchy level, …). */
 export interface FieldRefOut {
   /**
@@ -3453,6 +3802,23 @@ export interface FilterOut {
   isHiddenInViewMode: boolean
   isLockedInViewMode: boolean
   howCreated?: string | null
+}
+
+/** One rule of the simple filter builder: `column operator values`. */
+export interface FilterRuleParam {
+  /** A column of the filtered table. */
+  column: string
+  operator: RuleOperator
+  /**
+   * The values compared with, typed by the column's data type: numbers
+   * (or numeric text) for numeric columns, booleans (or `"true"`/`"false"`)
+   * for true/false columns, dates as text `YYYY-MM-DD` (optionally with a
+   * time, `YYYY-MM-DDTHH:MM:SS`; compiled to `DATE(…)` and `TIME(…)`) for
+   * date/time columns, text otherwise and for `contains`. None for
+   * `isBlank`/`isNotBlank`, one or more for `in`/`notIn`, else one. A
+   * value that does not fit the column is refused.
+   */
+  values?: RuleValue[]
 }
 
 /** A filter specification: column filters (AND) plus what was not applied. */
@@ -3673,6 +4039,96 @@ export interface FormatSpec {
   formatString?: string | null
 }
 
+export interface FunctionCreateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The function name: a letter or `_` first, then letters, digits, `_`
+   * or `.` (`Sales.Net`); not used by another function or a DAX
+   * function.
+   */
+  name: string
+  /** The definition, `(params) => body`, e.g. `(amount) => amount * 0.9`. */
+  expression: string
+  description?: string | null
+}
+
+export interface FunctionDeleteParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The function to delete (its name, case-insensitive). */
+  function: string
+  /** List what calls the function without deleting it. */
+  dryRun?: boolean
+}
+
+/** Result of a function edit. */
+export interface FunctionEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The calculated tables and columns the edit recomputed over the
+   * loaded data, in order (absent when none); a failed one has no values
+   * until an edit or a refresh computes it again.
+   */
+  recalculated?: RecalculatedOut[]
+  /** The function after the edit (absent after `model.function.delete`). */
+  function?: FunctionOut | null
+  /** `model.function.delete` with `dryRun`: nothing was changed. */
+  dryRun?: boolean
+  /**
+   * After a delete or a rename: the DAX that calls the function by its
+   * old name and fails until it is changed (absent when none).
+   */
+  dependents?: DependentOut[]
+  /**
+   * Problems that did not stop the edit: a definition that does not
+   * parse, callers that cannot be confirmed (absent when none).
+   */
+  warnings?: string[]
+}
+
+/** A user-defined function of the model. */
+export interface FunctionOut {
+  /** Its object id. */
+  id: number
+  name: string
+  /** The definition, `(params) => body`. */
+  expression: string
+  description?: string | null
+  isHidden?: boolean
+  /** Its parameters in order (empty when the definition does not parse). */
+  parameters: FunctionParamOut[]
+}
+
+/** A parameter of a model function. */
+export interface FunctionParamOut {
+  name: string
+  /**
+   * The type hint as written, e.g. `SCALAR NUMERIC VAL` (absent when
+   * none).
+   */
+  typeHint?: string | null
+}
+
+export interface FunctionUpdateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The function to change (its name, case-insensitive). */
+  function: string
+  /**
+   * A new name, not used by another function (rename). DAX that calls
+   * the old name is not rewritten; it is listed in `dependents`.
+   */
+  name?: string | null
+  /** A new definition, `(params) => body`. */
+  expression?: string | null
+  /** The description (`null` or empty clears it). */
+  description?: string | null
+}
+
 export interface GenerateMeasureOut {
   /** Suggested measure name. */
   name: string
@@ -3842,6 +4298,16 @@ export interface HeaderPreview {
   name: string
   /** The value, with keys replaced by `[redacted]`. */
   value: string
+}
+
+/** Tables, columns and measures object-level security hides under a view. */
+export interface HiddenObjectsOut {
+  /** Hidden tables (with their columns, measures and hierarchies). */
+  tables: string[]
+  /** Hidden columns of visible tables. */
+  columns: ObjectRefOut[]
+  /** Measures of visible tables that read a hidden table or column. */
+  measures: ObjectRefOut[]
 }
 
 /** Result of `model.hierarchy.create`. */
@@ -4634,6 +5100,18 @@ export interface MemberPositionOut {
   position: PositionOut
 }
 
+export interface ModelCulturesOut {
+  /** The model's default culture (`culture` of the model), if set. */
+  defaultCulture?: string | null
+  /** The model's cultures with their translations, in model order. */
+  cultures: CultureOut[]
+  /**
+   * The objects that can be translated, in model order: the model, then
+   * each table with its columns, measures, hierarchies and levels.
+   */
+  objects: TranslatableObjectOut[]
+}
+
 /** Result of `model.diagram`. */
 export interface ModelDiagramOut {
   /**
@@ -4710,6 +5188,11 @@ export interface ModelParams {
   includeExpressions?: boolean | null
 }
 
+export interface ModelPerspectivesOut {
+  /** The model's perspectives, in model order. */
+  perspectives: PerspectiveOut[]
+}
+
 /**
  * A relationship with its stable id (for `model.relationship.delete` and
  * `model.dependencies`).
@@ -4736,6 +5219,86 @@ export interface ModelRelationshipsOut {
   relationships: ModelRelationshipOut[]
 }
 
+export interface ModelSettingsGetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+}
+
+/** Result of `model.settings.get` (and the settings after an update). */
+export interface ModelSettingsOut {
+  /**
+   * `discourageImplicitMeasures`: report authoring refuses to summarize
+   * a column (only measures in value wells).
+   */
+  discourageImplicitMeasures: boolean
+  /**
+   * Whether the model has a calculation group, which needs
+   * `discourageImplicitMeasures` on.
+   */
+  hasCalculationGroups: boolean
+  /** The database's `compatibilityLevel` (absent when the file has none). */
+  compatibilityLevel?: number | null
+  /**
+   * The lowest level the model's features need (absent when none of the
+   * features DashCraft checks is in use).
+   */
+  requiredCompatibilityLevel?: number | null
+  /** The features that set `requiredCompatibilityLevel`. */
+  compatibilityFeatures: CompatibilityFeatureOut[]
+  /**
+   * The levels `model.settings.update` accepts: known levels above the
+   * current one and not below the required one (empty when the model has
+   * no database).
+   */
+  raisableCompatibilityLevels: number[]
+  /** The model's `culture` (absent when the file has none). */
+  culture?: string | null
+  /** The model's `sourceQueryCulture` (Desktop's locale for import). */
+  sourceQueryCulture?: string | null
+  /** The culture tags accepted for `culture` and `sourceQueryCulture`. */
+  supportedCultures: string[]
+  /** The auto date/time option (`model.autoDateTime.get`). */
+  autoDateTime: boolean
+}
+
+/** Result of `model.settings.update`. */
+export interface ModelSettingsUpdateOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /** The local date tables the edit computed (absent when none). */
+  recalculated?: RecalculatedOut[]
+  /** The settings after the edit. */
+  settings: ModelSettingsOut
+}
+
+export interface ModelSettingsUpdateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * Discourage implicit measures; cannot be turned off while the model
+   * has a calculation group.
+   */
+  discourageImplicitMeasures?: boolean | null
+  /**
+   * A new compatibility level: raise only, to a known level not below
+   * what the model's features need.
+   */
+  compatibilityLevel?: number | null
+  /** The model's culture (a supported culture tag, such as `en-US`). */
+  culture?: string | null
+  /** The model's `sourceQueryCulture` (Desktop's locale for import). */
+  sourceQueryCulture?: string | null
+  /** The auto date/time option (as `model.autoDateTime.set`). */
+  autoDateTime?: boolean | null
+  /**
+   * GUIDs for the tables auto date/time creates, used in order; when
+   * absent or used up, the session generates them.
+   */
+  identifiers?: string[]
+}
+
 export interface ModelSourceOut {
   /** `tmdl`, `tmsl` or `abf`. */
   kind: string
@@ -4747,6 +5310,16 @@ export interface ModelStatusOut {
   /** `local`, `remote` (e.g. `byConnection`) or `missing`. */
   status: string
   description?: string | null
+}
+
+export interface ModelSynonymsOut {
+  /**
+   * The model's default culture (`culture` of the model), if set; the
+   * one `model.synonyms.set` edits when none is named.
+   */
+  defaultCulture?: string | null
+  /** The cultures' linguistic schemas, in model order. */
+  cultures: SynonymCultureOut[]
 }
 
 /** A model table with its loaded data. */
@@ -4770,6 +5343,19 @@ export interface ModelTableOut {
 
 export interface ModelTablesOut {
   tables: ModelTableOut[]
+}
+
+export interface MoveCalcItemParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The calculation group's table name. */
+  table?: string | null
+  /** The item's name. */
+  item: string
+  /** Its new position, 0 first (past the end: last). */
+  index: number
 }
 
 /** Result of `model.measure.move`. */
@@ -4940,6 +5526,15 @@ export interface ObjectDiffOut {
    * after 200 lines.
    */
   snippet?: SnippetOut | null
+}
+
+/** An object-level security setting (`metadataPermission`). */
+export type ObjectPermissionParam = 'none' | 'read' | 'default'
+
+/** A column or measure of a table. */
+export interface ObjectRefOut {
+  table: string
+  name: string
 }
 
 /**
@@ -5134,6 +5729,98 @@ export interface PersistStateParams {
   report?: string | null
 }
 
+export interface PerspectiveCreateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The perspective name, not used by another perspective (default
+   * `Perspective`, numbered when taken).
+   */
+  name?: string | null
+  description?: string | null
+  /** Its tables, each with all its objects or selected ones. */
+  tables?: PerspectiveTableParam[]
+}
+
+export interface PerspectiveDeleteParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The perspective to delete (its name, case-insensitive). */
+  perspective: string
+}
+
+/** Result of a perspective edit. */
+export interface PerspectiveEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The perspective after the edit (absent after
+   * `model.perspective.delete`).
+   */
+  perspective?: PerspectiveOut | null
+  /**
+   * The "View as" state after the edit (it follows a renamed
+   * perspective and drops a deleted one).
+   */
+  viewAs: ViewAsOut
+}
+
+/** A perspective of the model. */
+export interface PerspectiveOut {
+  name: string
+  description?: string | null
+  /** Its tables and members as listed, in order. */
+  tables: PerspectiveTableOut[]
+}
+
+/** One table of a perspective with its members. */
+export interface PerspectiveTableOut {
+  table: string
+  /**
+   * Every column, measure and hierarchy of the table is in the
+   * perspective, also those added later.
+   */
+  includeAll: boolean
+  columns: string[]
+  measures: string[]
+  hierarchies: string[]
+}
+
+/** One table of a perspective with its members. */
+export interface PerspectiveTableParam {
+  /** The table (case-insensitive). */
+  table: string
+  /**
+   * Every column, measure and hierarchy of the table, also those added
+   * later.
+   */
+  includeAll?: boolean
+  /** Selected columns of the table. */
+  columns?: string[]
+  /** Selected measures of the table. */
+  measures?: string[]
+  /** Selected hierarchies of the table. */
+  hierarchies?: string[]
+}
+
+export interface PerspectiveUpdateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The perspective to change (its name, case-insensitive). */
+  perspective: string
+  /** A new name, not used by another perspective (rename). */
+  name?: string | null
+  /** The description (`null` or empty clears it). */
+  description?: string | null
+  /**
+   * The membership, replacing it (`[]` empties the perspective); kept
+   * tables and members keep their annotations and unknown properties.
+   */
+  tables?: PerspectiveTableParam[] | null
+}
+
 export interface PositionOut {
   x: number
   y: number
@@ -5250,6 +5937,16 @@ export interface RangeOut {
   isDate: boolean
   /** A whole-number field. */
   integer: boolean
+  /**
+   * A single value slider (what-if parameters): one box and one handle;
+   * `canvas.setRange` selects the value `low`.
+   */
+  single: boolean
+  /**
+   * A single value slider's step: the smallest gap between two of the
+   * field's values (absent for other sliders).
+   */
+  step?: number | null
 }
 
 export interface RdlDataSetOut {
@@ -5925,12 +6622,90 @@ export interface ResultColumnOut {
 /** Who wrote a chat message. */
 export type Role = 'system' | 'user' | 'assistant'
 
+export interface RoleCreateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The role name, not used by another role (default `Untitled`,
+   * numbered when taken).
+   */
+  name?: string | null
+  description?: string | null
+  /**
+   * `read` (default, as Power BI Desktop), `readRefresh`, `refresh`,
+   * `administrator` or `none`.
+   */
+  modelPermission?: string | null
+  /**
+   * Members as text (user or group names; usually assigned in the Power
+   * BI service).
+   */
+  members?: string[]
+  /** Table filters, one per table. */
+  tablePermissions?: TablePermissionParam[]
+}
+
+export interface RoleDeleteParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The role to delete (its name, case-insensitive). */
+  role: string
+}
+
+/** Result of a role edit. */
+export interface RoleEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * Problems that did not stop the edit (a filter whose DAX does not
+   * parse: "View as" with the role shows no rows until it is fixed);
+   * absent when none.
+   */
+  warnings?: string[]
+  /** The role after the edit (absent after `security.role.delete`). */
+  role?: SecurityRoleOut | null
+  /**
+   * The "View as" state after the edit (it follows renamed and deleted
+   * roles and applies changed filters at once).
+   */
+  viewAs: ViewAsOut
+}
+
 export interface RoleOut {
   name: string
   description?: string | null
   modelPermission?: string | null
   tablePermissions: TablePermissionOut[]
 }
+
+export interface RoleUpdateParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The role to change (its name, case-insensitive). */
+  role: string
+  /** A new name, not used by another role (rename). */
+  name?: string | null
+  /** The description (`null` or empty clears it). */
+  description?: string | null
+  /** `read`, `readRefresh`, `refresh`, `administrator` or `none`. */
+  modelPermission?: string | null
+  /**
+   * The members as text, replacing the list (`[]` removes them all);
+   * kept members keep their member type and identity provider.
+   */
+  members?: string[] | null
+}
+
+/** How the rules of a filter combine. */
+export type RuleJoin = 'and' | 'or'
+
+/** A comparison of a filter rule. */
+export type RuleOperator = 'equals' | 'notEquals' | 'greaterThan' | 'greaterThanOrEqual' | 'lessThan' | 'lessThanOrEqual' | 'in' | 'notIn' | 'contains' | 'isBlank' | 'isNotBlank'
+
+/** A value of a filter rule. */
+export type RuleValue = string | number | boolean
 
 /** Scroll position and range of a table / matrix body or slicer list. */
 export interface ScrollOut {
@@ -5964,6 +6739,8 @@ export interface SecurityRoleOut {
    * usually assigned in the Power BI service).
    */
   members?: number | null
+  /** The members' names as text, in model order (absent when none). */
+  memberNames?: string[]
   /**
    * A filter calls `USERPRINCIPALNAME()`, `USERNAME()`, `USEROBJECTID()`
    * or `CUSTOMDATA()`: view it with a `userName` (Desktop's "Other
@@ -5985,7 +6762,10 @@ export interface SecurityRolesOut {
 export interface SecurityViewAsOut {
   /** The view now in effect. */
   viewAs: ViewAsOut
-  /** Visible rows per table, in model order. */
+  /**
+   * Visible rows per table, in model order (without the tables
+   * object-level security hides).
+   */
   tables: VisibleTableOut[]
   /**
    * Data generation after the change (bumped when the view changed:
@@ -5999,8 +6779,8 @@ export interface SecurityViewAsParams {
   docId: string
   /**
    * Roles whose row filters apply (role names, case-insensitive); a row
-   * is visible if any role allows it. Empty with no `userName` and no
-   * `customData`: stop viewing as (all rows again).
+   * is visible if any role allows it. Empty with no `userName`, no
+   * `customData` and no `perspective`: stop viewing as (all rows again).
    */
   roles: string[]
   /**
@@ -6011,6 +6791,26 @@ export interface SecurityViewAsParams {
   userName?: string | null
   /** What `CUSTOMDATA()` returns. */
   customData?: string | null
+  /**
+   * A perspective (name, case-insensitive) whose objects the Data pane
+   * lists. It restricts no query and no row: perspectives are not
+   * security, as in Analysis Services.
+   */
+  perspective?: string | null
+  /**
+   * A culture (name, case-insensitive) whose translated captions the
+   * Data pane and the visuals show. It restricts no query and no row.
+   */
+  culture?: string | null
+}
+
+/** A selection expression of a calculation group. */
+export interface SelectionExpressionParam {
+  /** The DAX expression; `SELECTEDMEASURE()` is the measure. */
+  expression: string
+  /** A DAX expression returning the format string of its results. */
+  formatStringDefinition?: string | null
+  description?: string | null
 }
 
 /** Kind of a Filters pane selection card. */
@@ -6055,6 +6855,19 @@ export interface SetObjectDescriptionParams {
   text?: string | null
 }
 
+export interface SetObjectPermissionParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The role (its name, case-insensitive). */
+  role: string
+  /** The secured table. */
+  table: string
+  /** The table's object-level security (absent: unchanged). */
+  metadataPermission?: ObjectPermissionParam | null
+  /** Column settings to apply, in order (others unchanged). */
+  columnPermissions?: ColumnPermissionParam[]
+}
+
 export interface SetPropertyParams {
   docId: string
   report?: string | null
@@ -6075,6 +6888,27 @@ export interface SetPropertyParams {
    * (`{"metadata": "Sum(Sales.Amount)"}`).
    */
   selector?: JsonValue
+}
+
+export interface SetTablePermissionParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The role (its name, case-insensitive). */
+  role: string
+  /** The filtered table. */
+  table: string
+  /**
+   * The DAX row filter (a row is visible when it is TRUE); `null` or
+   * empty clears the table's filter. Give this or `rules`.
+   */
+  filterExpression?: string | null
+  /**
+   * Simple rules compiled to the DAX filter, instead of
+   * `filterExpression`.
+   */
+  rules?: FilterRuleParam[] | null
+  /** How `rules` combine (default `and`). */
+  ruleJoin?: RuleJoin | null
 }
 
 export interface SettingsSetOut {
@@ -6273,6 +7107,108 @@ export interface SuggestionValue {
  */
 export type SummarizeByParam = 'none' | 'sum' | 'min' | 'max' | 'count' | 'average' | 'distinctCount'
 
+/** The linguistic schema of a culture. */
+export interface SynonymCultureOut {
+  /** The culture name, e.g. `en-US`. */
+  name: string
+  /**
+   * Synonyms can be edited: the culture has no linguistic metadata yet
+   * or JSON metadata (XML metadata is kept as is).
+   */
+  editable: boolean
+  /** The schema's `Version`. */
+  version?: string | null
+  /** The schema's `Language`. */
+  language?: string | null
+  /** The schema's entities, in order. */
+  entities: SynonymEntityOut[]
+}
+
+/** An entity of a culture's linguistic schema. */
+export interface SynonymEntityOut {
+  /** The entity's key in the schema (e.g. `orders.amount`). */
+  key: string
+  /**
+   * What the binding names in the model; absent when the model has no
+   * such table, column or measure, or for other bindings (hierarchy
+   * levels, filtered entities).
+   */
+  kind?: SynonymKindOut | null
+  /** The bound table. */
+  table?: string | null
+  /** The bound column or measure. */
+  field?: string | null
+  state?: string | null
+  /** Every term, in order. */
+  terms: SynonymTermOut[]
+  /** The terms Q&A uses (neither suggested nor deleted), in order. */
+  synonyms: string[]
+}
+
+/** The kind of object an entity binds to. */
+export type SynonymKindOut = 'table' | 'column' | 'measure'
+
+/** A term of an entity. */
+export interface SynonymTermOut {
+  term: string
+  /**
+   * `Generated`, `Authored`, `Suggested` or `Deleted` (absent when the
+   * schema gives none).
+   */
+  state?: string | null
+  weight?: number | null
+}
+
+/** Result of `model.synonyms.set`. */
+export interface SynonymsEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The culture was added by this edit (the default culture was
+   * missing).
+   */
+  createdCulture?: boolean
+  /** The object's synonyms after the edit. */
+  synonyms: string[]
+  /** The culture's linguistic schema after the edit. */
+  culture?: SynonymCultureOut | null
+}
+
+export interface SynonymsParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * Only this culture (its name, case-insensitive); absent: every
+   * culture.
+   */
+  culture?: string | null
+}
+
+export interface SynonymsSetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * The culture (its name, case-insensitive). Absent: the model's
+   * default culture (`en-US` when it has none), added in the same undo
+   * step when the model does not have it yet.
+   */
+  culture?: string | null
+  /** The table, or the table of the column or measure. */
+  table: string
+  /** A column of `table`. */
+  column?: string | null
+  /** A measure of `table`. */
+  measure?: string | null
+  /**
+   * The synonyms Q&A should use for the object, in order (an empty list
+   * removes them all). Blank and repeated (ignoring case) ones are
+   * ignored; at most 256 of at most 512 characters.
+   */
+  synonyms: string[]
+}
+
 /** Result of `model.table.create`. */
 export interface TableCreateOut {
   changed: boolean
@@ -6314,6 +7250,31 @@ export interface TablePermissionOut {
   table: string
   /** DAX row filter (omitted with `--no-expressions`). */
   filterExpression?: string | null
+  /**
+   * Object-level security of the table: `none` (hidden from the role)
+   * or `read`; omitted when not set (default).
+   */
+  metadataPermission?: string | null
+  /** Object-level security of the table's columns, in source order. */
+  columnPermissions?: ColumnPermissionOut[]
+}
+
+/** A table filter of a new role. */
+export interface TablePermissionParam {
+  /** The filtered table. */
+  table: string
+  /**
+   * The DAX row filter (a row is visible when it is TRUE). Give this or
+   * `rules`.
+   */
+  filterExpression?: string | null
+  /**
+   * Simple rules compiled to the DAX filter, instead of
+   * `filterExpression`.
+   */
+  rules?: FilterRuleParam[] | null
+  /** How `rules` combine (default `and`). */
+  ruleJoin?: RuleJoin | null
 }
 
 /** Where a table goes in a layout. */
@@ -6616,6 +7577,67 @@ export interface TooltipPageOut {
   durationMs: number
 }
 
+/** An object of the model that can be translated. */
+export interface TranslatableObjectOut {
+  kind: TranslationKindOut
+  table?: string | null
+  hierarchy?: string | null
+  name: string
+  /** Hidden in report view (the object or its table). */
+  hidden?: boolean
+  /**
+   * It has a display folder to translate (columns, measures and
+   * hierarchies).
+   */
+  hasDisplayFolder: boolean
+}
+
+/** The kind of a translatable object. */
+export type TranslationKindOut = 'model' | 'table' | 'column' | 'measure' | 'hierarchy' | 'level'
+
+/** The translations of one object. */
+export interface TranslationOut {
+  kind: TranslationKindOut
+  /** The table of a column, measure, hierarchy or level. */
+  table?: string | null
+  /** The hierarchy of a level. */
+  hierarchy?: string | null
+  /** The object's name (the model's name for the model). */
+  name: string
+  caption?: string | null
+  description?: string | null
+  displayFolder?: string | null
+}
+
+export interface TranslationSetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The culture (its name, case-insensitive). */
+  culture: string
+  /**
+   * The table, or the table of the column, measure, hierarchy or level.
+   * Absent: the model itself.
+   */
+  table?: string | null
+  /** A column of `table`. */
+  column?: string | null
+  /** A measure of `table`. */
+  measure?: string | null
+  /** A hierarchy of `table` (with `level`: a level of it). */
+  hierarchy?: string | null
+  /** A level of `hierarchy`. */
+  level?: string | null
+  /** The translated caption (`null` or empty clears it). */
+  caption?: string | null
+  /** The translated description (`null` or empty clears it). */
+  description?: string | null
+  /**
+   * The translated display folder of a column, measure or hierarchy
+   * (`null` or empty clears it).
+   */
+  displayFolder?: string | null
+}
+
 /** A filter that could not be applied. */
 export interface UnsupportedFilterOut {
   name: string
@@ -6624,6 +7646,50 @@ export interface UnsupportedFilterOut {
   field?: string | null
   /** Why it was not applied. */
   reason: string
+}
+
+export interface UpdateCalcGroupParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The calculation group's table name. */
+  table?: string | null
+  /** Unique in the model. */
+  precedence?: number | null
+  /** The table's description (`""` clears it). */
+  description?: string | null
+  /**
+   * Applied when several items, or none that exists, are selected
+   * (`null` clears it).
+   */
+  multipleOrEmptySelectionExpression?: SelectionExpressionParam | null
+  /** Applied when the group's column is not filtered (`null` clears it). */
+  noSelectionExpression?: SelectionExpressionParam | null
+}
+
+export interface UpdateCalcItemParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The calculation group's table name. */
+  table?: string | null
+  /** The item's current name. */
+  item: string
+  /**
+   * A new name, unique in the group. DAX and report filters naming the
+   * item's old value are not rewritten.
+   */
+  name?: string | null
+  expression?: string | null
+  /** `""` clears it. */
+  description?: string | null
+  /**
+   * A DAX expression returning the format string of the item's results
+   * (`""` clears it).
+   */
+  formatStringDefinition?: string | null
 }
 
 export interface UpdateColumnParams {
@@ -6704,6 +7770,22 @@ export interface UpdateEnterDataParams {
   columns: EnterDataColumnParam[]
   /** The rows: one value per column, as text (`null`: blank). */
   rows?: Array<Array<string | null>>
+}
+
+export interface UpdateFieldParameterParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The field parameter's table name. */
+  table?: string | null
+  /**
+   * The new fields, in order (at least one): they replace the
+   * parameter's, numbered 0, 1, ….
+   */
+  fields?: FieldParameterFieldParam[] | null
+  /** The table's description (`""` clears it). */
+  description?: string | null
 }
 
 export interface UpdateGroupParams {
@@ -6859,6 +7941,29 @@ export interface UpdateTableParams {
   isHidden?: boolean | null
 }
 
+export interface UpdateWhatIfParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The what-if parameter's table name. */
+  table?: string | null
+  /** The new data type (default: unchanged). */
+  dataType?: WhatIfDataTypeArg | null
+  minimum?: number | null
+  maximum?: number | null
+  increment?: number | null
+  /** The new default. */
+  default?: number | null
+  /**
+   * Remove the default (the measure returns blank without a single
+   * selection).
+   */
+  clearDefault?: boolean
+  /** The table's description (`""` clears it). */
+  description?: string | null
+}
+
 /** Token counts reported by the provider. */
 export interface Usage {
   promptTokens?: number | null
@@ -6879,7 +7984,7 @@ export interface ValidateRelationshipParams {
 export interface ViewAsOut {
   /**
    * A view is applied: queries see only the rows `roles` allow, as
-   * `userName`.
+   * `userName`, and/or the Data pane lists only `perspective`'s objects.
    */
   active: boolean
   /** The roles applied (model spelling); empty when only a user is set. */
@@ -6894,6 +7999,35 @@ export interface ViewAsOut {
    * closed).
    */
   error?: string | null
+  /**
+   * What the roles' object-level security hides (absent when nothing):
+   * these objects do not exist for the view's queries, and the Data pane
+   * leaves them out.
+   */
+  hiddenObjects?: HiddenObjectsOut | null
+  /**
+   * The perspective the view shows (model spelling; absent when none).
+   * It restricts no query: perspectives are not security.
+   */
+  perspective?: string | null
+  /**
+   * The objects of `perspective` that exist in the model, in model order
+   * (a table including all lists all its columns, measures and
+   * hierarchies): the Data pane lists only these. Absent without a
+   * perspective.
+   */
+  perspectiveObjects?: PerspectiveTableOut[] | null
+  /**
+   * The culture whose translated captions the Data pane and the visuals
+   * show (model spelling; absent when none). It restricts no query.
+   */
+  culture?: string | null
+  /**
+   * The translations of culture, in file order (absent without a
+   * culture): the Data pane shows an object's caption instead of its
+   * name.
+   */
+  translations?: TranslationOut[] | null
 }
 
 /** A viewport in CSS pixels. */
@@ -7096,6 +8230,75 @@ export interface VpaxTableOut {
   columns: VpaxColumnOut[]
 }
 
+/** The data type of a what-if parameter. */
+export type WhatIfDataTypeArg = 'whole' | 'decimal' | 'fixed'
+
+/** Result of a what-if edit. */
+export interface WhatIfEditOut {
+  changed: boolean
+  revision: number
+  dirty: boolean
+  changedObjectIds: number[]
+  /**
+   * The calculated tables and columns the edit recomputed over the
+   * loaded data, in order (absent when none).
+   */
+  recalculated?: RecalculatedOut[]
+  /** The parameter after the edit. */
+  parameter: WhatIfOut
+  /** The single value slider `model.whatIf.create` added. */
+  slicer?: WhatIfSlicerOut | null
+  /**
+   * Notes that did not stop the edit (more values than Power BI Desktop
+   * shows in a slicer); absent when none.
+   */
+  warnings?: string[]
+}
+
+/** A what-if parameter: its table, column, measure and range. */
+export interface WhatIfOut {
+  tableId: number
+  /** The table's name. */
+  name: string
+  description?: string | null
+  /** The value column (the one to put on a slicer). */
+  column: string
+  /**
+   * The measure returning the selected value (absent when the model has
+   * none).
+   */
+  measure?: string | null
+  /** The measure's home table. */
+  measureTable?: string | null
+  dataType: WhatIfDataTypeArg
+  minimum: number
+  maximum: number
+  increment: number
+  /** The measure's value when no single value is selected (absent: blank). */
+  default?: number | null
+  /** How many values the table holds. */
+  valueCount: number
+}
+
+/** The slicer a create added. */
+export interface WhatIfSlicerOut {
+  /** The report's name. */
+  report: string
+  /** The page's name. */
+  page: string
+  /** The slicer's name. */
+  visual: string
+}
+
+export interface WhatIfTargetParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** The table's id (instead of `table`). */
+  tableId?: number | null
+  /** The what-if parameter's table name. */
+  table?: string | null
+}
+
 export interface WorkbookItemOut {
   name: string
   item: string
@@ -7168,6 +8371,12 @@ export interface OpsCommands {
   'report.filters': { params: ReportFiltersParams; output: ReportFiltersOut }
   /** The model's row-level security roles (permission, DAX table filters, members, dynamic or not) and the current "View as" state. */
   'security.roles': { params: DocParams; output: SecurityRolesOut }
+  /** The model's perspectives with their tables, columns, measures and hierarchies (a perspective lists objects; it is not security). */
+  'model.perspectives': { params: DocParams; output: ModelPerspectivesOut }
+  /** The model's cultures with their translated captions, descriptions and display folders, and the objects that can be translated. */
+  'model.cultures': { params: DocParams; output: ModelCulturesOut }
+  /** The Q&A synonyms of tables, columns and measures per culture: the entities of each culture's linguistic schema with their terms and states. */
+  'model.synonyms': { params: SynonymsParams; output: ModelSynonymsOut }
   /** Replaces a measure's DAX expression as one undoable document edit. */
   'model.setMeasureExpression': { params: SetMeasureExpressionParams; output: DocumentEditOut }
   /** Renames a table, column, measure or M query/parameter as one undoable edit; DAX, M and report references follow and loaded data is kept. dryRun previews it. */
@@ -7216,6 +8425,10 @@ export interface OpsCommands {
   'model.autoDateTime.get': { params: AutoDateTimeGetParams; output: AutoDateTimeOut }
   /** Turns the file's auto date/time option on or off as one undoable edit: on adds a hidden local date table, relationship and variation for every eligible date column; off removes them. */
   'model.autoDateTime.set': { params: AutoDateTimeSetParams; output: AutoDateTimeSetOut }
+  /** The model's settings: discourage implicit measures, compatibility level (needed and raisable levels), culture, locale for import and auto date/time. */
+  'model.settings.get': { params: ModelSettingsGetParams; output: ModelSettingsOut }
+  /** Sets model settings as one undo step: discourage implicit measures, compatibility level (raise only), culture, locale for import and auto date/time; others are kept. */
+  'model.settings.update': { params: ModelSettingsUpdateParams; output: ModelSettingsUpdateOut }
   /** Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
   'model.table.delete': { params: DeleteTableParams; output: ObjectDeleteOut }
   /** Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. */
@@ -7230,6 +8443,64 @@ export interface OpsCommands {
   'model.group.update': { params: UpdateGroupParams; output: GroupOut }
   /** Returns a group or bin column's definition, or a column's distinct values, range and suggested bin size for a new group. */
   'model.group.get': { params: GetGroupParams; output: GroupGetOut }
+  /** Adds a calculation group in Power BI Desktop's shape (Name column sorted by a hidden Ordinal) with its items; turns on discourage implicit measures in the same undo step. */
+  'model.calcGroup.create': { params: CreateCalcGroupParams; output: CalcGroupEditOut }
+  /** Sets a calculation group's precedence, description and selection expressions (multiple or empty, no selection; null clears) as one undoable edit. */
+  'model.calcGroup.update': { params: UpdateCalcGroupParams; output: CalcGroupEditOut }
+  /** A calculation group's column, precedence, items (with their expressions, ordinals and format string expressions) and selection expressions. */
+  'model.calcGroup.get': { params: CalcGroupTargetParams; output: CalcGroupOut }
+  /** Deletes a calculation group with its items as one undoable edit and lists what referred to it; dryRun only lists them. Discourage implicit measures stays on, as in Desktop. */
+  'model.calcGroup.delete': { params: DeleteCalcGroupParams; output: ObjectDeleteOut }
+  /** Adds a calculation item as one undoable edit and renumbers the items; the group's column has the row at once. DAX that does not parse is kept with a warning. */
+  'model.calcItem.create': { params: CreateCalcItemParams; output: CalcGroupEditOut }
+  /** Renames a calculation item or sets its expression, description or format string expression ("" clears) as one undoable edit; DAX that does not parse is kept with a warning. */
+  'model.calcItem.update': { params: UpdateCalcItemParams; output: CalcGroupEditOut }
+  /** Deletes a calculation item as one undoable edit and numbers the others again in order; the group's column loses the row at once. */
+  'model.calcItem.delete': { params: CalcItemTargetParams; output: CalcGroupEditOut }
+  /** Moves a calculation item to another position as one undoable edit and numbers the items again in order (the group's column sorts by them). */
+  'model.calcItem.move': { params: MoveCalcItemParams; output: CalcGroupEditOut }
+  /** Adds a field parameter (Modeling → New parameter → Fields) in Power BI Desktop's shape: a calculated table of NAMEOF references with display names and an order, computed at once; one undo step. */
+  'model.fieldParameter.create': { params: CreateFieldParameterParams; output: FieldParameterEditOut }
+  /** Sets a field parameter's fields (which, their order and display names) and description as one undoable edit; the table is computed again at once, its columns and lineage tags kept. */
+  'model.fieldParameter.update': { params: UpdateFieldParameterParams; output: FieldParameterEditOut }
+  /** A field parameter's columns and fields in order: display name, table, measure or column, and order. */
+  'model.fieldParameter.get': { params: FieldParameterTargetParams; output: FieldParameterOut }
+  /** Adds a what-if parameter in Power BI Desktop's shape: a GENERATESERIES table, a `<Name> Value` measure and optionally a single value slider on a page; one undo step. */
+  'model.whatIf.create': { params: CreateWhatIfParams; output: WhatIfEditOut }
+  /** Sets a what-if parameter's data type, range, increment, default and description as one undo step; the table is computed again, columns and lineage tags kept. */
+  'model.whatIf.update': { params: UpdateWhatIfParams; output: WhatIfEditOut }
+  /** A what-if parameter's column, measure, data type, range, increment, default and value count. */
+  'model.whatIf.get': { params: WhatIfTargetParams; output: WhatIfOut }
+  /** Adds a row-level security role (Modeling → Manage roles → New) with its table filters (DAX or simple rules) and members as text. */
+  'security.role.create': { params: RoleCreateParams; output: RoleEditOut }
+  /** Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename. */
+  'security.role.update': { params: RoleUpdateParams; output: RoleEditOut }
+  /** Deletes a row-level security role with its table filters (undoable); it leaves an active "View as". */
+  'security.role.delete': { params: RoleDeleteParams; output: RoleEditOut }
+  /** Sets or clears a role's DAX row filter on one table, given as DAX or as simple rules (column, operator, values) compiled to DAX; object-level security on the table is kept. */
+  'security.role.setTablePermission': { params: SetTablePermissionParams; output: RoleEditOut }
+  /** Hides a table or columns from a role's users (object-level security, metadataPermission none) or shows them again (read or default); the table's row filter is kept. */
+  'security.role.setObjectPermission': { params: SetObjectPermissionParams; output: RoleEditOut }
+  /** Adds a perspective: tables with all or selected columns, measures and hierarchies (a DashCraft addition; Desktop has no perspective editor). */
+  'model.perspective.create': { params: PerspectiveCreateParams; output: PerspectiveEditOut }
+  /** Renames a perspective, changes its description or sets its tables, columns, measures and hierarchies in one undo step; "View as" follows a rename. */
+  'model.perspective.update': { params: PerspectiveUpdateParams; output: PerspectiveEditOut }
+  /** Deletes a perspective (undoable); it leaves an active "View as". */
+  'model.perspective.delete': { params: PerspectiveDeleteParams; output: PerspectiveEditOut }
+  /** Adds a culture (a language such as pt-PT) to translate captions, descriptions and display folders into (a DashCraft addition; Desktop has no translation editor). */
+  'model.culture.create': { params: CultureCreateParams; output: CultureEditOut }
+  /** Deletes a culture with its translations (undoable); it leaves an active "View as". */
+  'model.culture.delete': { params: CultureDeleteParams; output: CultureEditOut }
+  /** Sets or clears the translated caption, description and/or display folder of the model, a table, column, measure, hierarchy or level in a culture, in one undo step. */
+  'model.translation.set': { params: TranslationSetParams; output: CultureEditOut }
+  /** Sets the Q&A synonyms of a table, column or measure in a culture's linguistic schema (the default culture when none is named), in one undo step; other terms and the rest of the schema are kept. */
+  'model.synonyms.set': { params: SynonymsSetParams; output: SynonymsEditOut }
+  /** Adds a user-defined DAX function to the model, `(params) => body`, that measures, calculated columns and queries call by name. */
+  'model.function.create': { params: FunctionCreateParams; output: FunctionEditOut }
+  /** Renames a user-defined function or changes its definition or description in one undo step; the calculated columns that call it are recomputed. */
+  'model.function.update': { params: FunctionUpdateParams; output: FunctionEditOut }
+  /** Deletes a user-defined function (undoable) and lists the measures, columns, tables and functions that call it, which fail until they are changed; `dryRun` only lists them. */
+  'model.function.delete': { params: FunctionDeleteParams; output: FunctionEditOut }
   /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
   'model.hierarchy.create': { params: CreateHierarchyParams; output: HierarchyCreateOut }
   /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
@@ -7304,7 +8575,7 @@ export interface OpsCommands {
   'data.addDerivedColumn': { params: DataAddDerivedColumnParams; output: DerivedColumnOut }
   /** Removes a session derived column from the table data and the session model. */
   'data.removeDerivedColumn': { params: DerivedRefParams; output: DerivedColumnOut }
-  /** Views the data as security roles and/or a user (row-level security, union of roles); empty roles and no user stop it. Visible rows per table. */
+  /** Views the data as roles and/or a user (row-level security), a perspective or a culture (translated captions; neither is security). None stops it. */
   'security.viewAs': { params: SecurityViewAsParams; output: SecurityViewAsOut }
   /** Evaluates a DAX query (EVALUATE …) and returns columns and rows per result table; loads the data on first use. */
   'dax.query': { params: DaxQueryParams; output: DaxQueryOut }
@@ -7358,7 +8629,7 @@ export interface OpsCommands {
   'canvas.scroll': { params: CanvasScrollParams; output: CanvasChangeOut }
   /** Replaces a slicer's selection by value (no hit ids needed) and returns the re-rendered page. */
   'canvas.setSlicer': { params: CanvasSetSlicerParams; output: CanvasPageOut }
-  /** Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day) and returns the re-rendered page. */
+  /** Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day), or a single value slider to the value `low`, and returns the re-rendered page. */
   'canvas.setRange': { params: CanvasSetRangeParams; output: CanvasPageOut }
   /** Filters a date slicer to a relative period ("Last 3 months", "This year", "Next 2 hours") of the session clock and returns the re-rendered page. */
   'canvas.setRelativeDate': { params: CanvasSetRelativeDateParams; output: CanvasPageOut }
@@ -7466,6 +8737,9 @@ export const OPS_META = {
   'report.visuals': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'report.filters': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'security.roles': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.perspectives': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.cultures': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.synonyms': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.setMeasureExpression': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.object.rename': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.object.setDescription': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -7490,6 +8764,8 @@ export const OPS_META = {
   'model.table.markAsDate': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.autoDateTime.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.autoDateTime.set': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.settings.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.settings.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.table.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.enterData': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.enterData.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -7497,6 +8773,35 @@ export const OPS_META = {
   'model.group.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.group.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.group.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcGroup.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcGroup.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcGroup.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcGroup.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcItem.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcItem.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcItem.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.calcItem.move': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.fieldParameter.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.fieldParameter.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.fieldParameter.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.whatIf.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.whatIf.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.whatIf.get': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'security.role.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'security.role.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'security.role.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'security.role.setTablePermission': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'security.role.setObjectPermission': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.perspective.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.perspective.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.perspective.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.culture.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.culture.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.translation.set': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.synonyms.set': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.function.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.function.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.function.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.create': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.delete': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
   'model.hierarchy.update': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: false },
@@ -7661,6 +8966,12 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     reportFilters: (params: ReportFiltersParams, options?: O) => run('report.filters', params, options),
     /** The model's row-level security roles (permission, DAX table filters, members, dynamic or not) and the current "View as" state. */
     securityRoles: (params: DocParams, options?: O) => run('security.roles', params, options),
+    /** The model's perspectives with their tables, columns, measures and hierarchies (a perspective lists objects; it is not security). */
+    modelPerspectives: (params: DocParams, options?: O) => run('model.perspectives', params, options),
+    /** The model's cultures with their translated captions, descriptions and display folders, and the objects that can be translated. */
+    modelCultures: (params: DocParams, options?: O) => run('model.cultures', params, options),
+    /** The Q&A synonyms of tables, columns and measures per culture: the entities of each culture's linguistic schema with their terms and states. */
+    modelSynonyms: (params: SynonymsParams, options?: O) => run('model.synonyms', params, options),
     /** Replaces a measure's DAX expression as one undoable document edit. */
     modelSetMeasureExpression: (params: SetMeasureExpressionParams, options?: O) => run('model.setMeasureExpression', params, options),
     /** Renames a table, column, measure or M query/parameter as one undoable edit; DAX, M and report references follow and loaded data is kept. dryRun previews it. */
@@ -7709,6 +9020,10 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelAutoDateTimeGet: (params: AutoDateTimeGetParams, options?: O) => run('model.autoDateTime.get', params, options),
     /** Turns the file's auto date/time option on or off as one undoable edit: on adds a hidden local date table, relationship and variation for every eligible date column; off removes them. */
     modelAutoDateTimeSet: (params: AutoDateTimeSetParams, options?: O) => run('model.autoDateTime.set', params, options),
+    /** The model's settings: discourage implicit measures, compatibility level (needed and raisable levels), culture, locale for import and auto date/time. */
+    modelSettingsGet: (params: ModelSettingsGetParams, options?: O) => run('model.settings.get', params, options),
+    /** Sets model settings as one undo step: discourage implicit measures, compatibility level (raise only), culture, locale for import and auto date/time; others are kept. */
+    modelSettingsUpdate: (params: ModelSettingsUpdateParams, options?: O) => run('model.settings.update', params, options),
     /** Deletes a table with its columns, measures, relationships and role row filters as one undoable edit and lists what referred to it (DAX, report fields); dryRun only lists them. */
     modelTableDelete: (params: DeleteTableParams, options?: O) => run('model.table.delete', params, options),
     /** Creates a static import table from typed-in rows as one undoable edit, with the M query of Power BI Desktop's Create Table dialog (compressed rows, Changed Type), and loads it. */
@@ -7723,6 +9038,64 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     modelGroupUpdate: (params: UpdateGroupParams, options?: O) => run('model.group.update', params, options),
     /** Returns a group or bin column's definition, or a column's distinct values, range and suggested bin size for a new group. */
     modelGroupGet: (params: GetGroupParams, options?: O) => run('model.group.get', params, options),
+    /** Adds a calculation group in Power BI Desktop's shape (Name column sorted by a hidden Ordinal) with its items; turns on discourage implicit measures in the same undo step. */
+    modelCalcGroupCreate: (params: CreateCalcGroupParams, options?: O) => run('model.calcGroup.create', params, options),
+    /** Sets a calculation group's precedence, description and selection expressions (multiple or empty, no selection; null clears) as one undoable edit. */
+    modelCalcGroupUpdate: (params: UpdateCalcGroupParams, options?: O) => run('model.calcGroup.update', params, options),
+    /** A calculation group's column, precedence, items (with their expressions, ordinals and format string expressions) and selection expressions. */
+    modelCalcGroupGet: (params: CalcGroupTargetParams, options?: O) => run('model.calcGroup.get', params, options),
+    /** Deletes a calculation group with its items as one undoable edit and lists what referred to it; dryRun only lists them. Discourage implicit measures stays on, as in Desktop. */
+    modelCalcGroupDelete: (params: DeleteCalcGroupParams, options?: O) => run('model.calcGroup.delete', params, options),
+    /** Adds a calculation item as one undoable edit and renumbers the items; the group's column has the row at once. DAX that does not parse is kept with a warning. */
+    modelCalcItemCreate: (params: CreateCalcItemParams, options?: O) => run('model.calcItem.create', params, options),
+    /** Renames a calculation item or sets its expression, description or format string expression ("" clears) as one undoable edit; DAX that does not parse is kept with a warning. */
+    modelCalcItemUpdate: (params: UpdateCalcItemParams, options?: O) => run('model.calcItem.update', params, options),
+    /** Deletes a calculation item as one undoable edit and numbers the others again in order; the group's column loses the row at once. */
+    modelCalcItemDelete: (params: CalcItemTargetParams, options?: O) => run('model.calcItem.delete', params, options),
+    /** Moves a calculation item to another position as one undoable edit and numbers the items again in order (the group's column sorts by them). */
+    modelCalcItemMove: (params: MoveCalcItemParams, options?: O) => run('model.calcItem.move', params, options),
+    /** Adds a field parameter (Modeling → New parameter → Fields) in Power BI Desktop's shape: a calculated table of NAMEOF references with display names and an order, computed at once; one undo step. */
+    modelFieldParameterCreate: (params: CreateFieldParameterParams, options?: O) => run('model.fieldParameter.create', params, options),
+    /** Sets a field parameter's fields (which, their order and display names) and description as one undoable edit; the table is computed again at once, its columns and lineage tags kept. */
+    modelFieldParameterUpdate: (params: UpdateFieldParameterParams, options?: O) => run('model.fieldParameter.update', params, options),
+    /** A field parameter's columns and fields in order: display name, table, measure or column, and order. */
+    modelFieldParameterGet: (params: FieldParameterTargetParams, options?: O) => run('model.fieldParameter.get', params, options),
+    /** Adds a what-if parameter in Power BI Desktop's shape: a GENERATESERIES table, a `<Name> Value` measure and optionally a single value slider on a page; one undo step. */
+    modelWhatIfCreate: (params: CreateWhatIfParams, options?: O) => run('model.whatIf.create', params, options),
+    /** Sets a what-if parameter's data type, range, increment, default and description as one undo step; the table is computed again, columns and lineage tags kept. */
+    modelWhatIfUpdate: (params: UpdateWhatIfParams, options?: O) => run('model.whatIf.update', params, options),
+    /** A what-if parameter's column, measure, data type, range, increment, default and value count. */
+    modelWhatIfGet: (params: WhatIfTargetParams, options?: O) => run('model.whatIf.get', params, options),
+    /** Adds a row-level security role (Modeling → Manage roles → New) with its table filters (DAX or simple rules) and members as text. */
+    securityRoleCreate: (params: RoleCreateParams, options?: O) => run('security.role.create', params, options),
+    /** Renames a row-level security role or changes its description, model permission or members (as text) in one undo step; "View as" follows a rename. */
+    securityRoleUpdate: (params: RoleUpdateParams, options?: O) => run('security.role.update', params, options),
+    /** Deletes a row-level security role with its table filters (undoable); it leaves an active "View as". */
+    securityRoleDelete: (params: RoleDeleteParams, options?: O) => run('security.role.delete', params, options),
+    /** Sets or clears a role's DAX row filter on one table, given as DAX or as simple rules (column, operator, values) compiled to DAX; object-level security on the table is kept. */
+    securityRoleSetTablePermission: (params: SetTablePermissionParams, options?: O) => run('security.role.setTablePermission', params, options),
+    /** Hides a table or columns from a role's users (object-level security, metadataPermission none) or shows them again (read or default); the table's row filter is kept. */
+    securityRoleSetObjectPermission: (params: SetObjectPermissionParams, options?: O) => run('security.role.setObjectPermission', params, options),
+    /** Adds a perspective: tables with all or selected columns, measures and hierarchies (a DashCraft addition; Desktop has no perspective editor). */
+    modelPerspectiveCreate: (params: PerspectiveCreateParams, options?: O) => run('model.perspective.create', params, options),
+    /** Renames a perspective, changes its description or sets its tables, columns, measures and hierarchies in one undo step; "View as" follows a rename. */
+    modelPerspectiveUpdate: (params: PerspectiveUpdateParams, options?: O) => run('model.perspective.update', params, options),
+    /** Deletes a perspective (undoable); it leaves an active "View as". */
+    modelPerspectiveDelete: (params: PerspectiveDeleteParams, options?: O) => run('model.perspective.delete', params, options),
+    /** Adds a culture (a language such as pt-PT) to translate captions, descriptions and display folders into (a DashCraft addition; Desktop has no translation editor). */
+    modelCultureCreate: (params: CultureCreateParams, options?: O) => run('model.culture.create', params, options),
+    /** Deletes a culture with its translations (undoable); it leaves an active "View as". */
+    modelCultureDelete: (params: CultureDeleteParams, options?: O) => run('model.culture.delete', params, options),
+    /** Sets or clears the translated caption, description and/or display folder of the model, a table, column, measure, hierarchy or level in a culture, in one undo step. */
+    modelTranslationSet: (params: TranslationSetParams, options?: O) => run('model.translation.set', params, options),
+    /** Sets the Q&A synonyms of a table, column or measure in a culture's linguistic schema (the default culture when none is named), in one undo step; other terms and the rest of the schema are kept. */
+    modelSynonymsSet: (params: SynonymsSetParams, options?: O) => run('model.synonyms.set', params, options),
+    /** Adds a user-defined DAX function to the model, `(params) => body`, that measures, calculated columns and queries call by name. */
+    modelFunctionCreate: (params: FunctionCreateParams, options?: O) => run('model.function.create', params, options),
+    /** Renames a user-defined function or changes its definition or description in one undo step; the calculated columns that call it are recomputed. */
+    modelFunctionUpdate: (params: FunctionUpdateParams, options?: O) => run('model.function.update', params, options),
+    /** Deletes a user-defined function (undoable) and lists the measures, columns, tables and functions that call it, which fail until they are changed; `dryRun` only lists them. */
+    modelFunctionDelete: (params: FunctionDeleteParams, options?: O) => run('model.function.delete', params, options),
     /** Adds a user hierarchy over columns of a table as one undoable edit; levels are listed top first and named after their columns unless named. */
     modelHierarchyCreate: (params: CreateHierarchyParams, options?: O) => run('model.hierarchy.create', params, options),
     /** Deletes a user hierarchy with its levels as one undoable edit and lists the report fields that used it; dryRun only lists them. */
@@ -7797,7 +9170,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     dataAddDerivedColumn: (params: DataAddDerivedColumnParams, options?: O) => run('data.addDerivedColumn', params, options),
     /** Removes a session derived column from the table data and the session model. */
     dataRemoveDerivedColumn: (params: DerivedRefParams, options?: O) => run('data.removeDerivedColumn', params, options),
-    /** Views the data as security roles and/or a user (row-level security, union of roles); empty roles and no user stop it. Visible rows per table. */
+    /** Views the data as roles and/or a user (row-level security), a perspective or a culture (translated captions; neither is security). None stops it. */
     securityViewAs: (params: SecurityViewAsParams, options?: O) => run('security.viewAs', params, options),
     /** Evaluates a DAX query (EVALUATE …) and returns columns and rows per result table; loads the data on first use. */
     daxQuery: (params: DaxQueryParams, options?: O) => run('dax.query', params, options),
@@ -7851,7 +9224,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     canvasScroll: (params: CanvasScrollParams, options?: O) => run('canvas.scroll', params, options),
     /** Replaces a slicer's selection by value (no hit ids needed) and returns the re-rendered page. */
     canvasSetSlicer: (params: CanvasSetSlicerParams, options?: O) => run('canvas.setSlicer', params, options),
-    /** Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day) and returns the re-rendered page. */
+    /** Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day), or a single value slider to the value `low`, and returns the re-rendered page. */
     canvasSetRange: (params: CanvasSetRangeParams, options?: O) => run('canvas.setRange', params, options),
     /** Filters a date slicer to a relative period ("Last 3 months", "This year", "Next 2 hours") of the session clock and returns the re-rendered page. */
     canvasSetRelativeDate: (params: CanvasSetRelativeDateParams, options?: O) => run('canvas.setRelativeDate', params, options),

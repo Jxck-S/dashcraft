@@ -590,8 +590,8 @@ pub struct ModelExplorer;
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ExplorerChildOut {
-    /// The object's id (absent for objects without one: calculation items,
-    /// functions).
+    /// The object's id (absent for objects without one: calculation
+    /// items).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<u64>,
     pub name: String,
@@ -615,7 +615,8 @@ pub struct ExplorerItemOut {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
     /// A short description: a measure's table, a relationship's
-    /// cardinality and cross-filter direction, an expression's kind.
+    /// cardinality and cross-filter direction, an expression's kind, a
+    /// function's parameters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -664,9 +665,9 @@ fn child(id: Option<u64>, name: &str, kind: &str, hidden: bool) -> ExplorerChild
     }
 }
 
-/// The names of the model's user-defined functions (kept as untyped TMDL
-/// `function` objects or a TMSL `functions` array).
-fn function_names(model: &Model) -> Vec<String> {
+/// The names of user-defined functions kept untyped in the model's
+/// unknown properties (a reader that does not type them).
+fn untyped_function_names(model: &Model) -> Vec<String> {
     fn collect(value: &PropValue, out: &mut Vec<String>) {
         match value {
             PropValue::Object(o) => out.extend(o.name.clone()),
@@ -745,9 +746,10 @@ fn explorer(model: &Model) -> ModelExplorerOut {
             let group = t.calculation_group.as_ref()?;
             let mut it = item(Some(t.id.get()), &t.name, "calculationGroup");
             it.hidden = t.is_hidden;
-            it.children = group
-                .calculation_items
-                .iter()
+            let mut items: Vec<_> = group.calculation_items.iter().collect();
+            items.sort_by_key(|c| (c.ordinal.is_none(), c.ordinal));
+            it.children = items
+                .into_iter()
                 .map(|c| child(None, &c.name, "calculationItem", false))
                 .collect();
             Some(it)
@@ -779,10 +781,24 @@ fn explorer(model: &Model) -> ModelExplorerOut {
             it
         })
         .collect();
-    let functions = function_names(model)
+    let mut functions: Vec<ExplorerItemOut> = model
+        .functions
         .iter()
-        .map(|name| item(None, name, "function"))
+        .map(|f| {
+            let mut it = item(Some(f.id.get()), &f.name, "function");
+            it.hidden = f.is_hidden;
+            it.detail = pbi_session::dax_function_parameters(&f.expression).map(|params| {
+                let names: Vec<String> = params.into_iter().map(|(name, _)| name).collect();
+                format!("({})", names.join(", "))
+            });
+            it
+        })
         .collect();
+    for name in untyped_function_names(model) {
+        if model.function(&name).is_none() {
+            functions.push(item(None, &name, "function"));
+        }
+    }
     let measures = model
         .tables
         .iter()

@@ -1438,28 +1438,48 @@ fn generateseries(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
             "the increment must be positive",
         ));
     }
-    let count = ((e - s) / st).floor() + 1.0;
-    if count > MAX_GENERATED_ROWS as f64 {
+    // A bound on the row count before allocating; the loop below stops at
+    // the end itself.
+    let bound = ((e - s) / st).floor() + 2.0;
+    if bound > MAX_GENERATED_ROWS as f64 {
         return Err(DaxError::evaluation(
             "GENERATESERIES: the result is too large",
         ));
     }
-    let count = if count.is_finite() && count > 0.0 {
-        count as usize
+    let bound = if bound.is_finite() && bound > 0.0 {
+        bound as usize
     } else {
         0
     };
-    i.charge_bytes(count.saturating_mul(super::super::budget::estimate_row_bytes(1, &[])))?;
-    let ints = matches!((&start, &step), (Value::Integer(_), Value::Integer(_)));
-    let mut rows = Vec::with_capacity(count);
-    let mut current = start.clone();
-    for _ in 0..count {
-        rows.push(vec![current.clone()]);
-        current = if ints {
-            ops::arith(crate::syntax::BinaryOp::Add, &current, &step)?
+    i.charge_bytes(bound.saturating_mul(super::super::budget::estimate_row_bytes(1, &[])))?;
+    // Whole numbers and fixed decimals add exactly. Doubles add the step
+    // repeatedly, as Power BI does (ground truth `dax-functions`): the error
+    // accumulates, so `GENERATESERIES(0, 0.3, 0.1)` stops at 0.2 and
+    // `GENERATESERIES(0, 1, 0.05)` holds 0.15000000000000002, not 0.15.
+    let exact = matches!(
+        (&start, &step),
+        (
+            Value::Integer(_) | Value::Decimal(_),
+            Value::Integer(_) | Value::Decimal(_)
+        )
+    );
+    let mut rows = Vec::with_capacity(bound);
+    let (mut current, mut double) = (start.clone(), s);
+    while rows.len() < bound {
+        if exact {
+            match ops::to_f64(&current)? {
+                Some(v) if v <= e => {}
+                _ => break,
+            }
+            rows.push(vec![current.clone()]);
+            current = ops::arith(crate::syntax::BinaryOp::Add, &current, &step)?;
         } else {
-            Value::Double(ops::to_f64(&current)?.unwrap_or(0.0) + st)
-        };
+            if double > e {
+                break;
+            }
+            rows.push(vec![Value::Double(double)]);
+            double += st;
+        }
     }
     tbl(
         i,

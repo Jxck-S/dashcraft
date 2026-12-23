@@ -41,6 +41,6 @@ pub use eval::{
     to_record_batch, transitive_dependencies, try_to_record_batch,
 };
 pub use format::format_value;
-pub use rename::{NameChange, rename_references};
+pub use rename::{NameChange, rename_function_references, rename_references};
 pub use syntax::*;
 pub use typing::{StaticColumn, static_scalar_type, static_table_columns};

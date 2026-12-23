@@ -375,7 +375,7 @@ table, as in Power BI. Periods are whole days; fiscal years via
 | `EXCEPT` | supported | |
 | `ROW` | supported | |
 | `DATATABLE` | supported | |
-| `GENERATESERIES` | supported | |
+| `GENERATESERIES` | supported | Adds the increment repeatedly, as Power BI Desktop does (ground truth `dax-functions`): a double step accumulates its rounding error, so `GENERATESERIES(0, 0.3, 0.1)` stops at 0.2; whole numbers and fixed decimals are exact (M11.3) |
 
 ## Window functions
 
@@ -459,7 +459,8 @@ return infinities or `NaN`.
 - **Many-to-many relationships** are limited relationships: filters cross
   them as key values (single direction: `to` filters `from`), no blank row,
   no expanded table (`RELATED` fails; `RELATEDTABLE` works through filter
-  propagation). Self-referencing relationships are ignored.
+  propagation). Relationships from a table to itself are ignored (`ENG007`),
+  as Power BI Desktop refuses them; parent-child hierarchies use `PATH`.
 - **Row-level security** is applied by `pbi-session` on a restricted copy of
   the data: role filter expressions are evaluated per row against the
   unrestricted data (not against other roles' security), so a filter that

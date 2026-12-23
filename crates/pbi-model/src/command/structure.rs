@@ -6,7 +6,9 @@
 //! (`lineageTag`) come with the object: the session draws them before the
 //! command is built (ADR-0014), so undo and redo keep them.
 
+use super::culture::culture_snapshots;
 use super::edit::{SetColumnProperties, changed, swap};
+use super::perspective::{and_replace, perspective_snapshots};
 use super::rename::{
     check_measure_name, check_report_measures, query_name_conflict, report_snapshots, validate_name,
 };
@@ -20,8 +22,8 @@ use crate::names::{dax_column_ref, names_eq};
 use crate::rewrite::renames_between;
 use crate::semantic::{
     Cardinality, Column, ColumnKind, ColumnRef, CrossFilter, Hierarchy, Level, Measure, Model,
-    PartitionMode, PartitionSource, Relationship, SecurityFilteringBehavior, Table, TableKind,
-    TablePermission,
+    PartitionMode, PartitionSource, PerspectiveMember, Relationship, SecurityFilteringBehavior,
+    Table, TableKind, TablePermission, TranslationKind,
 };
 
 /// Adds a measure to a table. The measure's `id` is ignored: it gets a fresh
@@ -80,6 +82,22 @@ impl Command for DeleteMeasure {
         else {
             return Err(CommandError::NotFound(self.measure));
         };
+        let model = model(doc)?;
+        let perspectives = model
+            .tables
+            .get(t)
+            .and_then(|table| Some((table, table.measures.get(m)?)))
+            .map(|(table, measure)| {
+                let mut items = perspective_snapshots(model, |p| {
+                    p.remove_member(PerspectiveMember::Measure, &table.name, &measure.name)
+                });
+                items.extend(culture_snapshots(model, |c| {
+                    c.remove_member(TranslationKind::Measure, &table.name, &measure.name)
+                        | c.remove_synonym_field(&table.name, &measure.name)
+                }));
+                items
+            })
+            .unwrap_or_default();
         let table = model_mut(doc)?
             .tables
             .get_mut(t)
@@ -88,14 +106,15 @@ impl Command for DeleteMeasure {
             return Err(CommandError::NotFound(self.measure));
         }
         let measure = table.measures.remove(m);
-        Ok(Applied::new(
+        let applied = Applied::new(
             RestoreMeasure {
                 table: table.id,
                 measure,
                 index: m,
             },
             vec![ChangeEvent::ObjectRemoved { id: self.measure }],
-        ))
+        );
+        and_replace(doc, self.label(), applied, perspectives)
     }
 
     fn label(&self) -> String {
@@ -431,7 +450,8 @@ fn check_relationship(model: &Model, new: &Relationship) -> Result<(), CommandEr
     }
     if names_eq(&new.from.table, &new.to.table) {
         return Err(CommandError::Rejected(format!(
-            "a relationship joins two different tables; both ends are on '{}'",
+            "a relationship joins two different tables; both ends are on '{}' (Power BI Desktop \
+             refuses a relationship from a table to itself; use PATH for a parent-child hierarchy)",
             new.from.table
         )));
     }
@@ -629,6 +649,40 @@ impl Command for DeleteColumn {
             )));
         }
         let table_id = table.id;
+        // Object-level security and perspective membership of the column go
+        // with it.
+        let roles: Vec<Snapshot> = model
+            .roles
+            .iter()
+            .filter_map(|role| {
+                let mut role = role.clone();
+                let mut changed = false;
+                for p in &mut role.table_permissions {
+                    if names_eq(&p.table, &table.name) {
+                        changed |= p.remove_column_permission(&column.name);
+                    }
+                }
+                changed.then_some(Snapshot::Role(role))
+            })
+            .chain(perspective_snapshots(model, |p| {
+                p.remove_member(PerspectiveMember::Column, &table.name, &column.name)
+            }))
+            .chain(culture_snapshots(model, |c| {
+                c.remove_member(TranslationKind::Column, &table.name, &column.name)
+                    | c.remove_synonym_field(&table.name, &column.name)
+            }))
+            .collect();
+        let secured = if roles.is_empty() {
+            None
+        } else {
+            Some(
+                ReplaceObjects {
+                    label: self.label(),
+                    items: roles,
+                }
+                .apply(doc)?,
+            )
+        };
         let model = model_mut(doc)?;
         let columns = &mut model
             .tables
@@ -640,21 +694,29 @@ impl Command for DeleteColumn {
         }
         let column = columns.remove(c);
         let (tables, relationships) = remove_tables(model, &owned);
-        let events = std::iter::once(self.column)
+        let mut events: Vec<ChangeEvent> = std::iter::once(self.column)
             .chain(relationships.iter().map(|(_, r)| r.id))
             .chain(tables.iter().map(|(_, t)| t.id))
             .map(|id| ChangeEvent::ObjectRemoved { id })
             .collect();
-        Ok(Applied::new(
-            RestoreColumn {
-                table: table_id,
-                column,
-                index: c,
-                tables,
-                relationships,
-            },
+        let restore = RestoreColumn {
+            table: table_id,
+            column,
+            index: c,
+            tables,
+            relationships,
+        };
+        let Some(secured) = secured else {
+            return Ok(Applied::new(restore, events));
+        };
+        events.extend(secured.events);
+        Ok(Applied {
+            inverse: Box::new(CommandGroup {
+                label: self.label(),
+                commands: vec![Box::new(restore), secured.inverse],
+            }),
             events,
-        ))
+        })
     }
 
     fn label(&self) -> String {
@@ -978,6 +1040,16 @@ impl Command for DeleteTable {
         let names: Vec<String> = std::iter::once(table.name.clone())
             .chain(model.owned_local_date_tables(table, None))
             .collect();
+        let mut perspectives = perspective_snapshots(model, |p| {
+            names
+                .iter()
+                .fold(false, |changed, n| p.remove_table(n) | changed)
+        });
+        perspectives.extend(culture_snapshots(model, |c| {
+            names.iter().fold(false, |changed, n| {
+                c.remove_table(n) | c.remove_synonym_table(n) | changed
+            })
+        }));
         let model = model_mut(doc)?;
         let mut permissions = Vec::new();
         for role in &mut model.roles {
@@ -1003,7 +1075,7 @@ impl Command for DeleteTable {
             )
             .map(|id| ChangeEvent::ObjectRemoved { id })
             .collect();
-        Ok(Applied::new(
+        let applied = Applied::new(
             RestoreTable {
                 table: self.table,
                 tables,
@@ -1011,7 +1083,8 @@ impl Command for DeleteTable {
                 permissions,
             },
             events,
-        ))
+        );
+        and_replace(doc, self.label(), applied, perspectives)
     }
 
     fn label(&self) -> String {
@@ -1222,17 +1295,21 @@ pub(super) fn remove_lost_local_date_tables(
         .apply(doc)
 }
 
-/// Adds a calculated table or an import table loaded by one M query (an
-/// "Enter data" table). Its `id` and its columns' and partition's ids are
-/// ignored: the table gets a fresh one (see [`CreateTable::created_id`]) and
-/// its columns, then its partition, the next ones in order.
+/// Adds a calculated table, an import table loaded by one M query (an
+/// "Enter data" table) or a calculation group. Its `id` and its columns' and
+/// partition's ids are ignored: the table gets a fresh one (see
+/// [`CreateTable::created_id`]) and its columns, then its partition, the
+/// next ones in order.
 ///
 /// A calculated table has one partition with a DAX source and columns that
 /// come from the expression or are calculated; an M table one import
-/// partition with an M source and data columns. Neither has measures or
-/// hierarchies (add them with their own commands). The name must be valid
-/// and not used by another table nor, for an M table, by a shared M
-/// expression (queries share one namespace); the column names valid and
+/// partition with an M source and data columns; a calculation group (see
+/// [`super::SetCalculationGroup`]) a typed calculation group, one
+/// `calculationGroup` partition and data columns of the item names
+/// (`sourceColumn: Name`) and ordinals (`sourceColumn: Ordinal`). None has
+/// measures or hierarchies (add them with their own commands). The name must
+/// be valid and not used by another table nor, for an M table, by a shared
+/// M expression (queries share one namespace); the column names valid and
 /// unique. The caller computes the columns and their data types from the
 /// expression (the session does).
 #[derive(Debug, Clone, PartialEq)]
@@ -1247,6 +1324,29 @@ impl CreateTable {
     pub fn created_id(doc: &Document) -> ObjectId {
         doc.ids.peek()
     }
+}
+
+/// Whether `table` is a calculation-group table as Power BI Desktop creates
+/// one: a typed calculation group, one `calculationGroup` partition and a
+/// column of item names (`sourceColumn: Name`).
+fn is_calculation_group_table(table: &Table) -> bool {
+    table.calculation_group.is_some()
+        && matches!(
+            table.partitions.as_slice(),
+            [p] if matches!(&p.source, PartitionSource::Unknown { kind, .. } if kind.eq_ignore_ascii_case("calculationGroup"))
+        )
+        && table
+            .columns
+            .iter()
+            .filter(|c| matches!(&c.kind, ColumnKind::Data { source_column } if names_eq(source_column, "Name")))
+            .count()
+            == 1
+        && table
+            .columns
+            .iter()
+            .filter(|c| matches!(&c.kind, ColumnKind::Data { source_column } if names_eq(source_column, "Ordinal")))
+            .count()
+            <= 1
 }
 
 /// Whether `table` is an import table loaded by exactly one M partition.
@@ -1265,11 +1365,15 @@ impl Command for CreateTable {
             && new.calculation_group.is_none()
             && new.kind() == TableKind::CalculatedTable;
         let query = is_m_import_table(new);
-        if !calculated && !query {
+        let group = is_calculation_group_table(new);
+        if !calculated && !query && !group {
             return Err(CommandError::Rejected(
-                "only calculated tables and import tables of one M query can be created: one partition with a DAX or M expression"
+                "only calculated tables, import tables of one M query and calculation groups can be created: one partition with a DAX or M expression, or a calculationGroup partition"
                     .to_owned(),
             ));
+        }
+        if let Some(g) = new.calculation_group.as_deref() {
+            super::calc_group::check_group(model(doc)?, ObjectId::UNASSIGNED, g, None)?;
         }
         if !new.measures.is_empty() || !new.hierarchies.is_empty() {
             return Err(CommandError::Rejected(format!(
@@ -1311,6 +1415,15 @@ impl Command for CreateTable {
             if query && !matches!(column.kind, ColumnKind::Data { .. }) {
                 return Err(CommandError::Rejected(format!(
                     "column '{}': a new query table's columns come from its query; add calculated columns after the table",
+                    column.name
+                )));
+            }
+            if group
+                && !matches!(&column.kind, ColumnKind::Data { source_column }
+                    if names_eq(source_column, "Name") || names_eq(source_column, "Ordinal"))
+            {
+                return Err(CommandError::Rejected(format!(
+                    "column '{}': a calculation group's columns hold the item names (sourceColumn Name) and ordinals (sourceColumn Ordinal)",
                     column.name
                 )));
             }
@@ -1531,6 +1644,42 @@ impl Command for SetTableDefinition {
                 retyped.push((column.id, lost));
             }
         }
+        // Object-level security, perspectives and cultures drop the columns the
+        // table no longer has.
+        let gone: Vec<&str> = old
+            .columns
+            .iter()
+            .filter(|c| new.column(&c.name).is_none())
+            .map(|c| c.name.as_str())
+            .collect();
+        let roles: Vec<Snapshot> = model
+            .roles
+            .iter()
+            .filter_map(|role| {
+                let mut role = role.clone();
+                let mut changed = false;
+                for p in &mut role.table_permissions {
+                    if names_eq(&p.table, &old.name) {
+                        for c in &gone {
+                            changed |= p.remove_column_permission(c);
+                        }
+                    }
+                }
+                changed.then_some(Snapshot::Role(role))
+            })
+            .collect();
+        let mut perspectives = perspective_snapshots(model, |p| {
+            gone.iter().fold(false, |changed, c| {
+                p.remove_member(PerspectiveMember::Column, &old.name, c) | changed
+            })
+        });
+        perspectives.extend(culture_snapshots(model, |culture| {
+            gone.iter().fold(false, |changed, c| {
+                culture.remove_member(TranslationKind::Column, &old.name, c)
+                    | culture.remove_synonym_field(&old.name, c)
+                    | changed
+            })
+        }));
         let mut table = new.clone();
         for column in table.columns.iter_mut().filter(|c| !c.id.is_assigned()) {
             column.id = doc.ids.next_id();
@@ -1540,9 +1689,12 @@ impl Command for SetTableDefinition {
                 column.remove_variations_to(lost);
             }
         }
+        let mut items = vec![Snapshot::Table(table)];
+        items.extend(roles);
+        items.extend(perspectives);
         let replace = ReplaceObjects {
             label: self.label(),
-            items: vec![Snapshot::Table(table)],
+            items,
         };
         if local_date_tables.is_empty() {
             return replace.apply(doc);
@@ -1644,6 +1796,21 @@ impl Command for DeleteHierarchy {
         else {
             return Err(CommandError::NotFound(self.hierarchy));
         };
+        let model = model(doc)?;
+        let perspectives = model
+            .tables
+            .get(t)
+            .and_then(|table| Some((table, table.hierarchies.get(h)?)))
+            .map(|(table, hierarchy)| {
+                let mut items = perspective_snapshots(model, |p| {
+                    p.remove_member(PerspectiveMember::Hierarchy, &table.name, &hierarchy.name)
+                });
+                items.extend(culture_snapshots(model, |c| {
+                    c.remove_member(TranslationKind::Hierarchy, &table.name, &hierarchy.name)
+                }));
+                items
+            })
+            .unwrap_or_default();
         let table = model_mut(doc)?
             .tables
             .get_mut(t)
@@ -1652,14 +1819,15 @@ impl Command for DeleteHierarchy {
             return Err(CommandError::NotFound(self.hierarchy));
         }
         let hierarchy = table.hierarchies.remove(h);
-        Ok(Applied::new(
+        let applied = Applied::new(
             RestoreHierarchy {
                 table: table.id,
                 hierarchy,
                 index: h,
             },
             vec![ChangeEvent::ObjectRemoved { id: self.hierarchy }],
-        ))
+        );
+        and_replace(doc, self.label(), applied, perspectives)
     }
 
     fn label(&self) -> String {
@@ -1943,6 +2111,9 @@ impl Command for UpdateHierarchy {
         }
         check_hierarchy(table, &new, id)?;
         let numbered = old.levels.iter().any(|l| l.ordinal.is_some());
+        let (table_name, old_name) = (table.name.clone(), old.name.clone());
+        let old_levels: Vec<(ObjectId, String)> =
+            old.levels.iter().map(|l| (l.id, l.name.clone())).collect();
         let before = Model {
             tables: vec![Table {
                 id: table.id,
@@ -1966,7 +2137,45 @@ impl Command for UpdateHierarchy {
         }
         let renames = renames_between(&before, &after);
         let label = self.label();
+        let model = model(doc)?;
+        let perspectives = perspective_snapshots(model, |p| {
+            p.rename_member(
+                PerspectiveMember::Hierarchy,
+                &table_name,
+                &old_name,
+                &new.name,
+            )
+        });
+        let cultures = culture_snapshots(model, |c| {
+            // Through placeholders, so that levels swapping names keep
+            // their own translations.
+            let mut changed = false;
+            let mut renamed = Vec::new();
+            for (i, (id, name)) in old_levels.iter().enumerate() {
+                match new.levels.iter().find(|l| l.id == *id) {
+                    Some(kept) if kept.name != *name => {
+                        let placeholder = format!("\u{0}level{i}");
+                        changed |= c.rename_level(&table_name, &old_name, name, &placeholder);
+                        renamed.push((placeholder, kept.name.as_str()));
+                    }
+                    Some(_) => {}
+                    None => changed |= c.remove_level(&table_name, &old_name, name),
+                }
+            }
+            for (placeholder, name) in renamed {
+                c.rename_level(&table_name, &old_name, &placeholder, name);
+            }
+            changed
+                | c.rename_member(
+                    TranslationKind::Hierarchy,
+                    &table_name,
+                    &old_name,
+                    &new.name,
+                )
+        });
         let mut items = vec![Snapshot::Hierarchy(new)];
+        items.extend(perspectives);
+        items.extend(cultures);
         items.extend(report_snapshots(doc, &renames));
         ReplaceObjects { label, items }.apply(doc)
     }

@@ -179,6 +179,13 @@ pub fn hover(text: &str, offset: usize, others: &[FileText<'_>]) -> Option<Hover
     }
 }
 
+/// The description of an object the catalog does not list ([`OPAQUE`]).
+fn opaque_markdown(ctx: &Context) -> String {
+    format!(
+        "Object of {}: the translated names and captions of the model's objects.",
+        context_label(ctx)
+    )
+}
 // ---------------------------------------------------------------------------------------------
 // The declarations of the folder
 
@@ -536,11 +543,7 @@ impl<'a> Folder<'a> {
                     kind: ItemKind::Object,
                     insert_text: (*keyword).to_owned(),
                     detail: (*keyword).to_owned(),
-                    description: Some(format!(
-                        "Object of {}: the translated names and captions of the model's \
-                         objects.",
-                        context_label(ctx)
-                    )),
+                    description: Some(opaque_markdown(ctx)),
                 });
             }
         }
@@ -684,7 +687,21 @@ impl<'a> Folder<'a> {
         let outline = self.text();
         let entry = outline.entry(e)?;
         let (ctx, _) = self.context_at(entry.parent)?;
-        let keyword = ctx.keyword(outline.keyword(entry))?;
+        let word = outline.keyword(entry);
+        if let Some((_, opaque)) = OPAQUE
+            .iter()
+            .find(|(c, k)| ctx.name == *c && word.eq_ignore_ascii_case(k))
+        {
+            return Some(Hover {
+                start: span.start,
+                end: span.end,
+                kind: ItemKind::Object,
+                name: (*opaque).to_owned(),
+                markdown: opaque_markdown(ctx),
+                declaration: None,
+            });
+        }
+        let keyword = ctx.keyword(word)?;
         let form = Outline::form(entry);
         let object = if keyword.support(form).accepted() {
             keyword.is_object(form)

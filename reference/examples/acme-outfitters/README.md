@@ -23,7 +23,7 @@ python3 scripts/examples/check_acme.py --bin target/debug/dashcraft   # skip `ca
 | Path | What |
 |---|---|
 | `AcmeOutfitters.pbip` | Project file (its artifact is the Overview report; all three reports are siblings) |
-| `AcmeOutfitters.SemanticModel/` | `definition.pbism`, `.platform`, TMDL `definition/`: `database.tmdl`, `model.tmdl`, `expressions.tmdl` (parameter `StorageContainerUrl`, functions `fnCleanKey`, `fnParseNames`), `relationships.tmdl`, `tables/*.tmdl` (11 tables), `roles/*.tmdl` (2 roles) |
+| `AcmeOutfitters.SemanticModel/` | `definition.pbism`, `.platform`, TMDL `definition/`: `database.tmdl`, `model.tmdl`, `expressions.tmdl` (parameter `StorageContainerUrl`, functions `fnCleanKey`, `fnParseNames`), `relationships.tmdl`, `tables/*.tmdl` (11 tables), `roles/*.tmdl` (3 roles), `cultures/de-DE.tmdl` (German captions) |
 | `Acme Outfitters - Overview.Report/` | Executive Summary, Product Detail, Time Intelligence |
 | `Acme Outfitters - Stores.Report/` | Store Performance, Store Detail (hidden), Store Tooltip (tooltip page); bookmarks |
 | `Acme Outfitters - Online.Report/` | Online Overview, Customer Detail |
@@ -94,7 +94,8 @@ FitToWidth and ActualSize pages. Every PBIR file validates against the schema in
 [`EXPECTED.md`](EXPECTED.md) lists them; [`expected.json`](expected.json) has the same with raw
 values: row counts after M, every card value per report page under that page's filters and saved
 slicers, table and matrix totals and rows, the calculation group for one month, visible rows and
-totals per security role, and every measure unfiltered and under each report's filters. Semantics
+totals per security role, the object-level security role and the de-DE captions, and every measure
+unfiltered and under each report's filters. Semantics
 the values rely on (as Power BI behaves):
 
 - Orders with unknown keys belong to the blank row of the dimension: an `In` filter drops them, a

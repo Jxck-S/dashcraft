@@ -89,11 +89,30 @@ impl Engine {
     /// # Errors
     /// A role filter on a table that does not exist.
     pub fn with_row_security(&self, roles: &[SecurityRole]) -> Result<Engine> {
+        self.with_row_security_except(roles, None)
+    }
+
+    /// [`Engine::with_row_security`], leaving table `unrestricted` (if any)
+    /// with all its rows: the data a role filter on that table is
+    /// evaluated against when it reads other secured tables (its rows stay
+    /// those of the unrestricted table, the others are filtered).
+    ///
+    /// # Errors
+    /// A role filter on a table that does not exist.
+    pub fn with_row_security_except(
+        &self,
+        roles: &[SecurityRole],
+        unrestricted: Option<&str>,
+    ) -> Result<Engine> {
         let masks = self.current.security_masks(roles)?;
         let mut storage = self.current.storage.clone();
         let mut changed: Vec<String> = Vec::new();
         let names: Vec<String> = storage.table_names().map(str::to_owned).collect();
+        let kept = unrestricted.map(name_key);
         for name in names {
+            if kept.as_deref() == Some(name_key(&name).as_str()) {
+                continue;
+            }
             let Some(mask) = masks.get(&name_key(&name)) else {
                 continue;
             };
@@ -105,6 +124,41 @@ impl Engine {
         }
         let changed: Vec<&str> = changed.iter().map(String::as_str).collect();
         let graph = self.current.graph.rebuild(&storage, &changed);
+        Ok(Engine {
+            current: Arc::new(EngineSnapshot::new(
+                storage,
+                Arc::new(graph),
+                self.current.generation + 1,
+                self.current.security.clone(),
+            )),
+        })
+    }
+
+    /// A copy of this engine with object-level security applied: `tables`
+    /// and the `(table, column)` pairs in `columns` are no longer stored, as
+    /// if they did not exist, and relationships touching a removed table are
+    /// gone. Relationships on a removed column of a kept table keep working
+    /// (their indexes are kept). Names not stored are ignored. The copy
+    /// carries this engine's security context.
+    ///
+    /// # Errors
+    /// Never in practice (an inconsistent column index).
+    pub fn with_object_security(
+        &self,
+        tables: &[&str],
+        columns: &[(&str, &str)],
+    ) -> Result<Engine> {
+        let mut storage = self.current.storage.clone();
+        for (table, column) in columns {
+            storage.detach(&StoredObject::Column {
+                table: (*table).to_owned(),
+                column: (*column).to_owned(),
+            })?;
+        }
+        for table in tables {
+            storage.remove_table(table);
+        }
+        let graph = self.current.graph.without_tables(&storage, tables);
         Ok(Engine {
             current: Arc::new(EngineSnapshot::new(
                 storage,

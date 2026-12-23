@@ -268,6 +268,21 @@ pub(crate) const PERSPECTIVE: &[&str] = &[
     "extendedProperties",
 ];
 
+/// A user-defined function. TOM's JSON key order is not verified against
+/// Power BI Desktop (GT-4); this follows the measure's.
+pub(crate) const FUNCTION: &[&str] = &[
+    "name",
+    "description",
+    "expression",
+    "isHidden",
+    "lineageTag",
+    "sourceLineageTag",
+    "*",
+    "changedProperties",
+    "annotations",
+    "extendedProperties",
+];
+
 pub(crate) const QUERY_GROUP: &[&str] = &["folder", "description", "*", "annotations"];
 
 pub(crate) const CALCULATION_GROUP: &[&str] = &[

@@ -8,15 +8,21 @@
   import DropOverlay from './components/DropOverlay.svelte'
   import Icon from './components/Icon.svelte'
   import PowerQueryDialog from './components/PowerQueryDialog.svelte'
-  import PropertiesPane, { type FormatPropertyEdit, type MultiPropertyEdit, type PropertyEdit } from './components/PropertiesPane.svelte'
+  import PropertiesPane, { type CalcGroupPropertyEdit, type CalcItemField, type FormatPropertyEdit, type MultiPropertyEdit, type PropertyEdit, type SynonymsPropertyEdit } from './components/PropertiesPane.svelte'
+  import { synonymFields, synonymsMessage, synonymsParams, type SynonymField, type SynonymObject } from './lib/synonyms'
   import RefreshPanel from './components/RefreshPanel.svelte'
   import RelationshipsDialog from './components/RelationshipsDialog.svelte'
   import DateTableDialog from './components/DateTableDialog.svelte'
   import EnterDataDialog from './components/EnterDataDialog.svelte'
   import GroupDialog from './components/GroupDialog.svelte'
+  import FieldParameterDialog from './components/FieldParameterDialog.svelte'
+  import NumericRangeDialog from './components/NumericRangeDialog.svelte'
   import KpiDialog from './components/KpiDialog.svelte'
   import Toasts, { type Toast } from './components/Toasts.svelte'
   import ViewAsDialog from './components/ViewAsDialog.svelte'
+  import ManageRolesDialog from './components/ManageRolesDialog.svelte'
+  import PerspectivesDialog from './components/PerspectivesDialog.svelte'
+  import TranslationsDialog from './components/TranslationsDialog.svelte'
   import DataPane, { fieldKey, type DataTarget } from './components/panes/DataPane.svelte'
   import ModelExplorer from './components/panes/ModelExplorer.svelte'
   import BookmarksPane from './components/panes/BookmarksPane.svelte'
@@ -60,7 +66,6 @@
     TableStatus,
     TmdlViewDto,
     ViewAsResult,
-    ViewAsState,
   } from './lib/backend'
   import { applyProgress, applyReport, newRun, runProgress, stopRun, type RefreshRun } from './lib/data'
   import * as editing from './lib/editing'
@@ -68,12 +73,18 @@
   import * as enterData from './lib/enterData'
   import * as tableview from './lib/tableview'
   import * as groups from './lib/groups'
+  import * as calcGroups from './lib/calcGroups'
+  import * as fieldParameters from './lib/fieldParameters'
+  import * as whatIf from './lib/whatIf'
   import { columnDeleteBlocker, relationshipName, type DeleteKind, type DeletionCheck } from './lib/deletion'
   import { debounce, toProblems, type Problem } from './lib/problems'
+  import { securedTree } from './lib/ols'
+  import { perspectiveTree, viewAsLabel } from './lib/perspectives'
+  import { viewTranslations } from './lib/translations'
   import * as formats from './lib/formatString'
   import { baseName, formatTimestamp, plural } from './lib/format'
   import { daxColumnRef, daxTableRef, findHierarchy, ownerTables, type LoadedDocument, type SelectedId } from './lib/model'
-  import { ops, type AiPreviewParams, type AiStatusOut, type DateTableValidationOut, type DependentOut, type DiagramOperation, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelDiagramOut, type RelationshipEditParam } from './lib/ops'
+  import { ops, type AiPreviewParams, type AiStatusOut, type CalcGroupOut, type CreateWhatIfParams, type CultureEditOut, type DateTableValidationOut, type DependentOut, type DiagramOperation, type FieldParameterFieldParam, type FieldParameterOut, type GroupGetOut, type KpiGetOut, type KpiSetParams, type ModelCulturesOut, type ModelDiagramOut, type ModelSynonymsOut, type PerspectiveEditOut, type PerspectiveOut, type RelationshipEditParam, type RoleEditOut } from './lib/ops'
   import { buildRibbon, type FormatTarget, type RibbonSelection } from './lib/ribbon'
   import { tabButtons, type MenuItem, type ViewId, type ZoomMode } from './lib/shell'
 
@@ -188,6 +199,13 @@
   /** New group / Edit groups: the Groups dialog for a column (model.group.get) and the table's other names. */
   let groupDialog = $state.raw<{ key: number; info: GroupGetOut; taken: string[] } | null>(null)
   let groupSeq = 0
+  /** Modeling → New parameter → Fields: the Parameters dialog, for a new field parameter (`info` null) or an existing one (M11.2). */
+  let fieldParamDialog = $state.raw<{ key: number; info: FieldParameterOut | null } | null>(null)
+  let fieldParamSeq = 0
+  /** Modeling → New parameter → Numeric range: the dialog (`key` remounts it). */
+  let whatIfDialog = $state.raw<{ key: number; page: { report: string; page: string; displayName: string } | null } | null>(null)
+  /** The selected (or Table view) table when it is a field parameter (`model.fieldParameter.get`). */
+  let fieldParameter = $state.raw<{ tableId: number; name: string } | null>(null)
   /** The KPI dialog: the measure and its KPI (`model.measure.kpi.get`). */
   let kpiDialog = $state.raw<{ measureId: number; name: string; current: KpiGetOut; measures: string[] } | null>(null)
   /** The currencies and date/time formats of the Formatting controls (`model.format.catalog`). */
@@ -205,8 +223,11 @@
   /** The delete confirmation waiting for the user (M10.1): the dry run's answer. */
   let deletion = $state.raw<{ check: DeletionCheck; resolve: (confirmed: boolean) => void } | null>(null)
 
-  /** The formula bar's object: a measure, a calculated column or a calculated table, or a new one not created yet. */
-  type Formula = { id: number; target: 'measure' | 'column' | 'table' | 'new'; name: string; expression: string; kind: string; formatStringDefinition?: string | null }
+  /** The formula bar's object: a measure, a calculated column, a calculated table or a calculation item (`id`: its group's table), or a new one not created yet. */
+  type Formula = { id: number; target: 'measure' | 'column' | 'table' | 'calcItem' | 'new'; name: string; expression: string; kind: string; formatStringDefinition?: string | null }
+  /** The selected calculation group (`model.calcGroup.get`) and calculation item (M11.1); items have no object id. */
+  let calcGroup = $state.raw<CalcGroupOut | null>(null)
+  let calcItem = $state.raw<{ tableId: number; name: string } | null>(null)
   /**
    * New column, New measure or New table: what to create, its home table (not for a table) and its
    * starting name, until the formula bar commits (`model.column.create`, `model.measure.create`,
@@ -230,6 +251,15 @@
   // Row-level security (Modeling → View as): the model's roles and the view in effect.
   let security = $state.raw<SecurityRoles | null>(null)
   let viewAsOpen = $state(false)
+  let manageRolesOpen = $state(false)
+  let perspectivesOpen = $state(false)
+  /** The model's perspectives (`model.perspectives`), `null` until read. */
+  let perspectives = $state.raw<PerspectiveOut[] | null>(null)
+  let translationsOpen = $state(false)
+  /** The model's cultures and translatable objects (`model.cultures`), `null` until read. */
+  let cultures = $state.raw<ModelCulturesOut | null>(null)
+  /** The model's Q&A synonyms per culture (`model.synonyms`), `null` until read. */
+  let synonyms = $state.raw<ModelSynonymsOut | null>(null)
   let stoppingViewAs = $state(false)
 
   // Opt-in AI (pbi-ai; off by default): status, Options → AI, the Explain pane, Suggest a measure
@@ -273,7 +303,11 @@
   // ---------------------------------------------------------------------------------------------
 
   const owners = $derived(doc ? ownerTables(doc.tree) : new Map<number, TableDto>())
-  const tree = $derived(doc?.tree ?? null)
+  // Under View as, the Data pane leaves out what the roles' object-level security hides (M11.5)
+  // and, viewing a perspective, lists only its objects (M11.6).
+  const tree = $derived(doc ? perspectiveTree(securedTree(doc.tree, security?.viewAs), security?.viewAs) : null)
+  // Viewing as a culture, it shows that culture's translated captions (M11.7).
+  const translations = $derived(viewTranslations(security?.viewAs))
   const dataTable = $derived(doc ? (doc.tree.tables.find((t) => t.id === lastTableId) ?? doc.tree.tables[0] ?? null) : null)
   const modelStatus = $derived(doc?.summary.modelStatus ?? null)
   const localModel = $derived(modelStatus?.availability === 'local')
@@ -311,6 +345,11 @@
   })
 
   const formula = $derived.by((): Formula | null => {
+    // A calculation item is edited in the formula bar of the Model view too (Desktop).
+    const item = calcItem && calcGroup?.tableId === calcItem.tableId ? calcGroup.items.find((i) => i.name === calcItem?.name) : undefined
+    if (item && calcGroup && !newObject && (activeView === 'model' || activeView === 'report' || activeView === 'table')) {
+      return { id: calcGroup.tableId, target: 'calcItem', name: item.name, expression: item.expression, kind: 'Calculation item' }
+    }
     if (activeView !== 'report' && activeView !== 'table') return null
     // Negative ids: a new object never shares a model object's formula bar instance.
     if (newObject) return { id: -newObject.key, target: 'new', name: newObject.name, expression: '', kind: NEW_OBJECT_KINDS[newObject.kind] }
@@ -357,7 +396,8 @@
         ? { value: m.formatStringDefinition, commit: (text: string) => applyEdits([formats.formatExpressionEdit(m.id, text)], formats.formatLabel('measure', m.name, true)) }
         : undefined
       const kpi = { has: m.hasKpi, open: () => void openKpi(m) }
-      return { id: m.id, description: m.description, displayFolder: m.displayFolder, formatString: dynamic ? undefined : m.formatString, commit, homeTable, format, formatExpression, kpi }
+      const synonyms = synonymsEdit({ table: s.table.name, measure: m.name })
+      return { id: m.id, description: m.description, displayFolder: m.displayFolder, formatString: dynamic ? undefined : m.formatString, commit, homeTable, format, formatExpression, kpi, synonyms }
     }
     if (s.kind === 'column') {
       const c = s.column
@@ -374,11 +414,13 @@
         commit: (field: modeling.ColumnField, value: string) => applyEdits([modeling.columnPatch(c.id, field, value)], `Change the ${modeling.COLUMN_FIELD_NAMES[field]} of column '${c.name}'`),
       }
       const format = formatEdit({ kind: 'column', column: c }, { owner: { kind: 'column', dataType: c.dataType }, controls: c.format, formatString: c.formatString })
-      return { id: c.id, description: c.description, displayFolder: c.displayFolder, formatString: c.formatString, commit, column, format }
+      const synonyms = synonymsEdit({ table: s.table.name, column: c.name })
+      return { id: c.id, description: c.description, displayFolder: c.displayFolder, formatString: c.formatString, commit, column, format, synonyms }
     }
     const t = s.table
     const commit = (_field: PropertyField, value: string) => applyEdits([{ type: 'updateTable', tableId: t.id, description: value }], `Change the description of table '${t.name}'`)
-    return { id: t.id, description: t.description, commit }
+    const group = t.kind === 'calculationGroup' && calcGroup?.tableId === t.id ? calcGroupEdit(calcGroup) : undefined
+    return { id: t.id, description: t.description, commit, calcGroup: group, synonyms: synonymsEdit({ table: t.name }) }
   })
 
   /** Applies a hierarchy action as one undo step (`null`: nothing to change). */
@@ -454,12 +496,6 @@
 
   const measureExplain = $derived(selection?.kind === 'measure' ? explainAction(selection.measure, selection.table) : null)
 
-  /** "East, West as bob@contoso.com": who the data is viewed as. */
-  function viewAsLabel(view: ViewAsState): string {
-    const roles = view.roles.join(', ')
-    if (view.userName) return roles ? `${roles} as ${view.userName}` : view.userName
-    return roles || 'a user'
-  }
 
   const viewing = $derived(security?.viewAs.active ? security.viewAs : null)
 
@@ -494,7 +530,8 @@
         : null,
       ai: aiAvailability,
       formatCatalog,
-      security: { roles: security ? security.roles.length : null, active: viewing !== null, label: viewing ? viewAsLabel(viewing) : '' },
+      security: { roles: security ? security.roles.length : null, perspectives: perspectives ? perspectives.length : null, cultures: cultures ? cultures.cultures.length : null, active: viewing !== null, label: viewing ? viewAsLabel(viewing) : '' },
+      fieldParameter,
       act: {
         refresh: () => void startRefresh(null),
         transformData: () => (powerQuery = { initial: null }),
@@ -523,9 +560,16 @@
         explainMeasure: (m, t) => explainMeasure(m, t),
         aiOptions: () => openAiOptions(),
         viewAs: () => (viewAsOpen = true),
+        manageRoles: () => (manageRolesOpen = true),
+        perspectives: () => (perspectivesOpen = true),
+        translations: () => (translationsOpen = true),
         newColumn: (t) => startNewColumn(t),
         newMeasure: (t) => startNewMeasure(t),
         newTable: () => startNewTable(),
+        newCalcGroup: () => void newCalcGroup(),
+        newFieldParameter: () => void openFieldParameter(null),
+        newWhatIf: openWhatIf,
+        editFieldParameter: (tableId) => void openFieldParameter(tableId),
         enterData: () => startEnterData(),
         moveMeasure: (m, table) =>
           void moveMeasure(m, table).then((error) => {
@@ -708,6 +752,8 @@
   function resetViews() {
     selected = null
     newObject = null
+    calcItem = null
+    calcGroup = null
     multiSelected = []
     renaming = null
     lastTableId = null
@@ -736,7 +782,13 @@
     dateTableId = null
     enterDataDialog = null
     groupDialog = null
+    fieldParamDialog = null
+    whatIfDialog = null
+    fieldParameter = null
     viewAsOpen = false
+    manageRolesOpen = false
+    perspectivesOpen = false
+    translationsOpen = false
     explainTarget = null
     suggestOpen = false
   }
@@ -763,6 +815,9 @@
     backstage = null
     statuses = []
     security = null
+    perspectives = null
+    cultures = null
+    synonyms = null
     dataVersion += 1
     clearProblems()
     lintSoon.schedule()
@@ -826,6 +881,9 @@
     clearProblems()
     statuses = []
     security = null
+    perspectives = null
+    cultures = null
+    synonyms = null
     run = null
     refreshPanelOpen = false
     csvTarget = null
@@ -848,11 +906,32 @@
     if (result.ok) statuses = result.value
   }
 
-  /** The model's roles and the "View as" state (`security.roles`; no data needed). */
+  /** The model's roles, perspectives, cultures, synonyms and the "View as" state (`security.roles`, `model.perspectives`, `model.cultures`, `model.synonyms`; no data needed). */
   async function loadSecurity(docId = doc?.summary.docId) {
     if (!docId || !backend.hasBackend || doc?.summary.modelStatus.availability !== 'local') return
-    const result = await backend.securityRoles()
-    if (docId === doc?.summary.docId) security = result.ok ? result.value : null
+    const [result, list, translated, terms] = await Promise.all([backend.securityRoles(), backend.perspectives(), backend.cultures(), backend.synonyms()])
+    if (docId !== doc?.summary.docId) return
+    security = result.ok ? result.value : null
+    perspectives = list.ok ? list.value : null
+    cultures = translated.ok ? translated.value : null
+    synonyms = terms.ok ? terms.value : null
+  }
+
+  /** The Properties pane's Synonyms fields of a table, column or measure (`model.synonyms.set`, one undo step each). */
+  function synonymsEdit(o: SynonymObject): SynonymsPropertyEdit | undefined {
+    const fields = synonymFields(synonyms, o)
+    if (fields.length === 0) return undefined
+    return { fields, commit: (field, text) => setSynonyms(o, field, text) }
+  }
+
+  async function setSynonyms(o: SynonymObject, field: SynonymField, text: string): Promise<string | null> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const params = synonymsParams(doc.summary.docId, field, o, text)
+    const result = await ops.modelSynonymsSet(params)
+    if (!result.ok) return result.error
+    status = { message: synonymsMessage(o, result.value.culture?.name ?? field.culture, result.value.synonyms.length), isError: false }
+    await afterEdit()
+    return null
   }
 
   async function loadDiagram(docId: string) {
@@ -1168,6 +1247,7 @@
     const f = formula
     if (!f) return 'Select a measure, calculated column or calculated table first.'
     if (f.target === 'new') return commitNewObject(text)
+    if (f.target === 'calcItem') return commitCalcItemFormula(f, text)
     const parsed = editing.parseFormula(text)
     if (!parsed.ok) return parsed.error
     const before = editing.parseFormula(editing.formulaText(f.name, f.expression))
@@ -1456,6 +1536,224 @@
     newObject = null
     await afterEdit()
     return null
+  }
+
+  // Whether the selected table (the shown one in the Table view) is a field parameter
+  // (`model.fieldParameter.get`), again after every edit, undo and redo.
+  const fieldParamCandidate = $derived.by(() => {
+    const t = activeView === 'table' ? dataTable : (selection?.table ?? null)
+    return t && t.kind === 'calculatedTable' ? t.id : null
+  })
+  $effect(() => {
+    const tableId = fieldParamCandidate
+    const docId = doc?.summary.docId
+    void history?.revision
+    if (tableId == null || !docId || !localModel) {
+      fieldParameter = null
+      return
+    }
+    let stale = false
+    void ops.modelFieldParameterGet({ docId, tableId }, { latest: 'field-parameter' }).then((result) => {
+      if (!stale) fieldParameter = result.ok ? { tableId: result.value.tableId, name: result.value.name } : null
+    })
+    return () => {
+      stale = true
+    }
+  })
+
+  /** Modeling → New parameter → Fields (`tableId` null) or Edit fields: the Parameters dialog. */
+  async function openFieldParameter(tableId: number | null) {
+    const blocker = fieldParameters.fieldParameterBlocker(canEdit)
+    if (blocker || !doc) {
+      fail(blocker ?? 'Open a document first.')
+      return
+    }
+    if (tableId === null) {
+      fieldParamDialog = { key: ++fieldParamSeq, info: null }
+      return
+    }
+    const docId = doc.summary.docId
+    const result = await ops.modelFieldParameterGet({ docId, tableId })
+    if (docId !== doc?.summary.docId) return
+    if (!result.ok) {
+      fail(result.error)
+      return
+    }
+    fieldParamDialog = { key: ++fieldParamSeq, info: result.value }
+  }
+
+  /** OK in the Parameters dialog: creates the field parameter or redefines it (one undo step), then selects its table. */
+  async function applyFieldParameter(info: FieldParameterOut | null, name: string, fields: FieldParameterFieldParam[]): Promise<string | null> {
+    if (!doc || !canEdit) return 'This document cannot be edited: it has no local model.'
+    const docId = doc.summary.docId
+    const result = info === null ? await ops.modelFieldParameterCreate({ docId, name, fields }) : await ops.modelFieldParameterUpdate({ docId, tableId: info.tableId, fields })
+    if (!result.ok) return result.error
+    if (docId !== doc?.summary.docId) return null
+    const p = result.value.parameter
+    status = { message: info === null ? `New field parameter '${p.name}'` : `Edit field parameter '${p.name}'`, isError: false }
+    newObject = null
+    await afterEdit()
+    await select(p.tableId)
+    return null
+  }
+
+  /** Modeling → New parameter → Numeric range: the Parameters dialog; in the Report view it can add a slider to the page shown. */
+  function openWhatIf() {
+    const blocker = whatIf.whatIfBlocker(canEdit)
+    if (blocker || !doc) {
+      fail(blocker ?? 'Open a document first.')
+      return
+    }
+    const target = activeView === 'report' && report && page ? { report: report.name, page: page.name, displayName: page.displayName } : null
+    whatIfDialog = { key: ++fieldParamSeq, page: target }
+  }
+
+  /** Create in the numeric range dialog: the table, measure and slider in one undo step, then selects the table. */
+  async function applyWhatIf(target: { report: string; page: string } | null, params: Omit<CreateWhatIfParams, 'docId'>): Promise<string | null> {
+    if (!doc || !canEdit) return 'This document cannot be edited: it has no local model.'
+    const docId = doc.summary.docId
+    const addSlicer = params.addSlicer === true && target !== null
+    const result = await ops.modelWhatIfCreate({ ...params, docId, addSlicer, report: addSlicer ? target?.report : null, page: addSlicer ? target?.page : null })
+    if (!result.ok) return result.error
+    if (docId !== doc?.summary.docId) return null
+    const p = result.value.parameter
+    const warning = result.value.warnings?.[0]
+    status = { message: warning ? `New what-if parameter '${p.name}': ${warning}` : `New what-if parameter '${p.name}'`, isError: false }
+    newObject = null
+    await afterEdit()
+    await select(p.tableId)
+    return null
+  }
+
+  // The selected calculation group's items and expressions (`model.calcGroup.get`), again after
+  // every edit, undo and redo; an item selection that no longer exists is dropped.
+  const calcGroupTableId = $derived(selection?.kind === 'table' && selection.table.kind === 'calculationGroup' ? selection.table.id : null)
+  $effect(() => {
+    const tableId = calcGroupTableId
+    const docId = doc?.summary.docId
+    void history?.revision
+    if (tableId == null || !docId || !localModel) {
+      calcGroup = null
+      return
+    }
+    let stale = false
+    void ops.modelCalcGroupGet({ docId, tableId }, { latest: 'calc-group' }).then((result) => {
+      if (stale) return
+      calcGroup = result.ok ? result.value : null
+      const item = calcItem
+      if (item && (!calcGroup || calcGroup.tableId !== item.tableId || !calcGroup.items.some((i) => i.name === item.name))) calcItem = null
+    })
+    return () => {
+      stale = true
+    }
+  })
+
+  /** Selects a calculation item (Model explorer, Properties pane): its group's properties, its expression in the formula bar. */
+  async function selectCalcItem(tableId: number, name: string) {
+    newObject = null
+    if (selected !== tableId) await select(tableId)
+    calcItem = { tableId, name }
+  }
+
+  type CalcEditResult = Awaited<ReturnType<typeof ops.modelCalcItemUpdate>>
+
+  /**
+   * Runs one calculation group or item edit (one undo step), shows the group it returns and its
+   * warnings; `item` selects that item afterwards (`null` none, `undefined` keeps the selection).
+   */
+  async function calcEdit(label: string, run: (docId: string) => Promise<CalcEditResult>, item?: string | null): Promise<string | null> {
+    if (!canEdit || !doc) return 'This document cannot be edited: it has no local model.'
+    const docId = doc.summary.docId
+    const result = await run(docId)
+    if (!result.ok) return result.error
+    if (docId !== doc?.summary.docId) return null
+    const group = result.value.group
+    calcGroup = group
+    if (item !== undefined) calcItem = item === null ? null : { tableId: group.tableId, name: item }
+    status = { message: label, isError: false }
+    const warnings = result.value.warnings ?? []
+    if (warnings.length > 0) toast('warning', `${label}.${warnings.map((w) => ` Note: ${w}.`).join('')}`)
+    await afterEdit()
+    return null
+  }
+
+  const CALC_ITEM_FIELDS: Record<CalcItemField, string> = { name: 'name', expression: 'expression', description: 'description', formatStringDefinition: 'format string expression' }
+
+  /** The Properties pane's calculation group editor: precedence, selection expressions and items. */
+  function calcGroupEdit(g: CalcGroupOut): CalcGroupPropertyEdit {
+    const target = { tableId: g.tableId }
+    const done = Promise.resolve(null)
+    return {
+      group: g,
+      selectedItem: calcItem?.tableId === g.tableId ? calcItem.name : null,
+      selectItem: (name) => (calcItem = name === null ? null : { tableId: g.tableId, name }),
+      setPrecedence: (text) => {
+        const parsed = calcGroups.parsePrecedence(text)
+        if (!parsed.ok) return Promise.resolve(parsed.error)
+        if (parsed.value === g.precedence) return done
+        return calcEdit(calcGroups.groupLabel(g, 'precedence'), (docId) => ops.modelCalcGroupUpdate({ docId, ...target, precedence: parsed.value }))
+      },
+      setSelection: (kind, field, text) => {
+        const change = calcGroups.selectionChange(g[kind], field, text)
+        if (!change.ok) return Promise.resolve(change.error)
+        const what = calcGroups.SELECTION_LABELS[kind].toLowerCase()
+        return calcEdit(calcGroups.groupLabel(g, field === 'expression' ? what : `${what}'s format string`), (docId) => ops.modelCalcGroupUpdate({ docId, ...target, [kind]: change.value }))
+      },
+      newItem: () => {
+        const name = calcGroups.nextItemName(g.items)
+        return calcEdit(`New calculation item '${name}'`, (docId) => ops.modelCalcItemCreate({ docId, ...target, name, expression: calcGroups.NEW_ITEM_EXPRESSION }), name)
+      },
+      updateItem: (item, field, value) => {
+        if (field === 'name' && value.trim() === '') return Promise.resolve('Enter a name.')
+        if (field === 'expression' && value.trim() === '') return Promise.resolve('Write the DAX expression.')
+        const next = field === 'name' ? value.trim() : value
+        const label = field === 'name' ? `Rename calculation item '${item}'` : `Change the ${CALC_ITEM_FIELDS[field]} of calculation item '${item}'`
+        const keep = field === 'name' && calcItem?.name === item ? next : undefined
+        return calcEdit(label, (docId) => ops.modelCalcItemUpdate({ docId, ...target, item, [field]: next }), keep)
+      },
+      moveItem: (item, delta) => {
+        const index = calcGroups.moveIndex(g.items, item, delta)
+        return index === null ? done : calcEdit(`Move calculation item '${item}'`, (docId) => ops.modelCalcItemMove({ docId, ...target, item, index }))
+      },
+      deleteItem: (item) => calcEdit(`Delete calculation item '${item}'`, (docId) => ops.modelCalcItemDelete({ docId, ...target, item }), calcItem?.name === item ? null : undefined),
+    }
+  }
+
+  /** The formula bar of a calculation item: `Name = expression` renames it and sets its DAX as one undo step. */
+  function commitCalcItemFormula(f: Formula, text: string): Promise<string | null> {
+    const parsed = editing.parseFormula(text)
+    if (!parsed.ok) return Promise.resolve(parsed.error)
+    const before = editing.parseFormula(editing.formulaText(f.name, f.expression))
+    const patch = calcGroups.itemFormulaPatch({ name: f.name, expression: before.ok ? before.expression : f.expression }, parsed.name, parsed.expression)
+    if (patch.name === undefined && patch.expression === undefined) return Promise.resolve(null)
+    const keep = patch.name ?? f.name
+    return calcEdit(calcGroups.itemFormulaLabel(f.name, patch), (docId) => ops.modelCalcItemUpdate({ docId, tableId: f.id, item: f.name, ...patch }), keep)
+  }
+
+  /** Modeling → Calculation group: creates one (one undo step), then shows it in the Model view with its first item in the formula bar. */
+  async function newCalcGroup() {
+    const blocker = calcGroups.calcGroupBlocker(canEdit)
+    if (blocker || !doc) {
+      fail(blocker ?? 'Open a document first.')
+      return
+    }
+    const docId = doc.summary.docId
+    const result = await ops.modelCalcGroupCreate({ docId })
+    if (!result.ok) {
+      fail(result.error)
+      return
+    }
+    if (docId !== doc?.summary.docId) return
+    const g = result.value.group
+    status = { message: `New calculation group '${g.name}'`, isError: false }
+    calcGroup = g
+    newObject = null
+    await afterEdit()
+    setView('model')
+    dataPaneTab = 'model'
+    await select(g.tableId)
+    const first = g.items[0]
+    calcItem = first ? { tableId: g.tableId, name: first.name } : null
   }
 
   /** The New group / Edit groups menu item of a column (`null` for columns that cannot be grouped). */
@@ -1748,9 +2046,36 @@
     viewAsOpen = false
     if (security) security = { ...security, viewAs: result.viewAs }
     const view = result.viewAs
-    status = { message: view.active ? `Now viewing as ${viewAsLabel(view)}` : 'Stopped viewing as roles: all rows are shown again', isError: false }
+    status = { message: view.active ? `Now viewing as ${viewAsLabel(view)}` : 'Stopped viewing as: all rows and objects are shown again', isError: false }
     toast('info', status.message)
     void dataChanged()
+  }
+
+  /** Modeling → Manage roles applied a role edit (one undo step): an active view follows it at once. */
+  async function rolesChanged(result: RoleEditOut, message: string) {
+    status = { message, isError: false }
+    if (security) security = { ...security, viewAs: result.viewAs }
+    await afterEdit()
+  }
+
+  /** Modeling → Perspectives applied a perspective edit (one undo step): a view of it follows at once. */
+  async function perspectivesChanged(result: PerspectiveEditOut, message: string) {
+    status = { message, isError: false }
+    if (security) security = { ...security, viewAs: result.viewAs }
+    await afterEdit()
+  }
+
+  /** Model explorer → Functions applied a function edit (one undo step). */
+  async function functionsChanged(message: string) {
+    status = { message, isError: false }
+    await afterEdit()
+  }
+
+  /** Modeling → Translations applied a culture or translation edit (one undo step): a view of the culture follows at once. */
+  async function translationsChanged(result: CultureEditOut, message: string) {
+    status = { message, isError: false }
+    if (security) security = { ...security, viewAs: result.viewAs }
+    await afterEdit()
   }
 
   async function stopViewAs() {
@@ -1884,6 +2209,7 @@
 
   async function select(id: number) {
     selected = id
+    if (calcItem && calcItem.tableId !== id) calcItem = null
     multiSelected = []
     // Selecting another object drops a new column, measure or table that was not committed.
     newObject = null
@@ -2790,11 +3116,14 @@
     header={activeView === 'model' ? dataPaneTabs : undefined}
   >
     {#if activeView === 'model' && dataPaneTab === 'model' && doc}
-      <ModelExplorer docId={doc.summary.docId} version={history?.revision ?? 0} {selected} onselect={(id) => void select(id)} />
+      <ModelExplorer docId={doc.summary.docId} version={history?.revision ?? 0} {selected} onselect={(id) => void select(id)} selectedItem={calcItem} onselectitem={(tableId, name) => void selectCalcItem(tableId, name)}
+        onfunctionschanged={(_, message) => void functionsChanged(message)}
+      />
     {:else}
     {#key doc?.summary.docId}
       <DataPane
         {tree}
+        {translations}
         {selected}
         onselect={(id) => void select(id)}
         multi={multiSelected}
@@ -2833,14 +3162,24 @@
     </div>
   {/if}
   {#if viewing && doc}
-    <div class="bar view-as" role="status" title="Every visual, table, measure and DAX query shows only the rows these roles allow (row-level security). Nothing is saved.">
+    <div
+      class="bar view-as"
+      role="status"
+      title={viewing.roles.length > 0 || viewing.userName
+        ? 'Every visual, table, measure and DAX query shows only the rows these roles allow (row-level security). Nothing is saved.'
+        : viewing.perspective
+          ? "The Data pane lists only the perspective's objects. Queries still see the whole model: a perspective is not security. Nothing is saved."
+          : "The Data pane and the visuals show the culture's translated captions. Every row is shown. Nothing is saved."}
+    >
       <Icon name="viewAs" />
       <span>
-        <strong>Now viewing as: {viewing.roles.length > 0 ? viewing.roles.join(', ') : (viewing.userName ?? 'no role')}</strong>
+        <strong>Now viewing as: {viewing.roles.length > 0 ? viewing.roles.join(', ') : (viewing.userName ?? (viewing.perspective ? `perspective '${viewing.perspective}'` : viewing.culture ? `culture '${viewing.culture}'` : 'no role'))}</strong>
+        {#if viewing.perspective && (viewing.roles.length > 0 || viewing.userName)}<span class="view-as-user">Perspective: {viewing.perspective}</span>{/if}
+        {#if viewing.culture && (viewing.roles.length > 0 || viewing.userName || viewing.perspective)}<span class="view-as-user">Culture: {viewing.culture}</span>{/if}
         {#if viewing.userName && viewing.roles.length > 0}<span class="view-as-user">Other user: <code>{viewing.userName}</code></span>{/if}
         {#if viewing.error}<span class="view-as-error">The role filters could not be applied, so every table is shown empty: {viewing.error}</span>{/if}
       </span>
-      <button class="bar-action" onclick={() => (viewAsOpen = true)} disabled={stoppingViewAs} title="Change the roles or the user">
+      <button class="bar-action" onclick={() => (viewAsOpen = true)} disabled={stoppingViewAs} title="Change the roles, the user, the perspective or the culture">
         <Icon name="viewAs" size={14} />
         View as…
       </button>
@@ -2896,7 +3235,7 @@
   {/if}
 
   {#if formula}
-    {#key formula.id}
+    {#key `${formula.target}/${formula.id}/${formula.target === 'calcItem' ? formula.name : ''}`}
       <FormulaBar
         name={formula.name}
         expression={formulaFormat ? (formula.formatStringDefinition ?? '') : formula.expression}
@@ -3123,7 +3462,22 @@
   {/if}
 
   {#if viewAsOpen && doc && security}
-    <ViewAsDialog roles={security.roles} current={security.viewAs} onclose={() => (viewAsOpen = false)} onapplied={viewAsApplied} />
+    <ViewAsDialog roles={security.roles} perspectives={perspectives ?? []} cultures={cultures?.cultures ?? []} current={security.viewAs} onclose={() => (viewAsOpen = false)} onapplied={viewAsApplied} />
+  {/if}
+  {#if perspectivesOpen && doc && perspectives}
+    <PerspectivesDialog
+      docId={doc.summary.docId}
+      {perspectives}
+      tables={doc.tree.tables}
+      onclose={() => (perspectivesOpen = false)}
+      onchanged={(result, message) => void perspectivesChanged(result, message)}
+    />
+  {/if}
+  {#if translationsOpen && doc && cultures}
+    <TranslationsDialog docId={doc.summary.docId} data={cultures} onclose={() => (translationsOpen = false)} onchanged={(result, message) => void translationsChanged(result, message)} />
+  {/if}
+  {#if manageRolesOpen && doc && security}
+    <ManageRolesDialog docId={doc.summary.docId} roles={security.roles} tables={doc.tree.tables} onclose={() => (manageRolesOpen = false)} onchanged={(result, message) => void rolesChanged(result, message)} />
   {/if}
 
   {#if dateTableId != null && doc}
@@ -3195,6 +3549,31 @@
     {@const g = groupDialog}
     {#key g.key}
       <GroupDialog info={g.info} taken={g.taken} apply={(params) => applyGroup(g.info, params)} onclose={() => (groupDialog = null)} />
+    {/key}
+  {/if}
+
+  {#if fieldParamDialog && doc}
+    {@const fp = fieldParamDialog}
+    {#key fp.key}
+      <FieldParameterDialog
+        info={fp.info}
+        tables={doc.tree.tables}
+        apply={(name, fields) => applyFieldParameter(fp.info, name, fields)}
+        onclose={() => (fieldParamDialog = null)}
+      />
+    {/key}
+  {/if}
+
+  {#if whatIfDialog && doc}
+    {@const wi = whatIfDialog}
+    {#key wi.key}
+      <NumericRangeDialog
+        tables={doc.tree.tables.map((t) => t.name)}
+        measures={doc.tree.tables.flatMap((t) => t.measures.map((m) => m.name))}
+        page={wi.page?.displayName ?? null}
+        apply={(params) => applyWhatIf(wi.page, params)}
+        onclose={() => (whatIfDialog = null)}
+      />
     {/key}
   {/if}
 

@@ -211,6 +211,14 @@ pub struct RangeLayout {
     pub is_date: bool,
     /// A whole-number field.
     pub integer: bool,
+    /// Single value mode (`data.mode = 'Single'`, what-if parameters): one
+    /// box and one handle; the selection is the value equal to `low`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub single: bool,
+    /// A single value slider's step: the smallest gap between two of the
+    /// field's values, when it has two or more numbers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<f64>,
 }
 
 /// Geometry and setting of a relative date / time slicer.
@@ -303,6 +311,8 @@ struct RangeSpec {
     high_value: Option<f64>,
     is_date: bool,
     integer: bool,
+    single: bool,
+    step: Option<f64>,
 }
 
 /// Renders the visual content (see module docs).
@@ -399,6 +409,8 @@ pub fn layout(ctx: &VisualCtx<'_>, opts: &SlicerOptions) -> SlicerLayout {
             high_text: r.high_text.clone(),
             is_date: r.is_date,
             integer: r.integer,
+            single: r.single,
+            step: r.step,
         }
     });
     let relative = s.relative.map(|rv| {
@@ -460,6 +472,17 @@ fn number_or_text(o: &PropLookup<'_>, object: &str, prop: &str) -> Option<String
         .or_else(|| as_bool(&v).map(|b| b.to_string()))
 }
 
+/// Whether `visual` is a single value slider (`objects.data.mode =
+/// 'Single'`, the slicer a what-if parameter adds): a selection on it is a
+/// value, not a range.
+pub fn is_single_value(theme: &crate::theme::ThemeResolver, visual: &pbi_model::Visual) -> bool {
+    theme
+        .visual(visual)
+        .objects()
+        .text("data", "mode")
+        .is_some_and(|m| m.eq_ignore_ascii_case("single"))
+}
+
 impl Slicer {
     fn resolve(ctx: &VisualCtx<'_>) -> Self {
         let props = ctx.theme.visual(ctx.visual);
@@ -497,7 +520,9 @@ impl Slicer {
             {
                 SlicerMode::Relative
             }
-            Some("between" | "before" | "after" | "relativedatepicker") => SlicerMode::Range,
+            Some("between" | "before" | "after" | "single" | "relativedatepicker") => {
+                SlicerMode::Range
+            }
             Some(_) if horizontal => SlicerMode::Tile,
             Some(_) => SlicerMode::List,
             None if ctx.visual.visual_type == "advancedSlicerVisual" || horizontal => {
@@ -1142,9 +1167,16 @@ impl Slicer {
         g.push(RectNode::new(track).fill(Paint::solid(TRACK_COLOR)));
         let lx = x0 + (x1 - x0) * r.low;
         let hx = x0 + (x1 - x0) * r.high;
+        // A single value slider fills the track up to its handle.
+        let (fill_from, fill_to) = if r.single { (x0, lx) } else { (lx, hx) };
         g.push(
-            RectNode::new(Rect::new(lx, ty - 1.0, (hx - lx).max(0.0), 2.0))
-                .fill(Paint::solid(color)),
+            RectNode::new(Rect::new(
+                fill_from,
+                ty - 1.0,
+                (fill_to - fill_from).max(0.0),
+                2.0,
+            ))
+            .fill(Paint::solid(color)),
         );
         let handles: Vec<f64> = [(r.show_low, lx), (r.show_high, hx)]
             .into_iter()
@@ -1252,26 +1284,38 @@ fn range_spec(
     let (mut lo, mut hi) = condition.map_or((None, None), |c| condition_bounds(c, data_type));
     let is_date = data_type == Some(&pbi_model::DataType::DateTime);
     let integer = data_type == Some(&pbi_model::DataType::Int64);
+    let single = mode == "single";
+    let show_low = mode != "before";
+    let show_high = mode != "after" && !single;
     if !min.is_finite() || !max.is_finite() {
         return RangeSpec {
             low_text: String::new(),
             high_text: String::new(),
             low: 0.0,
             high: 1.0,
-            show_low: mode != "before",
-            show_high: mode != "after",
+            show_low,
+            show_high,
             min: None,
             max: None,
             low_value: None,
             high_value: None,
             is_date,
             integer,
+            single,
+            step: None,
         };
     }
     lo = lo.map(|v| v.clamp(min, max));
     hi = hi.map(|v| v.clamp(min, max));
+    if single {
+        lo = lo.or(hi);
+        hi = lo;
+    }
     let lo_v = lo.unwrap_or(min);
-    let hi_v = hi.unwrap_or(max);
+    let hi_v = hi.unwrap_or(if single { lo_v } else { max });
+    let step = single
+        .then(|| value_step(numeric.iter().map(|(n, _)| *n)))
+        .flatten();
     let text_of = |v: f64| {
         numeric
             .iter()
@@ -1287,15 +1331,31 @@ fn range_spec(
         high_text: text_of(hi_v),
         low: pos(lo_v),
         high: if span > 0.0 { pos(hi_v) } else { 1.0 },
-        show_low: mode != "before",
-        show_high: mode != "after",
+        show_low,
+        show_high,
         min: Some(min),
         max: Some(max),
         low_value: Some(lo_v),
         high_value: Some(hi_v),
         is_date,
         integer,
+        single,
+        step,
     }
+}
+
+/// The smallest positive gap between two of `values` (`None` with fewer
+/// than two distinct values).
+fn value_step(values: impl Iterator<Item = f64>) -> Option<f64> {
+    let mut sorted: Vec<f64> = values.filter(|v| v.is_finite()).collect();
+    sorted.sort_by(f64::total_cmp);
+    sorted
+        .windows(2)
+        .filter_map(|w| match w {
+            [a, b] => Some(((b - a) * 1e10).round() / 1e10).filter(|gap| *gap > 0.0),
+            _ => None,
+        })
+        .min_by(f64::total_cmp)
 }
 
 /// `1234.5` → `1234.5`, `3.0` → `3`.

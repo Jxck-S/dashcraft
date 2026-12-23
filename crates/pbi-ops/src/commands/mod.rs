@@ -3,28 +3,37 @@
 //! them in catalog order.
 
 pub mod auto_date_time;
+pub mod calc_group;
 pub mod canvas;
+pub mod cultures;
 pub mod data;
 pub mod dax;
 pub mod edit;
 pub mod enter_data;
 pub mod export;
+pub mod field_parameter;
 pub mod format;
+pub mod functions;
 pub mod group;
 pub mod inspect;
 pub mod kpi;
 pub mod lint;
 pub mod m;
 pub mod meta;
+pub mod model_settings;
 pub mod model_view;
 pub mod number_format;
 pub mod pdf;
+pub mod perspectives;
 pub mod recovery;
 pub mod render;
 pub mod report_edit;
+pub mod roles;
 pub mod security;
+pub mod synonyms;
 pub mod tmdl;
 pub mod transform;
+pub mod what_if;
 pub mod workspace;
 
 use std::sync::Arc;
@@ -47,8 +56,11 @@ pub const SINCE_0_4_0: &str = "0.4.0";
 /// Version that added the commands registered after 0.4.0.
 pub const SINCE_0_5_0: &str = "0.5.0";
 
-/// Version that ships the commands added after 0.5.0 (unreleased).
+/// Version that added the commands registered after 0.5.0.
 pub const SINCE_0_6_0: &str = "0.6.0";
+
+/// Version that added the commands registered after 0.6.0.
+pub const SINCE_0_7_0: &str = "0.7.0";
 
 /// Defaults of [`CommandMeta`]: agent-safe, read-only, quick.
 pub(crate) const BASE: CommandMeta = CommandMeta {
@@ -98,6 +110,9 @@ pub fn catalog() -> Registry {
         .with::<inspect::ReportVisuals>()
         .with::<inspect::ReportFilters>()
         .with::<security::SecurityRoles>()
+        .with::<perspectives::ModelPerspectives>()
+        .with::<cultures::ModelCultures>()
+        .with::<synonyms::ModelSynonyms>()
         // edit
         .with::<edit::ModelSetMeasureExpression>()
         .with::<edit::ModelObjectRename>()
@@ -123,6 +138,8 @@ pub fn catalog() -> Registry {
         .with::<edit::ModelTableMarkAsDate>()
         .with::<auto_date_time::ModelAutoDateTimeGet>()
         .with::<auto_date_time::ModelAutoDateTimeSet>()
+        .with::<model_settings::ModelSettingsGet>()
+        .with::<model_settings::ModelSettingsUpdate>()
         .with::<edit::ModelTableDelete>()
         .with::<enter_data::ModelEnterData>()
         .with::<enter_data::ModelEnterDataUpdate>()
@@ -130,6 +147,35 @@ pub fn catalog() -> Registry {
         .with::<group::ModelGroupCreate>()
         .with::<group::ModelGroupUpdate>()
         .with::<group::ModelGroupGet>()
+        .with::<calc_group::ModelCalcGroupCreate>()
+        .with::<calc_group::ModelCalcGroupUpdate>()
+        .with::<calc_group::ModelCalcGroupGet>()
+        .with::<calc_group::ModelCalcGroupDelete>()
+        .with::<calc_group::ModelCalcItemCreate>()
+        .with::<calc_group::ModelCalcItemUpdate>()
+        .with::<calc_group::ModelCalcItemDelete>()
+        .with::<calc_group::ModelCalcItemMove>()
+        .with::<field_parameter::ModelFieldParameterCreate>()
+        .with::<field_parameter::ModelFieldParameterUpdate>()
+        .with::<field_parameter::ModelFieldParameterGet>()
+        .with::<what_if::ModelWhatIfCreate>()
+        .with::<what_if::ModelWhatIfUpdate>()
+        .with::<what_if::ModelWhatIfGet>()
+        .with::<roles::SecurityRoleCreate>()
+        .with::<roles::SecurityRoleUpdate>()
+        .with::<roles::SecurityRoleDelete>()
+        .with::<roles::SecurityRoleSetTablePermission>()
+        .with::<roles::SecurityRoleSetObjectPermission>()
+        .with::<perspectives::ModelPerspectiveCreate>()
+        .with::<perspectives::ModelPerspectiveUpdate>()
+        .with::<perspectives::ModelPerspectiveDelete>()
+        .with::<cultures::ModelCultureCreate>()
+        .with::<cultures::ModelCultureDelete>()
+        .with::<cultures::ModelTranslationSet>()
+        .with::<synonyms::ModelSynonymsSet>()
+        .with::<functions::ModelFunctionCreate>()
+        .with::<functions::ModelFunctionUpdate>()
+        .with::<functions::ModelFunctionDelete>()
         .with::<edit::ModelHierarchyCreate>()
         .with::<edit::ModelHierarchyDelete>()
         .with::<edit::ModelHierarchyUpdate>()

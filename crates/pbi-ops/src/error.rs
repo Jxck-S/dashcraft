@@ -290,6 +290,8 @@ impl From<SessionError> for OpError {
             | SessionError::UnknownColumn { .. }
             | SessionError::UnknownMeasure(_)
             | SessionError::UnknownRole(_)
+            | SessionError::UnknownPerspective(_)
+            | SessionError::UnknownCulture(_)
             | SessionError::NoCache => OpError::not_found(message),
             SessionError::InvalidFilter(_) | SessionError::Derived { .. } => {
                 OpError::invalid_params(message)
@@ -301,6 +303,17 @@ impl From<SessionError> for OpError {
                     "table": table,
                 }))
             }
+            SessionError::RoleFilterCycle { role, tables } => {
+                OpError::query(message).with_data(serde_json::json!({
+                    "role": role,
+                    "tables": tables,
+                }))
+            }
+            SessionError::ObjectSecurityMix { ols_role, rls_role } => OpError::unsupported(message)
+                .with_data(serde_json::json!({
+                    "olsRole": ols_role,
+                    "rlsRole": rls_role,
+                })),
             SessionError::Csv { .. }
             | SessionError::Xlsx { .. }
             | SessionError::Query { .. }

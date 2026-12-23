@@ -16,7 +16,8 @@ use arrow::array::AsArray;
 use arrow::datatypes::Int64Type;
 use chrono::TimeZone;
 use pbi_model::{
-    DataType, DeleteColumn, DeleteTable, ObjectId, SetColumnProperties, SetMeasureExpression,
+    DataType, DeleteColumn, DeleteFunction, DeleteTable, ObjectId, SetColumnProperties,
+    SetFunction, SetMeasureExpression,
 };
 use pbi_session::{
     CancellationToken, ColumnFilterSpec, CsvExportOptions, CsvOptions, DateTableIssue,
@@ -1776,4 +1777,70 @@ async fn undoing_lossy_conversions_restores_the_exact_values() {
     assert!(report.is_ok(), "{report:#?}");
     session.undo_document_command().await.unwrap();
     assert_eq!(doubles(&session, "Num"), original);
+}
+
+/// The `Scaled` column of `T`.
+fn scaled(session: &Session) -> Vec<Option<i64>> {
+    session
+        .table_batch("T")
+        .unwrap()
+        .column_by_name("Scaled")
+        .map(|c| c.as_primitive::<Int64Type>().iter().collect())
+        .unwrap_or_default()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn calculated_columns_follow_the_model_functions_they_call() {
+    const BIM: &str = r##"{"compatibilityLevel": 1702, "model": {
+  "functions": [{"name": "Scale", "expression": "(x) => x * 10"}],
+  "tables": [{
+    "name": "T",
+    "columns": [
+      {"name": "Id", "dataType": "int64", "sourceColumn": "Id"},
+      {"name": "Scaled", "dataType": "int64", "type": "calculated", "expression": "Scale(T[Id])"}
+    ],
+    "partitions": [{"name": "T", "mode": "import", "source": {"type": "m",
+      "expression": "#table(type table [Id = Int64.Type], {{1}, {2}, {3}})"}}]
+  }]
+}}"##;
+    let opened = pbi_core::open_bytes(
+        "model.bim",
+        BIM.as_bytes().to_vec(),
+        &pbi_core::OpenOptions::default(),
+    )
+    .unwrap();
+    let session = Session::from_opened(opened, options()).unwrap();
+    let report = session.refresh(RefreshOptions::all()).await.unwrap();
+    assert!(report.is_ok(), "{report:#?}");
+    assert_eq!(scaled(&session), [Some(10), Some(20), Some(30)]);
+
+    let mut function = session.base_model().function("scale").unwrap().clone();
+    function.expression = "(x) => x * 100".into();
+    session
+        .execute_document_command(SetFunction {
+            function: function.clone(),
+            label: "Edit function".into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(scaled(&session), [Some(100), Some(200), Some(300)]);
+    session.undo_document_command().await.unwrap();
+    assert_eq!(scaled(&session), [Some(10), Some(20), Some(30)]);
+
+    // Deleted, the call no longer resolves: the column cannot be calculated.
+    let applied = session
+        .execute_document_command(DeleteFunction {
+            function: function.id,
+        })
+        .await
+        .unwrap();
+    let recalculated = session.recalculated(applied.revision);
+    assert!(
+        recalculated
+            .iter()
+            .any(|r| r.column.as_deref() == Some("Scaled") && !r.status.is_ok()),
+        "{recalculated:#?}"
+    );
+    session.undo_document_command().await.unwrap();
+    assert_eq!(scaled(&session), [Some(10), Some(20), Some(30)]);
 }

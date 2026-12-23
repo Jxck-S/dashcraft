@@ -1713,6 +1713,58 @@ ROLES = [
      "Stores[Manager Email] = USERPRINCIPALNAME()"),
 ]
 
+# Object-level security (M11.5): a role without row filters that hides one customer column.
+OLS_ROLE = ("Customer Privacy",
+            "Object-level security: hides the customers' email addresses; every value stays the same.",
+            "Customers", ["Email"])
+
+# A second culture (M11.7) with translated captions: table -> (caption, {column: caption},
+# {measure: caption}). Written in model order, as DashCraft's commands write them.
+CULTURE = ("de-DE", {
+    "Orders": ("Bestellungen", {}, {
+        "Total Sales": "Gesamtumsatz", "Margin %": "Marge %", "Order Count": "Anzahl Bestellungen",
+        "Units Sold": "Verkaufte Einheiten", "Active Customers": "Aktive Kunden",
+        "Avg Order Value": "Durchschnittlicher Bestellwert"}),
+    "Customers": ("Kunden", {"Segment": "Kundensegment"}, {"Customer Count": "Anzahl Kunden"}),
+    "Products": ("Produkte", {"Product Name": "Produktname", "Category": "Kategorie"}, {}),
+    "Stores": ("Filialen", {"Store Name": "Filialname", "Channel": "Kanal"}, {}),
+    "Date": ("Datum", {"Year": "Jahr", "Month": "Monat", "Quarter": "Quartal"}, {}),
+})
+
+
+def culture_translations() -> list[dict]:
+    """CULTURE's captions in model order (tables; per table its columns, then its measures), in the
+    shape `security.viewAs` reports them."""
+    _, captions = CULTURE
+    out = []
+    for t in TABLES:
+        if t["name"] not in captions:
+            continue
+        caption, columns, measures = captions[t["name"]]
+        out.append({"kind": "table", "name": t["name"], "caption": caption})
+        out += [{"kind": "column", "table": t["name"], "name": c["name"], "caption": columns[c["name"]]}
+                for c in t["columns"] if c["name"] in columns]
+        out += [{"kind": "measure", "table": t["name"], "name": m["name"], "caption": measures[m["name"]]}
+                for m in t["measures"] if m["name"] in measures]
+    return out
+
+
+def culture_tmdl() -> str:
+    o = TmdlOut()
+    o.line(0, f"cultureInfo {CULTURE[0]}")
+    o.line(1, "translations")
+    o.blank()
+    o.line(2, "model Model")
+    for tr in culture_translations():
+        o.blank()
+        if tr["kind"] == "table":
+            o.line(3, f"table {tq(tr['name'])}")
+            o.line(4, f"caption: {tmdl_text(tr['caption'])}")
+        else:
+            o.line(4, f"{tr['kind']} {tq(tr['name'])}")
+            o.line(5, f"caption: {tmdl_text(tr['caption'])}")
+    return o.text()
+
 
 def table_tmdl(t: dict) -> str:
     o = TmdlOut()
@@ -1866,6 +1918,9 @@ def write_model(out: Path) -> None:
     o.blank()
     for r in ROLES:
         o.line(0, f"ref role {tq(r[0])}")
+    o.line(0, f"ref role {tq(OLS_ROLE[0])}")
+    o.blank()
+    o.line(0, f"ref cultureInfo {CULTURE[0]}")
     write_text(d / "model.tmdl", o.text())
 
     o = TmdlOut()
@@ -1914,6 +1969,21 @@ def write_model(out: Path) -> None:
         o.blank()
         o.line(1, f"tablePermission Stores = {rfilter}")
         write_text(d / "roles" / f"{rname}.tmdl", o.text())
+
+    rname, rdesc, rtable, rcolumns = OLS_ROLE
+    o = TmdlOut()
+    o.desc(0, rdesc)
+    o.line(0, f"role {tq(rname)}")
+    o.line(1, "modelPermission: read")
+    o.blank()
+    o.line(1, f"tablePermission {tq(rtable)}")
+    for c in rcolumns:
+        o.blank()
+        o.line(2, f"columnPermission {tq(c)}")
+        o.line(3, "metadataPermission: none")
+    write_text(d / "roles" / f"{rname}.tmdl", o.text())
+
+    write_text(d / "cultures" / f"{CULTURE[0]}.tmdl", culture_tmdl())
 
 
 def register_measures() -> None:
@@ -2674,6 +2744,83 @@ def rls_expectations(e: Engine, tables: dict, targets: list[dict]) -> list[dict]
     return out
 
 
+FIELD_PARAMETER = ("Sales Metric", [("Total Sales", "Orders", "Total Sales"),
+                                     ("Units Sold", "Orders", "Units Sold")])
+
+
+def object_security_expectations(tables: dict) -> dict:
+    """OLS_ROLE viewed alone hides its columns and nothing else (M11.5)."""
+    rname, _, rtable, rcolumns = OLS_ROLE
+    customers = tables["Customers"]
+    return {
+        "role": rname,
+        "hiddenObjects": {"tables": [], "columns": [{"table": rtable, "name": c} for c in rcolumns],
+                          "measures": []},
+        "context": "View as the role: every table keeps its rows (rowCounts) and every measure its unfiltered "
+                   "value (measures.unfiltered); only queries naming a hidden column fail",
+        "failingQueries": [f"EVALUATE VALUES({rtable}[{c}])" for c in rcolumns]
+        + [f'EVALUATE ROW("n", DISTINCTCOUNT({rtable}[{rcolumns[0]}]))'],
+        "queries": [{
+            "query": 'EVALUATE ROW("Customers", COUNTROWS(Customers), '
+                     '"Email Domains", DISTINCTCOUNT(Customers[Email Domain]))',
+            "row": {"Customers": len(customers),
+                    "Email Domains": len({c["Email Domain"] for c in customers})},
+        }],
+        "refusedWith": {"roles": [rname, ROLES[0][0]],
+                        "reason": "object-level security of one role combined with row filters of another"},
+    }
+
+
+def culture_expectations(report_exps: list[dict]) -> dict:
+    """CULTURE's captions; under "View as" the culture they relabel the Executive Summary cards (M11.7)."""
+    name, captions = CULTURE
+    overview = next(r for r in report_exps if r["report"] == REPORT_NAMES["overview"])
+    page = next(p for p in overview["pages"] if p["page"] == "Executive Summary")
+    measures = {m: c for _, _, ms in captions.values() for m, c in ms.items()}
+    cards = [c for c in page["cards"] if c["visualKey"] == "kpis"]
+    return {
+        "culture": name,
+        "context": "View as the culture: the Data pane and the visuals show the captions; queries are unchanged "
+                   "(rowCounts, measures.unfiltered)",
+        "translations": culture_translations(),
+        "relabelled": {"report": overview["report"], "page": page["page"], "pageId": page["pageId"],
+                       "visualKey": "kpis", "visual": cards[0]["visual"],
+                       "labels": [{"measure": c["measure"], "caption": measures[c["measure"]],
+                                   "formatted": c["formatted"]} for c in cards]},
+    }
+
+
+def field_parameter_expectations(e: Engine, tables: dict, reports: list[Report]) -> dict:
+    """A field parameter switching a column chart's value between Total Sales and Units Sold
+    (M11.2): not in the committed model; tests create it with model.fieldParameter.create."""
+    name, fields = FIELD_PARAMETER
+    overview = next(r for r in reports if r.key == "overview")
+    base = _report_ctx(overview)
+    regions = sorted({s["Region"] for s in tables["Stores"]})
+
+    def by_region(measures: list[str]) -> list[dict]:
+        out = []
+        for region in regions:
+            c = ctx_plus(base, "Stores", "Region", region)
+            out.append({"Region": region, **{m: e.value(m, c) for m in measures}})
+        return out
+
+    selections = [{"selected": [d], "fields": [d], "rows": by_region([m])} for d, _, m in fields]
+    selections.append({"selected": [], "fields": [d for d, _, _ in fields],
+                       "rows": by_region([m for _, _, m in fields])})
+    return {
+        "table": name, "displayColumn": name, "fieldsColumn": f"{name} Fields",
+        "orderColumn": f"{name} Order",
+        "fields": [{"displayName": d, "table": t, "field": m} for d, t, m in fields],
+        "report": overview.name,
+        "context": f"{overview.name}: report filters; a clusteredColumnChart with Stores[Region] on the axis "
+                   f"and '{name}'[{name}] as the value; a slicer on '{name}'[{name}] selects the fields "
+                   "(nothing selected: all of them, in order)",
+        "category": {"table": "Stores", "column": "Region"},
+        "selections": selections,
+    }
+
+
 def build_expected(e: Engine, tables: dict, targets: list[dict], reports: list[Report], raw: dict,
                    targets_raw: list) -> dict:
     row_counts = {
@@ -2695,6 +2842,9 @@ def build_expected(e: Engine, tables: dict, targets: list[dict], reports: list[R
     channel_only = online.filters[0].apply(channel_only)
     both = online.filters[1].apply(channel_only)
     unmatched_customers = sorted({o["Customer ID"] for o in tables["Orders"] if o["_customer"] is None})
+    report_exps = [{"report": r.name, "folder": f"{r.name}.Report",
+                    "reportFilters": [f.describe() for f in r.filters],
+                    "pages": [page_expectations(e, r, p) for p in r.pages]} for r in reports]
     return {
         "schemaVersion": 1,
         "generator": "scripts/examples/gen_acme.py",
@@ -2731,7 +2881,10 @@ def build_expected(e: Engine, tables: dict, targets: list[dict], reports: list[R
             "context": "Acme Outfitters - Overview, page Time Intelligence: report filter + Year Month = 2025-06",
             "month": "2025-06", "items": ci,
         },
+        "fieldParameter": field_parameter_expectations(e, tables, reports),
         "rls": rls_expectations(e, tables, targets),
+        "objectLevelSecurity": object_security_expectations(tables),
+        "culture": culture_expectations(report_exps),
         "unrelatedReportFilter": {
             "report": online.name, "filter": online.filters[1].describe(),
             "Sessions": {"withReportFilters": e.value("Sessions", both),
@@ -2740,9 +2893,7 @@ def build_expected(e: Engine, tables: dict, targets: list[dict], reports: list[R
             "Total Sales": {"withReportFilters": e.value("Total Sales", both),
                             "withoutDeviceFilter": e.value("Total Sales", channel_only)},
         },
-        "reports": [{"report": r.name, "folder": f"{r.name}.Report",
-                     "reportFilters": [f.describe() for f in r.filters],
-                     "pages": [page_expectations(e, r, p) for p in r.pages]} for r in reports],
+        "reports": report_exps,
         "bookmarks": [b for r in reports for b in bookmark_expectations(e, r)],
         "drillthrough": [d for r in reports for d in drillthrough_expectations(e, r)],
         "tooltipPages": [t for r in reports for t in tooltip_expectations(e, r)],
@@ -2992,6 +3143,17 @@ def write_expected_md(out: Path, exp: dict) -> None:
     lines += ["## Calculation group", "", f"`'{cg['table']}'[{cg['column']}]` applied to [{cg['measure']}]; "
               + cg["context"] + ".", "",
               md_table(["Item", "Expected"], [[k, v["formatted"]] for k, v in cg["items"].items()]), ""]
+    fp = exp["fieldParameter"]
+    lines += ["## Field parameter", "",
+              f"`'{fp['table']}'` lists " + ", ".join(f"[{f['field']}]" for f in fp["fields"])
+              + f" (not in the committed model; created by the tests). {fp['context']}.", ""]
+    measures = [f["field"] for f in fp["fields"]]
+    rows = []
+    for sel in fp["selections"]:
+        label = ", ".join(sel["selected"]) or "nothing (all)"
+        for r in sel["rows"]:
+            rows.append([label, r["Region"], *[r[m]["formatted"] if m in r else "" for m in measures]])
+    lines += [md_table(["Selected", "Region", *measures], rows), ""]
     lines += ["## Row-level security", "",
               "Roles filter `Stores`; the filter reaches Orders, Returns (one-to-one, security both directions)",
               "and Targets (many-to-many on Region). Customers are not filtered: the Orders-Customers relationship",
@@ -3001,6 +3163,27 @@ def write_expected_md(out: Path, exp: dict) -> None:
                           [[", ".join(c["roles"]), c["userName"] or "", *[c["visibleRows"][t] for t in tables],
                             c["measures"]["Total Sales"]["formatted"], c["measures"]["Target"]["formatted"]]
                            for c in exp["rls"]]))
+    ols = exp["objectLevelSecurity"]
+    hidden = ", ".join(f"`{c['table']}[{c['name']}]`" for c in ols["hiddenObjects"]["columns"])
+    lines += ["", "## Object-level security", "",
+              f"Role `{ols['role']}` has no row filter and hides {hidden}. {ols['context']}.", "",
+              "Fail under the role: " + "; ".join(f"`{q}`" for q in ols["failingQueries"]) + ".", ""]
+    for q in ols["queries"]:
+        lines.append(f"`{q['query']}` under the role: "
+                     + ", ".join(f"{k} {v}" for k, v in q["row"].items()) + ".")
+    refused = ols["refusedWith"]
+    lines += ["", f"Viewing {', '.join(refused['roles'])} together is refused: {refused['reason']}.", ""]
+    cul = exp["culture"]
+    rel = cul["relabelled"]
+    lines += ["## Second culture", "",
+              f"`cultures/{cul['culture']}.tmdl` translates captions only. {cul['context']}.", "",
+              md_table(["Object", "Caption"],
+                       [[(f"{t['table']}[{t['name']}]" if t["kind"] == "column" else
+                          f"[{t['name']}] ({t['table']})" if t["kind"] == "measure" else t["name"]),
+                         t["caption"]] for t in cul["translations"]]), "",
+              f"{rel['report']} / {rel['page']}, `{rel['visualKey']}` under {cul['culture']}:", "",
+              md_table(["Measure", "Label", "Expected"],
+                       [[x["measure"], x["caption"], x["formatted"]] for x in rel["labels"]])]
     u = exp["unrelatedReportFilter"]
     lines += ["", "## Report filter on an unrelated table", "",
               f"{u['report']}: `{u['filter']}`. Web Sessions has no relationship, so the filter changes only the",

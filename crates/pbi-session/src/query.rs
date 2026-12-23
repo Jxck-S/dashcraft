@@ -132,13 +132,24 @@ fn measure_value(
     Ok(out)
 }
 
+/// What a query evaluates with: the context, the model's culture, the
+/// model queries see (without what object-level security hides), the
+/// whole model, and the revision they were captured at.
+struct Evaluation {
+    ctx: EvalContext,
+    culture: String,
+    model: Arc<Model>,
+    full: Arc<Model>,
+    revision: u64,
+}
+
 impl Session {
     fn eval_context(
         &self,
         filter: &FilterSpec,
         cancel: &CancellationToken,
-    ) -> Result<(EvalContext, String, Arc<Model>, u64), SessionError> {
-        let (snapshot, model, revision) = self.snapshot_model_and_revision();
+    ) -> Result<Evaluation, SessionError> {
+        let (snapshot, model, full, revision) = self.snapshot_model_and_revision();
         let ctx: FilterContext = filter.to_filter_context(&model)?;
         let culture = model
             .culture
@@ -146,15 +157,16 @@ impl Session {
             .filter(|culture| !culture.trim().is_empty())
             .unwrap_or("en-US")
             .to_owned();
-        Ok((
-            EvalContext::new(snapshot, Arc::clone(&model))
+        Ok(Evaluation {
+            ctx: EvalContext::new(snapshot, Arc::clone(&model))
                 .with_filter(ctx)
                 .with_culture(culture.clone())
                 .with_cancellation_token(cancel.clone()),
             culture,
             model,
+            full,
             revision,
-        ))
+        })
     }
 
     /// Evaluates every model measure (model order) in `filter`. A measure
@@ -183,7 +195,15 @@ impl Session {
         let handle = runtime()?;
         let cancel = cancel.child_token();
         let _stop_on_drop = cancel.clone().drop_guard();
-        let (ctx, culture, model, revision) = self.eval_context(filter, &cancel)?;
+        // Every measure is listed: one that object-level security hides (it is
+        // not in the query model) fails like Desktop's.
+        let Evaluation {
+            ctx,
+            culture,
+            full: model,
+            revision,
+            ..
+        } = self.eval_context(filter, &cancel)?;
         let measures = handle
             .spawn_blocking(move || {
                 let mut out = Vec::new();
@@ -229,7 +249,13 @@ impl Session {
         let handle = runtime()?;
         let cancel = cancel.child_token();
         let _stop_on_drop = cancel.clone().drop_guard();
-        let (ctx, culture, model, revision) = self.eval_context(filter, &cancel)?;
+        let Evaluation {
+            ctx,
+            culture,
+            model,
+            revision,
+            ..
+        } = self.eval_context(filter, &cancel)?;
         let wanted = name.trim();
         let (table_part, measure_part) = match wanted.find('[') {
             Some(i) if wanted.ends_with(']') => (
@@ -293,7 +319,12 @@ impl Session {
         let handle = runtime()?;
         let cancel = cancel.child_token();
         let _stop_on_drop = cancel.clone().drop_guard();
-        let (ctx, _, model, revision) = self.eval_context(filter, &cancel)?;
+        let Evaluation {
+            ctx,
+            model,
+            revision,
+            ..
+        } = self.eval_context(filter, &cancel)?;
         let query = query.to_owned();
         let tables = handle
             .spawn_blocking(move || {
@@ -320,7 +351,7 @@ impl Session {
         let handle = runtime()?;
         let cancel = cancel.child_token();
         let _stop_on_drop = cancel.clone().drop_guard();
-        let (ctx, _, _, _) = self.eval_context(filter, &cancel)?;
+        let Evaluation { ctx, .. } = self.eval_context(filter, &cancel)?;
         let query = query.to_owned();
         handle
             .spawn_blocking(move || Ok(ctx.evaluate_query(&query)?))

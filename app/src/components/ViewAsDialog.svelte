@@ -4,20 +4,28 @@
   import Modal from './Modal.svelte'
   import * as backend from '../lib/backend'
   import type { SecurityRole, ViewAsResult, ViewAsState } from '../lib/backend'
+  import type { CultureOut, PerspectiveOut } from '../lib/ops'
   import { plural } from '../lib/format'
 
   // Modeling → View as: Power BI Desktop's "View as roles" dialog. Check roles (a row is visible
   // if any checked role allows it) and / or "Other user" (what USERPRINCIPALNAME() returns, for
   // dynamic roles), then OK applies them to every query of the document (`security.viewAs`).
   // A role filter that cannot be evaluated is reported here and the previous view stays.
+  // DashCraft adds a perspective choice (M11.6): the Data pane then lists only its objects; it
+  // restricts no query (perspectives are not security). And a culture choice (M11.7): the Data pane
+  // and the visuals then show its translated captions; it restricts no query either.
   let {
     roles,
+    perspectives = [],
+    cultures = [],
     current,
     onclose,
     onapplied,
   }: {
     roles: SecurityRole[]
-    /** The view in effect: its roles and user start checked. */
+    perspectives?: PerspectiveOut[]
+    cultures?: Pick<CultureOut, 'name'>[]
+    /** The view in effect: its roles, user, perspective and culture start checked. */
     current: ViewAsState
     onclose: () => void
     onapplied: (result: ViewAsResult) => void
@@ -26,8 +34,15 @@
   const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: 'accent' }) === 0
 
   // The dialog edits a copy of the view in effect when it opened.
-  const initial = untrack(() => ({ roles: roles.filter((r) => current.roles.some((n) => same(n, r.name))).map((r) => r.name), userName: current.userName ?? '' }))
+  const initial = untrack(() => ({
+    roles: roles.filter((r) => current.roles.some((n) => same(n, r.name))).map((r) => r.name),
+    userName: current.userName ?? '',
+    perspective: perspectives.find((p) => same(p.name, current.perspective ?? ''))?.name ?? '',
+    culture: cultures.find((c) => same(c.name, current.culture ?? ''))?.name ?? '',
+  }))
   let checked = $state<string[]>(initial.roles)
+  let perspective = $state(initial.perspective)
+  let culture = $state(initial.culture)
   let otherUser = $state(initial.userName !== '')
   let userName = $state(initial.userName)
   let applying = $state(false)
@@ -59,7 +74,7 @@
     error = null
     // Model order, as Desktop lists them.
     const selected = roles.filter((r) => checked.includes(r.name)).map((r) => r.name)
-    const result = await backend.viewAs(selected, otherUser ? userName : null)
+    const result = await backend.viewAs(selected, otherUser ? userName : null, perspective || null, culture || null)
     applying = false
     if (result.ok) onapplied(result.value)
     else error = result.error
@@ -123,6 +138,26 @@
     />
   </div>
   <p class="muted small hint">Other user is what <code>USERPRINCIPALNAME()</code> and <code>USERNAME()</code> return, for roles that filter by user.</p>
+  {#if perspectives.length > 0}
+    <div class="other">
+      <label class="name" for="view-as-perspective">Perspective</label>
+      <select id="view-as-perspective" class="user" bind:value={perspective} onchange={() => (error = null)} disabled={applying} aria-describedby="view-as-perspective-hint">
+        <option value="">(None: the whole model)</option>
+        {#each perspectives as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
+      </select>
+    </div>
+    <p id="view-as-perspective-hint" class="muted small hint">The Data pane lists only the perspective's objects. It is not security: queries still see the whole model.</p>
+  {/if}
+  {#if cultures.length > 0}
+    <div class="other">
+      <label class="name" for="view-as-culture">Culture</label>
+      <select id="view-as-culture" class="user" bind:value={culture} onchange={() => (error = null)} disabled={applying} aria-describedby="view-as-culture-hint">
+        <option value="">(None: the object names)</option>
+        {#each cultures as c (c.name)}<option value={c.name}>{c.name}</option>{/each}
+      </select>
+    </div>
+    <p id="view-as-culture-hint" class="muted small hint">The Data pane and the visuals show the culture's translated captions. Nothing is saved and no row is hidden.</p>
+  {/if}
   {#if dynamicChecked.length > 0 && !otherUser}
     <p class="note small" role="note">
       <Icon name="info" size={14} />

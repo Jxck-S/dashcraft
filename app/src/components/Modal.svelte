@@ -128,6 +128,11 @@
     color: #fff;
   }
 
+  /* Outside the button: a brand ring on a brand fill would not show. */
+  footer :global(button.primary:focus-visible) {
+    outline-offset: 2px;
+  }
+
   footer :global(button:disabled) {
     opacity: 0.5;
     cursor: default;

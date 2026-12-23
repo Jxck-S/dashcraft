@@ -432,7 +432,7 @@ fn model_markdown_is_a_data_dictionary() {
         "| Tables | 11 |",
         "| Measures | 33 |",
         "| Calculated tables | 2 |",
-        "| Roles | 2 |",
+        "| Roles | 3 |",
         // Relationship rows: both directions, inactive, one-to-one, many-to-many.
         "| Orders[Customer ID] → Customers[Customer ID] | many-to-one | both directions | yes |",
         "| Orders[Ship Date] → Date[Date] | many-to-one | single | no |",
@@ -462,6 +462,9 @@ fn model_markdown_is_a_data_dictionary() {
         "## Shared expressions\n\n### fnCleanKey\n",
         "### Store Manager\n",
         "Row filter on `Stores`:\n\n```dax\nStores[Manager Email] = USERPRINCIPALNAME()\n```",
+        // Object-level security: the role hides a column and has no row filter.
+        "### Customer Privacy\n",
+        "Hides columns of `Customers`: `Email`.\n",
     ] {
         assert!(md.contains(needle), "missing {needle:?} in:\n{md}");
     }
@@ -469,7 +472,11 @@ fn model_markdown_is_a_data_dictionary() {
     assert!(md.find("## Tables") < md.find("## Parameters"));
     assert!(md.find("## Parameters") < md.find("## Roles"));
     assert!(
-        md.ends_with("```\n") || md.ends_with("|\n"),
+        !md.contains("Row filter on `Customers`"),
+        "OLS only, no row filter"
+    );
+    assert!(
+        md.ends_with("```\n") || md.ends_with("|\n") || md.ends_with(".\n"),
         "one final newline"
     );
     assert!(!md.contains("\n\n\n"), "no double blank lines");
@@ -537,7 +544,7 @@ fn model_json_doc_has_a_stable_schema() {
         json["summary"],
         serde_json::json!({
             "tables": 11, "columns": 81, "calculatedColumns": 11, "calculatedTables": 2,
-            "measures": 33, "relationships": 8, "parameters": 1, "expressions": 2, "roles": 2
+            "measures": 33, "relationships": 8, "parameters": 1, "expressions": 2, "roles": 3
         })
     );
     let orders = &json["tables"][0];

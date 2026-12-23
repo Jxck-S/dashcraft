@@ -254,6 +254,28 @@ drilling changes the shown levels, and a drill-down path filters the chart and, 
 | PY | $35,804.75 |
 | YoY % | +15.3% |
 
+## Field parameter
+
+`'Sales Metric'` lists [Total Sales], [Units Sold] (not in the committed model; created by the tests). Acme Outfitters - Overview: report filters; a clusteredColumnChart with Stores[Region] on the axis and 'Sales Metric'[Sales Metric] as the value; a slicer on 'Sales Metric'[Sales Metric] selects the fields (nothing selected: all of them, in order).
+
+| Selected | Region | Total Sales | Units Sold |
+|---|---|---|---|
+| Total Sales | Central | $141,857.45 |  |
+| Total Sales | East | $124,055.70 |  |
+| Total Sales | Online | $265,053.70 |  |
+| Total Sales | South | $116,493.85 |  |
+| Total Sales | West | $182,168.30 |  |
+| Units Sold | Central |  | 999 |
+| Units Sold | East |  | 921 |
+| Units Sold | Online |  | 1,889 |
+| Units Sold | South |  | 855 |
+| Units Sold | West |  | 1,297 |
+| nothing (all) | Central | $141,857.45 | 999 |
+| nothing (all) | East | $124,055.70 | 921 |
+| nothing (all) | Online | $265,053.70 | 1,889 |
+| nothing (all) | South | $116,493.85 | 855 |
+| nothing (all) | West | $182,168.30 | 1,297 |
+
 ## Row-level security
 
 Roles filter `Stores`; the filter reaches Orders, Returns (one-to-one, security both directions)
@@ -266,6 +288,53 @@ cross-filters both ways but applies security in one direction only.
 | Store Manager | riley.chen@acmeoutfitters.example | 503 | 400 | 120 | 2 | 24 | 23 | 1600 | 731 | 6 | 1 | 4 | $112,350.90 | $185,500 |
 | Store Manager | nobody@acmeoutfitters.example | 0 | 400 | 120 | 0 | 0 | 0 | 1600 | 731 | 6 | 1 | 4 | (Blank) | (Blank) |
 | Region West, Store Manager | riley.chen@acmeoutfitters.example | 880 | 400 | 120 | 4 | 24 | 34 | 1600 | 731 | 6 | 1 | 4 | $196,776.65 | $185,500 |
+
+## Object-level security
+
+Role `Customer Privacy` has no row filter and hides `Customers[Email]`. View as the role: every table keeps its rows (rowCounts) and every measure its unfiltered value (measures.unfiltered); only queries naming a hidden column fail.
+
+Fail under the role: `EVALUATE VALUES(Customers[Email])`; `EVALUATE ROW("n", DISTINCTCOUNT(Customers[Email]))`.
+
+`EVALUATE ROW("Customers", COUNTROWS(Customers), "Email Domains", DISTINCTCOUNT(Customers[Email Domain]))` under the role: Customers 400, Email Domains 4.
+
+Viewing Customer Privacy, Region West together is refused: object-level security of one role combined with row filters of another.
+
+## Second culture
+
+`cultures/de-DE.tmdl` translates captions only. View as the culture: the Data pane and the visuals show the captions; queries are unchanged (rowCounts, measures.unfiltered).
+
+| Object | Caption |
+|---|---|
+| Orders | Bestellungen |
+| [Total Sales] (Orders) | Gesamtumsatz |
+| [Margin %] (Orders) | Marge % |
+| [Order Count] (Orders) | Anzahl Bestellungen |
+| [Units Sold] (Orders) | Verkaufte Einheiten |
+| [Active Customers] (Orders) | Aktive Kunden |
+| [Avg Order Value] (Orders) | Durchschnittlicher Bestellwert |
+| Customers | Kunden |
+| Customers[Segment] | Kundensegment |
+| [Customer Count] (Customers) | Anzahl Kunden |
+| Products | Produkte |
+| Products[Product Name] | Produktname |
+| Products[Category] | Kategorie |
+| Stores | Filialen |
+| Stores[Store Name] | Filialname |
+| Stores[Channel] | Kanal |
+| Date | Datum |
+| Date[Year] | Jahr |
+| Date[Month] | Monat |
+| Date[Quarter] | Quartal |
+
+Acme Outfitters - Overview / Executive Summary, `kpis` under de-DE:
+
+| Measure | Label | Expected |
+|---|---|---|
+| Total Sales | Gesamtumsatz | $457,432.15 |
+| Order Count | Anzahl Bestellungen | 2,024 |
+| Avg Order Value | Durchschnittlicher Bestellwert | $226.00 |
+| Margin % | Marge % | 45.3% |
+| Active Customers | Aktive Kunden | 374 |
 
 ## Report filter on an unrelated table
 

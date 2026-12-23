@@ -5,7 +5,377 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-22
+
+### Release v0.7.0
+
+- **What**: version 0.7.0 (`scripts/set-version.sh`: `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`,
+  `app/package.json`, `app/package-lock.json`). CHANGELOG `[Unreleased]` moved under `[0.7.0] —
+  Advanced modeling and security` with a summary; new empty `[Unreleased]`. The 34 new commands
+  already say `since 0.7.0`, so `docs/COMMANDS.md` is unchanged; `THIRD_PARTY_NOTICES.md`
+  regenerated after the Dependabot bumps (#191–#196). Release status in README, AGENTS.md §1,
+  ROADMAP (v0.7.0 row, an "In v0.7.0" table, M11 marked released), DESKTOP-PLAN (baseline
+  through v0.7.0, registry count, M11 status), the GAPS §9 registry row and the MCP example's
+  `serverInfo.version`.
+- **Why**: DESKTOP-PLAN M11, advanced modeling and security, is complete (#179–#190). A release
+  review of `v0.6.0..dev` found no critical or high issue; its one medium finding (a table
+  definition change that drops a column kept the roles' OLS `columnPermission` entries for it)
+  is fixed in this release: `SetTableDefinition` removes them like `DeleteColumn`, in the same
+  undo step (`redefining_a_table_drops_the_column_permissions_of_removed_columns`).
+- **Numbers**: 183 `pbi-ops` commands (149 in v0.6.0) plus 9 `ai.*` commands; `cargo test --locked
+  --no-fail-fast` 2,118 passed, 0 failed, 2 ignored (Windows); `cargo test -p dashcraft-app` 32
+  passed; app `npm test` 242 passed; `cargo xtask perf --quick`: 14 ok, 3 over target (P05 373 ms,
+  P18 476 ms, known misses; P09 55.6 ms, 48.2 ms within target in a full run), 0 over max; the
+  release workflow dry run built all 14 targets.
+
+## 2026-12-19
+
+### M11 acceptance: advanced modeling and security complete
+
+- **What**: the Acme generator (`scripts/examples/gen_acme.py`) adds the OLS role
+  `Customer Privacy` (Customers[Email] `metadataPermission: none`) and the culture `de-DE`
+  (captions of the Orders objects on the Overview page), with `objectLevelSecurity` and `culture`
+  in `expected.json`/`EXPECTED.md` and checks in `check_acme.py`. Tests:
+  `acme_customer_privacy_role_hides_only_the_email_column` (`roles.rs`),
+  `acme_second_culture_relabels_and_is_recreated_byte_identical` (`translations.rs`) and the
+  table-driven `acme_files_stay_byte_identical_after_adding_and_removing_each_m11_object`
+  (`save.rs`, nine object kinds; perspectives, cultures, synonyms and functions have their own). The model doc lists each role's hidden tables and columns.
+  Ground truth: `acme-calcgroup-rls` gains 6 OLS cases (including the OLS and RLS mix that
+  Desktop refuses too); the groundtruth test turns a refused View as into an error outcome.
+  `GENERATESERIES` over doubles now adds the step repeatedly, as Desktop does (it had rounded
+  `start + k × step`; `GENERATESERIES(0, 0.3, 0.1)` has 3 rows in Desktop). App: Manage roles,
+  Perspectives, Translations and the calculation items stay focusable while an edit applies,
+  offset focus rings on primary buttons, 24 px targets, `aria-controls` only when expanded; new
+  `scripts/app-checks/advanced-modeling-a11y.mjs` and
+  [accessibility/m11-advanced-modeling.md](accessibility/m11-advanced-modeling.md).
+- **Why**: DESKTOP-PLAN M11 acceptance criteria 1–7; M11 ticked in DESKTOP-PLAN and ROADMAP.
+- **Numbers**: `acme-calcgroup-rls` 32 of 32 and `dax-functions` 574 of 574 identical to Power BI
+  Desktop 2.161; `check_acme.py` all checks pass; A1–A5 audit 94 passed, 0 failed. Open: A6
+  (screen-reader journeys through the M11 editors); `format-cultures` and `tmdl-modeling` are
+  still unrecorded. Commits a7bfce6 (example and tests), d29ef9c (ground truth,
+  `GENERATESERIES`), 4b35793 (app accessibility) and the docs commit after them.
+
+### Self-referencing relationships decided from Desktop (M11.11)
+
+- **What**: new ground-truth suite `model-edits` (`"language": "edit"`, `gen_corpus.py`
+  `model_edits_suite`) and recorder `scripts/groundtruth/Record-ModelEdits.ps1`: each case is a
+  model edit made with TOM on the dax-lab model open in Desktop and saved to its engine; the
+  recording keeps `ok` or `refused` and the engine's message (GT-4 session s26, Desktop 2.161).
+  Desktop refuses a relationship from a table to itself (active, inactive, one column): *The table
+  'Emp' has a relationship to itself … This is not supported.*, and does not open a project whose
+  TMDL has one. So `ENG007` stays: its message (`pbi-engine`) and the `CreateRelationship`
+  refusal (`pbi-model`) cite Desktop and point to `PATH`. `pbi-session`'s groundtruth test
+  `model_edits_match_power_bi_desktop` checks `validate_relationship_edit` against the recording;
+  `xtask groundtruth` and `Record-GroundTruth.ps1` know the new language.
+- **Why**: DESKTOP-PLAN M11.11 (acceptance 7); GAPS §4 *Self-referencing relationships* ❌ 0 → ✅ 4
+  (§4 average 3.9 → 4.1).
+- **Numbers**: 4 recorded cases (3 refused, 1 control accepted), all matching; 1 new engine unit
+  test. Open: DashCraft opens a file with such a relationship (with the warning) where Desktop
+  stops with "Issues were found"; `tmdl-modeling` (whose `relationship/same-table` case TOM's
+  reader loads: the reader does not check it) and `format-cultures` are still unrecorded.
+
+### Model settings (M11.10)
+
+- **What**: `pbi-model`: `SetModelSettings` (discourage implicit measures, compatibility level,
+  culture, `sourceQueryCulture`; the inverse restores the old values) and `compatibility.rs`
+  (the known levels and a table of the minimum level per feature DashCraft models, verified
+  against the TOM keyword catalog or marked GT-4 unverified); `well_summarizes_columns` in
+  `report_wells.rs`. `pbi-ops` `commands/model_settings.rs`: `model.settings.get` and
+  `model.settings.update` (raise only, to a known level not below what the model uses; exact
+  `pbi-locale` cultures; auto date/time through the M10.9 plan shared with
+  `model.autoDateTime.set`; one `CommandGroup`, one undo step). `report.visual.addField` and
+  `moveField` refuse a column in a summarizing well when implicit measures are discouraged
+  (field parameters allowed). New edge `pbi-ops → pbi-locale` (L5 → L0). App: Options →
+  CURRENT FILE → **Regional settings** and **Model** (`ModelSettingsOptionsPage.svelte`,
+  `app/src/lib/modelSettings.ts`).
+- **Why**: DESKTOP-PLAN M11.10. Default summarization is each column's `summarizeBy`
+  (`model.column.update`), not a TOM model property, so it gets no model-level setting.
+- **Numbers**: 2 new commands (181 → 183). `crates/pbi-ops/tests/model_settings.rs` 5 tests
+  (one undo step, refusals without an edit, the feature check on a 1500 copy, every Acme TMDL
+  file byte-identical after set and revert, discouraged implicit measures in the wells);
+  5 unit tests in `pbi-model` and `pbi-ops`; `app/tests/modelSettings.test.ts` 5 tests. Open:
+  `report.visual.changeType` and the Data pane's Σ; GT-4 for the unverified levels and the
+  locale-for-import mapping; GT-2 for Desktop's refusal of implicit measures.
+
+### User-defined model functions (M11.9)
+
+- **What**: `pbi-model` types model functions (`semantic/function.rs`; `CreateFunction`,
+  `UpdateFunction`, `DeleteFunction` in `command/function.rs`); `pbi-tmdl` reads and writes
+  `function` objects (`functions.tmdl`, `///` descriptions, quoted dotted names) and `pbi-tmsl`
+  `model.functions[]`, unknown properties kept. `pbi-dax` evaluates model functions through the
+  query UDF machinery (`Model::functions`, a query `DEFINE FUNCTION` shadows them) and tracks
+  `Dependency::Function`; `pbi-session` recalculates calculated columns that call a changed
+  function and lists a function's callers (`dependents.rs`); renames of tables, columns and
+  measures rewrite function bodies (`Snapshot::Function`, `pbi_dax::rename_function_references`),
+  and deletes list the functions that use the object and their callers. `pbi-ops` `model.function.create`,
+  `.update`, `.delete` (`dryRun`, callers listed); the Model explorer lists typed functions with
+  their parameters. App: Functions section **New function** / **Edit function** / Delete
+  (`FunctionDialog.svelte`, `app/src/lib/functions.ts`).
+- **Why**: DESKTOP-PLAN M11.9 and the GAPS §3 *User-defined functions* row (2).
+- **Numbers**: 3 new commands (178 → 181). `crates/pbi-ops/tests/functions.rs` 4 tests (create,
+  call from a measure, a calculated column and a query, update with recalculation, rename callers,
+  dry-run and delete with undo; validation; measure, column and table renames rewriting a
+  function body with undo, and a measure delete listing the function and its caller; every Acme
+  TMDL file byte-identical after adding and removing a function); `pbi-model` +2, `pbi-tmdl` +1,
+  `pbi-tmsl` +1, `pbi-dax` +2, `pbi-session` +4; app unit tests 223 (+5 in `app/tests/functions.test.ts`). GAPS §3 UDF row 2 → 3 (§3 average
+  3.8 → 3.9).
+- **Open**: `EXPR` parameters bound by value and `DEFINE COLUMN` (M13.2); renames do not rewrite
+  callers; PBIX metadata functions not read. GT-4: the layout Desktop or TOM writes for a new
+  function (property order, `ref function` lines, TOM JSON key order, accepted names).
+
+### Q&A linguistic schema: synonyms (M11.8)
+
+- **What**: `pbi-model` reads a culture's `linguisticMetadata` (Desktop's Q&A JSON schema) into a
+  typed synonyms view (`semantic/linguistic.rs`) and edits it in the text (`json_text.rs`, a
+  bounded formatting-preserving JSON rewrite: only the touched entity's `Terms` change, key
+  order, unknown keys, number spellings and other entities stay byte for byte); generated terms
+  no longer wanted become `Deleted`, new terms and entities `Authored`; XML metadata is
+  read-only. `SetCulture` carries the edit; renames of tables, columns and measures rewrite the
+  entity bindings (keys kept) and deletes remove the bound entities, undo restores them;
+  clearing the leftover synonyms of an object the model no longer has removes its entities and
+  their relationships. Rewrites and culture checks use hashed lookups (linear: 50k entities edited,
+  renamed and deleted in 9 s in a debug build, 43 s before).
+  `pbi-ops` `model.synonyms` and `model.synonyms.set` (adds the default culture, else
+  en-US, in the same undo step when the model has none). App: a **Synonyms** field per culture in
+  the Properties pane for tables, columns and measures (`app/src/lib/synonyms.ts`; a read-only
+  field is described by its reason). New fuzz target `linguistic`.
+- **Why**: DESKTOP-PLAN M11.8 (the base of M23.5 Q&A and M23.6 Q&A setup); GAPS §4 gains a
+  *Q&A linguistic schema* row (3).
+- **Numbers**: 2 new commands (176 → 178). `crates/pbi-ops/tests/synonyms.rs` 6 tests (set,
+  undo, redo, renames and deletes, errors, save and reopen; every Acme TMDL file byte-identical
+  after adding and removing synonyms; a Desktop-shaped schema edited losslessly, generated term
+  → `Deleted`, `Weight` spellings kept, table delete and undo; XML read-only; PBIT round
+  trip; leftovers of a missing column cleared); `pbi-model` +14 unit tests; app unit tests 223 (+5 in `app/tests/synonyms.test.ts`);
+  `scripts/app-checks/synonyms.mjs` 19/19 and `translations.mjs` 33/33 on Windows / WebView2;
+  fuzz targets 21 → 22 (200k mutations of `linguistic` clean in a local harness).
+- **Open against Desktop**: GT-4 for the JSON Desktop writes for authored terms and new entities
+  (entity key form and collisions, `Weight`), whether it re-keys entities on rename and how it
+  cleans up relationships and phrasings on delete; hierarchy and level synonyms and the rest of
+  Q&A setup are M23.6.
+
+### Numeric range (what-if) parameters (M11.3)
+
+- **What**: `pbi-core` `what_if.rs`: a what-if parameter's definition (whole, decimal or fixed
+  decimal; minimum, maximum, increment, default), validation, Desktop's shape (calculated
+  table `GENERATESERIES(…)`, column `<Name>` `[Value]` with `ParameterMetadata`, measure
+  `<Name> Value = SELECTEDVALUE(…)` on the table), read back and redefinition. `pbi-ops`
+  `commands/what_if.rs`: `model.whatIf.create` (table, measure and an optional single value
+  slider on a page in one `CommandGroup`, one undo step), `model.whatIf.update`,
+  `model.whatIf.get`. `pbi-dax`: `GENERATESERIES` computes `start + k × increment` (exact
+  decimals, the end kept). `pbi-render`: slicer mode `Single` (one box and handle, a step from
+  the values). `pbi-ops` canvas: `canvas.setRange` filters single sliders with `column =
+  value`; a page's newly saved slicer selection becomes the canvas state (an added slider
+  starts at its default). App: Modeling → **New parameter → Numeric range**
+  (`NumericRangeDialog.svelte`, `app/src/lib/whatIf.ts`), single sliders snap to the step;
+  `scripts/app-checks/what-if.mjs`.
+- **Why**: DESKTOP-PLAN M11.3 and the M11 outcome "add a what-if parameter".
+- **Numbers**: 3 new commands (173 → 176). `crates/pbi-ops/tests/what_if.rs` 3 tests (slider
+  0 / 25 / 50 / cleared drive a measure: 1830 / 1372.5 / 915 / default; exact TMDL with and
+  without lineage tags; validation, naming, update, undo/redo); 5 new `GENERATESERIES` cases;
+  `app/tests/whatIf.test.ts` 6 tests; `what-if.mjs` 24 checks and `field-parameters.mjs` 24
+  checks pass on Windows. Open against Desktop (GT-4): `ParameterMetadata`,
+  partition and measure placement, `CURRENCY` arguments, slider geometry and mode literal,
+  Desktop's value cap; GT-2 for decimal `GENERATESERIES`. Open: before the first refresh the
+  new table has no rows (calculated tables are computed with the data), so the slider is empty
+  until a refresh; Desktop fills it at once.
+
+### Translations and cultures (M11.7)
+
+- **What**: `pbi-model` types a culture's translations (`semantic/translation.rs`: caption,
+  description and display folder of the model, tables, columns, measures, hierarchies and levels)
+  over the file's TMDL or TMSL shape (converted by `pbi-core` save; annotations, linguistic
+  metadata and other translations kept), with `CreateCulture`, `DeleteCulture` and
+  `SetCulture` commands (`command/culture.rs`); renames and deletes of tables, columns,
+  measures, hierarchies and levels update the translations (undo restores them). `pbi-ops`
+  `model.cultures`, `model.culture.create`/`delete`, `model.translation.set`; `security.viewAs`
+  takes a `culture` and reports `culture` and `translations` (`pbi-session` `ViewAs.culture`; not
+  security, queries unchanged); canvas, `render` and PDF relabel display names with the captions
+  (headers, axes, legends, card labels, auto titles, slicer headers; the aggregation prefix such
+  as *Sum of* stays English). App: Modeling → **Translations** (`TranslationsDialog.svelte`, an
+  editor grid, a DashCraft addition), View as offers a culture and the Data pane shows captions
+  and translated display folders (`app/src/lib/translations.ts`).
+- **Why**: DESKTOP-PLAN M11.7 and the GAPS §4 *Translations* row (1).
+- **Numbers**: 4 new commands (169 → 173). `crates/pbi-ops/tests/translations.rs` 4 tests (edits
+  with undo, validation and the saved TMDL; translations follow renames and deletes; every Acme
+  TMDL file byte-identical after adding and removing a culture; View as a culture reports its
+  captions and restricts nothing; canvas and `render.page` label fields with the captions); `pbi-model` +10 unit tests, `pbi-tmdl` +3
+  (`tests/translations.rs`), `pbi-session` +1, `pbi-tmsl` test extended; app unit tests 212 (+6
+  in `app/tests/translations.test.ts`); `scripts/app-checks/translations.mjs` 33/33,
+  `perspectives.mjs` 39/39 and `roles.mjs` 44/44 on Windows / WebView2. GAPS §4 Translations
+  1 → 4, §10 +1 row.
+- **Open against Desktop**: GT-4 (the TMDL Desktop's TMDL view or TOM writes for a new culture:
+  the `cultures/<name>.tmdl` layout, `ref cultureInfo` order in `model.tmdl`, blank lines); GT-2
+  (how the Desktop-hosted engine applies a culture's captions to clients). PBIX files'
+  translations are not read from the metadata tables yet; the Acme generator's second culture
+  (M11.7 acceptance 2) is still to come; synonyms are M11.8.
+
+### Field parameters (M11.2)
+
+- **What**: `pbi-core` `field_parameter.rs`: read a field parameter (a calculated table whose
+  display column's `relatedColumnDetails` groups by a column of the same table; fields from the
+  partition's `NAMEOF` rows), build one in Desktop's shape (display `[Value1]`, hidden
+  `<Name> Fields` `[Value2]` with `ParameterMetadata`, hidden int64 `<Name> Order` `[Value3]`,
+  `= calculated` partition, injectable lineage tags) and redefine its rows keeping columns and
+  lineage tags. `pbi-ops` `commands/field_parameter.rs`: `model.fieldParameter.create`, `get`,
+  `update` over the generic `CreateTable` / `ReplaceObjects` document commands (one undo step,
+  journaled, recalculated without a refresh, saved in place; delete with `model.table.delete`).
+  `pbi-render` `query/field_param.rs`: a role using a parameter (Desktop's
+  `queryState.<role>.fieldParameters`, or the display column bound directly) is replaced by the
+  fields of the parameter rows visible in the visual's filter context, in order, with display
+  names; also in `export.visualData`. `pbi-dax` needed nothing (`NAMEOF` and table constructors
+  were there). Acme generator `fieldParameter` case (*Sales Metric*: Total Sales / Units Sold by
+  region, per selection) in `expected.json`, `EXPECTED.md` and `check_acme.py`. App: Modeling →
+  **New parameter → Fields** / **Edit fields** (`FieldParameterDialog.svelte`,
+  `app/src/lib/fieldParameters.ts`), `scripts/app-checks/field-parameters.mjs`.
+- **Why**: DESKTOP-PLAN M11.2 and acceptance criterion 2 (field parameter part).
+- **Numbers**: 3 new commands (166 → 169). `crates/pbi-ops/tests/field_parameters.rs` 2
+  tests (Acme case end to end: create, slicer per selection, `export.visualData` values equal to
+  `expected.json`, exact TMDL, PBIT round trip; default names, validation, update/undo/redo,
+  delete), `crates/pbi-render/tests/field_parameters.rs` 4, `pbi-core` unit tests 6;
+  `check_acme.py` 462 passed, 0 failed; app node tests 201 (6 new).
+- **Open**: GT-4 items listed under M11.2 in DESKTOP-PLAN (column names, `ParameterMetadata`,
+  `PBI_Id`, default name, undo labels, slicer column, matrix `active`); authoring Desktop's
+  resolved projections; *Add slicer to this page*; GT-2 cases.
+
+### Perspectives (M11.6)
+
+- **What**: `pbi-model` types perspective membership (`semantic/perspective.rs`:
+  `PerspectiveTable` with `includeAll` and column, measure and hierarchy members) over the file's
+  TMDL or TMSL shape (converted by `pbi-core` save), with `CreatePerspective`,
+  `DeletePerspective` and `SetPerspective` commands; table, column, measure and hierarchy
+  renames and deletes update the members (undo restores them). `pbi-vertipaq` reads the PBIX
+  `Perspective*` metadata tables. `pbi-ops` `model.perspectives` and
+  `model.perspective.create`/`update`/`delete`; `security.viewAs` takes a `perspective` and
+  reports `perspectiveObjects` (`pbi-session` `ViewAs.perspective`; not security, queries
+  unchanged). App: Modeling → **Perspectives** (`PerspectivesDialog.svelte`, a DashCraft
+  addition), View as offers a perspective and the Data pane lists only its objects
+  (`app/src/lib/perspectives.ts`).
+- **Why**: DESKTOP-PLAN M11.6 and the GAPS §4 *Translations, perspectives* row (1).
+- **Numbers**: 4 new commands (162 → 166). `crates/pbi-ops/tests/perspectives.rs` 3 tests (edits
+  with undo and validation; members follow renames and deletes with the exact saved TMDL; every
+  Acme TMDL file byte-identical after adding and removing a perspective; View as a perspective
+  keeps row counts, measures and DAX unchanged, combines with Region West and follows a rename);
+  `pbi-model` +9 unit tests; `pbi-tmdl`, `pbi-tmsl`, `pbi-core`, `pbi-session` +1 each,
+  `pbi-vertipaq` metadata test extended; app unit tests 205 (+6 in
+  `app/tests/perspectives.test.ts`); `scripts/app-checks/perspectives.mjs` 39/39 on Windows /
+  WebView2. GAPS §4 Perspectives 1 → 4 (split from Translations; §4 average 3.7), §10 +1 row.
+- **Open against Desktop**: GT-4 (the TMDL Desktop's TMDL view or TOM writes for a new
+  perspective: member order, blank lines, `includeAll` with listed members); GT-2 (how the
+  engine Desktop hosts exposes a perspective to clients). `roles.mjs` (M11.5) fails its
+  *Ctrl+Z brings it back* step: its expected undo labels miss *Edit object security …*.
+
+### Object-level security (M11.5)
+
+- **What**: `pbi-model` types object-level security on `TablePermission` (`MetadataPermission`,
+  `ColumnPermission`; read and written over the file's TMDL or TMSL shape, converted by
+  `pbi-core` save) and `check_role` validates column names. `pbi-ops`
+  `security.role.setObjectPermission` (table and column `metadataPermission`, one undo step,
+  relationship-chain check); `security.viewAs` reports `hiddenObjects`; `model.inspect` lists
+  `metadataPermission` and `columnPermissions`. `pbi-engine` `with_object_security` drops hidden
+  tables and columns from the restricted copy (`Relationships::without_tables`); `pbi-session`
+  computes the hidden objects of the viewed roles (`HiddenObjects`: tables, columns and the
+  measures reading them), queries run against a model without them, and object security of one
+  role with row filters of another fails with `ObjectSecurityMix`. App: Manage roles →
+  **Object security** (`app/src/lib/ols.ts`), the Data pane hides secured objects under View as.
+- **Why**: DESKTOP-PLAN M11.5 and the GAPS §4 object-level security row (0).
+- **Numbers**: 1 new command (161 → 162). `crates/pbi-ops/tests/roles.rs` +2 (edit, validate,
+  save in both formats with undo/redo; Acme with `Customers[Email]` and `Web Sessions` hidden:
+  queries and session visuals fail, the other `expected.json` measures and Executive Summary
+  cards unchanged, an `Orders` chain refused); `pbi-session` `tests/security.rs` +1; `pbi-engine`
+  `m2m_security.rs` +1; `pbi-model` +2 unit tests; app unit tests 199 (+4 in
+  `app/tests/ols.test.ts`); `roles.mjs` extended with OLS steps (not run here). GAPS §4 OLS row
+  0 → 4 (§4 average 3.4 → 3.7).
+- **Open against Desktop**: GT-2 (an object hidden by one viewed role and granted by another, we
+  show it; calculated columns and tables reading secured columns keep their values; sort-by and
+  hierarchies on secured columns; the exact error text and relationship-chain rule; View as with
+  RLS and OLS roles mixed) and GT-4 (the saved shape of new permissions).
+- **Review fixes** (follow-up commit): renaming a column renames the roles' columnPermission
+  entries (RenameColumn), deleting one removes them (DeleteColumn, undo restores them
+  byte-identical), role edits keep entries whose column is gone and setObjectPermission with
+  default clears them; the PBIX reader reads the ColumnPermission metadata table
+  (MetadataPermission 1 None, 2 Read). Tests: pbi-ops roles +1, pbi-model +1,
+  pbi-vertipaq metadata test extended.
+
 ## 2026-12-18
+
+### Roles and RLS editor (M11.4)
+
+- **What**: `pbi-model` role commands (`command/role.rs`: create, rename, set description,
+  model permission and members, set or clear a table permission, delete, each with an exact
+  inverse and its undo label) and typed member helpers on `Role` (members stay in `extra`, TMDL
+  `member` objects and TMSL `members` keep their other properties). `pbi-ops`
+  `commands/roles.rs`: `security.role.create`, `security.role.update`, `security.role.delete`,
+  `security.role.setTablePermission` (DAX or simple rules compiled to DAX: comparisons, `IN`,
+  `NOT IN`, `CONTAINSSTRING`, `ISBLANK`, and/or); a DAX parse error is kept with a warning,
+  every edit is journaled, an active View as follows renames, deletes and filter edits without a
+  refresh, and `security.roles` lists `memberNames`. `pbi-core` save converts member shapes
+  between TMDL and TMSL. Cross-table RLS: `pbi-engine` `security_sources` and
+  `with_row_security_except`; `pbi-session` evaluates each role's filters in dependency order
+  against the rows the same role allows in the tables they read, and refuses a cycle with
+  `RoleFilterCycle` (a `query` error naming the role and tables). App: Modeling → **Manage roles**
+  (`ManageRolesDialog.svelte`, helpers in `app/src/lib/roles.ts`), `scripts/app-checks/roles.mjs`.
+- **Why**: DESKTOP-PLAN M11.4 and the GAPS RLS row ("Role filters that read another secured
+  table see all of its rows").
+- **Numbers**: 4 new commands (157 → 161). `crates/pbi-ops/tests/roles.rs` 6 tests (create,
+  update, delete with undo/redo; validation; View as without refresh; save in place and round
+  trip with untouched files byte-identical; TMSL member properties; Acme `Region West` deleted
+  and recreated from a rule saves byte for byte with the `expected.json` RLS values); `pbi-model`
+  7 unit tests; `pbi-session` `tests/security.rs` +1 (cross-table filters and the cycle error);
+  app unit tests 194 (+7 in `app/tests/roles.test.ts`); `roles.mjs` (port 9355) 35/35 checks.
+- **Open against Desktop**: GT-4 (Desktop-saved roles: default names, the rule builder's DAX,
+  member shapes, undo labels) and GT-2 (cross-table and multi-role results: each role sees only
+  its own security in the tables it reads, then roles are united); Desktop stages the dialog's
+  edits until Save, ours apply one by one; object-level security is M11.5.
+- **Review fixes**: rule values are typed by the column's data type on the server: dates
+  (`YYYY-MM-DD`, optionally with a time) compile to `DATE(…)` (`+ TIME(…)`), numbers and
+  booleans are checked, and a value that does not fit its column is refused with
+  `invalidParams` instead of compiling to a text comparison that fails every View as;
+  `contains` compares text. The dialog checks dates the same way (`roles.rs` unit test,
+  `date_rules_filter_by_date`, `app/tests/roles.test.ts` +1).
+
+### Calculation groups editor (M11.1)
+
+- **What**: `pbi-model` `SetCalculationGroup` (a group's precedence, description, selection
+  expressions and items as one undoable command with its label; `check_group` refuses duplicate
+  item names) and `SetDiscourageImplicitMeasures`; `CreateTable` accepts calculation-group tables.
+  `pbi-session` recalculation rebuilds a calculation-group table's rows (`calculation_group_batch`)
+  when its items change, so measures under its items change without a refresh. `pbi-ops`
+  `commands/calc_group.rs`: `model.calcGroup.create` (Desktop's shape: a `Name` column with
+  `sourceColumn: Name` sorted by a hidden int64 `Ordinal`, partition `= calculationGroup`, lineage
+  tags from the injectable generator, the next free precedence, a first item; turns on
+  `discourageImplicitMeasures` in the same undo step), `model.calcGroup.get`/`update`
+  (precedence, description, multiple-or-empty and no-selection expressions with their format
+  string expressions, set or cleared) and `model.calcItem.create`/`update`/`delete`/`move`
+  (ordinals renumbered on create, delete and move); a precedence another group has is refused,
+  DAX parse errors are kept with a warning, every edit is journaled and saved in place (TMDL and
+  `model.bim`); groups are deleted with `model.table.delete`. App: Modeling and Model view Home →
+  **Calculation group**, calculation items selectable in the Model explorer and edited in the
+  formula bar (`Name = expression`), the Properties pane's group editor (precedence, selection
+  expressions, items: add, move, delete, name, expression, format string expression,
+  description); helpers in `app/src/lib/calcGroups.ts`; `scripts/app-checks/calc-groups.mjs`.
+- **Why**: DESKTOP-PLAN M11.1, the first step of M11 (advanced modeling), and the GAPS §10
+  modeling rows.
+- **Numbers**: 8 new commands (149 → 157). `crates/pbi-ops/tests/calc_groups.rs` 3 tests:
+  acceptance criterion 1 (Acme `Time Calc` deleted and recreated through the commands saves
+  `Time Calc.tmdl` byte for byte, the `expected.json` calculation-group values pass before and
+  after a reopen), Desktop's shape with *Discourage implicit measures* and its undo, and items
+  created, changed, moved and deleted without a refresh with undo/redo, refusals, PBIP save and
+  reopen and a PBIT (`model.bim`) round trip; unit tests in `pbi-model` (2) and `pbi-ops` (1);
+  `cargo test -p pbi-ops` all pass; app unit tests 180 → 186 (`app/tests/calcGroups.test.ts`);
+  `calc-groups.mjs` (port 9354) 29/29 checks, `new-measure-table.mjs` 37/37, `model-view.mjs`
+  42/42, `date-table.mjs` 40/40.
+- **Open against Desktop (GT-4)**: Desktop 2.159 saves items without `ordinal` and the group
+  without a partition (the commands follow the committed example's shape); the default names,
+  the default precedence (highest + 1), the undo labels and whether Desktop refuses a duplicate
+  precedence are unverified; item renames do not follow into report filters or DAX string
+  literals; *Discourage implicit measures* stays on after the group is deleted; GT-2 differential
+  tests of edited groups.
+- **Review fixes**: items are put in `ordinal` order (none last, stable) before an add at an
+  index, a delete or a move, and listed in that order by `model.calcGroup.get`, the Model explorer
+  and the Properties pane (`orderedItems`), so a file listing items out of ordinal order is no
+  longer reordered by an edit; `model.calcGroup.update` changes an existing selection expression
+  in place, keeping its annotations and unknown properties. +2 `calc_groups.rs` tests (5), app
+  unit tests 186 → 187.
 
 ### Release v0.6.0
 

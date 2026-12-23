@@ -51,7 +51,25 @@ export function rangeText(range: Pick<RangeOut, 'isDate'>, value: number): strin
   return range.isDate ? oaDateToIso(value) : String(value)
 }
 
-type Slider = Pick<RangeOut, 'track' | 'min' | 'max' | 'integer' | 'isDate'>
+type Slider = Pick<RangeOut, 'track' | 'min' | 'max' | 'integer' | 'isDate'> & Partial<Pick<RangeOut, 'step'>>
+
+/** `value` on the slider's grid of values (`min` plus whole steps; what-if parameters), else unchanged. */
+export function snap(range: Slider, value: number): number {
+  const { min, max, step: gap } = range
+  if (gap == null || !(gap > 0) || min == null || max == null) return value
+  const last = Math.max(0, Math.floor((max - min) / gap + 1e-9))
+  const k = Math.min(last, Math.max(0, Math.round((value - min) / gap)))
+  const places = Math.max(decimals(min), decimals(gap))
+  const v = min + k * gap
+  return places === 0 ? Math.round(v) : Number(v.toFixed(Math.min(places, 100)))
+}
+
+/** The fractional digits of `x` as written (`0.05` → 2, `1e-7` → 7). */
+function decimals(x: number): number {
+  const m = /^\d+(?:\.(\d+))?(?:e([+-]\d+))?$/.exec(String(Math.abs(x)))
+  if (!m) return 0
+  return Math.max(0, (m[1]?.length ?? 0) - (m[2] ? Number(m[2]) : 0))
+}
 
 /** Page x of a handle at `value` on the track. */
 export function handleX(range: Slider, value: number): number {
@@ -61,19 +79,21 @@ export function handleX(range: Slider, value: number): number {
   return track.x + t * track.width
 }
 
-/** The value under page x on the track: whole days and integers snap; decimals keep 4 significant digits. */
+/** The value under page x on the track: values of a stepped slider, whole days and integers snap; decimals keep 4 significant digits. */
 export function valueAt(range: Slider, x: number): number | null {
   const { track, min, max } = range
   if (!track || min == null || max == null) return null
   if (max <= min || track.width <= 0) return min
   const t = Math.min(1, Math.max(0, (x - track.x) / track.width))
   const v = min + t * (max - min)
+  if (range.step != null && range.step > 0) return snap(range, v)
   if (range.integer || range.isDate) return Math.min(max, Math.max(min, Math.round(v)))
   return Number(v.toPrecision(4))
 }
 
-/** Arrow key step of a handle: a day, 1, or a hundredth of the range. */
+/** Arrow key step of a handle: the slider's step, a day, 1, or a hundredth of the range. */
 export function step(range: Slider): number {
+  if (range.step != null && range.step > 0) return range.step
   if (range.integer || range.isDate || range.min == null || range.max == null) return 1
   return Number(((range.max - range.min) / 100).toPrecision(2)) || 1
 }

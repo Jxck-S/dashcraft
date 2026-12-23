@@ -3286,6 +3286,64 @@ fn query_tables_are_created_and_redefined_with_exact_inverses() {
 }
 
 #[test]
+fn redefining_a_table_drops_the_column_permissions_of_removed_columns() {
+    use crate::semantic::{
+        MemberShape, MetadataPermission, Partition, PartitionMode, PartitionSource, Role, Table,
+        TablePermission,
+    };
+    let mut doc = sample_document();
+    let table = Table {
+        name: "Static".into(),
+        columns: vec![
+            Column::data("A", DataType::String),
+            Column::data("B", DataType::Int64),
+        ],
+        partitions: vec![Partition {
+            name: "Static-1".into(),
+            mode: PartitionMode::Import,
+            source: PartitionSource::M {
+                expression: "let Source = 1 in Source".into(),
+            },
+            ..Partition::default()
+        }],
+        ..Table::default()
+    };
+    CreateTable { table, index: None }.apply(&mut doc).unwrap();
+    let mut permission = TablePermission {
+        table: "Static".into(),
+        ..TablePermission::default()
+    };
+    permission.set_column_permission("A", MetadataPermission::None, MemberShape::Tmdl);
+    permission.set_column_permission("B", MetadataPermission::None, MemberShape::Tmdl);
+    doc.model.as_mut().unwrap().roles.push(Role {
+        id: doc.ids.next_id(),
+        name: "Restricted".into(),
+        table_permissions: vec![permission],
+        ..Role::default()
+    });
+    let before = doc.clone();
+    let hidden = |doc: &Document| {
+        let model = doc.model.as_ref().unwrap();
+        let role = model.roles.iter().find(|r| r.name == "Restricted").unwrap();
+        role.table_permissions[0].hidden_columns()
+    };
+
+    let mut changed = doc.model.as_ref().unwrap().table("Static").unwrap().clone();
+    changed.partitions[0].source = PartitionSource::M {
+        expression: "let Source = 2 in Source".into(),
+    };
+    changed.columns.retain(|c| c.name != "B");
+    let mut history = History::new();
+    history
+        .execute(&mut doc, SetTableDefinition { table: changed })
+        .unwrap();
+    assert_eq!(hidden(&doc), ["A"]);
+    history.undo(&mut doc).unwrap();
+    assert_same_content(&doc, &before);
+    assert_eq!(hidden(&doc), ["A", "B"]);
+}
+
+#[test]
 fn renames_follow_report_level_measures_whose_names_are_taken() {
     use crate::report::{MeasureReference, ReportMeasure};
     let reference = |schema: &str, table: &str, name: &str| MeasureReference {

@@ -865,6 +865,29 @@ impl RelationshipGraph {
         graph
     }
 
+    /// The graph without the relationships that touch one of `tables`
+    /// (object-level security hiding them): the other relationships keep
+    /// their indexes, also those on columns no longer stored.
+    pub fn without_tables(&self, storage: &Storage, tables: &[&str]) -> Self {
+        let hidden = |t: &str| tables.iter().any(|h| names_eq(h, t));
+        let (defs, states): (Vec<_>, Vec<_>) = self
+            .defs
+            .iter()
+            .zip(&self.states)
+            .filter(|(d, _)| !hidden(&d.many.table) && !hidden(&d.one.table))
+            .map(|(d, s)| (d.clone(), s.clone()))
+            .unzip();
+        let mut graph = Self::assemble(
+            defs,
+            states,
+            self.def_diagnostics.clone(),
+            storage,
+            HashSet::new(),
+        );
+        graph.graph_diagnostics = self.graph_diagnostics.clone();
+        graph
+    }
+
     /// Index (into [`RelationshipGraph::definitions`]) of the relationship
     /// joining `table1[column1]` and `table2[column2]` (either order,
     /// case-insensitive, active or not).
@@ -1359,7 +1382,11 @@ fn build_state(d: &RelationshipDef, storage: &Storage) -> RelState {
         diagnostics.push(
             Diagnostic::warning(
                 "ENG007",
-                format!("relationship {label}: self-referencing relationships are not supported; ignored"),
+                format!(
+                    "relationship {label}: a relationship from a table to itself is not supported \
+                     (Power BI Desktop refuses it too); ignored. For a parent-child hierarchy use \
+                     PATH, PATHITEM and PATHCONTAINS"
+                ),
             )
             .with_object(d.id),
         );
@@ -1626,6 +1653,28 @@ mod tests {
         assert_eq!(diags[0].code, "ENG002");
         assert_eq!(diags[0].severity, pbi_model::Severity::Error);
         assert_eq!(g.index(0).unwrap().target(0), Some(0));
+    }
+
+    #[test]
+    fn a_relationship_from_a_table_to_itself_is_ignored_like_desktop() {
+        // reference/groundtruth/recordings/model-edits.json: Desktop's engine refuses it.
+        let g = graph(
+            &[rel("Emp", "Emp"), rel("M", "O")],
+            &[
+                ("Emp", &[Some("a"), Some("b")]),
+                ("M", &[Some("a")]),
+                ("O", &[Some("a")]),
+            ],
+        );
+        let diags = g.diagnostics();
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].code, "ENG007");
+        assert_eq!(diags[0].severity, pbi_model::Severity::Warning);
+        assert!(diags[0].message.contains("Power BI Desktop refuses it"));
+        assert!(diags[0].message.contains("PATH"));
+        assert!(g.index(0).is_none());
+        assert_eq!(g.active_relationships(), [1]);
+        assert_eq!(g.tree("Emp").unwrap().nodes.len(), 1);
     }
 
     #[test]

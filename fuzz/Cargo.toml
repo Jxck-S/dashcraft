@@ -186,3 +186,10 @@ path = "fuzz_targets/enter_data.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "linguistic"
+path = "fuzz_targets/linguistic.rs"
+test = false
+doc = false
+bench = false

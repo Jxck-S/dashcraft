@@ -4,7 +4,9 @@
 //! also renames it in the model's `PBI_QueryOrder` annotation (Power Query's
 //! query order); DAX and M text are rewritten by `pbi-session`.
 
+use super::culture::culture_snapshots;
 use super::layout::SetDiagramLayout;
+use super::perspective::perspective_snapshots;
 use super::snapshot::{ReplaceObjects, Snapshot};
 use super::{
     Applied, ChangeEvent, Command, CommandError, CommandGroup, expect_kind, model, model_mut,
@@ -13,7 +15,7 @@ use crate::document::{Document, ObjectKind, ObjectPath};
 use crate::ids::ObjectId;
 use crate::names::{is_valid_object_name, names_eq};
 use crate::rewrite::Rename;
-use crate::semantic::{Model, TableKind};
+use crate::semantic::{Model, PerspectiveMember, TableKind, TranslationKind};
 
 pub(super) fn validate_name(name: &str) -> Result<(), CommandError> {
     if is_valid_object_name(name) {
@@ -288,6 +290,12 @@ impl Command for RenameTable {
                 items.push(Snapshot::Role(role));
             }
         }
+        items.extend(perspective_snapshots(model, |p| {
+            p.rename_table(&old, &self.new_name)
+        }));
+        items.extend(culture_snapshots(model, |c| {
+            c.rename_table(&old, &self.new_name) | c.rename_synonym_table(&old, &self.new_name)
+        }));
         items.extend(query_order(model, &old, &self.new_name));
         items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         let mut layout = doc.diagram_layout.clone();
@@ -468,6 +476,26 @@ impl Command for RenameColumn {
                 items.push(Snapshot::Relationship(r));
             }
         }
+        // Object-level security names the column: it stays secured.
+        for role in &model.roles {
+            let mut role = role.clone();
+            let mut changed = false;
+            for p in &mut role.table_permissions {
+                if names_eq(&p.table, &table.name) {
+                    changed |= p.rename_column_permission(&old, &self.new_name);
+                }
+            }
+            if changed {
+                items.push(Snapshot::Role(role));
+            }
+        }
+        items.extend(perspective_snapshots(model, |p| {
+            p.rename_member(PerspectiveMember::Column, &table.name, &old, &self.new_name)
+        }));
+        items.extend(culture_snapshots(model, |c| {
+            c.rename_member(TranslationKind::Column, &table.name, &old, &self.new_name)
+                | c.rename_synonym_field(&table.name, &old, &self.new_name)
+        }));
         items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         ReplaceObjects {
             label: self.label(),
@@ -512,6 +540,18 @@ impl Command for RenameMeasure {
         if old == self.new_name {
             return Ok(no_op(self.clone()));
         }
+        let mut perspectives = perspective_snapshots(model, |p| {
+            p.rename_member(
+                PerspectiveMember::Measure,
+                &table.name,
+                &old,
+                &self.new_name,
+            )
+        });
+        perspectives.extend(culture_snapshots(model, |c| {
+            c.rename_member(TranslationKind::Measure, &table.name, &old, &self.new_name)
+                | c.rename_synonym_field(&table.name, &old, &self.new_name)
+        }));
         let rename = Rename::Measure {
             table: table.name.clone(),
             old,
@@ -520,6 +560,7 @@ impl Command for RenameMeasure {
         let mut renamed = measure.clone();
         renamed.name.clone_from(&self.new_name);
         let mut items = vec![Snapshot::Measure(renamed)];
+        items.extend(perspectives);
         items.extend(report_snapshots(doc, std::slice::from_ref(&rename)));
         ReplaceObjects {
             label: self.label(),
@@ -594,7 +635,14 @@ impl Command for MoveMeasure {
             old: source.name.clone(),
             new: target.name.clone(),
         };
-        let report_items = report_snapshots(doc, std::slice::from_ref(&rename));
+        let mut report_items = report_snapshots(doc, std::slice::from_ref(&rename));
+        report_items.extend(perspective_snapshots(model, |p| {
+            p.move_measure(&source.name, &target.name, &measure.name)
+        }));
+        report_items.extend(culture_snapshots(model, |c| {
+            c.move_measure(&source.name, &target.name, &measure.name)
+                | c.move_synonym_field(&source.name, &target.name, &measure.name)
+        }));
         let placed = PlaceMeasure {
             measure: self.measure,
             table: self.table,

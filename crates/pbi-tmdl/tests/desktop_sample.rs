@@ -68,9 +68,11 @@ fn desktop_style_model_maps_typed_and_untyped_properties() {
     assert_eq!(m.query_groups[0].annotations[0].value, "0");
     assert_eq!(m.annotations[0].name, "PBI_QueryOrder");
     assert_eq!(m.annotations[0].value, "[\"Server\",\"Sales\"]");
-    let function = obj(m.extra.get("function"));
-    assert_eq!(function.name.as_deref(), Some("AddOne"));
-    assert_eq!(function.expression.as_deref(), Some("(x: int64) => x + 1"));
+    assert!(!m.extra.contains_key("function"));
+    let function = m.function("addone").unwrap();
+    assert_eq!(function.name, "AddOne");
+    assert_eq!(function.expression, "(x: int64) => x + 1");
+    assert_eq!(function.lineage_tag.as_deref(), Some("f1"));
 
     let server = m.expression("Server").unwrap();
     assert!(server.is_parameter());
@@ -268,6 +270,97 @@ fn edits_round_trip_and_unknown_content_is_preserved() {
     ));
     assert!(text.contains("\tmeasure YTD =\n\t\t\tSUM(Sales[Amount])\n\t\t\t\t+ 1\n"));
     assert!(text.contains("\tcolumn 'Order Date'\n"));
+}
+
+/// M11.6: perspective membership reads as typed tables, an edit writes
+/// TOM's `perspectiveTable` shape, and putting it back writes the file
+/// byte-identical.
+#[test]
+fn perspective_membership_is_typed_and_edits_round_trip() {
+    use pbi_model::{MemberShape, PerspectiveTable};
+    let path = "perspectives/Sales View.tmdl";
+    let original = files().into_iter().find(|(p, _)| p == path).unwrap().1;
+    let mut loaded = load();
+    let before = loaded.model.perspectives[0].tables();
+    assert_eq!(
+        before,
+        [PerspectiveTable {
+            table: "Sales".into(),
+            measures: vec!["Sales Amount".into()],
+            ..PerspectiveTable::default()
+        }]
+    );
+    let edited = [
+        PerspectiveTable {
+            table: "Sales".into(),
+            columns: vec!["Amount".into()],
+            measures: vec!["Sales Amount".into(), "YTD".into()],
+            ..PerspectiveTable::default()
+        },
+        PerspectiveTable {
+            table: "Calendar".into(),
+            include_all: true,
+            ..PerspectiveTable::default()
+        },
+    ];
+    loaded.model.perspectives[0].set_tables(&edited, MemberShape::Tmsl);
+    let written = loaded.write();
+    let text = &written.iter().find(|(p, _)| p == path).unwrap().1;
+    assert_eq!(
+        text,
+        "perspective 'Sales View'\n\n\tperspectiveTable Sales\n\n\t\tperspectiveColumn Amount\n\n\t\tperspectiveMeasure 'Sales Amount'\n\n\t\tperspectiveMeasure YTD\n\n\tperspectiveTable Calendar\n\t\tincludeAll\n"
+    );
+    let reloaded = load_model(&written).unwrap();
+    assert_eq!(reloaded.model.perspectives[0].tables(), edited);
+
+    loaded.model.perspectives[0].set_tables(&before, MemberShape::Tmdl);
+    let written = loaded.write();
+    assert_eq!(written.iter().find(|(p, _)| p == path).unwrap().1, original);
+}
+
+/// M11.9: a function added next to the existing one is written to
+/// `functions.tmdl` (multi-line definitions as a block) and reloads typed;
+/// removing it writes the original file byte-identical, and every other
+/// file is untouched throughout.
+#[test]
+fn functions_add_then_remove_round_trips() {
+    let path = "functions.tmdl";
+    let original = files().into_iter().find(|(p, _)| p == path).unwrap().1;
+    let mut loaded = load();
+    let mut twice =
+        pbi_model::Function::new("Twice", "(x : NUMERIC) =>\n\tVAR y = x\n\tRETURN y * 2");
+    twice.description = Some("Doubles a number.".into());
+    twice.lineage_tag = Some("f2".into());
+    loaded.model.functions.push(twice.clone());
+    let written = loaded.write();
+    let changed: Vec<_> = written
+        .iter()
+        .filter(|(p, t)| {
+            FILES
+                .iter()
+                .find(|(fp, _)| fp == p)
+                .is_none_or(|(_, ft)| ft != t)
+        })
+        .map(|(p, _)| p.as_str())
+        .collect();
+    assert_eq!(changed, [path]);
+    let text = &written.iter().find(|(p, _)| p == path).unwrap().1;
+    assert_eq!(
+        text,
+        &format!(
+            "{original}\n/// Doubles a number.\nfunction Twice =\n\t\t(x : NUMERIC) =>\n\t\t\tVAR y = x\n\t\t\tRETURN y * 2\n\tlineageTag: f2\n"
+        )
+    );
+    let mut reloaded = load_model(&written).unwrap().model;
+    clear_origins(&mut reloaded);
+    assert_eq!(reloaded.functions[1], twice);
+
+    loaded.model.functions.pop();
+    let written = loaded.write();
+    for (p, t) in &written {
+        let before = FILES.iter().find(|(fp, _)| fp == p).unwrap().1;
+        assert_eq!(t, before, "{p}");
+    }
 }
 
 #[test]

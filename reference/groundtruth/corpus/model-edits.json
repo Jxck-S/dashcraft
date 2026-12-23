@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "suite": "model-edits",
+  "title": "Whether Power BI Desktop's engine accepts model edits of the dax-lab model (relationships from a table to itself)",
+  "fixture": "dax-lab",
+  "requiresTables": [
+    "Emp",
+    "Sales",
+    "Date"
+  ],
+  "cases": [
+    {
+      "id": "relationship/self-active",
+      "query": "edit: createRelationship\nfromColumn: Emp.Parent\ntoColumn: Emp.Id\nisActive: true\n"
+    },
+    {
+      "id": "relationship/self-inactive",
+      "query": "edit: createRelationship\nfromColumn: Emp.Parent\ntoColumn: Emp.Id\nisActive: false\n"
+    },
+    {
+      "id": "relationship/self-same-column",
+      "query": "edit: createRelationship\nfromColumn: Emp.Id\ntoColumn: Emp.Id\nisActive: false\n"
+    },
+    {
+      "id": "relationship/other-table",
+      "query": "edit: createRelationship\nfromColumn: Sales.Date\ntoColumn: Date.Date\nisActive: true\n"
+    }
+  ],
+  "language": "edit"
+}

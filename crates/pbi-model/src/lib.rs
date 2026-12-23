@@ -32,10 +32,12 @@
 //! with camelCase JSON (used by `inspect --json` and the Tauri IPC). Default
 //! values are omitted when serializing and restored when deserializing.
 
+mod json_text;
 mod macros;
 mod serde_util;
 
 pub mod command;
+pub mod compatibility;
 pub mod diagram;
 pub mod document;
 pub mod filter_paths;
@@ -53,14 +55,22 @@ pub(crate) mod test_support;
 
 pub use command::{
     AddPage, AddVisual, AddVisualField, Applied, ChangeEvent, ChangeVisualType, Command,
-    CommandError, CommandGroup, CreateColumn, CreateHierarchy, CreateMeasure, CreateRelationship,
-    CreateTable, DeleteColumn, DeleteColumnCascade, DeleteHierarchy, DeleteMeasure, DeletePage,
-    DeleteRelationship, DeleteTable, DeleteVisual, History, HistoryResult, LevelColumn,
-    LevelUpdate, MarkAsDateTable, MoveMeasure, MoveVisual, MoveVisualField, RemoveVisualField,
-    RenameColumn, RenameExpression, RenameMeasure, RenamePage, RenameTable, ReplaceModelStructure,
-    ReplaceObjects, SetColumnProperties, SetDescription, SetDiagramLayout, SetFilterDefinition,
-    SetMeasureExpression, SetMeasureProperties, SetRelationshipProperties, SetTableDefinition,
-    SetVisualObjects, SetVisualPosition, Snapshot, UpdateHierarchy, is_valid_pbir_name,
+    CommandError, CommandGroup, CreateColumn, CreateCulture, CreateFunction, CreateHierarchy,
+    CreateMeasure, CreatePerspective, CreateRelationship, CreateRole, CreateTable, DeleteColumn,
+    DeleteColumnCascade, DeleteCulture, DeleteFunction, DeleteHierarchy, DeleteMeasure, DeletePage,
+    DeletePerspective, DeleteRelationship, DeleteRole, DeleteTable, DeleteVisual, History,
+    HistoryResult, LevelColumn, LevelUpdate, MarkAsDateTable, MoveMeasure, MoveVisual,
+    MoveVisualField, RemoveVisualField, RenameColumn, RenameExpression, RenameMeasure, RenamePage,
+    RenameTable, ReplaceModelStructure, ReplaceObjects, SetCalculationGroup, SetColumnProperties,
+    SetCulture, SetDescription, SetDiagramLayout, SetDiscourageImplicitMeasures,
+    SetFilterDefinition, SetFunction, SetMeasureExpression, SetMeasureProperties, SetModelSettings,
+    SetPerspective, SetRelationshipProperties, SetRole, SetTableDefinition, SetVisualObjects,
+    SetVisualPosition, Snapshot, UpdateHierarchy, is_valid_culture_name, is_valid_function_name,
+    is_valid_pbir_name, synonym_target_exists, translation_target_exists,
+};
+pub use compatibility::{
+    COMPATIBILITY_FEATURES, CompatibilityFeature, KNOWN_COMPATIBILITY_LEVELS, features_in_use,
+    is_known_compatibility_level, required_compatibility_level,
 };
 pub use diagram::{Diagram, DiagramLayout, DiagramLayoutError, DiagramNode};
 pub use document::{
@@ -85,13 +95,18 @@ pub use report::{
     Page, PageRect, Position, Projection, Report, ReportMeasure, ResourceItem, ResourcePackage,
     ResourceRef, ThemeRef, Visual, VisualInteraction, VisualKind,
 };
-pub use report_wells::{WellSpec, has_series_y_exclusion, well_spec, wells_for_visual_type};
+pub use report_wells::{
+    WellSpec, has_series_y_exclusion, well_spec, well_summarizes_columns, wells_for_visual_type,
+};
 pub use rewrite::{Rename, renames_between};
 pub use semantic::{
     AutoDatePlan, AutoDateStyle, CalculationGroup, CalculationGroupExpression, CalculationItem,
-    Cardinality, Column, ColumnKind, ColumnRef, CrossFilter, Culture, DataType, Database,
-    ExpressionKind, FieldKind, Hierarchy, HierarchyRef, KPI_MEMBERS, Kpi, Level, Measure, Model,
-    NamedExpression, Partition, PartitionMode, PartitionSource, Perspective, QueryGroup,
-    Relationship, Role, SecurityFilteringBehavior, SummarizeBy, Table, TableKind, TablePermission,
-    Variation, plan_auto_date_time,
+    Cardinality, Column, ColumnKind, ColumnPermission, ColumnRef, CrossFilter, Culture, DataType,
+    Database, ExpressionKind, FieldKind, Function, Hierarchy, HierarchyRef, KPI_MEMBERS, Kpi,
+    Level, LinguisticSchema, MAX_SYNONYM_LEN, MAX_SYNONYMS, Measure, MemberShape,
+    MetadataPermission, Model, NamedExpression, ObjectTranslation, Partition, PartitionMode,
+    PartitionSource, Perspective, PerspectiveMember, PerspectiveTable, QueryGroup, Relationship,
+    Role, SecurityFilteringBehavior, SummarizeBy, SynonymEntity, SynonymError, SynonymTarget,
+    SynonymTerm, Table, TableKind, TablePermission, TranslationKind, TranslationProperty,
+    TranslationTarget, Variation, plan_auto_date_time,
 };

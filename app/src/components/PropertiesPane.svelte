@@ -1,6 +1,9 @@
 <script module lang="ts">
   import type { ColumnField, MultiField, Option } from '../lib/modeling'
   import type { FormatControl, FormatFields } from '../lib/formatString'
+  import type { CalcGroupOut } from '../lib/ops'
+  import type { SelectionField, SelectionKind } from '../lib/calcGroups'
+  import type { SynonymField } from '../lib/synonyms'
 
   /** The editable properties of the selected measure, column, hierarchy or table (`model.*.update`). */
   export interface PropertyEdit {
@@ -24,7 +27,33 @@
     kpi?: { has: boolean; open: () => void }
     /** A hierarchy's name, hidden flag and levels (M10.5). */
     hierarchy?: HierarchyPropertyEdit
+    /** A calculation group's precedence, selection expressions and items (M11.1). */
+    calcGroup?: CalcGroupPropertyEdit
+    /** The Q&A synonyms of a table, column or measure per culture (M11.8). */
+    synonyms?: SynonymsPropertyEdit
   }
+
+  /** The Synonyms fields: one per culture, each change one `model.synonyms.set` undo step. */
+  export interface SynonymsPropertyEdit {
+    fields: SynonymField[]
+    commit: (field: SynonymField, text: string) => Promise<string | null>
+  }
+
+  /** The selected calculation group's editor: every change is one `model.calcGroup.*` / `model.calcItem.*` undo step. */
+  export interface CalcGroupPropertyEdit {
+    group: CalcGroupOut
+    /** The item whose fields are shown (selected here, in the Model explorer or the formula bar). */
+    selectedItem: string | null
+    selectItem: (name: string | null) => void
+    setPrecedence: (text: string) => Promise<string | null>
+    setSelection: (kind: SelectionKind, field: SelectionField, text: string) => Promise<string | null>
+    newItem: () => Promise<string | null>
+    updateItem: (item: string, field: CalcItemField, value: string) => Promise<string | null>
+    moveItem: (item: string, delta: -1 | 1) => Promise<string | null>
+    deleteItem: (item: string) => Promise<string | null>
+  }
+
+  export type CalcItemField = 'name' | 'expression' | 'description' | 'formatStringDefinition'
 
   /** The Formatting fields of a measure or column: each change is one undo step. */
   export interface FormatPropertyEdit {
@@ -80,8 +109,10 @@
 </script>
 
 <script lang="ts">
+  import { tick } from 'svelte'
   import CodeView from './CodeView.svelte'
   import { COLUMN_FIELD_LABELS } from '../lib/modeling'
+  import { SELECTION_LABELS, orderedItems } from '../lib/calcGroups'
   import Icon from './Icon.svelte'
   import PropertyField from './PropertyField.svelte'
   import type { ObjectDetailsDto, ObjectKindDto } from '../lib/bindings'
@@ -135,6 +166,23 @@
     levelBusy = false
   }
 
+  // A move to the first or last place disables the pressed button; keep focus on the item's other move button.
+  async function moveAction(event: MouseEvent, id: number, run: () => Promise<string | null>) {
+    const button = event.currentTarget as HTMLButtonElement
+    await levelAction(id, run)
+    await tick()
+    if (button.isConnected && button.disabled) {
+      const other = Array.from(button.parentElement?.querySelectorAll('button') ?? []).find((b) => b !== button && !b.disabled)
+      other?.focus()
+    }
+  }
+
+  // A calculation group's selection expressions (Desktop's Properties pane).
+  const SELECTIONS: { kind: SelectionKind; id: string; label: string; placeholder: string }[] = [
+    { kind: 'multipleOrEmptySelectionExpression', id: 'multiple-selection', label: SELECTION_LABELS.multipleOrEmptySelectionExpression, placeholder: 'DAX when several items or none are selected (empty: none)' },
+    { kind: 'noSelectionExpression', id: 'no-selection', label: SELECTION_LABELS.noSelectionExpression, placeholder: 'DAX when no item is filtered (empty: none)' },
+  ]
+
   const KIND_LABELS: Record<ObjectKindDto, string> = {
     model: 'Model',
     database: 'Database',
@@ -151,6 +199,7 @@
     tablePermission: 'Table permission',
     culture: 'Culture',
     perspective: 'Perspective',
+    function: 'Function',
     report: 'Report',
     page: 'Page',
     visual: 'Visual',
@@ -158,7 +207,7 @@
   }
 </script>
 
-<section class="properties" aria-label="Properties" aria-busy={loading}>
+<section class="properties" aria-busy={loading}>
   {#if multi}
     <header class="object-header">
       <span class="kind">Multiple fields</span>
@@ -206,6 +255,12 @@
             <PropertyField id="prop-name" label="Name" value={h.name} oncommit={(v) => h.rename(v)} />
           {/if}
           <PropertyField id="prop-description" label="Description" value={editing.description} multiline placeholder="Add a description" oncommit={(v) => editing.commit('description', v)} />
+          {#if editing.synonyms}
+            {@const syn = editing.synonyms}
+            {#each syn.fields as field (field.key)}
+              <PropertyField id={`prop-synonyms-${field.key}`} label={field.label} value={field.value} placeholder="Q&A terms, separated by commas" disabledReason={field.disabledReason} oncommit={(v) => syn.commit(field, v)} />
+            {/each}
+          {/if}
           {#if editing.homeTable}
             {@const home = editing.homeTable}
             <PropertyField id="prop-home-table" label="Home table" value={home.value} options={home.options} oncommit={(v) => home.commit(v)} />
@@ -278,6 +333,52 @@
               {#key h.levels.length}
                 <PropertyField id="prop-add-level" label="Add level" value="" options={h.columnOptions} disabledReason={h.columnOptions.length > 1 ? null : 'Every column of the table is a level already.'} oncommit={(v) => h.addLevel(v)} />
               {/key}
+              {#if levelError && levelError.id === editing.id}<p class="error" role="alert">{levelError.message}</p>{/if}
+            </fieldset>
+          {/if}
+          {#if editing.calcGroup}
+            {@const cg = editing.calcGroup}
+            {@const g = cg.group}
+            <PropertyField id="prop-precedence" label="Precedence" value={String(g.precedence)} oncommit={(v) => cg.setPrecedence(v)} />
+            {#each SELECTIONS as s (s.kind)}
+              {@const current = g[s.kind] ?? null}
+              <PropertyField id={`prop-${s.id}`} label={s.label} value={current?.expression ?? null} multiline mono placeholder={s.placeholder} oncommit={(v) => cg.setSelection(s.kind, 'expression', v)} />
+              {#if current}
+                <PropertyField id={`prop-${s.id}-format`} label={`${s.label}: format string expression`} value={current.formatStringDefinition ?? null} multiline mono placeholder="DAX returning the format string (empty: the measure's)" oncommit={(v) => cg.setSelection(s.kind, 'formatStringDefinition', v)} />
+              {/if}
+            {/each}
+            <fieldset class="levels" aria-busy={levelBusy}>
+              <legend>Calculation items</legend>
+              <ol aria-label={`Calculation items of ${g.name}`}>
+                {#each orderedItems(g.items) as item, i (item.name)}
+                  {@const open = cg.selectedItem === item.name}
+                  <li class="item-row" class:selected-item={open}>
+                    <button class="item-name" aria-expanded={open} aria-controls={open ? `prop-item-${i}-fields` : undefined} title={open ? `Hide the properties of ${item.name}` : `Show the properties of ${item.name}; its expression is in the formula bar`} onclick={() => cg.selectItem(open ? null : item.name)}>
+                      <Icon name={open ? 'chevronDown' : 'chevron'} size={10} />
+                      <span>{item.name}</span>
+                    </button>
+                    <div class="level-actions">
+                      <button disabled={i === 0} title="Move up" aria-label={`Move ${item.name} up`} onclick={(e) => void moveAction(e, editing.id, () => cg.moveItem(item.name, -1))}><Icon name="chevronUp" size={14} /></button>
+                      <button disabled={i === g.items.length - 1} title="Move down" aria-label={`Move ${item.name} down`} onclick={(e) => void moveAction(e, editing.id, () => cg.moveItem(item.name, 1))}><Icon name="chevronDown" size={14} /></button>
+                      <button title="Delete the calculation item" aria-label={`Delete ${item.name}`} onclick={() => void levelAction(editing.id, () => cg.deleteItem(item.name))}><Icon name="close" size={14} /></button>
+                    </div>
+                  </li>
+                  {#if open}
+                    <li class="item-fields">
+                      <div class="item-field-list" id={`prop-item-${i}-fields`} role="group" aria-label={`Properties of ${item.name}`}>
+                        <PropertyField id="prop-item-name" label="Name" value={item.name} oncommit={(v) => cg.updateItem(item.name, 'name', v)} />
+                        <PropertyField id="prop-item-expression" label="Expression" value={item.expression} multiline mono oncommit={(v) => cg.updateItem(item.name, 'expression', v)} />
+                        <PropertyField id="prop-item-format" label="Format string expression" value={item.formatStringDefinition ?? null} multiline mono placeholder="DAX returning the format string (empty: the measure's)" oncommit={(v) => cg.updateItem(item.name, 'formatStringDefinition', v)} />
+                        <PropertyField id="prop-item-description" label="Description" value={item.description ?? null} multiline placeholder="Add a description" oncommit={(v) => cg.updateItem(item.name, 'description', v)} />
+                      </div>
+                    </li>
+                  {/if}
+                {/each}
+              </ol>
+              <button class="explain new-item" title="Add a calculation item returning SELECTEDMEASURE(); write its expression in the formula bar" onclick={() => void levelAction(editing.id, () => cg.newItem())}>
+                <Icon name="add" size={14} />
+                New calculation item
+              </button>
               {#if levelError && levelError.id === editing.id}<p class="error" role="alert">{levelError.message}</p>{/if}
             </fieldset>
           {/if}
@@ -475,6 +576,57 @@
     margin: 0;
     color: var(--color-danger);
     font-size: 12px;
+  }
+
+  .item-row .item-name {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    height: 26px;
+    padding: 0 6px;
+    border: none;
+    border-radius: 2px;
+    background: transparent;
+    color: var(--color-text);
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .item-row .item-name span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .levels li.item-row {
+    align-items: center;
+  }
+
+  .item-row .item-name:hover {
+    background: var(--color-hover);
+  }
+
+  .item-row.selected-item .item-name {
+    background: var(--color-selected);
+  }
+
+  .levels li.item-fields {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0 0 6px 16px;
+  }
+
+  .item-field-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .new-item {
+    align-self: flex-start;
   }
 
   .description {

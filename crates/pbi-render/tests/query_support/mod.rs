@@ -104,7 +104,12 @@ fn micros(y: i64, m: u32, d: u32) -> Option<i64> {
 }
 
 pub fn env() -> QueryEnv {
-    let model = model();
+    env_with(model(), Vec::new())
+}
+
+/// [`env`] on `model` (the miniature model plus more tables) with the data of
+/// the extra tables.
+pub fn env_with(model: Model, extra: Vec<(String, RecordBatch)>) -> QueryEnv {
     let mut engine = Engine::new(&model);
     let stores = RecordBatch::try_from_iter([
         (
@@ -198,6 +203,9 @@ pub fn env() -> QueryEnv {
             ("Web Sessions".to_owned(), sessions),
         ])
         .unwrap();
+    if !extra.is_empty() {
+        engine.load_tables(extra).unwrap();
+    }
     QueryEnv::new(engine.snapshot(), Arc::new(model), "en-US")
 }
 

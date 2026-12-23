@@ -6,7 +6,7 @@ use pbi_dax::service::{
     CompletionKind, Completions, Diagnostic, DiagnosticCode, Hover, HoverKind, MAX_DIAGNOSTICS,
     Schema, SourceKind, complete, diagnostics, hover, references, semantic_tokens, signature_help,
 };
-use pbi_model::{Column, DataType, Measure, Model, PropValue, RawObject, Severity, Table};
+use pbi_model::{Column, DataType, Function, Measure, Model, Severity, Table};
 
 fn model() -> Model {
     let mut sales = Table::new("Sales");
@@ -18,19 +18,11 @@ fn model() -> Model {
     sales.measures = vec![Measure::new("Total Sales", "SUM(Sales[Amount])")];
     let mut category = Table::new("Product Category");
     category.columns = vec![Column::data("Category", DataType::String)];
-    let mut model = Model {
+    Model {
         tables: vec![sales, category],
+        functions: vec![Function::new("Twice", "(x) => x * 2")],
         ..Model::default()
-    };
-    model.extra.insert(
-        "function".into(),
-        PropValue::Object(Box::new(RawObject {
-            name: Some("Twice".into()),
-            expression: Some("(x) => x * 2".into()),
-            ..RawObject::default()
-        })),
-    );
-    model
+    }
 }
 
 fn check(src: &str) -> Vec<Diagnostic> {

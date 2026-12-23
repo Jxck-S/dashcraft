@@ -950,14 +950,14 @@ pub(super) fn measure_names(session: &Session, id: ObjectId) -> Option<(String, 
 }
 
 /// `Some("")` clears an optional text property.
-fn clearable(text: Option<String>) -> Option<Option<String>> {
+pub(super) fn clearable(text: Option<String>) -> Option<Option<String>> {
     text.map(|t| (!t.is_empty()).then_some(t))
 }
 
 /// Deserializes a field that is present, `null` included, as `Some`: with
 /// `#[serde(default)]` an absent field stays `None` (unchanged) and `null`
 /// becomes `Some(None)` (cleared).
-fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+pub(super) fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
@@ -3307,7 +3307,7 @@ fn auto_date_tables_removed(model: &pbi_model::Model, owned: &[String]) -> Vec<S
 
 /// Deletes `id` (a column, table or hierarchy) with `command`, or with `dryRun` checks
 /// the delete on a copy of the document; lists what breaks.
-async fn delete_object(
+pub(super) async fn delete_object(
     entry: &DocEntry,
     ctx: &Ctx,
     id: ObjectId,

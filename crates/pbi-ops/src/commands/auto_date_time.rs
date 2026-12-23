@@ -124,7 +124,7 @@ fn state(model: &Model) -> AutoDateTimeOut {
     }
 }
 
-fn model_state(session: &Session) -> AutoDateTimeOut {
+pub(super) fn model_state(session: &Session) -> AutoDateTimeOut {
     let document = session.document();
     document
         .model
@@ -248,33 +248,11 @@ impl Command for ModelAutoDateTimeSet {
     }
 
     async fn run(ws: &Workspace, params: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
-        if let Some(bad) = params.identifiers.iter().find(|i| !is_guid(i)) {
-            return Err(OpError::invalid_params(format!(
-                "identifier '{bad}' is not a GUID (8-4-4-4-12 hex digits)"
-            )));
-        }
+        check_identifiers(&params.identifiers)?;
         let entry = doc(ws, &params.doc_id)?;
         resolve::require_model(&entry)?;
         let session = entry.session();
-        let style = match session.opened().model_source {
-            Some(ModelSource::Tmsl { .. }) => AutoDateStyle::Tmsl,
-            _ => AutoDateStyle::Tmdl,
-        };
-        let mut given = params.identifiers.into_iter();
-        let mut used = Vec::new();
-        let plan = {
-            let document = session.document();
-            let model = document.model.clone().unwrap_or_default();
-            let mut next = || {
-                let id = given
-                    .next()
-                    .map_or_else(|| session.new_identifier(), |g| g.to_ascii_lowercase());
-                used.push(id.clone());
-                id
-            };
-            plan_auto_date_time(&model, params.enabled, style, &mut next)
-        };
-        let Some(plan) = plan else {
+        let Some(edit) = plan_edit(session, params.enabled, params.identifiers) else {
             let history = session.document_history();
             return Ok(AutoDateTimeSetOut {
                 changed: false,
@@ -288,37 +266,90 @@ impl Command for ModelAutoDateTimeSet {
                 columns: Vec::new(),
             });
         };
-        let label = if params.enabled {
-            "Turn on auto date/time"
-        } else {
-            "Turn off auto date/time"
-        };
-        let command = ReplaceModelStructure {
-            label: label.to_owned(),
-            tables: plan.tables,
-            relationships: plan.relationships,
-            annotations: plan.annotations,
-        };
-        let result = session.execute_document_command(command).await?;
+        let result = session.execute_document_command(edit.command).await?;
         ctx.journal_as(
             Self::meta().id,
-            json!({"docId": params.doc_id, "enabled": params.enabled, "identifiers": used}),
+            json!({"docId": params.doc_id, "enabled": params.enabled, "identifiers": edit.identifiers}),
         );
-        let edit = DocumentEditOut::committed(ctx, &entry, &result);
+        let out = DocumentEditOut::committed(ctx, &entry, &result);
         Ok(AutoDateTimeSetOut {
-            changed: edit.changed,
-            revision: edit.revision,
-            dirty: edit.dirty,
-            changed_object_ids: edit.changed_object_ids,
-            recalculated: edit.recalculated,
+            changed: out.changed,
+            revision: out.revision,
+            dirty: out.dirty,
+            changed_object_ids: out.changed_object_ids,
+            recalculated: out.recalculated,
             enabled: params.enabled,
-            created_tables: plan.created_tables,
-            removed_tables: plan.removed_tables,
-            columns: plan.columns.iter().map(AutoDateColumnOut::from).collect(),
+            created_tables: edit.created_tables,
+            removed_tables: edit.removed_tables,
+            columns: edit.columns,
         })
     }
 }
 
+/// Refuses identifiers that are not GUIDs.
+pub(super) fn check_identifiers(identifiers: &[String]) -> Result<(), OpError> {
+    match identifiers.iter().find(|i| !is_guid(i)) {
+        Some(bad) => Err(OpError::invalid_params(format!(
+            "identifier '{bad}' is not a GUID (8-4-4-4-12 hex digits)"
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// An auto date/time edit (shared by `model.autoDateTime.set` and
+/// `model.settings.update`).
+pub(super) struct AutoDateEdit {
+    pub command: ReplaceModelStructure,
+    /// The identifiers the edit used, for a deterministic replay.
+    pub identifiers: Vec<String>,
+    pub created_tables: Vec<String>,
+    pub removed_tables: Vec<String>,
+    pub columns: Vec<AutoDateColumnOut>,
+}
+
+/// The edit turning auto date/time on or off (`None` when there is nothing
+/// to do), drawing identifiers from `identifiers`, then the session.
+pub(super) fn plan_edit(
+    session: &Session,
+    enabled: bool,
+    identifiers: Vec<String>,
+) -> Option<AutoDateEdit> {
+    let style = match session.opened().model_source {
+        Some(ModelSource::Tmsl { .. }) => AutoDateStyle::Tmsl,
+        _ => AutoDateStyle::Tmdl,
+    };
+    let mut given = identifiers.into_iter();
+    let mut used = Vec::new();
+    let plan = {
+        let document = session.document();
+        let model = document.model.clone().unwrap_or_default();
+        let mut next = || {
+            let id = given
+                .next()
+                .map_or_else(|| session.new_identifier(), |g| g.to_ascii_lowercase());
+            used.push(id.clone());
+            id
+        };
+        plan_auto_date_time(&model, enabled, style, &mut next)
+    }?;
+    let label = if enabled {
+        "Turn on auto date/time"
+    } else {
+        "Turn off auto date/time"
+    };
+    Some(AutoDateEdit {
+        command: ReplaceModelStructure {
+            label: label.to_owned(),
+            tables: plan.tables,
+            relationships: plan.relationships,
+            annotations: plan.annotations,
+        },
+        identifiers: used,
+        created_tables: plan.created_tables,
+        removed_tables: plan.removed_tables,
+        columns: plan.columns.iter().map(AutoDateColumnOut::from).collect(),
+    })
+}
 #[cfg(test)]
 mod tests {
     use super::is_guid;
