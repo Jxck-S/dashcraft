@@ -48,7 +48,8 @@ reimplementation of Power BI Desktop ([ADR-0004](docs/adr/0004-desktop-ready-arc
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones M0–M5, the "Next" list, open human decisions |
 | [docs/GAPS.md](docs/GAPS.md) | Gaps scorecard: what is missing, scored 0–5 per area |
 | [docs/DEVLOG.md](docs/DEVLOG.md) | What changed per wave, why, and the numbers |
-| [docs/adr/](docs/adr/README.md) | Decisions 0001–0015, 0017, 0021, 0029 and 0030; new decisions get a new ADR |
+| [docs/adr/](docs/adr/README.md) | Decisions 0001–0015, 0017, 0021 and 0029–0031; new decisions get a new ADR |
+| [docs/PORTING-BICRAFT.md](docs/PORTING-BICRAFT.md) | Playbook for porting BIcraft features (attribution, crate map, phases, per-wave checklist) |
 | [reference/README.md](reference/README.md) | Test fixtures: the synthetic Acme Outfitters example, the Microsoft samples, optional local data (§7) |
 
 ## 2. Layer map and where things live
@@ -97,6 +98,10 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
    Don't read copyleft or unknown-licence sources. No disassembly, decompilation or debugging of
    Microsoft binaries. The storytold/ArtCraft (*Craft) repositories are inspiration for patterns
    only; the ones without a licence are strictly read-only: never copy or vendor from them.
+   [BIcraft](https://github.com/digorpeptra/BIcraft) (MIT OR Apache-2.0) is ported deliberately
+   under [ADR-0031](docs/adr/0031-bicraft-port-and-platform-expansion.md): follow
+   [docs/PORTING-BICRAFT.md](docs/PORTING-BICRAFT.md), with its notice in `THIRD_PARTY_NOTICES.md`
+   and a provenance header from the first commit that copies its code.
 2. **Never commit or describe real or internal reports or data.** Tests, fixtures, docs, examples,
    comments, snapshots and commit messages use only the synthetic Acme Outfitters example and
    licensed public samples (§7). No names, numbers, screenshots, storage URLs or observations
@@ -112,6 +117,8 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
 5. **Offline-first, no telemetry.** No network access in tests, in M (its only external path is the
    `BlobResolver`) or in any crate except `pbi-ai`. AI is strictly opt-in, with explicit user consent
    and nothing sent without it ([ADR-0008](docs/adr/0008-ai-layer.md) and [docs/AI.md](docs/AI.md)).
+   ADR-0031 adds connector, cloud and server crates: network only there, only when the user starts
+   it (or a server operator configures it), credentials in the keychain, never in tests.
 6. **Never execute embedded content**: scripts, R/Python visuals, `.pbiviz`, `.mez`, `.pqx`. Read
    metadata or list only. Web URL buttons are shown, never opened. `SecurityBindings` is opaque (DPAPI).
 7. **Never panic on untrusted input.** Parsers and decoders return `Result`, check lengths and
@@ -125,7 +132,8 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
    `Registry::execute`.
 9. **Respect the layers** (§2). UI-toolkit crates only in `dashcraft-app`; network and keychain crates
    (`ureq`, `keyring`) only in `pbi-ai` and the front ends that depend on it (`cargo xtask layers`
-   checks both rules).
+   checks both rules). ADR-0031 moves the UI to egui and adds network crates; each new crate's
+   allowance is added to `xtask/src/layers.rs` by the orchestrator when the crate lands.
 10. **Don't touch the root `Cargo.toml` `[workspace.dependencies]`** unless you are the orchestrator or
     the one agent designated for it in this wave; report the needed change instead. Crates take
     versions from there (`{ workspace = true }`; the app pins its Tauri crates in
@@ -204,7 +212,13 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
 - **Blob access**: offline only, through the `BlobResolver` trait and `blob-map.json`; real Azure
   access (SAS or az token from the OS keychain) may come later behind the same trait.
 - **Save formats**: PBIP via `save_as_pbip`, PBIT via `export_pbit` (`dashcraft convert`). Writing
-  PBIX is out of scope.
+  PBIX was out of scope; ADR-0031 brings it in (ported from BIcraft).
+- **BIcraft port and platform expansion** (ADR-0031, supersedes ADR-0001): port BIcraft where it
+  is ahead, with attribution from the first commit; the app moves to egui (Tauri stays until
+  parity, accessibility included); four modes from one registry: local (default), own
+  `dashcraft-server`, Microsoft Fabric, Power BI service and Microsoft services; network only
+  opt-in and user-initiated; embedded scripts still never run. Playbook:
+  [docs/PORTING-BICRAFT.md](docs/PORTING-BICRAFT.md).
 - **Toolchain**: Rust 1.99.1 pinned (`rust-toolchain.toml`), MSRV 1.94 (DataFusion), edition 2024.
 
 ## 5. Coding rules

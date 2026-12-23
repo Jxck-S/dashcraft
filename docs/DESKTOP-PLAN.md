@@ -427,6 +427,18 @@ section 8.
 
 ## Explicit non-goals
 
+> **Changed by [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md) (2026-12-23).** These
+> rows are now in scope:
+> - DirectQuery and live connections;
+> - query folding;
+> - an XMLA endpoint;
+> - service features through DashCraft's own server or the Power BI service;
+> - a web app;
+> - writing PBIX.
+>
+> R/Python execution, custom connectors, telemetry and Microsoft branding remain non-goals. The
+> work is planned in [PORTING-BICRAFT.md](PORTING-BICRAFT.md).
+
 | Non-goal | Reason |
 |---|---|
 | DirectQuery, Direct Lake and live composite models | No live connections (offline-first); models with such partitions open read-only with a notice (ADR-0019, M17.8) |
@@ -3125,6 +3137,10 @@ matrix must be refreshed); where Desktop stores label parts in each format.
 
 ## M27: PBIX writing (optional)
 
+> In scope and no longer optional under [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md):
+> port BIcraft's PBIX writer and encoders ([PORTING-BICRAFT.md](PORTING-BICRAFT.md) phase 2). The
+> legal-review item of ADR-0003 stays open for the owner.
+
 **Goal.** Find out, in gated stages, whether DashCraft can write PBIX files Desktop opens; keep it
 out of the default build and out of 1.0 unless affirmative legal clearance exists.
 
@@ -3309,6 +3325,10 @@ decision on ADR-0024. **Size.** XL.
 out-of-process host; the visuals API surface is large; security review effort.
 
 ## M30: Online integration (optional)
+
+> In scope and no longer optional under [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md),
+> which takes the place of ADR-0025 and ADR-0026. It is extended with an own DashCraft server and
+> Microsoft Fabric ([PORTING-BICRAFT.md](PORTING-BICRAFT.md) phases 3 and 4).
 
 **Goal.** If ADR-0025 and ADR-0026 are accepted, offer opt-in network data connectors and service
 integration (remote models, publish, download), with offline staying the default.

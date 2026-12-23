@@ -1,6 +1,6 @@
 # ADR-0001: Desktop UI with Tauri 2, Svelte 5 and TypeScript
 
-- Status: Accepted
+- Status: Superseded by [ADR-0031](0031-bicraft-port-and-platform-expansion.md) (the app moves to egui; the Tauri app stays until the egui app reaches parity)
 - Date: 2026-10-21
 - Deciders: pbiview maintainers
 - Related: [ADR-0004](0004-desktop-ready-architecture.md), [ADR-0005](0005-rust-svg-renderer.md)
