@@ -147,6 +147,8 @@ Update **2026-12-19** (M11 complete): the acceptance of M11. The Acme example ga
 
 Update **2026-12-22** (`v0.7.0`): M11 is released as `v0.7.0`. The §9 registry row now counts 183 commands (34 added by M11). The scores are unchanged.
 
+Update **2026-12-23** (BIcraft port, Phase 1): new §13 *BIcraft parity*, one row per BIcraft feature at commit `688fe94` with DashCraft's score, the target crate and the validation level (ADR-0031, [PORTING-BICRAFT.md](PORTING-BICRAFT.md)); §13 averages 1.1. §1 *PBIX write* is in scope now: n/a → 0 (§1 average 3.5 → 3.4).
+
 ## How to read it
 
 - **Status**: ✅ done (behaves like Power BI for this capability, within the documented limits) ·
@@ -163,7 +165,7 @@ Update **2026-12-22** (`v0.7.0`): M11 is released as `v0.7.0`. The §9 registry 
 
 | # | Area | Avg score | Rows ✅ / 🟡 / ❌ | Biggest gaps |
 |---|---|---|---|---|
-| 1 | [File formats](#1-file-formats) | 3.5 | 13 / 9 / 4 | `DataMashup` only kept; bookmarks partly applied; Fabric remote mode |
+| 1 | [File formats](#1-file-formats) | 3.4 | 13 / 9 / 4 | PBIX write (now in scope); `DataMashup` only kept; bookmarks partly applied; Fabric remote mode |
 | 2 | [M language and library](#2-m-language-and-library) | 3.4 | 7 / 4 / 2 | Library breadth (387 of Desktop's 941 functions), the M formatter, remaining OS cultures beyond 39 bundled locales, other data sources |
 | 3 | [DAX](#3-dax) | 3.9 | 5 / 6 / 0 | Financial, `INFO.*` and visual-calculation functions; exact auto-exist; relationship overrides in `RELATED`/`SUMMARIZE` |
 | 4 | [Engine features](#4-engine-features) | 4.1 | 13 / 3 / 2 | Incremental refresh, relationship overrides in `RELATED`/`SUMMARIZE` |
@@ -175,11 +177,14 @@ Update **2026-12-22** (`v0.7.0`): M11 is released as `v0.7.0`. The §9 registry 
 | 10 | [App UX vs Power BI Desktop](#10-app-ux-vs-power-bi-desktop) | 2.7 | 15 / 10 / 5 | Report editing, Power Query editing, the Format pane |
 | 11 | [Platform and packaging](#11-platform-and-packaging) | 2.7 | 7 / 2 / 4 | Signing and notarization, auto-update, ARM64 Windows/Linux |
 | 12 | [Security and fuzzing](#12-security-and-fuzzing) | 3.3 | 8 / 2 / 2 | Legal review (ADR-0003), staged-file scanning in CI |
+| 13 | [BIcraft parity](#13-bicraft-parity) | 1.1 | 4 / 22 / 33 | PBIX writing and encoders, BIcraft's visuals, three-way merge, templates, BPA rules, connectors, server |
 
 Overall: the **viewer** (formats, engines, rendering of the example and sample reports, performance) is at
 3–5 and the automation surface (registry, MCP server, opt-in AI layer) at 4; the **Desktop**
 surface (report editors, Power Query, signing) is at 0–2, which is where most of the remaining
-work is; the core modeling editors (M10) are at 4.
+work is; the core modeling editors (M10) are at 4. Against BIcraft (§13), DashCraft is level or
+ahead on reading formats and on DAX and M checked against Desktop, and behind on writing PBIX,
+BIcraft's own visuals, project tools, connectors, the server and the browser app.
 
 ## 1. File formats
 
@@ -195,7 +200,7 @@ Source: [FORMATS.md](../FORMATS.md), `crates/pbi-core/src/reader/`.
 | PBIR read + write | ✅ | 5 | every fixture file re-written byte-for-byte (`crates/pbi-pbir/tests/roundtrip.rs`) | — |
 | PBIR-Legacy `report.json` / PBIX `Report/Layout` read + write | ✅ | 4 | `pbi-pbir::legacy`, synthetic `crates/pbi-pbir/tests/legacy.rs`; legacy `Layout` reports in `reference/samples/microsoft/`; their themes and images in the CLI, `render.*` and the canvas (`pbi_ops::canvas::report_theme`) | — |
 | PBIX read: report, model, embedded VertiPaq data | ✅ | 4 | `crates/pbi-vertipaq/tests/` on the Microsoft sample PBIX files (decoded tables cross-checked with pbixray by hash) | Legal review before release (ADR-0003) |
-| PBIX write | ❌ | n/a | needs XPress9/ABF encoders (ADR-0003) | Out of scope: save as PBIP/PBIT |
+| PBIX write | ❌ | 0 | needs the XPress9, ABF, VertiPaq and `metadata.sqlitedb` writers; in scope since ADR-0031 (was out of scope) | Port BIcraft's writer (§13.1, Phase 2 waves 1–2) |
 | PBIT read + write (`export_pbit`) | ✅ | 4 | `crates/pbi-core/tests/readers.rs`; a Desktop-saved PBIT in `reference/samples/microsoft/` | Compare `export_pbit` output with a Desktop export (blocked: Windows) |
 | PBIP `.pbi/cache.abf` data | ✅ | 4 | `pbi-session::cache`; `crates/pbi-session/tests/{acceptance,robustness}.rs` | A real cache fixture (blocked) |
 | `.abf` backups | ✅ | 4 | `pbi-core::reader::single` + `pbi-vertipaq` | — |
@@ -494,6 +499,123 @@ Source: [SECURITY.md](SECURITY.md), [docs/ci.md](ci.md#fuzz-targets).
 | Staged-file / secret scanning in CI | ❌ | 0 | manual rule (AGENTS.md §8); `.gitignore` | A CI check for forbidden paths and secrets |
 | Registry parameter fuzzing | ✅ | 4 | see §9 | — |
 | Security policy / threat model document | 🟡 | 2 | README "Security posture", ARCHITECTURE "Security boundaries", ADR-0008 threat model; no `SECURITY.md` | Write a `SECURITY.md` |
+
+## 13. BIcraft parity
+
+What [BIcraft](https://github.com/digorpeptra/BIcraft) (MIT OR Apache-2.0) has, and where DashCraft
+stands on each feature, for the port of [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md)
+and [PORTING-BICRAFT.md](PORTING-BICRAFT.md). Inventory of BIcraft at commit
+`688fe948a6b41111b88e6b553aa31bd065201773` (2026-12-23, v0.13.0, the playbook baseline).
+
+- **Score** is DashCraft's score for the feature on this file's 0–5 scale (parity with Power BI
+  Desktop), not BIcraft's.
+- **Target** is where the port lands (playbook §4). "—" means DashCraft is ahead or level: the port
+  skips it.
+- **Validation** is what BIcraft documents for the feature, then the level DashCraft needs before
+  scoring it 5: `fake`, `container`, `service` or `desktop` (playbook §1), or `unit` for synthetic
+  tests and round-trips with no outside system.
+- **Phase** is the playbook phase (§5); Phase 2 waves are numbered in the order of the
+  [ROADMAP](ROADMAP.md#bicraft-port-and-platform-expansion-adr-0031).
+- The gap lists come from the code: DAX names in BIcraft's `crates/dax/src/catalog` against
+  [FUNCTIONS.md](../crates/pbi-dax/FUNCTIONS.md), whether BIcraft evaluates them from its
+  `crates/engine/src/preview_eval*.rs`, and M names registered in BIcraft's `crates/data/src/m/lib`
+  against `pbi-m`'s `src/stdlib`.
+
+### 13.1 Formats and writers
+
+| BIcraft feature | BIcraft source | Status | Score | DashCraft today | Target | Validation | Phase |
+|---|---|---|---|---|---|---|---|
+| XPress9 encoder (LZ77 and Huffman with Power BI Desktop's parameters) and the `DataModel` framing writer | `xpress9` (`enc_lz77.rs`, `enc_huffman.rs`, `datamodel.rs`; a port of Microsoft's ESE XPress9, MIT) | ❌ | 0 | Decoder only (`pbi-vertipaq::xpress9`, the known-good blob) | `pbi-vertipaq` | BIcraft: 29 decode vectors; Desktop opens its PBIX → `unit` (encode → our decoder, fuzz), then `desktop` through a written PBIX | 2: wave 1 |
+| PBIX package writer: OPC parts, `[Content_Types].xml`, `Version`, `Settings`, `Metadata`, `DiagramLayout`, `Connections`, `Report/Layout` or PBIR, `DataModel` (no `SecurityBindings`), and a package checker | `pbixwriter`, `opc` | ❌ | 0 | PBIT only (`export_pbit`); §1 *PBIX write* | New `pbi-pbix` (L2) | BIcraft: packaging rules read from Desktop-saved files (`verified_facts.rs`) → `unit` round-trip, then `service` (Desktop opens it, manual) | 2: wave 2 |
+| Thin PBIX: a report with a live connection to a remote model | `pbixwriter` (`write_thin_pbix`) | ❌ | 0 | — | `pbi-pbix` | As above | 2: wave 2 |
+| ABF backup writer | `abf` (`writer.rs`) | ❌ | 0 | ABF read (§1) | `pbi-vertipaq` | BIcraft: writer → reader round-trip; Desktop opens its PBIX → `unit`, then `service` | 2: wave 2 |
+| VertiPaq encoders: IDF segments, dictionaries, hierarchy indexes | `vertipaq` (`src/encode/`) | ❌ | 0 | VertiPaq read (§1) | `pbi-vertipaq` | As above | 2: wave 2 |
+| `metadata.sqlitedb` writer | `metadata` (`build.rs`, `write.rs`), BIcraft's own `sqlite` crate | ❌ | 0 | Read only | `pbi-vertipaq` | BIcraft: Analysis Services outputs on synthetic models (`metadata/tests/engine/`) → `unit`, then `service` | 2: wave 2 (needs a SQLite writer: a dependency decision) |
+| PBIR validation against Microsoft's published JSON schemas; one table of the format versions writers emit, watched against Microsoft's schemas | `pbir` (vendored Microsoft schemas, MIT), `versions` | 🟡 | 1 | Lossless PBIR read and write; `$schema` parsed tolerantly; no schema validation | `pbi-pbir`, `xtask` | `unit` → `unit` | 2 |
+| TMDL, TMSL, PBIR and legacy layout read and write | `tmdl`, `tmsl`, `pbir`, `report`, `layout-bb`, `pbip` | ✅ | 5 | Byte-identical TMDL checked against Microsoft's TMDL reader (ADR-0029); TMSL and PBIR value-equal (§1) | — | `desktop` | — |
+| PBIX and PBIT read, OPC containers, content detection | `pbix`, `opc` | ✅ | 4 | §1 (caps, zip-slip guard, VertiPaq data cross-checked with pbixray) | — (take fixes only) | `unit` | — |
+| Power Pivot workbooks, XPress8 | `powerpivot`, `xpress8` | 🟡 | 3 | Ours: BIcraft took our XPress8 decoder and workbook helpers | — (port back their fixes) | `unit` | — |
+| Paginated report outline (`.rdl`: data sources with masked secrets, datasets, parameters) | `rdl` | 🟡 | 2 | Outline (`pbi-core::reader::rdl`) | `pbi-core` | `unit` → `unit` | 2 |
+| VPAX export | CLI `vpax` (`model.export_vpax`) | ❌ | 0 | VPAX read only (§1) | `pbi-core`, `pbi-ops` | `unit` → `unit`, then DAX Studio opens it (manual) | 2 |
+| R data files (`.rda`, `.RData`, `.rds`, optional gzip): data frames only, R never runs | `rdata`, M `RData.FromBinary` | ❌ | 0 | — | `pbi-connect-file` | `unit` → `unit` | 3 |
+
+### 13.2 Engines
+
+| BIcraft feature | BIcraft source | Status | Score | DashCraft today | Target | Validation | Phase |
+|---|---|---|---|---|---|---|---|
+| DAX functions BIcraft evaluates and DashCraft lacks (about 30): week time intelligence (`DATESWTD`, `TOTALWTD`, `STARTOFWEEK`, `ENDOFWEEK`, `NEXTWEEK`, `PREVIOUSWEEK`, `OPENINGBALANCEWEEK`, `CLOSINGBALANCEWEEK`); visual calculations (`RUNNINGSUM`, `MOVINGAVERAGE`, `PREVIOUS`, `NEXT`, `FIRST`, `LAST`, `RANGE`, `COLLAPSEALL`, `EXPANDALL`, `ISATLEVEL`); `INFO.VIEW.*` (4); `ALLCROSSFILTERED`, `DETAILROWS`, `ISSUBTOTAL`, `NONVISUAL`; `DB`, `DDB`, `VDB`, `EFFECT` and a few other financial functions | `engine` (`preview_eval*.rs`, `preview_viscalc.rs`) | 🟡 | 3 | 299 functions (§3); none of these | `pbi-dax` | BIcraft: engine tests on synthetic models (`engine/tests/dax_*`, `visual_calculations`) → `desktop` (`gen_corpus.py` cases) | 2: wave 7 |
+| DAX functions only in BIcraft's signature catalog, not evaluated by it (59): most Excel financial functions (`XIRR`, `XNPV`, `IPMT`, `PPMT`, `CUMIPMT`, coupons, bonds, Treasury bills), the `IS*` type tests (10), `TOCSV`, `TOJSON`, `TEXTCONTAINS`, `TEXTSIMILARITY`, `APPROXIMATEDISTINCTCOUNT`, `COLUMNSTATISTICS`, `EXTERNALMEASURE` | `dax` (`src/catalog/`) | ❌ | 0 | `UnsupportedFunction` | `pbi-dax`, written from Microsoft's documentation (nothing to port) | None → `desktop` | 2: wave 7 |
+| DAX static validation: a type checker and signature catalog with descriptions, scored against verdicts recorded from Desktop | `dax` (`typecheck*.rs`, `tests/oracle/`) | 🟡 | 3 | `dax.diagnostics` (§3 *Language service*: argument counts checked against 929 Desktop probes) | `pbi-dax` language service | `desktop` → `desktop` | 2: wave 7 |
+| DAX text services for the formula bar: colouring, completion, signature help | `daxlang` | ✅ | 4 | `dax.complete`, `dax.hover`, signature help (M7) | — | `unit` | — |
+| M library functions DashCraft lacks, outside data access (152): `BinaryFormat.*` (21), `Type.*` (19), `Table.*` (18: fuzzy matching, keys, partitions, views, `Table.Profile`), `Number.*` trigonometry, factorials, combinations and random numbers (16), `Cube.*` (16), `Value.*` (14), `Function.*`, `Binary.*`, `Uri.*`, `Xml.*`, `Combiner.*`, Well-Known Text geography and geometry, `Guid.From` | `data` (`src/m/lib/`) | 🟡 | 3 | 388 of Desktop's 941 functions, checked against Desktop's mashup engine (§2) | `pbi-m` | `unit` → `desktop` | 2: wave 7 |
+| M data-access functions (18): `File.Contents`, `Folder.*`, `Web.Page`, `Html.Table`, `Pdf.Tables`, `Excel.CurrentWorkbook`, `Access.Database`, `Odbc.*`, `OleDb.*`, `Parquet.Metadata`, `RData.FromBinary`, `Arrow.*`, `Lines.ToBinary` | `data` (`src/m/lib/`) | ❌ | 0 | Not evaluated by policy (`pbi-m`'s data-access prefixes) | Connector crates through `pbi-m` resolver traits | `fake` → `container` | 3 |
+| Storage engine at scale: scan kernels over dictionary codes, compressed columns, aggregations spilled to disk, a process-wide memory limit (BIcraft claims 100M rows) | `scan`, `engine` (`preview_eval_storage*.rs`, `preview_eval_aggs_disk.rs`), `mem`, `parquet` | 🟡 | 2 | Arrow and DataFusion; budgets up to 1M rows (P04, §8); memory caps and undo eviction | `pbi-engine` | BIcraft: `unit` and its own benchmarks → `cargo xtask perf` scenarios (M17); port only a measured gain | 2: wave 8 |
+| Cultures: CLDR 48 data; `FORMAT`, `VALUE`, `DATEVALUE` and text sort order checked against Desktop in 59 model cultures; collation | `locale` (generated from CLDR, Unicode-3.0), `collation` | 🟡 | 3 | `pbi-locale`: clean-room tables for 39 cultures (ADR-0017) | `pbi-locale` | `desktop` → `desktop` | Decision: CLDR-derived data in the clean-room crate |
+
+### 13.3 Report and visuals
+
+| BIcraft feature | BIcraft source | Status | Score | DashCraft today | Target | Validation | Phase |
+|---|---|---|---|---|---|---|---|
+| Decomposition tree | `render` (`decomp.rs`) | ❌ | 0 | Placeholder (§5 *AI visuals*) | `pbi-render` | BIcraft: SSIM against Desktop → `unit` and render snapshots; `desktop` (golden) when images exist | 2: wave 6 |
+| Key influencers (partial) | `render` (`keyinf.rs`) | ❌ | 0 | Placeholder | `pbi-render` | As above | 2: wave 6 |
+| Gantt (preview) | `render` (`gantt.rs`) | ❌ | 0 | Placeholder | `pbi-render` | As above | 2: wave 6 |
+| BIcraft's 14 own visuals, drawn natively: Spec (declarative JSON), Histogram, Bullet, Box plot, Dumbbell, Organization chart, Venn, Marimekko, Calendar heatmap, Sankey, Scatter+, Line / Area+, Waterfall+, Gauge / KPI+ | `engine` (`src/bvis/`, `src/chart_pack/`, `src/spec_visual/`), `render` (`bvis*.rs`, `chart_pack.rs`) | ❌ | 0 | Custom visuals show a placeholder and never run | `pbi-render` built-ins under DashCraft names; never `.pbiviz` code | BIcraft: SSIM against Desktop drawing its `.pbiviz` → `unit` and render snapshots | 2: wave 6 |
+| Built-in visuals measured against Desktop: BIcraft reports a mean SSIM of 0.981 against Desktop 2.158 over 27 visual families | `render`, `layout-bb` | 🟡 | 2 | Visuals at 3 (§5) but none compared with a Power BI render (§7) | `pbi-render` (layout fixes, each with a golden) | `desktop` → `desktop` (SSIM ≥ 0.85) | 2: wave 6 (blocked: golden images) |
+| Formatting catalog of every visual type: objects, properties, allowed values, ranges, defaults, selectors | `visuals` | 🟡 | 2 | Format pane: 101 properties of 13 visual types (M19) | `pbi-render`, `pbi-ops` | `unit` → `unit` | 2: wave 6 |
+| Icon gallery (Lucide, 2,177 icons, `icon.add`) | `lucide` | ❌ | 0 | Fluent UI icons vendored in the app | App, optional (ISC notice); prefer Fluent for the Desktop look | — | 5 |
+| Live viewer page in a browser (loopback server pushing session snapshots) | `view`, CLI `view` | ❌ | 0 | The app's canvas; `dashcraft serve` is JSON-lines RPC | `dashcraft-server` and the browser build | `unit` | 4–5 |
+
+### 13.4 Tools and automation
+
+| BIcraft feature | BIcraft source | Status | Score | DashCraft today | Target | Validation | Phase |
+|---|---|---|---|---|---|---|---|
+| Three-way merge by object (`model.bim` and PBIR files; arrays matched by name, then `lineageTag`; conflicts listed and ours kept) and a git merge driver | `diff` (`merge.rs`), CLI `merge`, `merge-driver` | ❌ | 0 | Semantic diff only (`doc.diff`, M8) | `pbi-core`, `pbi-ops` (`diff.merge`), `dashcraft merge` | BIcraft: `unit` (`merge_tests.rs`, fuzz smoke) → `unit` and an Acme round-trip | 2: wave 3 |
+| Semantic diff between any two files, between git revisions, and as a git textconv | `diff`, CLI `diff --git`, `--textconv` | 🟡 | 3 | `doc.diff` between documents and projects | `pbi-ops` | `unit` → `unit` | 2: wave 3 |
+| Report templates: 13 finished reports with synthetic data (command batches in English and French, themes, thumbnails) for File › New | `templates`, `assets/templates/` | ❌ | 0 | — | `pbi-ops` (`template.list`, `template.apply`), `reference/templates/` (English) | BIcraft: synthetic by its account → checked synthetic, applied through `Registry::execute`, render snapshots | 2: wave 4 |
+| Best Practice Analyzer: Microsoft's 71 rules (`BPARules.json`, MIT) run by a Dynamic LINQ interpreter; custom rule files | `bpa`, CLI `analyze` (`model.analyze`) | 🟡 | 1 | 23 lint rules (`doc.lint`, [RULES.md](../crates/pbi-core/src/lint/RULES.md)); no BPA rules | `pbi-core` lint, `pbi-ops` | `unit` → `unit` (each rule on a synthetic model) | 2: wave 5 |
+| Object usage and unused objects (measures, columns, calculated tables, M expressions, across reports); remove unused | CLI `usage`, `unused` (`model.usage`, `model.unused`, `model.remove_unused`) | 🟡 | 2 | `model.dependencies`; LINT023 | `pbi-ops` | `unit` → `unit` | 2: with wave 5 |
+| Project tests as CI quality gates (text, JSON, JUnit, SARIF output) | CLI `test` (`project.test`) | 🟡 | 1 | `dashcraft lint` and its exit code | `pbi-ops`, `dashcraft-cli` | `unit` → `unit` | 2: with wave 5 |
+| Validate a DAX expression or query, an M expression, a model or a report against its model | CLI `validate-*` | ✅ | 4 | `dax.diagnostics`, `m.diagnostics`, lint LINT001–LINT023 | — | — | — |
+| Data-source list and rebase; environment profiles (`env.apply`, `env.check`) | CLI `sources`, `env`; `env` crate | ❌ | 0 | — | `pbi-ops` | `unit` → `unit` | 3 |
+| Copy without secrets (and optionally without data) | CLI `redact` (`file.redact`) | ❌ | 0 | — | `pbi-ops` | `unit` → `unit` | 2 |
+| Import objects between models; a new project from a model | CLI `import`, `new-project` | 🟡 | 1 | `doc.saveAs` to a new PBIP; no object import | `pbi-ops` | `unit` → `unit` | 2: with wave 4 |
+| Language server: diagnostics, completion, hover, signature help, definition, formatting, outline, references, rename, code actions | `lsp` | 🟡 | 3 | `dashcraft lsp` (M7.6): diagnostics, quick fixes, completion, hover, signature help, definition; TMDL formatting | `pbi-ops` language services | `unit` → `unit` | 2 |
+| MCP server on stdio and Streamable HTTP; registration with agents (`setup`, `setup doctor`) | `mcp`, CLI `setup` | 🟡 | 4 | `dashcraft mcp` on stdio (§9); no HTTP transport, no `setup` | `pbi-ops`; HTTP in `dashcraft-server` | `unit` → `unit` | 4 |
+
+### 13.5 Connectors
+
+| BIcraft feature | BIcraft source | Status | Score | DashCraft today | Target | Validation | Phase |
+|---|---|---|---|---|---|---|---|
+| SQL databases (14): SQL Server, PostgreSQL, MySQL, Oracle, Db2, SAP HANA, Exasol, Hive (own wire protocols over rustls); ClickHouse, Trino (HTTP); Snowflake, Databricks, BigQuery, Athena | `sqlserver`, `postgres`, `mysql`, `oracle`, `db2`, `hana`, `exasol`, `hive`, `clickhouse`, `trino`, `snowflake`, `databricks`, `bigquery`, `athena` | ❌ | 0 | Offline `AzureStorage.Blobs` map only | `pbi-connect-sql` | BIcraft: `fake` (none for Databricks) → `container` | 3 |
+| Azure: Kusto, Resource Graph, Cosmos DB, Azure Storage | `kusto`, `resourcegraph`, `cosmosdb`, `azstorage` | ❌ | 0 | — | `pbi-connect-azure` | `fake` → `service` | 3 |
+| Amazon S3 with AWS Signature Version 4 | `amazons3`, `sigv4` | ❌ | 0 | — | `pbi-connect-aws`, `pbi-net` | `fake` → `container` | 3 |
+| Salesforce, FHIR, OpenSearch, Delta Sharing | `salesforce`, `fhir`, `opensearch`, `deltasharing` | ❌ | 0 | — | `pbi-connect-saas` | `fake` → `container` or `service` | 3 |
+| Local files: Access (`.mdb`, `.accdb`; pure Rust, refuses linked and encrypted databases), SQLite, DuckDB (pure-Rust file reader), Parquet | `access`, `sqlite`, `duckdb`, `parquet` | 🟡 | 1 | `Parquet.Document` only | `pbi-connect-file` | `unit` → `unit` (synthetic files) | 3 |
+| Web: HTTP client with retries and proxy; `Web.Contents`, `Web.Page`, `Html.Table` | `http`, `webdata` | ❌ | 0 | No network outside `pbi-ai` (rule 5) | `pbi-net`, `pbi-connect-web` | `fake` → `container` | 3 |
+| Sign-in: OAuth and OIDC with PKCE and device code, Entra ID, LDAP | `auth`, `ldap` | ❌ | 0 | Keychain storage for AI keys only | `pbi-auth` | `fake` → `service` | 3 |
+| DirectQuery and query folding | `engine` (`preview_dq.rs`) | ❌ | 0 | — | `pbi-connect`, `pbi-session` | BIcraft: never compared with Desktop → `desktop` (folded queries against a containerised source) | 3 |
+
+### 13.6 Server and cloud
+
+| BIcraft feature | BIcraft source | Status | Score | DashCraft today | Target | Validation | Phase |
+|---|---|---|---|---|---|---|---|
+| Own server: MCP over Streamable HTTP, workspaces, sign-in, access levels, API tokens, health and readiness, graceful drain | `apps/bicraft-web`, CLI `serve` | 🟡 | 1 | `dashcraft serve`: JSON-lines RPC on stdio | `dashcraft-server` | BIcraft: preview, `unit` → `container` | 4 |
+| Embedding tokens (embed secret, per-user roles, allowed exports) | CLI `serve token embed` | ❌ | 0 | — | `dashcraft-server` | `unit` → `container` | 4 |
+| Kubernetes controller: workspace resources, a gateway with grants, wake and proxy | `controller` | ❌ | 0 | — | `dashcraft-operator` or a `dashcraft-server` subcommand | BIcraft: `fake` (in-process Kubernetes API) → `container` | 4 |
+| XMLA endpoint (server) and client | `xmla` | ❌ | 0 | — | `dashcraft-server`; the client in `pbi-cloud` | `fake` → `service` | 4 |
+| Deployment: Docker images, Helm chart, manifests, Grafana dashboards | `deploy/` | ❌ | 0 | — | `deploy/` | `container` | 4 |
+
+### 13.7 App, translations and packaging
+
+| BIcraft feature | BIcraft source | Status | Score | DashCraft today | Target | Validation | Phase |
+|---|---|---|---|---|---|---|---|
+| Native desktop app in egui | `ui`, `apps/bicraft-desktop` | 🟡 | 3 | Tauri 2 and Svelte app (§10) | `dashcraft-desktop` (egui), DashCraft's Desktop-style layout | The egui parity checklist (playbook §4) | 5 |
+| Browser app: the same app built for `wasm32`, parts loaded on demand | `apps/bicraft-web` (client), `parts` | ❌ | 0 | — | The egui `wasm32` build served by `dashcraft-server` | `unit` | 5 |
+| Interface in 7 languages (all but English machine-translated, awaiting review) | translations | ❌ | 0 | English only (§10 *Localization*) | App string tables | Native-speaker review before release | 5 |
+| Settings folders and portable mode | `env`, CLI `folders` | 🟡 | 2 | §10 *Settings persistence*; no portable mode | App and CLI settings | `unit` | 5–6 |
+| Linux, macOS, Windows and web packages | `packaging/` | 🟡 | 3 | Installers for the three desktop platforms, unsigned (§11) | `packaging/`, the release workflow | — | 6 |
+| Custom-visual authoring: scaffold, build TypeScript with an in-process compiler, pack and export `.pbiviz` | `tsbuild`, CLI `visual` | n/a | n/a | Builds and runs custom-visual code (rule 6) | Excluded | — | — |
+| R and Python scripts (Power Query steps, visuals) | `scripts` | n/a | n/a | Never executed (rule 6) | Excluded until a sandboxing ADR | — | — |
 
 ## How to update this file
 

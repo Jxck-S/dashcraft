@@ -7,6 +7,30 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-23
 
+### BIcraft port, Phase 1: inventory and parity scorecard
+
+- **What**:
+  - Pinned BIcraft at `688fe948a6b41111b88e6b553aa31bd065201773` (v0.13.0, the playbook baseline) and read every crate at that commit.
+  - New [GAPS.md §13 "BIcraft parity"](GAPS.md#13-bicraft-parity): 61 rows in seven groups (formats and writers, engines, report and visuals, tools, connectors, server and cloud, app and packaging). Each row has DashCraft's 0–5 score, the target crate, the validation level and the phase. §1 *PBIX write* moves from n/a to 0, since it is now in scope.
+  - [PORTING-BICRAFT.md](PORTING-BICRAFT.md) §4:
+    - The † rows now say what each crate does:
+      - `rdata` is a read-only R XDR parser;
+      - `access`, `sqlite` and `duckdb` are pure-Rust local-file readers;
+      - `env` covers app settings and portable mode, not server configuration;
+      - `controller` is a Kubernetes controller;
+      - `tsbuild` is excluded.
+    - Wrong rows are corrected:
+      - `scan` holds storage-engine kernels, not detection;
+      - `view` and `parts` belong to the browser app;
+      - BIcraft's `dax` is a validator; its evaluator is in `engine`.
+  - [ROADMAP](ROADMAP.md#bicraft-port-and-platform-expansion-adr-0031): Phase 1 is ticked and the eight Phase 2 waves are listed. New open item: CLDR-derived culture data.
+- **Why**: Phase 1 of ADR-0031; later waves need exact gap lists.
+- **Numbers**:
+  - DAX: BIcraft's catalog has 92 names DashCraft lacks. BIcraft evaluates about 30 of them (week time intelligence, visual calculations, `INFO.VIEW.*`); the other 59 are signatures only (mostly Excel financial functions).
+  - M: BIcraft registers 170 functions DashCraft lacks; 152 are outside data access.
+  - §13 averages 1.1 (4 ✅, 22 🟡, 33 ❌, 2 n/a). §1 goes from 3.5 to 3.4.
+  - Docs only; no code ported.
+
 ### Screen-reader runs paused
 
 - **What**:
