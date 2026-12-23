@@ -201,8 +201,16 @@ Playbook: [PORTING-BICRAFT.md](PORTING-BICRAFT.md). Each phase runs in waves of 
 attribution from the first copied commit.
 
 - [x] Phase 0: ADR-0031 and the playbook.
-- [ ] Phase 1: inventory at the pinned BIcraft commit; a "BIcraft parity" section in [GAPS.md](GAPS.md).
-- [ ] Phase 2: formats and engines (PBIX writer and XPress9 encoder, three-way merge, templates, visuals, BPA rules, DAX/M gaps, engine scale).
+- [x] Phase 1: inventory at BIcraft `688fe94` (the baseline); the crate map's † rows confirmed or corrected; a "BIcraft parity" section in [GAPS.md](GAPS.md#13-bicraft-parity) (§13).
+- [ ] Phase 2: formats and engines, in waves:
+  - [ ] 1. XPress9 encoder in `pbi-vertipaq`.
+  - [ ] 2. PBIX writer: new `pbi-pbix` (package, thin PBIX), then the ABF, VertiPaq and `metadata.sqlitedb` writers for data-bearing PBIX.
+  - [ ] 3. Three-way merge (`diff.merge`) and a git merge driver.
+  - [ ] 4. Report templates (`template.list`, `template.apply`).
+  - [ ] 5. Best Practice Analyzer rules in the linter.
+  - [ ] 6. Missing visuals: decomposition tree, key influencers, Gantt and BIcraft's own visuals as built-ins.
+  - [ ] 7. DAX and M function gaps.
+  - [ ] 8. Engine scale, only with a measured gain.
 - [ ] Phase 3: connectors (`pbi-net`, `pbi-auth`, `pbi-connect` and families), opt-in and user-initiated.
 - [ ] Phase 4: `dashcraft-server` (sign-in, access levels, embedding, Docker/Helm) and `pbi-cloud` (Fabric, Power BI service, OneLake, Microsoft Graph).
 - [ ] Phase 5: the egui app beside Tauri, a browser build, Tauri retired at the parity checklist (accessibility included).
@@ -258,3 +266,4 @@ synthetic Acme Outfitters example, computed independently of DashCraft's engines
 - Code-signing material (Apple Developer ID, Windows code-signing certificate) for `m5-packaging`.
 - Listening by hand before the 1.0 audit (M31.8; [ADR-0030](adr/0030-screen-readers-in-ci.md)): CI runs the A6 journeys with NVDA (required), VoiceOver and Orca (informational), but Narrator has no automation interface, so a person runs them with all four screen readers before 1.0. No milestone waits for it.
 - A trademark search for the name DashCraft before the first public release ([ADR-0009](adr/0009-naming-dashcraft.md): other products already use the name; the decision is reversible).
+- BIcraft's culture data (`locale`) is generated from Unicode CLDR 48 (Unicode License v3). Copying it into `pbi-locale`, whose tables are clean-room (ADR-0017), needs a decision; until then cultures are added clean-room only ([GAPS.md §13.2](GAPS.md#132-engines)).

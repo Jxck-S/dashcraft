@@ -138,7 +138,7 @@ BIcraft's crates at the baseline SHA, with what each becomes in DashCraft.
 
 - **Merge** means DashCraft already has the subsystem: port only what is missing or better.
 - **New** means a new crate. It needs an orchestrator-approved edge in `xtask/src/layers.rs` and `docs/ARCHITECTURE.md`.
-- Descriptions marked † are inferred from the crate name. Confirm them by reading the crate before planning.
+- Phase 1 (2026-12-23) read every crate at the baseline: the rows once marked † (inferred from the crate name) now say what the crate does, and the rows it found wrong are corrected. Per-feature scores, gap lists and validation levels are in [GAPS.md §13](GAPS.md#13-bicraft-parity).
 
 ### Formats, model and engines (Phase 2)
 
@@ -154,22 +154,23 @@ BIcraft's crates at the baseline SHA, with what each becomes in DashCraft.
 | `xpress8`, `powerpivot`, `data` | `pbi-vertipaq`, `pbi-core` | Mostly our own code; port back their fixes |
 | `abf`, `vertipaq`, `metadata` | `pbi-vertipaq` | Merge; add the writers that `pbixwriter` needs |
 | `model` | `pbi-model` | Merge: missing TOM objects and properties as `Document` commands |
-| `dax`, `daxlang` | `pbi-dax` | Merge **only** functions or semantics we lack, each with a test in `tests/functions.rs`, a `FUNCTIONS.md` row and ground-truth cases. Our evaluator is the base |
-| `mlang` | `pbi-m` | Merge library functions we lack; ours is checked against Desktop's mashup engine (M7.3) |
-| `engine`, `mem`, `parquet` | `pbi-engine` | Merge the scale work (BIcraft claims 100M rows): compressed storage, multithreading, spill. Only when `cargo xtask perf` shows a gain; add scenarios (M17) |
-| `collation`, `locale` | `pbi-locale` | Merge missing cultures; keep std-only and clean-room tables |
-| `rdl` | `pbi-core` RDL reader | Merge |
-| `scan`, `versions` | `pbi-core` detection | Merge |
-| `rdata` | `pbi-core` or a connector crate | † R data file reader: read-only, never run R |
-| `access`, `sqlite`, `duckdb` | connector crates (Phase 3) | † Local-file sources |
+| `dax`, `daxlang`, DAX evaluation in `engine` | `pbi-dax` | Merge **only** functions or semantics we lack, each with a test in `tests/functions.rs`, a `FUNCTIONS.md` row and ground-truth cases. Our evaluator is the base. BIcraft's `dax` is a validator (type checker, signature catalog scored against Desktop verdicts) and `daxlang` its formula-bar text services; its evaluator is `engine/src/preview_eval*.rs` and `preview_viscalc.rs`. Of the 92 catalog names we lack, BIcraft evaluates about 30; the other 59 (mostly Excel financial functions) are signatures only, so we write them from Microsoft's documentation |
+| `mlang`, M library in `data` (`src/m/lib/`) | `pbi-m` | Merge library functions we lack (152 outside data access); ours is checked against Desktop's mashup engine (M7.3) |
+| `engine`, `scan`, `mem`, `parquet` | `pbi-engine` | Merge the scale work (BIcraft claims 100M rows): `scan` holds the storage-engine kernels over dictionary codes, `engine` the compressed storage and disk-spilled aggregations (`preview_eval_storage*.rs`, `preview_eval_aggs_disk.rs`), `mem` a process-wide memory limit. Only when `cargo xtask perf` shows a gain; add scenarios (M17). `engine` also holds BIcraft's DirectQuery (`preview_dq.rs`, Phase 3) and visual runtime (`bvis`, `chart_pack`, `spec_visual`: see `visuals` below) |
+| `collation`, `locale` | `pbi-locale` | Merge missing cultures; keep std-only and clean-room tables. BIcraft's `locale` data is generated from CLDR 48 (Unicode-3.0): copying it needs a decision (ROADMAP open items) |
+| `rdl` | `pbi-core` RDL reader | Merge (both are outlines) |
+| `versions` | `pbi-pbir` and the writers | Merge: one table of the format versions writers emit, watched against Microsoft's published schemas |
+| `rdata` | `pbi-connect-file` (Phase 3) | Read-only parser of R's XDR serialization: `.rda`/`.RData` workspaces and single-object `.rds` files, optionally gzipped; extracts data frames and skips other objects; never runs R. Also M `RData.FromBinary` |
+| `access`, `sqlite`, `duckdb` | `pbi-connect-file` (Phase 3) | Local-file sources in pure Rust, no network: Access `.mdb`/`.accdb` (Jet 4 and ACE; refuses linked and encrypted databases), SQLite files, DuckDB files (own reader, no native driver) |
 | `bpa` | `pbi-core` lint | Merge Best Practice Analyzer rules as lint rules (Microsoft's BPARules.json is MIT: carry its notice); `RULES.md` rows |
 | `diff` | `pbi-model` / `pbi-ops` | Merge: we have semantic diff (M8); add three-way **merge** and conflict resolution as registry commands |
 | `templates` + `assets/templates/` | `pbi-ops` templates + `reference/templates/` | **New** commands `template.list`/`template.apply`; templates must be synthetic; keep English, drop machine translations unless reviewed |
-| `visuals`, `render`, `layout-bb`, `view` | `pbi-render` | Merge missing visual types (their 14 custom visuals as built-ins, never running `.pbiviz`), each with a render snapshot and a `docs/VISUALS.md` row |
+| `visuals`, `render`, `layout-bb`, BIcraft's visuals in `engine` | `pbi-render` | Merge missing visual types (decomposition tree, key influencers, Gantt, and their 14 own visuals as built-ins under DashCraft names, never running `.pbiviz`), each with a render snapshot and a `docs/VISUALS.md` row. `visuals` is the formatting catalog of every visual type (feeds the Format pane, M19) |
+| `view`, `parts` | `dashcraft-server` and the browser build (Phases 4–5) | `view` is a live viewer page on a loopback server pushing session snapshots; `parts` loads the browser app's optional parts (icons, template pictures, languages) on demand |
 | `lucide` | `dashcraft-app` icons | Optional; ISC licence notice; we already vendor Fluent UI icons, so prefer those for Desktop look |
 | `lsp` | `pbi-ops` language services, `dashcraft lsp` | Merge missing features |
 | `mcp` | `pbi-ops` MCP server | Merge missing tools as registry commands |
-| `tsbuild` | — | † Inspect first; anything that builds or runs custom-visual TypeScript is excluded by rule 6 |
+| `tsbuild` | — | **Excluded** (rule 6): an in-process TypeScript and JavaScript compiler and bundler (strips types, resolves relative imports, bundles to one script) that builds custom-visual code; it runs nothing itself, but it exists only to build `.pbiviz` code |
 | `scripts` | — | **Excluded** (rule 6) until a sandboxing ADR |
 
 ### Connectors (Phase 3)
@@ -189,7 +190,8 @@ BIcraft's crates at the baseline SHA, with what each becomes in DashCraft.
 | BIcraft | DashCraft target |
 |---|---|
 | `http`, `sigv4`, `webdata` | new `pbi-net` (L1: HTTP client, retries, proxy, AWS SigV4) + `Web.Contents` / web data in `pbi-connect-web` |
-| `auth`, `ldap`, `env` | new `pbi-auth` (L1: OAuth/OIDC with PKCE and device code, Entra ID, LDAP, keychain storage); `env` † to server configuration |
+| `auth`, `ldap` | new `pbi-auth` (L1: OAuth/OIDC with PKCE and device code, Entra ID, LDAP, keychain storage) |
+| `env` | DashCraft's app and CLI settings (Phases 5–6), not the server: it reads `BICRAFT_*` variables, the OS settings, state and cache folders and a portable mode; its `env.apply`/`env.check` profiles and `sources rebase` become `pbi-ops` commands |
 | `sqlserver`, `postgres`, `mysql`, `oracle`, `db2`, `hana`, `exasol`, `clickhouse`, `trino`, `hive`, `snowflake`, `databricks`, `bigquery`, `athena` | `pbi-connect-sql` (or one crate per driver when dependencies are heavy) |
 | `kusto`, `resourcegraph`, `cosmosdb`, `azstorage` | `pbi-connect-azure` |
 | `amazons3` | `pbi-connect-aws` |
@@ -204,7 +206,7 @@ ground truth for folded queries against a containerised source before claiming p
 | BIcraft | DashCraft target |
 |---|---|
 | server parts of `apps/bicraft-web`, `controller`, `xmla` (server side) | new `dashcraft-server` (L6): HTTP/JSON-RPC and MCP over the registry, sign-in through `pbi-auth`, workspaces, access levels, scheduled refresh, embedding tokens, an XMLA endpoint for Excel and tools |
-| `controller` | new `dashcraft-operator` (L6) or a `dashcraft-server` subcommand † (Kubernetes controller) |
+| `controller` | new `dashcraft-operator` (L6) or a `dashcraft-server` subcommand: a Kubernetes controller that reconciles workspace resources and runs a gateway (sign-in, grants, wake, proxy) over a minimal Kubernetes API client, tested against an in-process fake |
 | `deploy/docker`, `deploy/helm`, `deploy/manifests`, `deploy/grafana` | `deploy/` in this repository; images built by the release workflow; no secrets in charts |
 | `xmla` (client side) | new `pbi-cloud` (L5): the XMLA endpoint client (TMSL over XMLA) for Power BI Premium/PPU and Fabric |
 | — (BIcraft has none or little) | `pbi-cloud`: Power BI REST (publish/import, export, refresh, datasets, reports, workspaces), Fabric REST (item definitions as TMDL/PBIR, Git integration, deployment pipelines), OneLake (ADLS Gen2 API), SharePoint/OneDrive files via Microsoft Graph. Registry commands `cloud.*`, all `agent_safe: false` unless read-only |
@@ -279,7 +281,7 @@ Phases can overlap when they touch different crates (AGENTS.md §6).
 | Phase | Content | Depends on |
 |---|---|---|
 | 0 | ADR-0031, this playbook | done |
-| 1 | Inventory at the pinned SHA: fill the "Action" details and confirm † rows; a GAPS.md section "BIcraft parity" with one row per feature, scored 0–5 | 0 |
+| 1 | Inventory at the pinned SHA: fill the "Action" details and confirm † rows; a GAPS.md section "BIcraft parity" with one row per feature, scored 0–5 | 0; done (2026-12-23) |
 | 2 | Formats and engines: PBIX writer and XPress9 encoder, diff/merge, templates, visuals, BPA rules, DAX/M gaps, engine scale | 1 |
 | 3 | Connectors: `pbi-net`, `pbi-auth`, `pbi-connect` + families, resolver traits in `pbi-m`/`pbi-session`, privacy levels | 1 |
 | 4 | Server and cloud: `dashcraft-server`, embedding, deploy assets; `pbi-cloud` for Fabric, Power BI service, OneLake, Graph | 2 (publish needs PBIX), 3 (auth, net) |
