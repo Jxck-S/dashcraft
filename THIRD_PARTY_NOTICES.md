@@ -693,6 +693,12 @@ header naming its source and commit; the MIT text is in §6.
     `tests/xpress9_common/` ← `crates/xpress9/tests/`; the test vectors
     `crates/pbi-vertipaq/tests/data/xpress9_vectors/` ← `crates/xpress9/tests/vectors/` (details:
     `crates/pbi-vertipaq/REFERENCES.md` #15).
+  - Three-way merge: `crates/pbi-tmdl/src/{merge,merge_tests}.rs` ← `crates/tmdl/src/{merge,merge_tests}.rs`
+    (rewritten for our lossless TMDL syntax tree); `crates/pbi-core/src/{merge,merge_tests}.rs`
+    and `crates/pbi-core/tests/merge.rs` ← `crates/diff/src/{merge,merge_tests}.rs`;
+    `crates/pbi-ops/src/commands/merge.rs` and `crates/pbi-ops/tests/merge.rs` ←
+    `crates/engine/src/merge.rs`; `crates/dashcraft-cli/src/cmd/merge.rs` ←
+    `apps/bicraft-cli/src/merge_cmd.rs`.
 - Third-party code that BIcraft carries and that came with the port:
   - Microsoft XPress9 encoder (Extensible Storage Engine `dev/ese/src/_xpress9/` at
     `7030fe7407615160e54d152e4ef704eede2fdd7e`): MIT, "Copyright (c) Microsoft Corporation."

@@ -12,7 +12,8 @@
 //! Exit codes: 0 success (warnings allowed), 1 fatal error (unreadable,
 //! refused or unsupported input, usage errors, I/O failures), 2 the input
 //! was read but has Error diagnostics. Fatal errors are printed on stderr
-//! as `dashcraft: error: …`.
+//! as `dashcraft: error: …`. `merge` and `merge-driver` follow git's
+//! merge-driver contract instead: 0 clean, 1 conflicts, 2 errors.
 //!
 //! No telemetry and no network access: every command works offline (the
 //! opt-in `ai.*` commands excepted, docs/AI.md).
@@ -60,12 +61,15 @@ pub fn run_main() -> ExitCode {
         Ok(cli) => cli,
         Err(e) => {
             // `--help`/`--version` print to stdout and succeed; usage errors
-            // are fatal (exit 1, keeping 2 for "the input has errors").
+            // are fatal (exit 1, keeping 2 for "the input has errors"), but
+            // exit 2 for `merge` and `merge-driver` (1 means conflicts).
             let _ = e.print();
-            return if e.use_stderr() {
-                ExitCode::from(EXIT_FATAL)
-            } else {
+            return if !e.use_stderr() {
                 ExitCode::SUCCESS
+            } else if cmd::merge::invoked() {
+                ExitCode::from(cmd::merge::EXIT_ERROR)
+            } else {
+                ExitCode::from(EXIT_FATAL)
             };
         }
     };
@@ -74,6 +78,12 @@ pub fn run_main() -> ExitCode {
         quiet: cli.quiet,
     };
     init_tracing(&ctx);
+    match &cli.command {
+        // `merge` and `merge-driver` follow git's merge-driver exit codes.
+        cmd::Command::Merge(args) => return cmd::merge::merge(args, &ctx),
+        cmd::Command::MergeDriver(args) => return cmd::merge::merge_driver(args, &ctx),
+        _ => {}
+    }
     if let cmd::Command::Run(args) = &cli.command {
         // `run` exits with the command's own error code.
         return match cmd::run::run(args, &ctx) {

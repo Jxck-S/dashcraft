@@ -5100,6 +5100,77 @@ export interface MemberPositionOut {
   position: PositionOut
 }
 
+/** One value both sides changed in different ways. */
+export interface MergeConflictOut {
+  /**
+   * The object: `table Sales / measure Total` (TMDL),
+   * `model.tables[Sales].measures[Total]` (JSON); empty at the top.
+   */
+  path: string
+  /**
+   * The property, e.g. `expression`; `object` when one side deleted the
+   * object and the other changed it.
+   */
+  property: string
+  /**
+   * The three values (JSON values in JSON files, text in TMDL; long ones
+   * summarized); `null` where a side has none.
+   */
+  base: JsonValue
+  ours: JsonValue
+  theirs: JsonValue
+}
+
+/** How the file was merged. */
+export type MergeFileKind = 'tmdl' | 'tmsl' | 'pbir'
+
+export interface MergeFileOut {
+  kind: MergeFileKind
+  /** No conflicts: the merged file is final. */
+  clean: boolean
+  /**
+   * The values both sides changed differently. The merged file keeps
+   * ours' value, with git's conflict markers around a TMDL expression or
+   * description.
+   */
+  conflicts: MergeConflictOut[]
+  /** The merged file is ours' byte for byte. */
+  equalsOurs: boolean
+  /** The merged text, when no `out` was given. */
+  text?: string | null
+  /** The written merged file. */
+  out?: string | null
+  /** The written report. */
+  report?: string | null
+}
+
+export interface MergeFileParams {
+  /** The common ancestor's version (git's `%O`). */
+  base: string
+  /** Our version (git's `%A`): the result keeps its order and layout. */
+  ours: string
+  /** Their version (git's `%B`). */
+  theirs: string
+  /**
+   * The file's name in the project (git's `%P`), which picks the format:
+   * `*.tmdl`, `*.bim`, PBIR `report.json`, `pages.json`, `page.json`,
+   * `visual.json`, `bookmarks.json`, `*.bookmark.json`. Default: `ours`.
+   */
+  path?: string | null
+  /**
+   * Write the merged file here (conflicts included); without it the
+   * merged text is returned in `text`.
+   */
+  out?: string | null
+  /** Write a JSON report of the merge and its conflicts here. */
+  report?: string | null
+  /**
+   * Replace an existing `out` or `report` file (a merge driver writes
+   * over `ours`).
+   */
+  overwrite?: boolean
+}
+
 export interface ModelCulturesOut {
   /** The model's default culture (`culture` of the model), if set. */
   defaultCulture?: string | null
@@ -8341,6 +8412,8 @@ export interface OpsCommands {
   'doc.reload': { params: DocReloadParams; output: DocReloadOut }
   /** Semantic diff of a document against its files on disk, another open document or a path: the objects added, removed and changed, with the differing properties. */
   'doc.diff': { params: DocDiffParams; output: DocDiffOut }
+  /** Three-way merge of one PBIP file (.tmdl, model.bim, PBIR JSON) by object, as a git merge driver; lists the conflicts. */
+  'merge.file': { params: MergeFileParams; output: MergeFileOut }
   /** The recovery journals of unsaved edits left by documents that were not saved or closed (e.g. after a crash). */
   'doc.recovery.list': { params: NoParams; output: RecoveryListOut }
   /** Reopens the document of a recovery journal and replays its unsaved edits; the result is unsaved until doc.save. */
@@ -8722,6 +8795,7 @@ export const OPS_META = {
   'doc.externalChanges': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'doc.reload': { category: 'workspace', mutatesDocument: true, longRunning: false, agentSafe: false, writesFiles: false },
   'doc.diff': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'merge.file': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: true },
   'doc.recovery.list': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: false, writesFiles: false },
   'doc.recovery.restore': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: false, writesFiles: false },
   'doc.recovery.discard': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: false, writesFiles: true },
@@ -8936,6 +9010,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     docReload: (params: DocReloadParams, options?: O) => run('doc.reload', params, options),
     /** Semantic diff of a document against its files on disk, another open document or a path: the objects added, removed and changed, with the differing properties. */
     docDiff: (params: DocDiffParams, options?: O) => run('doc.diff', params, options),
+    /** Three-way merge of one PBIP file (.tmdl, model.bim, PBIR JSON) by object, as a git merge driver; lists the conflicts. */
+    mergeFile: (params: MergeFileParams, options?: O) => run('merge.file', params, options),
     /** The recovery journals of unsaved edits left by documents that were not saved or closed (e.g. after a crash). */
     docRecoveryList: (params: NoParams = {}, options?: O) => run('doc.recovery.list', params, options),
     /** Reopens the document of a recovery journal and replays its unsaved edits; the result is unsaved until doc.save. */

@@ -96,6 +96,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`doc.externalChanges`](#docexternalchanges) | The project files added, changed or removed on disk by other programs (Git, editors, Power BI Desktop) since the open or last save. | A |
 | [`doc.reload`](#docreload) | Rereads an open document from its files (e.g. after external changes), keeping its docId; drops its undo history, loaded data and canvas state. Unsaved edits require explicit discardChanges. | M |
 | [`doc.diff`](#docdiff) | Semantic diff of a document against its files on disk, another open document or a path: the objects added, removed and changed, with the differing properties. | A |
+| [`merge.file`](#mergefile) | Three-way merge of one PBIP file (.tmdl, model.bim, PBIR JSON) by object, as a git merge driver; lists the conflicts. | A W |
 | [`doc.recovery.list`](#docrecoverylist) | The recovery journals of unsaved edits left by documents that were not saved or closed (e.g. after a crash). |  |
 | [`doc.recovery.restore`](#docrecoveryrestore) | Reopens the document of a recovery journal and replays its unsaved edits; the result is unsaved until doc.save. |  |
 | [`doc.recovery.discard`](#docrecoverydiscard) | Deletes a recovery journal and the unsaved edits it holds. | W |
@@ -591,6 +592,41 @@ Examples:
 - Unsaved and external changes of d1: `{"docId":"d1"}`
 - Against another open document: `{"docId":"d2","againstDocId":"d1"}`
 - Against another copy of the project: `{"docId":"d1","againstPath":"examples/acme-outfitters/AcmeOutfitters.pbip"}`
+
+### `merge.file`
+
+**Merge a project file by object.** Three-way merge of one PBIP file (.tmdl, model.bim, PBIR JSON) by object, as a git merge driver; lists the conflicts.
+
+_agent-safe, writes files; since 0.8.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `base` | string | The common ancestor's version (git's `%O`). |
+| `ours` | string | Our version (git's `%A`): the result keeps its order and layout. |
+| `theirs` | string | Their version (git's `%B`). |
+| `path` (optional) | string \| null | The file's name in the project (git's `%P`), which picks the format: `*.tmdl`, `*.bim`, PBIR `report.json`, `pages.json`, `page.json`, `visual.json`, `bookmarks.json`, `*.bookmark.json`. Default: `ours`. |
+| `out` (optional) | string \| null | Write the merged file here (conflicts included); without it the merged text is returned in `text`. |
+| `report` (optional) | string \| null | Write a JSON report of the merge and its conflicts here. |
+| `overwrite` (optional) | boolean | Replace an existing `out` or `report` file (a merge driver writes over `ours`). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `kind` | `"tmdl"` \| `"tmsl"` \| `"pbir"` | How the file was merged. |
+| `clean` | boolean | No conflicts: the merged file is final. |
+| `conflicts` | MergeConflictOut[] | The values both sides changed differently. The merged file keeps ours' value, with git's conflict markers around a TMDL expression or description. |
+| `equalsOurs` | boolean | The merged file is ours' byte for byte. |
+| `text`? | string \| null | The merged text, when no `out` was given. |
+| `out`? | string \| null | The written merged file. |
+| `report`? | string \| null | The written report. |
+
+Examples:
+
+- Merged text and conflicts, inline: `{"base":"target/tmp/merge/base.tmdl","ours":"target/tmp/merge/ours.tmdl","theirs":"target/tmp/merge/theirs.tmdl","path":"AcmeOutfitters.SemanticModel/definition/tables/Orders.tmdl"}`
+- As git's merge driver: over ours, with a report: `{"base":"target/tmp/merge/base.json","ours":"target/tmp/merge/ours.json","theirs":"target/tmp/merge/theirs.json","path":"Acme Outfitters - Overview.Report/definition/pages/pages.json","out":"target/tmp/merge/ours.json","report":"target/tmp/merge/report.json","overwrite":true}`
 
 ### `doc.recovery.list`
 

@@ -205,7 +205,7 @@ attribution from the first copied commit.
 - [ ] Phase 2: formats and engines, in waves:
   - [x] 1. XPress9 encoder and `DataModel` writer in `pbi-vertipaq` (byte-identical to Microsoft's C encoder; Desktop's bytes on the committed samples).
   - [ ] 2. PBIX writer: new `pbi-pbix` (package, thin PBIX), then the ABF, VertiPaq and `metadata.sqlitedb` writers for data-bearing PBIX.
-  - [ ] 3. Three-way merge (`diff.merge`) and a git merge driver.
+  - [x] 3. Three-way merge (`merge.file`) and a git merge driver (`dashcraft merge-driver`).
   - [ ] 4. Report templates (`template.list`, `template.apply`).
   - [ ] 5. Best Practice Analyzer rules in the linter.
   - [ ] 6. Missing visuals: decomposition tree, key influencers, Gantt and BIcraft's own visuals as built-ins.

@@ -19,6 +19,7 @@ pub mod inspect;
 pub mod kpi;
 pub mod lint;
 pub mod m;
+pub mod merge;
 pub mod meta;
 pub mod model_settings;
 pub mod model_view;
@@ -62,6 +63,9 @@ pub const SINCE_0_6_0: &str = "0.6.0";
 /// Version that added the commands registered after 0.6.0.
 pub const SINCE_0_7_0: &str = "0.7.0";
 
+/// Version that added the commands registered after 0.7.0.
+pub const SINCE_0_8_0: &str = "0.8.0";
+
 /// Defaults of [`CommandMeta`]: agent-safe, read-only, quick.
 pub(crate) const BASE: CommandMeta = CommandMeta {
     id: "",
@@ -94,6 +98,7 @@ pub fn catalog() -> Registry {
         .with::<workspace::DocExternalChanges>()
         .with::<workspace::DocReload>()
         .with::<workspace::DocDiff>()
+        .with::<merge::MergeFile>()
         .with::<recovery::RecoveryList>()
         .with::<recovery::RecoveryRestore>()
         .with::<recovery::RecoveryDiscard>()

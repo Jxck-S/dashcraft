@@ -24,6 +24,7 @@ pub mod lint;
 pub mod lsp;
 pub mod mcp;
 pub mod measures;
+pub mod merge;
 pub mod open;
 pub mod refresh;
 pub mod render;
@@ -79,6 +80,12 @@ pub enum Command {
     /// Store or delete an AI provider's API key in the OS keychain
     /// (`ai login`, `ai logout`); the `ai.*` commands run through `run`.
     Ai(ai::AiArgs),
+    /// Three-way merge of one project file by object (.tmdl, model.bim,
+    /// PBIR JSON); exit 0 clean, 1 conflicts (listed on stderr), 2 errors.
+    Merge(merge::MergeArgs),
+    /// git merge driver (`dashcraft merge-driver %O %A %B %P`): merges
+    /// into %A by object, else line by line with `git merge-file`.
+    MergeDriver(merge::MergeDriverArgs),
 }
 
 impl Command {
@@ -86,6 +93,9 @@ impl Command {
         match self {
             Command::Commands(args) => commands::run(args, ctx),
             Command::Run(_) => anyhow::bail!("internal error: `run` is dispatched by main"),
+            Command::Merge(_) | Command::MergeDriver(_) => {
+                anyhow::bail!("internal error: `merge` is dispatched by main")
+            }
             Command::Serve(args) => serve::run(args, ctx),
             Command::Mcp(args) => mcp::run(args, ctx),
             Command::Lsp(args) => lsp::run(args, ctx),

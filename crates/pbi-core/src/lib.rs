@@ -19,6 +19,8 @@
 //!   (template ZIP) for documents opened by the readers.
 //! - [`diff`]: the semantic diff of two documents ([`diff_documents`]):
 //!   objects added, removed and changed, matched by name.
+//! - [`merge`]: the three-way merge of one project file by object
+//!   ([`merge_file`]: TMDL, `model.bim`, PBIR JSON), for git branches.
 //! - [`redact`]: secret redaction applied to every stored metadata part.
 //! - [`lint`]: the broken-reference linter ([`lint()`](lint::lint) over an
 //!   [`OpenedDocument`], [`lint_document`] over a bare document); rules are
@@ -64,6 +66,7 @@ mod error;
 pub mod field_parameter;
 pub mod grouping;
 pub mod lint;
+pub mod merge;
 pub mod reader;
 pub mod redact;
 pub mod save;
@@ -76,6 +79,7 @@ pub use diff::{
 };
 pub use error::CoreError;
 pub use lint::{Finding, LintOptions, LintReport, LintSummary, lint, lint_document};
+pub use merge::{FileMerge, MergeConflict, MergeError, MergeKind, merge_file, merge_kind};
 /// The TMDL language service (keyword catalog, diagnostics).
 pub use pbi_tmdl::service as tmdl_service;
 pub use reader::{
