@@ -203,7 +203,7 @@ attribution from the first copied commit.
 - [x] Phase 0: ADR-0031 and the playbook.
 - [x] Phase 1: inventory at BIcraft `688fe94` (the baseline); the crate map's † rows confirmed or corrected; a "BIcraft parity" section in [GAPS.md](GAPS.md#13-bicraft-parity) (§13).
 - [ ] Phase 2: formats and engines, in waves:
-  - [ ] 1. XPress9 encoder in `pbi-vertipaq`.
+  - [x] 1. XPress9 encoder and `DataModel` writer in `pbi-vertipaq` (byte-identical to Microsoft's C encoder; Desktop's bytes on the committed samples).
   - [ ] 2. PBIX writer: new `pbi-pbix` (package, thin PBIX), then the ABF, VertiPaq and `metadata.sqlitedb` writers for data-bearing PBIX.
   - [ ] 3. Three-way merge (`diff.merge`) and a git merge driver.
   - [ ] 4. Report templates (`template.list`, `template.apply`).
@@ -250,7 +250,7 @@ The items below predate the plan; each is annotated with the plan step that now 
 | 3 | `render --png` within SSIM tolerance of Power BI exports; card values match the expected values | Card values met: all 39 card values of the example's `expected.json` are asserted on the rendered pages. SSIM not verified yet: the per-region comparison (threshold 0.85, no exceptions) runs only against optional local golden images, and none are committed; render snapshots of every example page catch regressions ([details](VISUALS.md#render-verification)) |
 | 4 | TMDL and PBIR round-trips, XPress9 known-good blob, one test per DAX function | Met |
 | 5 | CI matrix with fmt, clippy `-D warnings`, tests; signed release artifacts | CI met ([docs/ci.md](ci.md)); release artifacts are unsigned until signing certificates exist |
-| 6 | No script execution, untrusted-input hardening, fuzzing, no telemetry | Met (22 `cargo-fuzz` targets, nightly) |
+| 6 | No script execution, untrusted-input hardening, fuzzing, no telemetry | Met (23 `cargo-fuzz` targets, nightly) |
 
 ## Acceptance values
 
@@ -262,7 +262,7 @@ synthetic Acme Outfitters example, computed independently of DashCraft's engines
 
 ## Open items needing a human decision
 
-- Legal review of the UNVERIFIED rows in [ADR-0003](adr/0003-vertipaq-xpress9-cleanroom.md) before a release ships PBIX data decoding.
+- Legal review of the UNVERIFIED rows in [ADR-0003](adr/0003-vertipaq-xpress9-cleanroom.md) before a release ships PBIX data decoding or encoding (the XPress9 encoder ported in Phase 2 wave 1 is covered too).
 - Code-signing material (Apple Developer ID, Windows code-signing certificate) for `m5-packaging`.
 - Listening by hand before the 1.0 audit (M31.8; [ADR-0030](adr/0030-screen-readers-in-ci.md)): CI runs the A6 journeys with NVDA (required), VoiceOver and Orca (informational), but Narrator has no automation interface, so a person runs them with all four screen readers before 1.0. No milestone waits for it.
 - A trademark search for the name DashCraft before the first public release ([ADR-0009](adr/0009-naming-dashcraft.md): other products already use the name; the decision is reversible).

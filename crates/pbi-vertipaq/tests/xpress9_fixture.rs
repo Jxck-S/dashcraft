@@ -3,17 +3,21 @@
 //! output of Microsoft's XPress9 library (via pbixray's `xpress9` binding,
 //! run read-only).
 //!
+//! It also re-encodes each backup with the Desktop preset and decodes it again.
+//!
 //! Fixtures are located through `$DASHCRAFT_REFERENCE`, falling back to the
 //! repository's `reference/` directory; a missing file prints `SKIP`.
 
 mod common;
+mod xpress9_common;
 
 use std::io::Read;
 use std::time::Instant;
 
 use common::{REVENUE_OPPORTUNITIES, Sample, datamodel};
 use pbi_vertipaq::xpress9::{
-    DataModelDecoder, DataModelFormat, Limits, STREAM_STORAGE_SIGNATURE, decompress_datamodel,
+    CompressionMode, DataModelDecoder, DataModelFormat, FramingPlan, Limits,
+    STREAM_STORAGE_SIGNATURE, compress_datamodel, decompress_datamodel, detect_format,
 };
 use sha2::{Digest, Sha256};
 
@@ -133,4 +137,49 @@ fn fixture_respects_output_limit() {
         decompress_datamodel(&bytes, &exact).unwrap().len(),
         expected_len
     );
+}
+
+/// Re-encodes each sample's backup with the Desktop preset in the exact mode, at the sample's
+/// chunk size, and decodes it again. For the committed samples the stream is Desktop's own,
+/// apart from the session signature and the header checksums.
+#[test]
+fn fixture_reencodes_like_desktop() {
+    for (sample, ..) in REFERENCE {
+        let Some(bytes) = datamodel(sample) else {
+            continue;
+        };
+        let abf = decompress_datamodel(&bytes, &Limits::default()).unwrap();
+        let single = detect_format(&bytes) == Some(DataModelFormat::Xpress9SingleThreaded);
+        let chunk_size = if single {
+            xpress9_common::chunks(&bytes)[0].uncompressed_size as usize
+        } else {
+            pbi_vertipaq::xpress9::DEFAULT_CHUNK_SIZE
+        };
+        let plan = FramingPlan::new()
+            .with_chunk_size(chunk_size)
+            .with_mode(CompressionMode::Exact);
+        let start = Instant::now();
+        let ours = compress_datamodel(&abf, &plan).unwrap();
+        let elapsed = start.elapsed();
+        assert!(decompress_datamodel(&ours, &Limits::default()).unwrap() == abf);
+        let identical = single
+            && xpress9_common::mask_signatures(&ours) == xpress9_common::mask_signatures(&bytes);
+        eprintln!(
+            "{}: re-encoded {} -> {} bytes in {:.2?} (Desktop: {} bytes, {}); same bytes \
+             apart from signatures and checksums: {identical}",
+            sample.file,
+            abf.len(),
+            ours.len(),
+            elapsed,
+            bytes.len(),
+            if single {
+                "single-threaded"
+            } else {
+                "multi-threaded"
+            },
+        );
+        if common::SAMPLES.iter().any(|s| s.file == sample.file) {
+            assert!(identical, "{}", sample.file);
+        }
+    }
 }

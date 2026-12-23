@@ -48,6 +48,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "xpress9_encode"
+path = "fuzz_targets/xpress9_encode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "abf"
 path = "fuzz_targets/abf.rs"
 test = false

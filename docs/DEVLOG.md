@@ -7,6 +7,21 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-23
 
+### BIcraft port, wave 1: XPress9 encoder and `DataModel` writer
+
+- **What**:
+  - `pbi-vertipaq::xpress9` gains the encoder (`encoder.rs`, `huffman_encoder.rs`, `bitwriter.rs`, `zobrist.rs`) and the `DataModel` writer (`writer.rs`: `compress_datamodel`, `FramingPlan`, `CompressionMode` Exact/Balanced/Fast, `EncoderParams::power_bi_desktop()`), ported from BIcraft `crates/xpress9` at `688fe94` (MIT) and through it from Microsoft's MIT XPress9 encoder at `7030fe74`. Our decoder stays.
+  - BIcraft's 30 vectors (`tests/data/xpress9_vectors/`, the two `DataModel` banners rewritten to Desktop's signatures) and its vector, writer and encoder tests; new `fixture_reencodes_like_desktop`.
+  - Fix over the original: an MTF match could run past the end of the input (e.g. 65,537 zero bytes at window 2^16), which does not decode; it is no longer emitted (`mtf_matches_stop_at_the_end_of_the_data`). Elsewhere the output is identical.
+  - Fuzz target `xpress9_encode` (23 targets). Attribution: `THIRD_PARTY_NOTICES.md` gains §4 *Ported code* (BIcraft, with Microsoft XPress9 as a transitive item); `crates/pbi-vertipaq/REFERENCES.md` #15–#16; provenance headers on every ported file.
+- **Why**: ADR-0031 Phase 2 wave 1; the PBIX writer (wave 2) needs it.
+- **Numbers**:
+  - Byte-identical to the C encoder on 30/30 vectors; the three committed samples re-encode to Desktop's exact bytes apart from signature and CRC fields (210,698, 669,460 and 673,169 bytes).
+  - Release throughput on 8 MiB synthetic inputs (Ryzen 5 7600): Desktop preset 30–60 MB/s on one core; Fast 43–76 MB/s single-threaded, 135–180 MB/s with automatic threads; decoding 290–1,300 MB/s.
+  - `pbi-vertipaq`: 98 unit tests plus the integration suites (vectors 5, encoder 14 + 1 ignored throughput, writer 11, fixture 4).
+  - GAPS §13.1 XPress9 row ❌ 0 → ✅ 4 (§13 1.1 → 1.2).
+- **Open**: Desktop opening a PBIX written with it (wave 2); the ADR-0003 legal review now covers the encoder too.
+
 ### BIcraft port, Phase 1: inventory and parity scorecard
 
 - **What**:

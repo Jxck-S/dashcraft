@@ -1,6 +1,6 @@
 [package]
 name = "pbi-vertipaq"
-description = "XPress9, ABF and VertiPaq decoding to Arrow (clean-room)"
+description = "XPress9, ABF and VertiPaq decoding to Arrow, and the XPress9 encoder"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
