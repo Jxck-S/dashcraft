@@ -63,7 +63,7 @@ The owner wants DashCraft to be a superset that is better than BIcraft. It shoul
    - A new egui front end is built beside the Tauri app as a thin adapter over the registry.
    - It keeps DashCraft's Power BI Desktop-style layout, not BIcraft's DeckCraft-derived chrome (AGENTS.md §10).
    - The Tauri/Svelte app is retired only when the egui app reaches the parity checklist in the playbook.
-   - The parity checklist includes the accessibility target: AccessKit names, roles and focus, and the ADR-0030 screen-reader journeys re-pointed at the egui app.
+   - The parity checklist includes the accessibility target: AccessKit names, roles and focus. The ADR-0030 screen-reader journeys re-pointed at the egui app join the checklist once those runs are re-enabled; they are paused since 2026-12-23.
    - The same egui app compiled to WebAssembly, or served by the DashCraft server, is the browser app.
 4. **Four deployment modes, one registry.**
    - **Local** stays the default and needs no network.
