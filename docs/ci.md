@@ -331,6 +331,7 @@ is where real bugs show up.
 | Target | Code under test | Invariants beyond "no panic" |
 |---|---|---|
 | `xpress9` | `pbi_vertipaq::xpress9` (`fuzz_decompress`, one-shot and streaming decoders) | output within `Limits::SMALL`; streaming == one-shot; uncompressed ABF passes through |
+| `xpress9_encode` | `pbi_vertipaq::xpress9::fuzz_compress` (encoder session, one-shot `compress`, `DataModel` writer; parameters, seed and input split from the first bytes) | each output decodes back to the input under `Limits::SMALL` |
 | `abf` | `pbi_vertipaq::fuzz_abf` (ABF container, `metadata.sqlitedb`) | |
 | `vertipaq` | `pbi_vertipaq::fuzz_vertipaq` (IDF, dictionaries, Huffman, whole pipeline) | |
 | `tmdl` | `pbi_tmdl` parser, loader, both writers (NUL-separated files) | CST re-emits the input; `load(write(m)) == m` |

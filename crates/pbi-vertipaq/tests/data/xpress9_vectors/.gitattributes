@@ -1,0 +1,3 @@
+*.x9 binary
+manifest.txt text eol=lf
+README.md text eol=lf

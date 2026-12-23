@@ -313,8 +313,8 @@ pub fn fuzz_xpress8(data: &[u8]) {
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod test_support {
-    //! Test-vector helpers: chunk framing around stored or hand-made payloads. There is
-    //! deliberately no encoder (ADR-0003: decoders only).
+    //! Test-vector helpers: chunk framing around stored or hand-made payloads. XPress8 has no
+    //! encoder (ADR-0003); XPress9 has one since ADR-0031 (`crate::xpress9::compress`).
 
     use super::CHUNK_HEADER_LEN;
 

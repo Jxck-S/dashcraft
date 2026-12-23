@@ -110,11 +110,11 @@ One wave ports one subsystem (one row group of §4) on one branch, by one owner 
 ## 3. Attribution mechanics
 
 Do all three in the commit that first copies BIcraft code. They follow the existing pattern of
-`THIRD_PARTY_NOTICES.md`: an entry with the exact copyright line, and the shared MIT text in its §5.
+`THIRD_PARTY_NOTICES.md`: an entry with the exact copyright line, and the shared MIT text in its §6.
 
-1. **`THIRD_PARTY_NOTICES.md` entry.** Add a hand-written subsection "BIcraft" to §3 "Bundled assets", or to a new section "Ported code" placed before §4 "References consulted". Keep it outside the generated `<!-- license-inventory:… -->` blocks so `scripts/license-inventory.py` keeps it. It contains:
+1. **`THIRD_PARTY_NOTICES.md` entry.** The hand-written subsection "BIcraft" is in §4 "Ported code" (placed before §5 "References consulted"), outside the generated `<!-- license-inventory:… -->` blocks so `scripts/license-inventory.py` keeps it. Each wave adds its paths to it. It contains:
    - Source: `https://github.com/digorpeptra/BIcraft`, pinned at commit `<sha>`.
-   - Licence: "MIT (the project is MIT OR Apache-2.0; used under MIT)", with the notice "Copyright (c) 2026 BIcraft contributors". The MIT text in §5 applies.
+   - Licence: "MIT (the project is MIT OR Apache-2.0; used under MIT)", with the notice "Copyright (c) 2026 BIcraft contributors". The MIT text in §6 applies.
    - Use: the DashCraft paths that contain derived code, one line each.
    - Every third-party item that came with it, as its own subsection with its notice: DeckCraft (storytold/ArtCraft), d3 (BSD-3-Clause), Lucide (ISC), Microsoft MIT schemas, BPARules.json or XPress9, CLDR (Unicode-3.0), Natural Earth (public domain). Licences other than MIT get their full text in a file next to the bundled asset, as the fonts' `OFL.txt` does today, or a new section of `THIRD_PARTY_NOTICES.md`.
 2. **File header.** Put a provenance header at the top of every file that contains ported code, and keep it on later edits:
@@ -150,7 +150,7 @@ BIcraft's crates at the baseline SHA, with what each becomes in DashCraft.
 | `pbip` | `pbi-core` (PBIP reader/writer) | Merge |
 | `pbix`, `opc`, `parts` | `pbi-core` containers and readers | Merge; keep our container caps and zip-slip guard |
 | `pbixwriter` | new `pbi-pbix` (L2, beside `pbi-core`) + encoders in `pbi-vertipaq` | **New**: PBIX writing (Save as PBIX, publish to the service). Round-trip tests: DashCraft writes → DashCraft reads → values equal; Desktop opens it (manual `service` check, then a ground-truth recording) |
-| `xpress9` | `pbi-vertipaq` | Merge: add the **encoder** (ADR-0031 lifts "no encoders"). The known-good blob test plus encode → decode round-trip; fuzz the decoder and encoder |
+| `xpress9` | `pbi-vertipaq` | **Ported** (wave 1, 2026-12-23): the encoder and `DataModel` writer (ADR-0031 lifts "no encoders"); our decoder kept. Byte-identical to Microsoft's C encoder on 30 vectors; re-encodes the committed samples to Desktop's bytes; fuzzed (`xpress9_encode`) |
 | `xpress8`, `powerpivot`, `data` | `pbi-vertipaq`, `pbi-core` | Mostly our own code; port back their fixes |
 | `abf`, `vertipaq`, `metadata` | `pbi-vertipaq` | Merge; add the writers that `pbixwriter` needs |
 | `model` | `pbi-model` | Merge: missing TOM objects and properties as `Document` commands |

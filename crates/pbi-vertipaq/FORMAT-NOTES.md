@@ -138,6 +138,54 @@ are little-endian. Huffman codewords are written most-significant bit first.
 * Not yet done: parallel decoding of multi-threaded groups (they are independent, so
   `std::thread::scope` over pre-scanned group boundaries is straightforward).
 
+### 3.1 Encoder and `DataModel` writer
+
+Ported from BIcraft (see `REFERENCES.md` #15, #16), a structural port of Microsoft's C
+encoder; the bit stream and every choice that affects it are unchanged.
+
+* `Xpress9Encoder::new(max_window_log2)` (16..=22; about 9 × 2^window bytes of state, 36 MiB at 2^22),
+  `start_session(&EncoderParams, seed)`, optional `prime(history)` (only directly after
+  `start_session`; the last window/2 bytes become history), then `compress(input, flush)`
+  returns whole blocks. Without `flush` the encoder may keep data buffered; a flushed call
+  ends its last block, so each flushed call decodes to exactly its input. Block indices and
+  the session signature (`CRC-32C` of the seed's eight little-endian bytes; upstream uses
+  `__rdtsc()`) carry across calls. Any error ends the session. `compress(input, &params)` is
+  the one-shot form with `DEFAULT_SESSION_SEED`.
+* `EncoderParams` mirrors `XPRESS9_ENCODER_PARAMS` plus `Xpress9Flag_UseSSE2`
+  (`sse2_hash_insert`, reproduced with scalar code; it hashes 32-bit lanes and changes which
+  matches are found, not the format). `power_bi_desktop()` is window 2^22, 4 MTF entries,
+  lookup depth 3, optimization level 1 (lazy evaluation), minimum lengths 4/2, SSE2
+  insertion: re-encoding the committed Microsoft samples' ABF with it in `Exact` mode at
+  their chunk size gives Desktop's bytes exactly, apart from the session signature and the
+  header CRC (`tests/xpress9_fixture.rs`).
+* A block ends when the intermediate buffer (twice the data buffer) fills, so
+  incompressible input gives blocks of about a window, compressible input fewer, larger
+  blocks; the window shifts within a block.
+* Hardening beyond upstream: the MTF minimum-length test (`CHECK_MTF` and its lookahead
+  variants) reads `_pComp[1..min]` without checking `pEndData`. When a match runs to the
+  end of the loaded data and the next pass starts in the last byte or two (one more byte of
+  input, or a window shift), upstream compares stale buffer bytes and can emit an MTF match
+  longer than the remaining input, which does not decode to the input (for example
+  65 537 zero bytes at window 2^16). The port rejects such a match; wherever upstream's
+  output is valid the bytes are the same (all 30 C vectors still match).
+* `compress_datamodel(abf, &FramingPlan)` writes the single-threaded layout of §1 with the
+  `SINGLE_THREADED_SIGNATURE` banner: chunks of `chunk_size` (1 byte..=2 MiB, default
+  2 MiB; Desktop refuses larger single-threaded chunks), each flushed, all in one session.
+  The session seed is derived from the content (FNV-1a of the length and the first and last
+  64 KiB, mixed with their CRC-32C), so the output is deterministic. Modes:
+  `Exact` is one sequential session (the C encoder's output; Desktop's for its preset);
+  `Balanced` compresses each chunk in its own session primed with the preceding 256 KiB
+  (`PARALLEL_HISTORY`), then renumbers the blocks into one session and recomputes the
+  header CRCs; `Fast` (default) is `Balanced` with the lookup depth clamped to 1.
+  `threads` (0 = available parallelism, at most 8) never changes the output: workers take
+  chunk indices from a counter and results are stored by index, and the lowest-index error
+  is reported. The multi-threaded layout is read but not written.
+* Throughput *(release, Windows x64, 6-core desktop CPU, 8 MiB synthetic inputs, single
+  run of the ignored `throughput` test in `tests/xpress9_encoder.rs`)*: Desktop preset
+  30–60 MB/s on one core (`Exact`); `Balanced` 35–63 MB/s on one thread and 99–157 MB/s
+  with 8; `Fast` 43–76 MB/s on one thread and 135–180 MB/s with 8, for a compressed size
+  0–12 % larger than `Exact`. Decoding the same output: 290–1 300 MB/s.
+
 ## 4. ABF backup container (`src/abf/`)
 
 Sources: [MS-XLDM] §2.1 (page layout, `BackupLogHeaderType`, CRC end markers), pbixray

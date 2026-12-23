@@ -4,6 +4,9 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ## [Unreleased]
 
+### Added
+- XPress9 encoder and `DataModel` writer (BIcraft port, wave 1; ADR-0031): `pbi_vertipaq::xpress9::{compress, Xpress9Encoder, compress_datamodel}` compress with Power BI Desktop's parameters into the single-threaded `DataModel` framing Desktop writes (Exact, Balanced and Fast modes), deterministically. Output is byte-identical to Microsoft's C encoder on 30 test vectors and re-encodes the committed samples' `DataModel` streams to Desktop's bytes. Ported from BIcraft (MIT) and, through it, Microsoft's MIT XPress9 encoder (`THIRD_PARTY_NOTICES.md` §4); a match running past the end of the input (possible in the original) is no longer emitted. New fuzz target `xpress9_encode`.
+
 ## [0.7.0] — 2026-12-22 — Advanced modeling and security
 
 Completes advanced modeling and security (DESKTOP-PLAN M11): calculation groups and items; field parameters and numeric range (what-if) parameters with single value sliders; roles with DAX or rule-built row filters, cross-table row-level security and object-level security under View as; perspectives, translations and cultures, and Q&A synonyms; user-defined model functions; model settings (discourage implicit measures, compatibility level, culture, locale for import). Self-referencing relationships stay refused, as Power BI Desktop refuses them (recorded ground truth). 34 new registry commands (183 in all). The Acme Outfitters example gains an object-level security role and a `de-DE` culture, and the calculation-group, row-level and object-level security cases match Power BI Desktop's recorded results. Dependencies: Tauri 2.13.1, read-fonts 0.47, rusqlite 0.44, tokio 1.54.2, Svelte 5.61 and Vite 8.4.2.

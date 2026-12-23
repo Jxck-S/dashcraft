@@ -149,6 +149,8 @@ Update **2026-12-22** (`v0.7.0`): M11 is released as `v0.7.0`. The §9 registry 
 
 Update **2026-12-23** (BIcraft port, Phase 1): new §13 *BIcraft parity*, one row per BIcraft feature at commit `688fe94` with DashCraft's score, the target crate and the validation level (ADR-0031, [PORTING-BICRAFT.md](PORTING-BICRAFT.md)); §13 averages 1.1. §1 *PBIX write* is in scope now: n/a → 0 (§1 average 3.5 → 3.4).
 
+Update **2026-12-23** (BIcraft port, wave 1): the XPress9 encoder and `DataModel` writer are ported into `pbi-vertipaq` (byte-identical to Microsoft's C encoder on 30 vectors; Desktop's bytes on the committed samples): §13.1 row ❌ 0 → ✅ 4, §13 average 1.1 → 1.2.
+
 ## How to read it
 
 - **Status**: ✅ done (behaves like Power BI for this capability, within the documented limits) ·
@@ -177,7 +179,7 @@ Update **2026-12-23** (BIcraft port, Phase 1): new §13 *BIcraft parity*, one ro
 | 10 | [App UX vs Power BI Desktop](#10-app-ux-vs-power-bi-desktop) | 2.7 | 15 / 10 / 5 | Report editing, Power Query editing, the Format pane |
 | 11 | [Platform and packaging](#11-platform-and-packaging) | 2.7 | 7 / 2 / 4 | Signing and notarization, auto-update, ARM64 Windows/Linux |
 | 12 | [Security and fuzzing](#12-security-and-fuzzing) | 3.3 | 8 / 2 / 2 | Legal review (ADR-0003), staged-file scanning in CI |
-| 13 | [BIcraft parity](#13-bicraft-parity) | 1.1 | 4 / 22 / 33 | PBIX writing and encoders, BIcraft's visuals, three-way merge, templates, BPA rules, connectors, server |
+| 13 | [BIcraft parity](#13-bicraft-parity) | 1.2 | 5 / 22 / 32 | PBIX writing (package, ABF, VertiPaq and metadata writers), BIcraft's visuals, three-way merge, templates, BPA rules, connectors, server |
 
 Overall: the **viewer** (formats, engines, rendering of the example and sample reports, performance) is at
 3–5 and the automation surface (registry, MCP server, opt-in AI layer) at 4; the **Desktop**
@@ -489,7 +491,7 @@ Source: [SECURITY.md](SECURITY.md), [docs/ci.md](ci.md#fuzz-targets).
 |---|---|---|---|---|
 | No `unsafe`; no `unwrap`/`expect` outside tests | ✅ | 5 | workspace lints; clippy `-D warnings` | — |
 | Untrusted-input hardening (caps, zip-slip, symlinks, DTDs refused) | ✅ | 5 | `crates/pbi-core/tests/containers.rs`; fuzzing found and fixed a drive-letter zip-slip | — |
-| Fuzzing: 22 `cargo-fuzz` targets, nightly | ✅ | 4 | `fuzz/fuzz_targets/`, `.github/workflows/fuzz.yml` | Dedicated targets for RDL, VPAX, legacy XML metadata (only via `open_bytes` today) |
+| Fuzzing: 23 `cargo-fuzz` targets, nightly | ✅ | 4 | `fuzz/fuzz_targets/`, `.github/workflows/fuzz.yml` | Dedicated targets for RDL, VPAX, legacy XML metadata (only via `open_bytes` today) |
 | Secret redaction in metadata and connection strings | ✅ | 4 | FORMATS.md; reader tests | — |
 | App hardening (CSP, minimal capabilities, sanitized SVG) | ✅ | 4 | app/README "Security" | — |
 | No script execution, no telemetry | ✅ | 5 | AGENTS.md rules 4–5 | — |
@@ -525,7 +527,7 @@ and [PORTING-BICRAFT.md](PORTING-BICRAFT.md). Inventory of BIcraft at commit
 
 | BIcraft feature | BIcraft source | Status | Score | DashCraft today | Target | Validation | Phase |
 |---|---|---|---|---|---|---|---|
-| XPress9 encoder (LZ77 and Huffman with Power BI Desktop's parameters) and the `DataModel` framing writer | `xpress9` (`enc_lz77.rs`, `enc_huffman.rs`, `datamodel.rs`; a port of Microsoft's ESE XPress9, MIT) | ❌ | 0 | Decoder only (`pbi-vertipaq::xpress9`, the known-good blob) | `pbi-vertipaq` | BIcraft: 29 decode vectors; Desktop opens its PBIX → `unit` (encode → our decoder, fuzz), then `desktop` through a written PBIX | 2: wave 1 |
+| XPress9 encoder (LZ77 and Huffman with Power BI Desktop's parameters) and the `DataModel` framing writer | `xpress9` (`enc_lz77.rs`, `enc_huffman.rs`, `datamodel.rs`; a port of Microsoft's ESE XPress9, MIT) | ✅ | 4 | Ported (wave 1): `pbi_vertipaq::xpress9::{compress, Xpress9Encoder, compress_datamodel}`; byte-identical to Microsoft's C encoder on 30 vectors (`crates/pbi-vertipaq/tests/xpress9_vectors.rs`); re-encodes the committed samples' `DataModel` to Desktop's bytes apart from signature and CRC fields (`fixture_reencodes_like_desktop`); fuzz target `xpress9_encode` | `pbi-vertipaq` | BIcraft: 29 decode vectors; Desktop opens its PBIX → `unit` (encode → our decoder, fuzz), then `desktop` through a written PBIX | 2: wave 1 |
 | PBIX package writer: OPC parts, `[Content_Types].xml`, `Version`, `Settings`, `Metadata`, `DiagramLayout`, `Connections`, `Report/Layout` or PBIR, `DataModel` (no `SecurityBindings`), and a package checker | `pbixwriter`, `opc` | ❌ | 0 | PBIT only (`export_pbit`); §1 *PBIX write* | New `pbi-pbix` (L2) | BIcraft: packaging rules read from Desktop-saved files (`verified_facts.rs`) → `unit` round-trip, then `service` (Desktop opens it, manual) | 2: wave 2 |
 | Thin PBIX: a report with a live connection to a remote model | `pbixwriter` (`write_thin_pbix`) | ❌ | 0 | — | `pbi-pbix` | As above | 2: wave 2 |
 | ABF backup writer | `abf` (`writer.rs`) | ❌ | 0 | ABF read (§1) | `pbi-vertipaq` | BIcraft: writer → reader round-trip; Desktop opens its PBIX → `unit`, then `service` | 2: wave 2 |

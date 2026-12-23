@@ -5,7 +5,13 @@ we verified for it, and how it was used. It follows the clean-room policy in
 `docs/adr/0003-vertipaq-xpress9-cleanroom.md`.
 
 Policy summary:
-* All code in this crate is original Rust. No third-party source was copied.
+* The crate is original Rust, except the XPress9 encoder and `DataModel` writer
+  (`src/xpress9/encoder.rs`, `huffman_encoder.rs`, `bitwriter.rs`, `zobrist.rs`,
+  `writer.rs`), their tests (`tests/xpress9_common/`, `tests/xpress9_vectors.rs`,
+  `tests/xpress9_encoder.rs`, `tests/xpress9_writer.rs`) and the test vectors in
+  `tests/data/xpress9_vectors/`, which are ported from BIcraft (MIT) and, through it, from
+  Microsoft's MIT-licensed XPress9 C encoder (references #15 and #16 below). Those files
+  carry provenance headers.
 * Permissively licensed (MIT/Apache/BSD) sources may be studied and structurally ported
   with attribution. GPL/LGPL/unknown/proprietary sources are not read; for those we
   only compare outputs (black-box).
@@ -170,6 +176,33 @@ pbi-core (VPAX reader) follows the DaxModel.json schema of VertiPaq Analyzer:
   Licensed under the MIT License.
 ```
 
+## References used for the XPress9 encoder and `DataModel` writer (BIcraft port, ADR-0031)
+
+IDs continue the tables above; #1 is reused. Verified 2026-12-23 (BIcraft's `LICENSE-MIT`, `LICENSE-APACHE` and the `xpress9` crate's `Cargo.toml` licence field and README).
+
+| # | Reference | URL / version | Licence (verified) | Copyright line | Used for |
+|---|---|---|---|---|---|
+| 15 | **BIcraft** `crates/xpress9` (Rust) | https://github.com/digorpeptra/BIcraft @ `688fe948a6b41111b88e6b553aa31bd065201773` | Repository **MIT OR Apache-2.0**; the `xpress9` crate is **MIT** only (structural port of #16; it ships `LICENSE-MIT-microsoft-xpress9`) | `Copyright (c) 2026 BIcraft contributors` | **Ported**: `src/enc_lz77.rs` → `src/xpress9/encoder.rs`; `src/enc_huffman.rs` → `huffman_encoder.rs`; the bit writer and encoder constants of `src/misc.rs` → `bitwriter.rs`; `src/zobrist.rs` → `zobrist.rs`; the writer side of `src/datamodel.rs` (`compress_datamodel`, `FramingPlan`, `CompressionMode`, chunk priming) → `writer.rs`; `tests/vectors.rs`, `tests/datamodel_writer.rs`, `tests/fuzz_smoke.rs` and `tests/common/mod.rs` → `tests/xpress9_vectors.rs`, `tests/xpress9_writer.rs`, `tests/xpress9_encoder.rs` and `tests/xpress9_common/mod.rs`; the 30 vectors `tests/vectors/*.x9` and `manifest.txt` → `tests/data/xpress9_vectors/` (banners of the two `DataModel` vectors rewritten, see the README there). Renamed to this crate's style; errors mapped onto `Xpress9Error`; the decoder modules, inspection/verification API and environment hooks were not ported. |
+| 16 | **Microsoft XPress9 encoder** (C) in Extensible Storage Engine | https://github.com/microsoft/Extensible-Storage-Engine/tree/7030fe7407615160e54d152e4ef704eede2fdd7e/dev/ese/src/_xpress9 | **MIT** (as #1) | `Copyright (c) Microsoft Corporation.` | Upstream of #15: `Xpress9EncLz77.c`, `Xpress9Lz77EncPass1.i`, `Xpress9Lz77EncPass2.i`, `Xpress9Lz77EncInsert.i`, `Xpress9Lookup.i` (+ `.i2`, `.i3`), `Xpress9EncHuffman.c`, `Xpress9Misc.c`, `Xpress9Internal.h`, `Xpress9ZobristTable.h` (data). `Xpress9EncLz77.c` and `Xpress9Lz77EncPass1.i` were read to check the MTF bounds (see `FORMAT-NOTES.md` §3.1). The vectors of #15 are this encoder's output on synthetic inputs. Licence copied to `LICENSE-MIT-microsoft-xpress9`. |
+
+`crc32c.rs` (our own, see #1) computes the same CRC-32C as BIcraft's `xpress9_crc32`; the
+encoder uses it (checked against the C vectors' header checksums and session signatures).
+
+### Text for `THIRD_PARTY_NOTICES.md` (addition)
+
+```
+pbi-vertipaq (XPress9 encoder and DataModel writer) contains code ported from BIcraft:
+  https://github.com/digorpeptra/BIcraft (crates/xpress9, at 688fe948a6b41111b88e6b553aa31bd065201773)
+  Copyright (c) 2026 BIcraft contributors
+  Licensed under the MIT License.
+which is a structural port of the Microsoft XPress9 encoder:
+  https://github.com/microsoft/Extensible-Storage-Engine/tree/7030fe7407615160e54d152e4ef704eede2fdd7e/dev/ese/src/_xpress9
+  Copyright (c) Microsoft Corporation.
+  Licensed under the MIT License (crates/pbi-vertipaq/LICENSE-MIT-microsoft-xpress9).
+
+<full MIT licence text>
+```
+
 ## References identified but NOT consulted
 
 | Reference | Licence | Why not used |
@@ -187,4 +220,6 @@ pbi-core (VPAX reader) follows the DaxModel.json schema of VertiPaq Analyzer:
   be part of the legal review of the UNVERIFIED items in ADR-0003.
 * The synthetic test vectors in `tests/data/*.bin` are encoder *outputs* of the MIT
   library on our own synthetic plaintext (no customer data); `gen_xpress9_vectors.py`
-  documents their provenance.
+  documents their provenance. The same holds for `tests/data/xpress9_vectors/*.x9`
+  (#15, #16), whose inputs are regenerated from seeds by the tests.
+* ADR-0003 allowed decoders only; the encoder comes in with ADR-0031 (BIcraft port).
