@@ -31,6 +31,8 @@ For task-oriented recipes (CI checks, golden comparisons, exports), see the [use
 | `dashcraft mcp [--read-root <dir>]… [--write-root <dir>]… [--blob-map <file>] [--allow <category\|id>]… [--deny <category\|id>]… [--tool-names underscore\|dotted] [--max-concurrent <n>]` | Model Context Protocol server on stdin/stdout: the agent-safe commands as MCP tools, confined to read/write roots ([MCP.md](MCP.md)) |
 | `dashcraft lsp [--stdio] [--model <path>]` | Language Server Protocol server on stdin/stdout for `.dax`, `.m` and `.tmdl` files in external editors: diagnostics with quick fixes, completion, hover, signature help, navigation, semantic tokens and formatting, over the same language commands as the app ([below](#lsp)) |
 | `dashcraft ai login --provider <id> [--stdin]` / `dashcraft ai logout --provider <id>` | Stores (prompted without echo, or the first line of stdin) or deletes an AI provider's API key in the OS keychain; the `ai.*` commands themselves run through `run`/`serve`/`mcp` ([AI.md](AI.md)) |
+| `dashcraft merge <base> <ours> <theirs> [-o <file>] [--report <file>] [--path <name>] [--force]` | Three-way merge of one project file by object (`.tmdl`, `model.bim`, PBIR JSON): prints the merged file (or writes it with `-o`) and lists the conflicts on stderr ([below](#merge-merge-driver)) |
+| `dashcraft merge-driver <%O> <%A> <%B> [<%P>]` | The same merge as a git merge driver: writes the result into `%A`; other files are merged line by line with `git merge-file` ([below](#merge-merge-driver)) |
 
 Flags shared by every command that reads a model (`inspect`, `convert`, `lint`, `refresh`, `measures`, `export`, `render`):
 
@@ -49,6 +51,8 @@ Global flags:
 | 0 | Success. Warning and Info diagnostics don't change the exit code (`lint --deny` can make them fail). |
 | 1 | Fatal error: missing, unreadable, refused or unsupported input, usage error, output already exists, app not found. The error is printed on stderr as `dashcraft: error: …`. |
 | 2 | The input was read, but it has Error diagnostics (or, for `lint`, findings at or above the `--deny` severity). The output is still complete; with `--json` the errors are in `diagnostics`. For `refresh`, `measures`, `export --table` and `render`: a table or calculated column failed to refresh, a measure failed, or (`render`) a visual's query failed. The output is still written. If the exported table itself failed, `export` exits with 1 and writes nothing. |
+
+`merge` and `merge-driver` follow git's merge-driver contract instead: 0 when the merge is clean, 1 when conflicts are left, 2 for errors and usage errors ([below](#merge-merge-driver)).
 
 ## Flag details
 
@@ -262,6 +266,45 @@ The app is looked up in this order:
 4. on `PATH`.
 
 The path is passed to the app as a single argument, never through a shell.
+
+### `merge`, `merge-driver`
+
+A three-way merge of one file of a PBIP project, by object rather than by line, for git branches. It runs the registry command `merge.file` ([COMMANDS.md](COMMANDS.md)).
+
+- The format comes from the file's name (`--path`, else `<ours>`): `*.tmdl` files merge on their TMDL syntax tree; `model.bim` (TMSL) and the PBIR files `report.json`, `pages.json`, `page.json`, `visual.json`, `bookmarks.json` and `*.bookmark.json` merge as JSON. Other files are refused (`merge`) or merged line by line (`merge-driver`).
+- Objects are matched by name (a PBIR projection by its `queryRef`, a formatting entry by its `selector`), then by `lineageTag` (a rename on one side and an edit on the other both apply). A property changed on one side only takes that side's value; an object added or deleted on one side is added or deleted; an order-only change is not a change. `pageOrder` merges as a set. Arrays whose items have no such identity are one value: changed on both sides, they are a conflict.
+- A property both sides changed differently is a conflict: the result keeps ours' value (with git's `<<<<<<< ours` / `=======` / `>>>>>>> theirs` markers around a TMDL expression or description), and each conflict is listed on stderr as `dashcraft: CONFLICT (by object) in <name>: <object>: <property>`. An object deleted on one side and changed on the other is a conflict on `object`; a rename on one side to a name the other side added is a conflict on `name` (one object stays, ours' name).
+- The result keeps ours' order, indentation, line endings and final newline; when it equals ours, ours' bytes are returned unchanged. Each version is at most 64 MiB of UTF-8 text.
+- `merge` prints the merged file on stdout, or writes it to `-o`; `--report <file>` writes a JSON report (`path`, `base`, `ours`, `theirs`, `kind`, `clean`, `conflicts`). Existing files are replaced only with `--force`.
+- `merge-driver %O %A %B %P` writes the result into `%A`. When a file can't be merged by object (another kind of file, or a version that doesn't parse), it says so on stderr and runs `git merge-file -L ours -L base -L theirs %A %O %B`, so git still gets a result with its usual conflict markers.
+- Exit codes: 0 clean, 1 conflicts left, 2 errors and usage errors.
+
+To use it as git's merge driver for a project, add to `.gitattributes`:
+
+```gitattributes
+*.tmdl            merge=dashcraft
+*.bim             merge=dashcraft
+report.json       merge=dashcraft
+pages.json        merge=dashcraft
+page.json         merge=dashcraft
+visual.json       merge=dashcraft
+bookmarks.json    merge=dashcraft
+*.bookmark.json   merge=dashcraft
+```
+
+and define the driver once (per repository, or with `--global`):
+
+```sh
+git config merge.dashcraft.name "DashCraft merge by object"
+git config merge.dashcraft.driver "dashcraft merge-driver %O %A %B %P"
+```
+
+```sh
+$ dashcraft merge base.tmdl ours.tmdl theirs.tmdl --path tables/Orders.tmdl -o merged.tmdl
+dashcraft: CONFLICT (by object) in tables/Orders.tmdl: table Orders / measure 'Order Count': expression
+$ echo $?
+1
+```
 
 ## Examples
 

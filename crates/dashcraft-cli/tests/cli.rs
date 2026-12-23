@@ -940,3 +940,246 @@ fn open_passes_the_path_as_one_argument() {
     assert!(passed.ends_with(report), "{recorded}");
     assert!(passed.is_dir());
 }
+
+// ---------------------------------------------------------------------------
+// merge, merge-driver
+// ---------------------------------------------------------------------------
+
+const PAGES_JSON: &str =
+    "examples/acme-outfitters/Acme Outfitters - Overview.Report/definition/pages/pages.json";
+const ADDED_PAGE: &str = "a0c3e5f7a9b1c3d5e7f9";
+
+/// Base, ours and theirs of the Overview report's `pages.json`, written in
+/// `dir`: ours opens on the second page, theirs adds a page (and opens on it
+/// when `clash`).
+fn pages_versions(dir: &Path, clash: bool) -> Option<[PathBuf; 3]> {
+    let base_text = std::fs::read_to_string(optional_fixture(PAGES_JSON)?).unwrap();
+    let base: Value = serde_json::from_str(&base_text).unwrap();
+    let second = base["pageOrder"][1].clone();
+    let mut ours = base.clone();
+    ours["activePageName"] = second;
+    let mut theirs = base.clone();
+    theirs["pageOrder"]
+        .as_array_mut()
+        .unwrap()
+        .push(Value::from(ADDED_PAGE));
+    if clash {
+        theirs["activePageName"] = Value::from(ADDED_PAGE);
+    }
+    let mut paths = Vec::new();
+    for (side, text) in [
+        ("base", base_text),
+        ("ours", format!("{}\n", pretty(&ours))),
+        ("theirs", format!("{}\n", pretty(&theirs))),
+    ] {
+        let path = dir.join(format!("{side}.json"));
+        std::fs::write(&path, text).unwrap();
+        paths.push(path);
+    }
+    Some(paths.try_into().unwrap())
+}
+
+fn read_json(path: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn merge_prints_a_clean_merge_of_pages_json() {
+    let dir = tmp_dir();
+    let Some([base, ours, theirs]) = pages_versions(dir.path(), false) else {
+        return;
+    };
+    let o = dashcraft(&[
+        "merge",
+        path_arg(&base),
+        path_arg(&ours),
+        path_arg(&theirs),
+        "--path",
+        PAGES_JSON,
+    ]);
+    assert_exit(&o, 0);
+    assert!(o.stderr.is_empty(), "{}", stderr(&o));
+    let merged: Value = serde_json::from_str(&stdout(&o)).unwrap();
+    let ours = read_json(&ours);
+    assert_eq!(merged["activePageName"], ours["activePageName"]);
+    let order = arr(&merged["pageOrder"]);
+    assert_eq!(order.len(), 4);
+    assert_eq!(order[3], ADDED_PAGE);
+}
+
+#[test]
+fn merge_conflicts_exit_1_and_write_the_result_and_report() {
+    let dir = tmp_dir();
+    let Some([base, ours, theirs]) = pages_versions(dir.path(), true) else {
+        return;
+    };
+    let out = dir.path().join("merged.json");
+    let report = dir.path().join("report.json");
+    let args = [
+        "merge",
+        path_arg(&base),
+        path_arg(&ours),
+        path_arg(&theirs),
+        "--path",
+        PAGES_JSON,
+        "-o",
+        path_arg(&out),
+        "--report",
+        path_arg(&report),
+    ];
+    let o = dashcraft(&args);
+    assert_exit(&o, 1);
+    assert!(o.stdout.is_empty());
+    assert_eq!(
+        stderr(&o),
+        format!("dashcraft: CONFLICT (by object) in {PAGES_JSON}: activePageName\n")
+    );
+    let merged = read_json(&out);
+    assert_eq!(merged["activePageName"], read_json(&ours)["activePageName"]);
+    assert_eq!(arr(&merged["pageOrder"]).len(), 4);
+    let report_json = read_json(&report);
+    assert_eq!(report_json["clean"], false);
+    assert_eq!(report_json["kind"], "pbir");
+    assert_eq!(report_json["conflicts"][0]["theirs"], ADDED_PAGE);
+
+    // The written files are not replaced without --force.
+    let o = dashcraft(&args);
+    assert_exit(&o, 2);
+    assert!(stderr(&o).contains("already exists"), "{}", stderr(&o));
+    let mut forced = args.to_vec();
+    forced.push("--force");
+    assert_exit(&dashcraft(&forced), 1);
+}
+
+#[test]
+fn merge_errors_and_usage_errors_exit_2() {
+    let dir = tmp_dir();
+    let o = dashcraft(&["merge", "a.tmdl", "b.tmdl"]);
+    assert_exit(&o, 2);
+    assert!(stderr(&o).contains("Usage"), "{}", stderr(&o));
+    assert_exit(&dashcraft(&["merge-driver", "a"]), 2);
+    assert_exit(&dashcraft(&["merge", "--help"]), 0);
+
+    let csv = dir.path().join("orders.csv");
+    std::fs::write(&csv, "a,b\n1,2\n").unwrap();
+    let o = dashcraft(&["merge", path_arg(&csv), path_arg(&csv), path_arg(&csv)]);
+    assert_exit(&o, 2);
+    assert!(stderr(&o).contains("line by line"), "{}", stderr(&o));
+    let missing = dir.path().join("missing.tmdl");
+    let o = dashcraft(&[
+        "merge",
+        path_arg(&missing),
+        path_arg(&missing),
+        path_arg(&missing),
+    ]);
+    assert_exit(&o, 2);
+    assert!(
+        stderr(&o).starts_with("dashcraft: error: "),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn merge_driver_merges_into_ours() {
+    let dir = tmp_dir();
+    let Some([base, ours, theirs]) = pages_versions(dir.path(), false) else {
+        return;
+    };
+    let before = read_json(&ours);
+    let o = dashcraft(&[
+        "merge-driver",
+        path_arg(&base),
+        path_arg(&ours),
+        path_arg(&theirs),
+        PAGES_JSON,
+    ]);
+    assert_exit(&o, 0);
+    let merged = read_json(&ours);
+    assert_eq!(merged["activePageName"], before["activePageName"]);
+    assert_eq!(arr(&merged["pageOrder"]).len(), 4);
+
+    // A measure added on each side of a table, then the same measure
+    // changed on both sides.
+    let table = |measures: &str| {
+        format!(
+            "table Orders\n\tlineageTag: 6f1c0a52-0000-4000-8000-000000000001\n{measures}\n\tcolumn Amount\n\t\tdataType: decimal\n\t\tlineageTag: 6f1c0a52-0000-4000-8000-000000000002\n\t\tsourceColumn: Amount\n"
+        )
+    };
+    let count = "\n\tmeasure 'Order Count' = COUNTROWS(Orders)\n\t\tlineageTag: 6f1c0a52-0000-4000-8000-000000000101\n";
+    let total = "\n\tmeasure 'Total Sales' = SUM(Orders[Amount])\n\t\tlineageTag: 6f1c0a52-0000-4000-8000-000000000102\n";
+    let average = "\n\tmeasure 'Average Sale' = AVERAGE(Orders[Amount])\n\t\tlineageTag: 6f1c0a52-0000-4000-8000-000000000103\n";
+    let files = ["base", "ours", "theirs"].map(|side| dir.path().join(format!("{side}.tmdl")));
+    let [base, ours, theirs] = &files;
+    std::fs::write(base, table(count)).unwrap();
+    std::fs::write(ours, table(&format!("{count}{total}"))).unwrap();
+    std::fs::write(theirs, table(&format!("{count}{average}"))).unwrap();
+    let name = "AcmeOutfitters.SemanticModel/definition/tables/Orders.tmdl";
+    let driver = [
+        "merge-driver",
+        path_arg(base),
+        path_arg(ours),
+        path_arg(theirs),
+        name,
+    ];
+    assert_exit(&dashcraft(&driver), 0);
+    assert_eq!(
+        std::fs::read_to_string(ours).unwrap(),
+        table(&format!("{count}{average}{total}"))
+    );
+
+    std::fs::write(base, table(count)).unwrap();
+    std::fs::write(ours, table(&count.replace("COUNTROWS(Orders)", "1"))).unwrap();
+    std::fs::write(theirs, table(&count.replace("COUNTROWS(Orders)", "2"))).unwrap();
+    let o = dashcraft(&driver);
+    assert_exit(&o, 1);
+    assert!(
+        stderr(&o).contains(&format!(
+            "CONFLICT (by object) in {name}: table Orders / measure 'Order Count': expression"
+        )),
+        "{}",
+        stderr(&o)
+    );
+    let merged = std::fs::read_to_string(ours).unwrap();
+    assert!(merged.contains("<<<<<<< ours"), "{merged}");
+}
+
+#[test]
+fn merge_driver_merges_other_files_line_by_line() {
+    if !Command::new("git")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        println!("SKIP: git missing");
+        return;
+    }
+    let dir = tmp_dir();
+    let files = ["base", "ours", "theirs"].map(|side| dir.path().join(format!("{side}.csv")));
+    let [base, ours, theirs] = &files;
+    let driver = [
+        "merge-driver",
+        path_arg(base),
+        path_arg(ours),
+        path_arg(theirs),
+        "data/orders.csv",
+    ];
+    std::fs::write(base, "id,qty\n1,5\n2,7\n3,9\n").unwrap();
+    std::fs::write(ours, "id,qty\n1,6\n2,7\n3,9\n").unwrap();
+    std::fs::write(theirs, "id,qty\n1,5\n2,7\n3,8\n").unwrap();
+    let o = dashcraft(&driver);
+    assert_exit(&o, 0);
+    assert!(stderr(&o).contains("line by line"), "{}", stderr(&o));
+    assert_eq!(
+        std::fs::read_to_string(ours).unwrap(),
+        "id,qty\n1,6\n2,7\n3,8\n"
+    );
+
+    std::fs::write(theirs, "id,qty\n1,4\n2,7\n3,9\n").unwrap();
+    assert_exit(&dashcraft(&driver), 1);
+    let merged = std::fs::read_to_string(ours).unwrap();
+    assert!(
+        merged.contains("<<<<<<< ours") && merged.contains(">>>>>>> theirs"),
+        "{merged}"
+    );
+}

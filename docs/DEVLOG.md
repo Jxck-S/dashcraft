@@ -7,7 +7,17 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-23
 
-### BIcraft port, wave 1: XPress9 encoder and `DataModel` writer
+### BIcraft port, wave 3: three-way merge and a git merge driver
+
+- **What**:
+  - `pbi-tmdl::merge` (TMDL merged by object on our lossless syntax tree; repeated unnamed properties matched by value), `pbi-core::merge_file` (TMSL and PBIR JSON: arrays matched by name, `queryRef` or `selector`, then `lineageTag`, never by position; `pageOrder` as a set; 64 MiB and depth-64 caps), a rename on one side to a name the other side added is a `name` conflict (no duplicates), registry `merge.file` (path policy; writes only with `out`/`report`), `dashcraft merge` and `dashcraft merge-driver` (exit 0 clean, 1 conflicts, 2 errors; falls back to `git merge-file`).
+  - Ported from BIcraft `crates/tmdl/src/merge.rs`, `crates/diff/src/merge.rs`, `crates/engine/src/merge.rs` and `apps/bicraft-cli/src/merge_cmd.rs` at `688fe94` (MIT); provenance headers; `THIRD_PARTY_NOTICES.md` §4.
+  - A conflict keeps ours (with git markers around a TMDL expression); a merge equal to ours returns ours' bytes unchanged.
+- **Why**: ADR-0031 Phase 2 wave 3; GAPS §13.4.
+- **Numbers**: 46 new tests (pbi-tmdl 14, pbi-core 15 + 5 on the Acme files, pbi-ops 7 through `Registry::execute`, CLI 5); 184 registry commands (+1); GAPS §13.4 merge row ❌ 0 → ✅ 4 (§13 1.2 → 1.3).
+- **Open**: no fuzz target (no new parser; size, depth and parse-error tests cover hostile input); the git textconv diff stays a gap.
+
+### BIcraft port, wave 1: XPress9 encoder and `DataModel` writer (`daae09a`)
 
 - **What**:
   - `pbi-vertipaq::xpress9` gains the encoder (`encoder.rs`, `huffman_encoder.rs`, `bitwriter.rs`, `zobrist.rs`) and the `DataModel` writer (`writer.rs`: `compress_datamodel`, `FramingPlan`, `CompressionMode` Exact/Balanced/Fast, `EncoderParams::power_bi_desktop()`), ported from BIcraft `crates/xpress9` at `688fe94` (MIT) and through it from Microsoft's MIT XPress9 encoder at `7030fe74`. Our decoder stays.

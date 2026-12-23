@@ -59,6 +59,12 @@
 //! [`service::diagnostics`] over a set of files, against a keyword catalog
 //! recorded from that reader ([`service::catalog`], ADR-0029).
 //!
+//! # Merge
+//!
+//! [`merge::merge`] merges two versions of one `.tmdl` file derived from a
+//! common base by object (for git branches), reporting the values both
+//! sides changed differently.
+//!
 //! The crate never touches the file system except in
 //! [`load_model_from_dir`]; containers (ZIP, folders) pass `(path, text)`
 //! pairs to [`load_model`].
@@ -69,6 +75,7 @@ pub mod expr;
 pub mod filename;
 pub mod lexer;
 mod load;
+pub mod merge;
 pub mod service;
 mod writer;
 
