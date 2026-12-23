@@ -405,10 +405,18 @@ sets `-timeout=60 -rss_limit_mb=2048`.
 
 ## `screen-reader.yml`: screen readers, weekly or on app PRs
 
+**Paused since 2026-12-23.** The workflow runs only through **Run workflow**. No pull request or
+schedule starts it, and no milestone waits on it. Before the pause, NVDA passed, but Orca and
+VoiceOver failed after a runner-image change, not a DashCraft change. To resume, restore these
+triggers in the workflow:
+- a pull request to `main` or `dev` that touches `app/src/**`, the workflow or its script;
+- `cron: '23 5 * * 1'`.
+
+Then fix or re-baseline the Orca and VoiceOver steps.
+
 The screen-reader smoke tests of [ADR-0015](adr/0015-accessibility-target.md) (A6 in the
 [accessibility notes](accessibility/)) run in CI, so they need no person and nothing installed on a
-developer machine. Triggers: a pull request to `main` or `dev` that touches `app/src/**`, the workflow or
-its script; Mondays at 05:23 UTC; **Run workflow**.
+developer machine. While paused, the only trigger is **Run workflow**.
 
 | Job | Runs on | Screen reader | Gate |
 |---|---|---|---|

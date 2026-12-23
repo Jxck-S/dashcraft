@@ -7,6 +7,14 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-23
 
+### Screen-reader runs paused
+
+- **What**:
+  - `.github/workflows/screen-reader.yml` now runs only on **Run workflow**. The pull-request and weekly triggers are removed.
+  - `docs/ci.md`, AGENTS.md §4, ADR-0031 and the porting playbook say the runs are paused and that nothing waits on A6.
+- **Why**: Orca (16 cases) and VoiceOver (4–8) started failing after a runner-image change; rerunning a commit that had passed gave the same failures. The owner chose to stop screen-reader work for now. NVDA still passed.
+- **Open**: to resume, restore the triggers (see `docs/ci.md`) and fix or re-baseline the Orca and VoiceOver steps.
+
 ### BIcraft port guideline (ADR-0031)
 
 - **What**:

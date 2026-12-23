@@ -200,7 +200,8 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
   deviations and injectable identifiers.
 - **Accessibility** (ADR-0015): new and changed app surfaces target WCAG 2.2 AA with keyboard,
   focus, names, contrast, reduced-motion and platform/webview screen-reader checks; independent
-  audit before 1.0. The screen-reader runs are CI smoke tests through Guidepup (ADR-0030).
+  audit before 1.0. The screen-reader runs are CI smoke tests through Guidepup (ADR-0030); they are
+  **paused** (manual runs only, [docs/ci.md](docs/ci.md)), so no change waits on A6 for now.
 - **Cultures** (ADR-0017): the std-only layer-0 `pbi-locale` crate holds the culture tables and
   helpers for M, DAX and the renderer (`pbi-m`'s only workspace dependency); the model's or the
   call's culture applies, `en-US` by default, never the OS locale.
