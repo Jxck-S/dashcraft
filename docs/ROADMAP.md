@@ -208,7 +208,7 @@ attribution from the first copied commit.
   - [x] 3. Three-way merge (`merge.file`) and a git merge driver (`dashcraft merge-driver`).
   - [ ] 4. Report templates (`template.list`, `template.apply`).
   - [ ] 5. Best Practice Analyzer rules in the linter.
-  - [ ] 6. Missing visuals: decomposition tree, key influencers, Gantt and BIcraft's own visuals as built-ins.
+  - [ ] 6. Missing visuals: decomposition tree, key influencers, Gantt and BIcraft's own visuals as built-ins. Done (6a): the decomposition tree, the Gantt and a key influencers frame; open (6b): BIcraft's own 14 visuals.
   - [ ] 7. DAX and M function gaps.
   - [ ] 8. Engine scale, only with a measured gain.
 - [ ] Phase 3: connectors (`pbi-net`, `pbi-auth`, `pbi-connect` and families), opt-in and user-initiated.

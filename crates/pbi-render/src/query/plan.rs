@@ -26,6 +26,9 @@ pub(crate) enum Shape {
     Matrix,
     /// Category / series / values charts.
     Chart,
+    /// `decompositionTreeVisual`: the analysed value per level of its
+    /// Explain-by fields ([`crate::dataview::DecompTree`]).
+    Decomp,
 }
 
 /// Visual types that never query.
@@ -49,6 +52,13 @@ pub(crate) fn shape_of(visual: &Visual) -> Shape {
         _ if super::interaction::is_slicer_type(t) => Shape::Slicer,
         "pivotTable" | "matrix" => Shape::Matrix,
         "tableEx" | "table" | "multiRowCard" => Shape::Table,
+        "decompositionTreeVisual" => Shape::Decomp,
+        // Key influencers draws its wells and a note; it computes no
+        // statistics, so it has nothing to query.
+        "keyDriversVisual" => Shape::Empty,
+        // A task list, not a category chart: tasks and categories group,
+        // dates and progress are values.
+        "ganttChart" => Shape::Table,
         "funnel" | "treemap" | "gauge" | "kpi" | "map" | "filledMap" | "shapeMap" | "azureMap" => {
             Shape::Chart
         }
@@ -81,6 +91,10 @@ fn role_kind(shape: Shape, role: &str, field: &FieldExpr, summarized: bool) -> R
         Shape::Empty | Shape::Slicer => RoleKind::Category,
         Shape::Table if is_value_field => RoleKind::Value,
         Shape::Table => RoleKind::Category,
+        // Explain-by (and tooltip) columns split the tree; the analysed
+        // value is summarized even when it is a plain column.
+        Shape::Decomp if role == "Analyze" || is_value_field => RoleKind::Value,
+        Shape::Decomp => RoleKind::Category,
         Shape::Matrix => match role {
             "Rows" => RoleKind::Rows,
             "Columns" => RoleKind::Columns,
@@ -633,6 +647,9 @@ mod tests {
             assert_eq!(shape(t), Shape::Chart, "{t}");
         }
         assert_eq!(shape("someCustomVisual"), Shape::Table);
+        assert_eq!(shape("decompositionTreeVisual"), Shape::Decomp);
+        assert_eq!(shape("ganttChart"), Shape::Table);
+        assert_eq!(shape("keyDriversVisual"), Shape::Empty);
     }
 
     #[test]

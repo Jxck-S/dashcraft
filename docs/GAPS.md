@@ -152,6 +152,7 @@ Update **2026-12-23** (BIcraft port, Phase 1): new §13 *BIcraft parity*, one ro
 Update **2026-12-23** (BIcraft port, wave 1): the XPress9 encoder and `DataModel` writer are ported into `pbi-vertipaq` (byte-identical to Microsoft's C encoder on 30 vectors; Desktop's bytes on the committed samples): §13.1 row ❌ 0 → ✅ 4, §13 average 1.1 → 1.2.
 
 Update **2026-12-23** (BIcraft port, wave 3): three-way merge by object of TMDL, TMSL and PBIR files (merge.file, dashcraft merge, a git merge driver): §13.4 row ❌ 0 → ✅ 4, §13 average 1.2 → 1.3; the §9 registry row counts 184 commands.
+Update **2026-12-23** (BIcraft port, wave 6): the decomposition tree and the Gantt (`ganttChart` and Microsoft's MIT Gantt custom visual, drawn natively) are ported into `pbi-render`, and key influencers gets a frame (no statistics). §5 splits the *AI visuals* row: decomposition tree 3, Gantt 3, key influencers 1, Q&A and smart narrative stay 0 (§5 average stays 2.5). §13.3 rows ❌ 0 → 🟡 3, 🟡 1 and 🟡 3 (§13 average 1.3 → 1.4).
 
 ## How to read it
 
@@ -173,7 +174,7 @@ Update **2026-12-23** (BIcraft port, wave 3): three-way merge by object of TMDL,
 | 2 | [M language and library](#2-m-language-and-library) | 3.4 | 7 / 4 / 2 | Library breadth (387 of Desktop's 941 functions), the M formatter, remaining OS cultures beyond 39 bundled locales, other data sources |
 | 3 | [DAX](#3-dax) | 3.9 | 5 / 6 / 0 | Financial, `INFO.*` and visual-calculation functions; exact auto-exist; relationship overrides in `RELATED`/`SUMMARIZE` |
 | 4 | [Engine features](#4-engine-features) | 4.1 | 13 / 3 / 2 | Incremental refresh, relationship overrides in `RELATED`/`SUMMARIZE` |
-| 5 | [Visuals](#5-visuals) | 2.5 | 17 / 7 / 5 | No visual checked against a Power BI render yet; conditional formats of headers/titles/cards and per-legend chart colors, Analytics pane, small multiples; maps' custom shapes, zoom and unresolved-location list |
+| 5 | [Visuals](#5-visuals) | 2.5 | 17 / 10 / 5 | No visual checked against a Power BI render yet; conditional formats of headers/titles/cards and per-legend chart colors, Analytics pane, small multiples; maps' custom shapes, zoom and unresolved-location list |
 | 6 | [Interactions](#6-interactions) | 3.4 | 10 / 6 / 1 | Filter-pane editing; documented bookmark and highlight limitations; remaining Desktop fidelity checks |
 | 7 | [Rendering fidelity](#7-rendering-fidelity) | 3.2 | 4 / 0 / 2 | No golden images (Power BI exports of the Acme Outfitters pages); DIN font |
 | 8 | [Performance](#8-performance) | 4.6 | 12 / 1 / 1 | No app-open or webview canvas-latency scenarios; P09–P13, P18 not in the baseline yet |
@@ -181,7 +182,7 @@ Update **2026-12-23** (BIcraft port, wave 3): three-way merge by object of TMDL,
 | 10 | [App UX vs Power BI Desktop](#10-app-ux-vs-power-bi-desktop) | 2.7 | 15 / 10 / 5 | Report editing, Power Query editing, the Format pane |
 | 11 | [Platform and packaging](#11-platform-and-packaging) | 2.7 | 7 / 2 / 4 | Signing and notarization, auto-update, ARM64 Windows/Linux |
 | 12 | [Security and fuzzing](#12-security-and-fuzzing) | 3.3 | 8 / 2 / 2 | Legal review (ADR-0003), staged-file scanning in CI |
-| 13 | [BIcraft parity](#13-bicraft-parity) | 1.3 | 6 / 22 / 31 | PBIX writing (package, ABF, VertiPaq and metadata writers), BIcraft's visuals, templates, BPA rules, connectors, server |
+| 13 | [BIcraft parity](#13-bicraft-parity) | 1.4 | 6 / 25 / 28 | PBIX writing (package, ABF, VertiPaq and metadata writers), BIcraft's own visuals, templates, BPA rules, connectors, server |
 
 Overall: the **viewer** (formats, engines, rendering of the example and sample reports, performance) is at
 3–5 and the automation surface (registry, MCP server, opt-in AI layer) at 4; the **Desktop**
@@ -336,7 +337,10 @@ golden images exist yet, §7).
 | `funnel`, `gauge`, `treemap`, `waterfallChart` | ✅ | 3 | synthetic (`crates/pbi-render/tests/visuals_more.rs`, `query_visuals.rs`): conversion-rate labels, min/max/target, squarified layout, sentiment colors and breakdown top N + Other; on the Acme pages: render snapshots, the gauge's values against `expected.json` | Golden of an Acme page (blocked: needs Power BI Desktop or the service) |
 | `scatterChart` | 🟡 | 3 | synthetic (`visuals_more.rs`): Details × Legend points, numeric axes, bubbles, labels; first play-axis frame only; Acme render snapshots | Play-axis animation; Analytics pane lines; golden |
 | `ribbonChart` | ✅ | 3 | synthetic (`crates/pbi-render/tests/visuals_more.rs`) + the Microsoft Regional Sales sample (Pipeline Trends page): per-category value-ranked stacked columns, smooth cubic Bézier ribbons, highlights, data labels, selection dimming and `HitId::data_point` on the segments | Outside data labels; ribbons are not click targets; no ribbon chart in the Acme example; golden (blocked: needs Power BI Desktop or the service) |
-| AI visuals (decomposition tree, key influencers, Q&A, smart narrative) | ❌ | 0 | placeholder | After the AI layer (ADR-0008) |
+| `decompositionTreeVisual` | 🟡 | 3 | ported from BIcraft (wave 6): the saved levels and selected path of `expansionStates`, bars, values, connectors, level headers and `tree`/`dataBars`/label formatting; an AI split's field is DashCraft's own pick, drawn with the lightbulb and a warning (`crates/pbi-render/tests/visuals_ported.rs`, unit tests in `src/visuals/decomp.rs` and `src/query/exec/decomp.rs`, render snapshots; the Microsoft Corporate Spend and Regional Sales samples) | Interaction, tooltips; golden |
+| `keyDriversVisual` (key influencers) | 🟡 | 1 | a frame only (tabs, the question, the analysed fields and a "Computed by Power BI" card); no influencer is computed (`visuals_ported.rs`, the Regional Sales sample) | The analysis itself |
+| Gantt (`ganttChart` and Microsoft's MIT Gantt custom visual, drawn natively; its code never runs) | 🟡 | 3 | ported from BIcraft (wave 6): task list with up to three category levels, bars, progress, milestones, auto-scaled axis, gridlines, days off, `durationUnit` and `taskConfig.fill` (`visuals_ported.rs`, unit tests in `src/visuals/gantt.rs`, render snapshots) | Row height against Desktop, subtotals, today line, the Legend, Resource and Milestones roles; golden |
+| AI visuals (Q&A, smart narrative) | ❌ | 0 | placeholder | After the AI layer (ADR-0008) |
 | R/Python, Power Apps/Automate, custom `.pbiviz` visuals | ❌ | n/a | placeholder; never executed | Out of scope (a sandboxed host is a future ADR) |
 | Conditional formatting of tables and matrices: background and font color (gradients with 2 or 3 colors, rules, field values), data bars, built-in icons | 🟡 | 3 | `pbi_render::conditional`; synthetic only (`crates/pbi-render/tests/conditional_format.rs`, `src/conditional/tests.rs`); rule inputs outside the visual are queried as hidden fields; unsupported variants render unformatted with a warning ([VISUALS.md](VISUALS.md#conditional-formatting)) | Other fill rules, `scopeId` selectors, web URLs and image icons; golden |
 | Conditional chart colors (`dataPoint.fill`) | 🟡 | 2 | bar, column, pie, donut, treemap, scatter and funnel without a legend field (same tests) | Per-legend colors from a measure; line, area, combo, waterfall and gauge colors |
@@ -560,9 +564,9 @@ and [PORTING-BICRAFT.md](PORTING-BICRAFT.md). Inventory of BIcraft at commit
 
 | BIcraft feature | BIcraft source | Status | Score | DashCraft today | Target | Validation | Phase |
 |---|---|---|---|---|---|---|---|
-| Decomposition tree | `render` (`decomp.rs`) | ❌ | 0 | Placeholder (§5 *AI visuals*) | `pbi-render` | BIcraft: SSIM against Desktop → `unit` and render snapshots; `desktop` (golden) when images exist | 2: wave 6 |
-| Key influencers (partial) | `render` (`keyinf.rs`) | ❌ | 0 | Placeholder | `pbi-render` | As above | 2: wave 6 |
-| Gantt (preview) | `render` (`gantt.rs`) | ❌ | 0 | Placeholder | `pbi-render` | As above | 2: wave 6 |
+| Decomposition tree | `render` (`decomp.rs`) | 🟡 | 3 | Ported (wave 6): saved levels and path, AI splits labelled and warned; no interaction | `pbi-render` | BIcraft: SSIM against Desktop → `unit` and render snapshots (two Microsoft samples draw it); `desktop` (golden) when images exist | 2: wave 6 |
+| Key influencers (partial) | `render` (`keyinf.rs`) | 🟡 | 1 | Frame only (wave 6): no influencers computed, as Power BI computes them | `pbi-render` | As above | 2: wave 6 |
+| Gantt (preview) | `render` (`gantt.rs`) | 🟡 | 3 | Ported (wave 6): `ganttChart` and Microsoft's MIT Gantt, drawn natively | `pbi-render` | As above | 2: wave 6 |
 | BIcraft's 14 own visuals, drawn natively: Spec (declarative JSON), Histogram, Bullet, Box plot, Dumbbell, Organization chart, Venn, Marimekko, Calendar heatmap, Sankey, Scatter+, Line / Area+, Waterfall+, Gauge / KPI+ | `engine` (`src/bvis/`, `src/chart_pack/`, `src/spec_visual/`), `render` (`bvis*.rs`, `chart_pack.rs`) | ❌ | 0 | Custom visuals show a placeholder and never run | `pbi-render` built-ins under DashCraft names; never `.pbiviz` code | BIcraft: SSIM against Desktop drawing its `.pbiviz` → `unit` and render snapshots | 2: wave 6 |
 | Built-in visuals measured against Desktop: BIcraft reports a mean SSIM of 0.981 against Desktop 2.158 over 27 visual families | `render`, `layout-bb` | 🟡 | 2 | Visuals at 3 (§5) but none compared with a Power BI render (§7) | `pbi-render` (layout fixes, each with a golden) | `desktop` → `desktop` (SSIM ≥ 0.85) | 2: wave 6 (blocked: golden images) |
 | Formatting catalog of every visual type: objects, properties, allowed values, ranges, defaults, selectors | `visuals` | 🟡 | 2 | Format pane: 101 properties of 13 visual types (M19) | `pbi-render`, `pbi-ops` | `unit` → `unit` | 2: wave 6 |

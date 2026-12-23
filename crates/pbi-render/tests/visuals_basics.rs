@@ -1140,7 +1140,7 @@ fn legacy_card_multi_row_card_and_kpi() {
 
 #[test]
 fn placeholder_lists_type_and_bound_fields() {
-    let mut v = visual("x", "decompositionTreeVisual", (0.0, 0.0, 300.0, 120.0));
+    let mut v = visual("x", "qnaVisual", (0.0, 0.0, 300.0, 120.0));
     v.projections = vec![
         projection("Analyze", measure("Store Count")),
         projection("ExplainBy", measure("Order Count")),
@@ -1150,11 +1150,7 @@ fn placeholder_lists_type_and_bound_fields() {
     let all: Vec<String> = texts(&g).into_iter().map(|t| t.1.text).collect();
     assert_eq!(
         all,
-        [
-            "decompositionTreeVisual",
-            "Analyze: Store Count",
-            "ExplainBy: Orders"
-        ]
+        ["qnaVisual", "Analyze: Store Count", "ExplainBy: Orders"]
     );
     assert_eq!(g.class.as_deref(), Some("pbi-placeholder"));
 }

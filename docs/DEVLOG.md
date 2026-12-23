@@ -7,7 +7,18 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-23
 
-### BIcraft port, wave 3: three-way merge and a git merge driver
+### BIcraft port, wave 6a: decomposition tree, Gantt and a key influencers frame
+
+- **What**:
+  - `pbi-render`: `decompositionTreeVisual` (query in `query/exec/decomp.rs`: the saved levels and selected path of `expansionStates`, each level the analysed value by one Explain-by column under the selected members above; drawing in `visuals/decomp.rs` with bars, values, connectors, level headers, scroll arrows; an AI split's field is DashCraft's own pick, drawn with the lightbulb and a warning, as Power BI doesn't save it).
+  - The Gantt (`visuals/gantt.rs`) for `ganttChart` and Microsoft's MIT Gantt custom visual (its roles and `durationUnit`, `taskLabels`, `taskConfig.fill`, `daysOff`; its packaged code never runs).
+  - `keyDriversVisual` (`visuals/key_influencers.rs`) as a frame with no statistics.
+  - Ported from BIcraft `crates/render/src/{decomp,gantt,keyinf}.rs` and `crates/engine/src/preview_decomp.rs` at `688fe94` (MIT); provenance headers; `THIRD_PARTY_NOTICES.md` §4.
+- **Why**: ADR-0031 Phase 2 wave 6; GAPS §5 and §13.3.
+- **Numbers**: 23 unit tests and 7 end-to-end tests (`tests/visuals_ported.rs`), 5 render snapshots; pbi-render 367 tests pass, the Acme render snapshots are unchanged; the Microsoft Corporate Spend and Regional Sales samples draw their decomposition trees and key influencers without errors. GAPS §5: decomposition tree 3, Gantt 3, key influencers 1 (§5 average 2.5); §13.3 three rows ❌ 0 → 🟡 (§13 1.3 → 1.4).
+- **Open**: BIcraft's own 14 visuals (6b); the Gantt's 23 px row height is BIcraft's rule, not checked against Desktop; no golden images for these visuals.
+
+### BIcraft port, wave 3: three-way merge and a git merge driver (`b76c918`)
 
 - **What**:
   - `pbi-tmdl::merge` (TMDL merged by object on our lossless syntax tree; repeated unnamed properties matched by value), `pbi-core::merge_file` (TMSL and PBIR JSON: arrays matched by name, `queryRef` or `selector`, then `lineageTag`, never by position; `pageOrder` as a set; 64 MiB and depth-64 caps), a rename on one side to a name the other side added is a `name` conflict (no duplicates), registry `merge.file` (path policy; writes only with `out`/`report`), `dashcraft merge` and `dashcraft merge-driver` (exit 0 clean, 1 conflicts, 2 errors; falls back to `git merge-file`).

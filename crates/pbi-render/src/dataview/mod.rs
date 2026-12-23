@@ -14,6 +14,9 @@
 //! | [`DataViewKind::Table`] | [`DataView::table`] | `tableEx`, `multiRowCard`, cards with several fields, unknown visual types |
 //! | [`DataViewKind::Matrix`] | [`DataView::matrix`] | `pivotTable` |
 //!
+//! A decomposition tree is a `Table` kind with no table: its
+//! [`DataView::decomp`] holds the evaluated levels ([`DecompTree`]).
+//!
 //! Every column is described once in [`DataView::metadata`]
 //! ([`ColumnMeta`]); data structures refer to it by index (`meta_idx`).
 //! `display_name` is what the visual shows (projection `displayName`,
@@ -350,6 +353,62 @@ pub struct SlicerData {
     pub values: Vec<Vec<CellValue>>,
 }
 
+/// A decomposition tree (`decompositionTreeVisual`): the analysed value at
+/// the root, then each level its saved expansion state shows, evaluated by
+/// its Explain-by field under the selected path of the levels above.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecompTree {
+    /// Metadata index of the analysed value (role `Analyze`).
+    pub analyze: usize,
+    /// The analysed value under the visual's filters.
+    pub root: CellValue,
+    /// The levels shown, from the first under the root.
+    pub levels: Vec<DecompLevel>,
+    /// Explain-by fields no level uses (the tree can still be expanded).
+    pub unused: usize,
+}
+
+/// How an AI level of a decomposition tree picks its field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DecompSplit {
+    /// `MaxSplit` ("High value").
+    High,
+    /// `MinSplit` ("Low value").
+    Low,
+}
+
+/// One level of a [`DecompTree`].
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecompLevel {
+    /// Metadata index of the level's Explain-by column.
+    pub field: usize,
+    /// An AI split: the field was chosen by DashCraft's own rule (see
+    /// [`crate::query`]), not saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai: Option<DecompSplit>,
+    /// `(member, value)` pairs in display order, capped.
+    pub nodes: Vec<DecompNode>,
+    /// Members before the cap.
+    pub total: usize,
+    /// Index in `nodes` of the selected member (the path goes on from it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected: Option<usize>,
+    /// The selection was made by the AI split (not saved in the path).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
+}
+
+/// A member of a [`DecompLevel`] and its analysed value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecompNode {
+    pub member: CellValue,
+    pub value: CellValue,
+}
+
 /// Where a query warning comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -429,6 +488,9 @@ pub struct DataView {
     /// Slicers: the current selection.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slicer: Option<SlicerData>,
+    /// Decomposition trees: the evaluated levels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decomp: Option<DecompTree>,
     /// Rows, categories or series were cut at the query limits.
     pub truncated: bool,
     /// Filters / interactions not applied (or applied approximately).

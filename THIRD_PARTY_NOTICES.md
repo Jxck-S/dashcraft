@@ -699,6 +699,12 @@ header naming its source and commit; the MIT text is in §6.
     `crates/pbi-ops/src/commands/merge.rs` and `crates/pbi-ops/tests/merge.rs` ←
     `crates/engine/src/merge.rs`; `crates/dashcraft-cli/src/cmd/merge.rs` ←
     `apps/bicraft-cli/src/merge_cmd.rs`.
+  - Visuals: `crates/pbi-render/src/visuals/{decomp,gantt,key_influencers}.rs` ←
+    `crates/render/src/{decomp,gantt,keyinf}.rs`; `crates/pbi-render/src/query/exec/decomp.rs` ←
+    `crates/engine/src/preview_decomp.rs`; their unit tests adapted from
+    `crates/render/src/{gantt_tests,keyinf_tests}.rs`, and the Gantt fixture of
+    `crates/pbi-render/tests/visuals_ported.rs` ← `crates/render/src/gantt_tests.rs`. The Gantt reads the role and object names of
+    Microsoft's MIT Gantt custom visual (`capabilities.json`); none of its code is copied or run.
 - Third-party code that BIcraft carries and that came with the port:
   - Microsoft XPress9 encoder (Extensible Storage Engine `dev/ese/src/_xpress9/` at
     `7030fe7407615160e54d152e4ef704eede2fdd7e`): MIT, "Copyright (c) Microsoft Corporation."
