@@ -10,13 +10,21 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::merror::MError;
-use crate::value::{Keys, Lazy, RecordValue, TypeValue, Value};
+use crate::value::{Keys, Lazy, RecordValue, TableKey, TableType, TypeKind, TypeValue, Value};
 
 struct TableData {
     keys: Arc<Keys>,
     types: Vec<TypeValue>,
     columns: Vec<Arc<Vec<Lazy>>>,
     rows: usize,
+    constraints: Option<Arc<Constraints>>,
+}
+
+/// The keys and partition key of a table (`Table.AddKey`, `Table.ReplacePartitionKey`).
+#[derive(Debug, Default)]
+struct Constraints {
+    keys: Vec<TableKey>,
+    partition_key: Option<Vec<Arc<str>>>,
 }
 
 /// An M table.
@@ -57,6 +65,7 @@ impl TableValue {
             types,
             columns,
             rows,
+            constraints: None,
         })))
     }
 
@@ -157,17 +166,58 @@ impl TableValue {
         (0..self.0.rows).filter_map(|i| self.row(i))
     }
 
-    /// The table type (`type table [col = T, ...]`).
+    /// The table type (`type table [col = T, ...]`), with its keys and partition key.
     pub fn table_type(&self) -> TypeValue {
-        TypeValue::table(
-            self.0
-                .keys
-                .names()
-                .iter()
-                .cloned()
-                .zip(self.0.types.iter().cloned())
-                .collect(),
-        )
+        let columns = self
+            .0
+            .keys
+            .names()
+            .iter()
+            .cloned()
+            .zip(self.0.types.iter().cloned())
+            .collect();
+        match &self.0.constraints {
+            None => TypeValue::table(columns),
+            Some(c) => TypeValue::new(TypeKind::Table(TableType {
+                columns,
+                keys: c.keys.clone(),
+                partition_key: c.partition_key.clone(),
+            })),
+        }
+    }
+
+    /// The keys of the table (`Table.Keys`).
+    pub fn table_keys(&self) -> &[TableKey] {
+        self.0.constraints.as_ref().map_or(&[], |c| &c.keys)
+    }
+
+    /// The partition key columns of the table (`Table.PartitionKey`).
+    pub fn partition_key(&self) -> Option<&[Arc<str>]> {
+        self.0
+            .constraints
+            .as_ref()
+            .and_then(|c| c.partition_key.as_deref())
+    }
+
+    /// The same table with other keys and partition key.
+    pub(crate) fn with_constraints(
+        &self,
+        keys: Vec<TableKey>,
+        partition_key: Option<Vec<Arc<str>>>,
+    ) -> TableValue {
+        let constraints = (!keys.is_empty() || partition_key.is_some()).then(|| {
+            Arc::new(Constraints {
+                keys,
+                partition_key,
+            })
+        });
+        TableValue(Arc::new(TableData {
+            keys: self.0.keys.clone(),
+            types: self.0.types.clone(),
+            columns: self.0.columns.clone(),
+            rows: self.0.rows,
+            constraints,
+        }))
     }
 
     /// A table with the rows at `indices` (in that order).
@@ -190,6 +240,7 @@ impl TableValue {
             types: self.0.types.clone(),
             columns,
             rows: indices.len(),
+            constraints: self.0.constraints.clone(),
         }))
     }
 
@@ -202,6 +253,7 @@ impl TableValue {
             types,
             columns: self.0.columns.clone(),
             rows: self.0.rows,
+            constraints: self.0.constraints.clone(),
         }))
     }
 

@@ -7,7 +7,17 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-23
 
-### BIcraft port, wave 2a: PBIX and PBIT package writer
+### BIcraft port, wave 7 (M): 102 library functions
+
+- **What**:
+  - `pbi-m` gains 102 of the 152 library functions BIcraft has and DashCraft lacked outside data access: `BinaryFormat.*` (21, new `stdlib/binary_format.rs`), `Type.*` (19), `Number.*` (16), table keys, partitions and `Table.Profile` (8), `Value.*` (6), `Function.*` (5), `Uri.*` (4), `Combiner.*` and `Text.*` (3 each), `Xml.Document`/`Xml.Tables` (quick-xml; a DTD is refused, nodes and depth capped), Well-Known Text geography and geometry (`stdlib/spatial.rs`), `Guid.From`, `Binary.Compress` and others. `Number.Random`, `Number.RandomBetween` and `List.Random` are seeded, deterministic.
+  - `binary_format.rs`, the XML table shapes, the spatial record structure, the `Uri.*` helpers and the text combiners are ported from BIcraft `crates/data/src/m/lib/{binfmt,xmldoc,spatial,uri,extra,infer}.rs` at `688fe94` (MIT; provenance headers, `THIRD_PARTY_NOTICES.md` §4); the rest is written from Microsoft's M documentation. Messages and edge cases follow Desktop (probed): Z/M WKT tags refused as Desktop does, `Type.Union` of different kinds is `any`, `Table.Profile` statistics by column type, `List.Average` of dates and durations, `Value.FromText` `null` case-sensitive.
+  - Fuzz target `m_xml` (`Xml.Document`/`Xml.Tables` on arbitrary bytes; 25 targets).
+- **Why**: ADR-0031 Phase 2 wave 7; GAPS §2 standard library and §13.
+- **Numbers**: library 526 → 637 names (388 → 493 of Desktop's 941 functions, 53 types, 91 constants); `m-functions` 268 → 330 cases, recorded with Desktop 2.161: 329 identical, 1 by design (ledger unchanged); 36 new tests in `crates/pbi-m/tests/stdlib.rs` (77 there; two of them for `Xml.Tables` cost caps after review); pbi-m 233 tests.
+- **Open**: the other 50 (`Cube.*`, view functions, fuzzy matching, host and source metadata, expression trees, connector internals) stay typed unsupported; `Table.Profile` on a number column holding text (Desktop raises an error, DashCraft returns null).
+
+### BIcraft port, wave 2a: PBIX and PBIT package writer (`b1907b0`)
 
 - **What**:
   - New L2 crate `pbi-pbix` (dependencies: `zip`, `serde_json`, `thiserror`): writes PBIT and PBIX packages (OPC parts, `[Content_Types].xml`, `Version`, `Settings`, `Metadata`, `DiagramLayout`, `Report/Layout`, `DataModelSchema` or `DataModel` or `Connections`; never `SecurityBindings`) and checks Desktop's loader rules before writing (`check_package`, `check_bytes`).

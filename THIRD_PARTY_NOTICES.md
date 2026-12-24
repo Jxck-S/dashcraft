@@ -709,6 +709,14 @@ header naming its source and commit; the MIT text is in §6.
     `crates/pbixwriter/src/{lib,check,content_types,names}.rs`; `crates/pbi-pbix/src/package.rs` ←
     `crates/opc/src/package.rs` (adapted: in-memory parts, our read caps);
     `crates/pbi-pbix/tests/{pbit,verified_facts}.rs` ← `crates/pbixwriter/tests/{pbit,verified_facts}.rs`.
+  - M library functions (BIcraft paths under `crates/data/src/m/lib/`): `crates/pbi-m/src/stdlib/binary_format.rs` ←
+    `binfmt.rs`; `crates/pbi-m/src/stdlib/xml.rs` (the `Xml.Document` and `Xml.Tables` table
+    shapes) ← `xmldoc.rs`; `crates/pbi-m/src/stdlib/spatial.rs` (the spatial record structure) ←
+    `spatial.rs`; `crates/pbi-m/src/stdlib/uri.rs` (URI splitting, dot-segment removal,
+    combining, unescaping, default ports and `Uri.Parts`) ← `uri.rs`, and its escaping, query
+    string and GUID parsing ← `extra.rs`; in `crates/pbi-m/src/stdlib/text.rs` the fixed-width,
+    length, position and range combiners ← `extra.rs`, `infer_number_type` ← `infer.rs` and
+    `lines_to_binary` (byte order mark choice) ← `binfmt.rs`.
 - Third-party code that BIcraft carries and that came with the port:
   - Microsoft XPress9 encoder (Extensible Storage Engine `dev/ese/src/_xpress9/` at
     `7030fe7407615160e54d152e4ef704eede2fdd7e`): MIT, "Copyright (c) Microsoft Corporation."

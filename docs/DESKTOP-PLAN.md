@@ -45,7 +45,7 @@ there; this table is an orientation, not a claim that every remaining gap has be
 | Area | What exists | GAPS avg |
 |---|---|---|
 | File formats | Content detection and safe containers; PBIP, PBIX, PBIT, TMDL, TMSL, PBIR and legacy readers/writers; bookmarks and report-level measures are read and used; PBIP save and PBIT export. No PBIX writer; remaining format gaps are tracked in GAPS | 3.5 |
-| M | Full grammar and lazy evaluator, 387 library names (384 of Desktop's 941 functions), offline `AzureStorage.Blobs` via the blob map, `.xlsx` ingestion and Applied Steps preview; other external sources remain unsupported by policy | 3.4 |
+| M | Full grammar and lazy evaluator, 637 library names (493 of Desktop's 941 functions), offline `AzureStorage.Blobs` via the blob map, `.xlsx` ingestion and Applied Steps preview; other external sources remain unsupported by policy | 3.4 |
 | DAX | Parser, printer and evaluator with filter/row context, context transition and BLANK; 299 catalogued functions, calculation groups, security functions and Desktop differential tests (2,259 cases, ADR-0011); remaining parity gaps are tracked in GAPS | 3.8 |
 | Engine | Arrow store and DataFusion 55.3 SQL; filter propagation, limited many-to-many relationships, RLS "View as", calculation groups, cancellable refresh and memory caps; object-level security and incremental refresh remain open | 3.4 |
 | Visuals | 29 visual types across charts, cards, grids, maps and ribbon charts; images and conditional formatting are supported. Visual-formatting and render-fidelity gaps remain; no Power BI golden images are committed | 2.5 |

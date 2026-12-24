@@ -265,10 +265,17 @@ fn type_name(ty: &TypeValue) -> String {
 
 fn schema(_: &Interp, args: &[Value]) -> Result<Value, MError> {
     let t = req_table(args, 0)?;
-    let rows = t
-        .column_names()
+    table_value(schema_table(t.column_names(), t.column_types())?)
+}
+
+/// The `Table.Schema` / `Type.TableSchema` table of columns `names` of types `column_types`.
+pub(crate) fn schema_table(
+    names: &[Arc<str>],
+    column_types: &[TypeValue],
+) -> Result<TableValue, MError> {
+    let rows = names
         .iter()
-        .zip(t.column_types())
+        .zip(column_types)
         .enumerate()
         .map(|(i, (n, ty))| {
             let mut row = vec![
@@ -279,6 +286,15 @@ fn schema(_: &Interp, args: &[Value]) -> Result<Value, MError> {
                 Value::Logical(ty.is_nullable()),
             ];
             row.resize(SCHEMA_COLUMNS.len(), Value::Null);
+            for (facet, v) in ty.facet_values() {
+                if let Some(cell) = SCHEMA_COLUMNS
+                    .iter()
+                    .position(|c| *c == &**facet)
+                    .and_then(|p| row.get_mut(p))
+                {
+                    *cell = v.clone();
+                }
+            }
             row.into_iter().map(Lazy::Value).collect()
         })
         .collect();
@@ -295,7 +311,7 @@ fn schema(_: &Interp, args: &[Value]) -> Result<Value, MError> {
         *slot = ty;
     }
     let names = SCHEMA_COLUMNS.iter().map(|n| Arc::from(*n)).collect();
-    table_value(TableValue::from_rows(names, rows)?.with_types(types))
+    Ok(TableValue::from_rows(names, rows)?.with_types(types))
 }
 
 fn columns_of_type(it: &Interp, args: &[Value]) -> Result<Value, MError> {
@@ -675,7 +691,7 @@ fn find_text(it: &Interp, args: &[Value]) -> Result<Value, MError> {
 
 /// Whether `v` is a text containing `needle` or a list or record holding one (Desktop looks
 /// inside lists and records, not tables, binaries or other values).
-fn has_text(it: &Interp, v: &Value, needle: &str) -> Result<bool, MError> {
+pub(super) fn has_text(it: &Interp, v: &Value, needle: &str) -> Result<bool, MError> {
     let _depth = it.enter()?;
     match v.plain() {
         Value::Text(s) => Ok(s.contains(needle)),

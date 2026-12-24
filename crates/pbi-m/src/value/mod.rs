@@ -32,7 +32,7 @@ use crate::merror::{LimitKind, MError};
 pub use crate::eval::thunk::Thunk;
 pub use table::TableValue;
 pub use types::{
-    Facet, FieldType, FunctionType, ParamType, RecordType, TableType, TypeKind, TypeValue,
+    Facet, FieldType, FunctionType, ParamType, RecordType, TableKey, TableType, TypeKind, TypeValue,
 };
 
 /// An M value.
@@ -662,6 +662,10 @@ pub(crate) struct NativeFunction {
     pub(crate) imp: NativeImpl,
     /// Receive arguments with their metadata (for `Value.Metadata` & co.).
     pub(crate) raw_args: bool,
+    /// The declared function type (`Function.From`); `None` is `function (…any) as any`.
+    pub(crate) ty: Option<TypeValue>,
+    /// Data a library function family recognises its own functions by (binary formats).
+    pub(crate) payload: Option<Arc<dyn std::any::Any + Send + Sync>>,
 }
 
 pub(crate) enum FunctionKind {
@@ -694,7 +698,41 @@ impl FunctionValue {
                 .collect(),
             imp,
             raw_args: false,
+            ty: None,
+            payload: None,
         })))
+    }
+
+    /// A native function with a declared type and/or a payload (see [`NativeFunction`]).
+    pub(crate) fn native_with(
+        name: impl Into<Arc<str>>,
+        params: &[(&str, bool)],
+        imp: NativeImpl,
+        ty: Option<TypeValue>,
+        payload: Option<Arc<dyn std::any::Any + Send + Sync>>,
+    ) -> Self {
+        let mut func = Self::native(name, params, imp);
+        if let Some(FunctionKind::Native(n)) = Arc::get_mut(&mut func.0) {
+            n.ty = ty;
+            n.payload = payload;
+        }
+        func
+    }
+
+    /// The declared type of a native function made by `Function.From` & co.
+    pub(crate) fn declared_type(&self) -> Option<&TypeValue> {
+        match &*self.0 {
+            FunctionKind::Native(n) => n.ty.as_ref(),
+            FunctionKind::Closure { .. } => None,
+        }
+    }
+
+    /// The payload of a native function (see [`NativeFunction`]).
+    pub(crate) fn payload(&self) -> Option<&Arc<dyn std::any::Any + Send + Sync>> {
+        match &*self.0 {
+            FunctionKind::Native(n) => n.payload.as_ref(),
+            FunctionKind::Closure { .. } => None,
+        }
     }
 
     pub(crate) fn native_raw(name: &str, params: &[(&str, bool)], f: NativeFn) -> Self {

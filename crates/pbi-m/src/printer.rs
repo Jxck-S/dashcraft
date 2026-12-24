@@ -151,6 +151,37 @@ fn starts_with_optional_word(text: &str) -> bool {
     })
 }
 
+/// A text as an M text literal: `"..."` with `""` and `#(...)` escapes.
+pub(crate) fn text_literal(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => out.push_str("\"\""),
+            '#' if chars.peek() == Some(&'(') => out.push_str("#(#)"),
+            '\r' if chars.peek() == Some(&'\n') => {
+                chars.next();
+                out.push_str("#(cr,lf)");
+            }
+            '\r' => out.push_str("#(cr)"),
+            '\n' => out.push_str("#(lf)"),
+            '\t' => out.push_str("#(tab)"),
+            c if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') => {
+                let code = c as u32;
+                if code <= 0xFFFF {
+                    out.push_str(&format!("#({code:04X})"));
+                } else {
+                    out.push_str(&format!("#({code:08X})"));
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 #[derive(Default)]
 struct Printer {
     out: String,
@@ -465,31 +496,7 @@ impl Printer {
 
     /// Writes `"..."` with `""` and `#(...)` escapes.
     fn quoted(&mut self, s: &str) {
-        self.out.push('"');
-        let mut chars = s.chars().peekable();
-        while let Some(c) = chars.next() {
-            match c {
-                '"' => self.out.push_str("\"\""),
-                '#' if chars.peek() == Some(&'(') => self.out.push_str("#(#)"),
-                '\r' if chars.peek() == Some(&'\n') => {
-                    chars.next();
-                    self.out.push_str("#(cr,lf)");
-                }
-                '\r' => self.out.push_str("#(cr)"),
-                '\n' => self.out.push_str("#(lf)"),
-                '\t' => self.out.push_str("#(tab)"),
-                c if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') => {
-                    let code = c as u32;
-                    if code <= 0xFFFF {
-                        self.out.push_str(&format!("#({code:04X})"));
-                    } else {
-                        self.out.push_str(&format!("#({code:08X})"));
-                    }
-                }
-                c => self.out.push(c),
-            }
-        }
-        self.out.push('"');
+        self.out.push_str(&text_literal(s));
     }
 
     /// An identifier in identifier position (variables, parameters, sections).

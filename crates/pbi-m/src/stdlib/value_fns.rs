@@ -5,14 +5,17 @@ use std::sync::Arc;
 
 use super::Builder;
 use super::args::{
-    arg, int_arg, items, list_arg, record_arg, req_func, req_list, req_text, text_arg,
+    arg, culture_arg, int_arg, items, list_arg, record_arg, req_func, req_list, req_text, text_arg,
+};
+use super::convert::{
+    parse_date_in, parse_datetime_in, parse_duration, parse_number_in, parse_time_in,
 };
 use super::csv::decode_bytes;
-use crate::ast::PrimitiveType;
+use crate::ast::{BinaryOp, PrimitiveType};
 use crate::eval::interp::{Interp, convert_error};
 use crate::merror::{ErrorFields, MError};
 use crate::value::format::{duration_to_text, number_to_text};
-use crate::value::ops::{equals, sort_compare};
+use crate::value::ops::{arithmetic, equals, sort_compare};
 use crate::value::types::type_of;
 use crate::value::{
     BinaryValue, Facet, ListValue, RecordValue, TableValue, TypeKind, TypeValue, Value,
@@ -70,6 +73,18 @@ pub(super) fn register(b: &mut Builder) {
         trace,
     );
     b.func("Function.Invoke", &["function", "args"], function_invoke);
+    for (name, f) in [
+        ("Value.Add", value_add as crate::value::NativeFn),
+        ("Value.Subtract", value_subtract),
+        ("Value.Multiply", value_multiply),
+        ("Value.Divide", value_divide),
+    ] {
+        b.func(name, &["value1", "value2", "?precision"], f);
+    }
+    b.func("Value.FromText", &["text", "?culture"], value_from_text);
+    b.func("Value.Optimize", &["value"], value_optimize);
+    b.func("Expression.Constant", &["value"], expression_constant);
+    b.func("Expression.Identifier", &["name"], expression_identifier);
     b.func(
         "Expression.Evaluate",
         &["document", "?environment"],
@@ -122,6 +137,8 @@ pub(super) fn register(b: &mut Builder) {
         "RoundingMode.Type",
         "TextEncoding.Type",
         "TraceLevel.Type",
+        "Precision.Type",
+        "ByteOrder.Type",
     ] {
         b.value(
             name,
@@ -186,6 +203,10 @@ pub(super) fn register(b: &mut Builder) {
         ("TraceLevel.Warning", 4.0),
         ("TraceLevel.Information", 8.0),
         ("TraceLevel.Verbose", 16.0),
+        ("Precision.Double", 0.0),
+        ("Precision.Decimal", 1.0),
+        ("ByteOrder.LittleEndian", 0.0),
+        ("ByteOrder.BigEndian", 1.0),
     ]);
 }
 
@@ -324,11 +345,17 @@ fn replace_type(_: &Interp, args: &[Value]) -> Result<Value, MError> {
                     table.column_count()
                 )));
             }
-            Ok(Value::Table(TableValue::new(
+            let replaced = TableValue::new(
                 cols.iter().map(|(n, _)| n.clone()).collect(),
                 cols.iter().map(|(_, t)| t.clone()).collect(),
                 table.columns().to_vec(),
-            )?))
+            )?;
+            Ok(Value::Table(match t.kind() {
+                TypeKind::Table(tt) if !tt.keys.is_empty() || tt.partition_key.is_some() => {
+                    replaced.with_constraints(tt.keys.clone(), tt.partition_key.clone())
+                }
+                _ => replaced,
+            }))
         }
         _ if t.conforms(&v) => Ok(v),
         _ => Err(convert_error(&v, &t.message_name())),
@@ -583,6 +610,233 @@ fn json_document(it: &Interp, args: &[Value]) -> Result<Value, MError> {
         fields: None,
     })?;
     json_to_value(it, &j)
+}
+
+/// `Value.Add` & co.: the operator, in double (default) or decimal precision.
+fn precise_arithmetic(op: BinaryOp, args: &[Value]) -> Result<Value, MError> {
+    let decimal = match arg(args, 2) {
+        Value::Null => false,
+        Value::Number(n) if *n == 0.0 => false,
+        Value::Number(n) if *n == 1.0 => true,
+        _ => {
+            return Err(MError::expression(
+                "The precision must be Precision.Double or Precision.Decimal.",
+            ));
+        }
+    };
+    match (arg(args, 0).plain(), arg(args, 1).plain()) {
+        (Value::Number(x), Value::Number(y)) if decimal => decimal_arithmetic(op, *x, *y),
+        (a, b) => arithmetic(op, a, b),
+    }
+}
+
+fn value_add(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    precise_arithmetic(BinaryOp::Add, args)
+}
+
+fn value_subtract(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    precise_arithmetic(BinaryOp::Subtract, args)
+}
+
+fn value_multiply(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    precise_arithmetic(BinaryOp::Multiply, args)
+}
+
+fn value_divide(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    precise_arithmetic(BinaryOp::Divide, args)
+}
+
+/// The largest magnitude of a .NET decimal.
+const DECIMAL_MAX: f64 = 79_228_162_514_264_337_593_543_950_335.0;
+
+/// A decimal number `m × 10^e`.
+#[derive(Debug, Clone, Copy)]
+struct Dec {
+    m: i128,
+    e: i32,
+}
+
+fn pow10(n: i32) -> Option<i128> {
+    u32::try_from(n).ok().and_then(|n| 10i128.checked_pow(n))
+}
+
+impl Dec {
+    /// The decimal a double converts to: 15 significant digits, at most 28 decimal places;
+    /// `None` when the double is outside the decimal range.
+    fn from_f64(x: f64) -> Option<Dec> {
+        if !x.is_finite() || x.abs() > DECIMAL_MAX {
+            return None;
+        }
+        if x == 0.0 {
+            return Some(Dec { m: 0, e: 0 });
+        }
+        let s = format!("{x:.14e}");
+        let (mantissa, exponent) = s.split_once('e')?;
+        let exponent: i32 = exponent.parse().ok()?;
+        let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+        let mut m: i128 = digits.parse().ok()?;
+        if mantissa.starts_with('-') {
+            m = -m;
+        }
+        let mut d = Dec {
+            m,
+            e: exponent - 14,
+        };
+        if d.e < -28 {
+            let shift = -28 - d.e;
+            d = match pow10(shift) {
+                Some(p) => {
+                    let (q, r) = (d.m / p, d.m % p);
+                    let up = r.unsigned_abs().saturating_mul(2) >= p.unsigned_abs();
+                    Dec {
+                        m: if up { q + d.m.signum() } else { q },
+                        e: -28,
+                    }
+                }
+                None => Dec { m: 0, e: 0 },
+            };
+        }
+        Some(d)
+    }
+
+    fn aligned(self, other: Dec) -> Option<(i128, i128, i32)> {
+        let e = self.e.min(other.e);
+        Some((
+            self.m.checked_mul(pow10(self.e - e)?)?,
+            other.m.checked_mul(pow10(other.e - e)?)?,
+            e,
+        ))
+    }
+
+    fn to_f64(self) -> Option<f64> {
+        format!("{}e{}", self.m, self.e).parse().ok()
+    }
+}
+
+/// Number arithmetic in decimal precision: both numbers are taken as the decimals they convert
+/// to, the result is exact (or nearly so for division) and then rounded to the nearest double.
+/// A number outside the decimal range (or not finite) is an error, and a result outside it
+/// overflows to an infinity, as the M specification describes.
+fn decimal_arithmetic(op: BinaryOp, x: f64, y: f64) -> Result<Value, MError> {
+    let double = || arithmetic(op, &Value::Number(x), &Value::Number(y));
+    let (Some(a), Some(b)) = (Dec::from_f64(x), Dec::from_f64(y)) else {
+        return Err(MError::expression(
+            "The number is out of range of a decimal value.",
+        ));
+    };
+    let exact = match op {
+        BinaryOp::Add | BinaryOp::Subtract => a.aligned(b).and_then(|(ma, mb, e)| {
+            let m = if op == BinaryOp::Add {
+                ma.checked_add(mb)
+            } else {
+                ma.checked_sub(mb)
+            };
+            m.map(|m| Dec { m, e })
+        }),
+        BinaryOp::Multiply => {
+            a.m.checked_mul(b.m)
+                .and_then(|m| a.e.checked_add(b.e).map(|e| Dec { m, e }))
+        }
+        BinaryOp::Divide if b.m == 0 => return double(),
+        BinaryOp::Divide => a.m.checked_mul(10i128.pow(22)).and_then(|m| {
+            let e = a.e.checked_sub(22)?.checked_sub(b.e)?;
+            Some(Dec { m: m / b.m, e })
+        }),
+        _ => return double(),
+    };
+    let r = match exact.and_then(Dec::to_f64) {
+        Some(r) => r,
+        None => match double()? {
+            Value::Number(n) => n,
+            other => return Ok(other),
+        },
+    };
+    if r.abs() > DECIMAL_MAX {
+        return Ok(Value::Number(f64::INFINITY.copysign(r)));
+    }
+    Ok(Value::Number(r))
+}
+
+/// `Value.FromText`: the empty text and `null` (trimmed, case-sensitive) are `null`, then a
+/// number, a logical, a time, a date (a text without a time part) or a datetime, a duration,
+/// else the text itself.
+fn value_from_text(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let Some(t) = text_arg(args, 0, "Value.FromText")? else {
+        return Ok(Value::Null);
+    };
+    let culture = culture_arg(args, 1)?;
+    let trimmed = t.trim();
+    if t.is_empty() || trimmed == "null" {
+        return Ok(Value::Null);
+    }
+    if let Some(n) = parse_number_in(t, culture) {
+        // -0 reads as 0.
+        return Ok(Value::Number(n + 0.0));
+    }
+    if trimmed.eq_ignore_ascii_case("true") {
+        return Ok(Value::Logical(true));
+    }
+    if trimmed.eq_ignore_ascii_case("false") {
+        return Ok(Value::Logical(false));
+    }
+    if let Some(time) = parse_time_in(t, culture) {
+        return Ok(Value::Time(time));
+    }
+    if !trimmed.contains(':') {
+        if let Some(d) = parse_date_in(t, culture) {
+            return Ok(Value::Date(d));
+        }
+    } else if let Some(dt) = parse_datetime_in(t, culture) {
+        return Ok(Value::DateTime(dt));
+    }
+    if let Some(d) = parse_duration(t) {
+        return Ok(Value::Duration(d));
+    }
+    Ok(Value::Text(t.into()))
+}
+
+fn value_optimize(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    Ok(arg(args, 0).clone())
+}
+
+/// `Expression.Constant`: the M literal of a primitive value.
+fn expression_constant(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let v = arg(args, 0).plain();
+    let literal = match v {
+        Value::Text(t) => crate::printer::text_literal(t),
+        Value::Null
+        | Value::Logical(_)
+        | Value::Number(_)
+        | Value::Date(_)
+        | Value::Time(_)
+        | Value::DateTime(_)
+        | Value::DateTimeZone(_)
+        | Value::Duration(_) => crate::value::format::render(v, 0, 0),
+        other => {
+            let kind = match other {
+                Value::List(_) => "List",
+                Value::Record(_) => "Record",
+                Value::Table(_) => "Table",
+                Value::Function(_) => "Function",
+                Value::Type(_) => "Type",
+                _ => "binary",
+            };
+            return Err(MError::expression(format!(
+                "Expected a constant value. {kind} is not a constant."
+            )));
+        }
+    };
+    Ok(Value::Text(literal.into()))
+}
+
+/// `Expression.Identifier`: a name as an M identifier, quoted (`#"..."`) when it must be.
+fn expression_identifier(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let name = req_text(args, 0)?;
+    Ok(Value::Text(if crate::lexer::is_regular_identifier(name) {
+        name.into()
+    } else {
+        format!("#{}", crate::printer::text_literal(name)).into()
+    }))
 }
 
 #[cfg(test)]

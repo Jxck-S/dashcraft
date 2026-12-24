@@ -29,6 +29,7 @@ pub(super) fn register(b: &mut Builder) {
         &["binary", "compressionType"],
         decompress,
     );
+    b.func("Binary.Compress", &["binary", "compressionType"], compress);
     b.func("Json.FromValue", &["value", "?encoding"], json_from_value);
     b.consts(&[("BinaryEncoding.Base64", 0.0), ("BinaryEncoding.Hex", 1.0)]);
     b.consts(&[
@@ -42,9 +43,32 @@ pub(super) fn register(b: &mut Builder) {
     ]);
 }
 
+/// The `Compression.Type` argument: -1 (`Compression.None`) to 5 (`Compression.Zstandard`).
+fn compression_arg(args: &[Value]) -> Result<i64, MError> {
+    match arg(args, 1) {
+        Value::Number(n) if n.fract() == 0.0 && (-1.0..=5.0).contains(n) => Ok(*n as i64),
+        Value::Number(_) | Value::Null => Err(invalid_compression()),
+        other => Err(convert_error(other, "Number")),
+    }
+}
+
+/// The compression types DashCraft cannot read or write: Snappy (which Desktop refuses too),
+/// Brotli, LZ4 and Zstandard.
+fn unsupported_compression(function: &str, kind: i64) -> MError {
+    if kind == 2 {
+        MError::expression("We don't support that type of compression in this context.")
+    } else {
+        MError::unsupported(
+            function,
+            "only Compression.Deflate, Compression.GZip and Compression.None are supported",
+        )
+    }
+}
+
 /// `Binary.Decompress(binary, compressionType)`: raw DEFLATE (no zlib
 /// header, as .NET's `DeflateStream` writes it, e.g. Desktop's "Enter data"
-/// tables) or GZip. The output is capped at the binary size limit.
+/// tables) or GZip; `Compression.None` returns the binary. The output is capped at the binary
+/// size limit.
 fn decompress(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     use std::io::Read as _;
     let bytes = match arg(args, 0) {
@@ -52,34 +76,61 @@ fn decompress(it: &Interp, args: &[Value]) -> Result<Value, MError> {
         Value::Binary(b) => bytes_of(it, b)?,
         other => return Err(convert_error(other, "Binary")),
     };
-    let kind = int_arg(args, 1).map_err(|_| invalid_compression())?;
+    let kind = compression_arg(args)?;
     let limit = it.opts.limits.max_binary_bytes;
     let mut out = Vec::new();
     let read = match kind {
-        Some(1) => flate2::read::DeflateDecoder::new(bytes.as_ref())
+        -1 => return binary(it, bytes.to_vec()),
+        0 => flate2::read::MultiGzDecoder::new(bytes.as_ref())
             .take(limit.saturating_add(1))
             .read_to_end(&mut out),
-        Some(0) => flate2::read::MultiGzDecoder::new(bytes.as_ref())
+        1 => flate2::read::DeflateDecoder::new(bytes.as_ref())
             .take(limit.saturating_add(1))
             .read_to_end(&mut out),
-        Some(-1 | 2..=5) => {
-            return Err(MError::unsupported(
-                "Binary.Decompress",
-                "only Compression.Deflate and Compression.GZip are supported",
-            ));
-        }
-        _ => return Err(invalid_compression()),
+        _ => return Err(unsupported_compression("Binary.Decompress", kind)),
     };
-    if let Err(e) = read {
-        return Err(MError::data_format(format!(
-            "The binary could not be decompressed: {e}"
-        )));
+    if read.is_err() {
+        return Err(MError::data_format("Found invalid data while decoding."));
     }
     binary(it, out)
 }
 
 fn invalid_compression() -> MError {
-    MError::expression("Invalid compression type.")
+    MError::expression(
+        "The value for a 'Compression.Type' enumeration was not one of the allowed values: 'Compression.None, Compression.GZip, Compression.Deflate, Compression.Snappy, Compression.Brotli, Compression.LZ4, Compression.Zstandard'.",
+    )
+}
+
+/// `Binary.Compress(binary, compressionType)`: GZip or raw DEFLATE at the default level
+/// (`Compression.None` returns the binary unchanged). The bytes are deterministic but need not
+/// equal Desktop's; `Binary.Decompress` reads either.
+fn compress(it: &Interp, args: &[Value]) -> Result<Value, MError> {
+    use std::io::Write as _;
+    let bytes = match arg(args, 0) {
+        Value::Null => return Ok(Value::Null),
+        Value::Binary(b) => bytes_of(it, b)?,
+        other => return Err(convert_error(other, "Binary")),
+    };
+    let kind = compression_arg(args)?;
+    let level = flate2::Compression::default();
+    let written = match kind {
+        -1 => return binary(it, bytes.to_vec()),
+        0 => {
+            let mut e = flate2::write::GzEncoder::new(Vec::new(), level);
+            e.write_all(&bytes).and_then(|()| e.finish())
+        }
+        1 => {
+            let mut e = flate2::write::DeflateEncoder::new(Vec::new(), level);
+            e.write_all(&bytes).and_then(|()| e.finish())
+        }
+        _ => return Err(unsupported_compression("Binary.Compress", kind)),
+    };
+    match written {
+        Ok(out) => binary(it, out),
+        Err(e) => Err(MError::data_format(format!(
+            "The binary could not be compressed: {e}"
+        ))),
+    }
 }
 
 fn bytes_of(it: &Interp, b: &BinaryValue) -> Result<std::sync::Arc<[u8]>, MError> {
