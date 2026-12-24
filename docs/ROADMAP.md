@@ -209,7 +209,7 @@ attribution from the first copied commit.
   - [ ] 4. Report templates (`template.list`, `template.apply`).
   - [ ] 5. Best Practice Analyzer rules in the linter.
   - [ ] 6. Missing visuals: decomposition tree, key influencers, Gantt and BIcraft's own visuals as built-ins. Done (6a): the decomposition tree, the Gantt and a key influencers frame; open (6b): BIcraft's own 14 visuals.
-  - [ ] 7. DAX and M function gaps.
+  - [ ] 7. DAX and M function gaps. Done (M): 102 M library functions (493 of Desktop's 941), checked against Desktop 2.161. Open: DAX.
   - [ ] 8. Engine scale, only with a measured gain.
 - [ ] Phase 3: connectors (`pbi-net`, `pbi-auth`, `pbi-connect` and families), opt-in and user-initiated.
 - [ ] Phase 4: `dashcraft-server` (sign-in, access levels, embedding, Docker/Helm) and `pbi-cloud` (Fabric, Power BI service, OneLake, Microsoft Graph).
@@ -250,7 +250,7 @@ The items below predate the plan; each is annotated with the plan step that now 
 | 3 | `render --png` within SSIM tolerance of Power BI exports; card values match the expected values | Card values met: all 39 card values of the example's `expected.json` are asserted on the rendered pages. SSIM not verified yet: the per-region comparison (threshold 0.85, no exceptions) runs only against optional local golden images, and none are committed; render snapshots of every example page catch regressions ([details](VISUALS.md#render-verification)) |
 | 4 | TMDL and PBIR round-trips, XPress9 known-good blob, one test per DAX function | Met |
 | 5 | CI matrix with fmt, clippy `-D warnings`, tests; signed release artifacts | CI met ([docs/ci.md](ci.md)); release artifacts are unsigned until signing certificates exist |
-| 6 | No script execution, untrusted-input hardening, fuzzing, no telemetry | Met (24 `cargo-fuzz` targets, nightly) |
+| 6 | No script execution, untrusted-input hardening, fuzzing, no telemetry | Met (25 `cargo-fuzz` targets, nightly) |
 
 ## Acceptance values
 

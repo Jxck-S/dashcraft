@@ -119,6 +119,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "m_xml"
+path = "fuzz_targets/m_xml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "dax_parse"
 path = "fuzz_targets/dax_parse.rs"
 test = false

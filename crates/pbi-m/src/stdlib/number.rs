@@ -73,6 +73,31 @@ pub(super) fn register(b: &mut Builder) {
     b.func("Number.IsNaN", &["number"], is_nan);
     b.func("Number.IsEven", &["number"], is_even);
     b.func("Number.IsOdd", &["number"], is_odd);
+    b.func("Number.Log", &["number", "?base"], log);
+    b.func("Number.Sin", &["number"], |_, a| unary(a, f64::sin));
+    b.func("Number.Cos", &["number"], |_, a| unary(a, f64::cos));
+    b.func("Number.Tan", &["number"], |_, a| unary(a, f64::tan));
+    b.func("Number.Asin", &["number"], |_, a| unary(a, f64::asin));
+    b.func("Number.Acos", &["number"], |_, a| unary(a, f64::acos));
+    b.func("Number.Atan", &["number"], |_, a| unary(a, f64::atan));
+    b.func("Number.Atan2", &["y", "x"], |_, a| binary(a, f64::atan2));
+    b.func("Number.Sinh", &["number"], |_, a| unary(a, f64::sinh));
+    b.func("Number.Cosh", &["number"], |_, a| unary(a, f64::cosh));
+    b.func("Number.Tanh", &["number"], |_, a| unary(a, f64::tanh));
+    b.func("Number.Factorial", &["number"], factorial);
+    b.func(
+        "Number.Combinations",
+        &["setSize", "combinationSize"],
+        combinations,
+    );
+    b.func(
+        "Number.Permutations",
+        &["setSize", "permutationSize"],
+        permutations,
+    );
+    b.func("Number.Random", &[], random);
+    b.func("Number.RandomBetween", &["bottom", "top"], random_between);
+    b.func("List.Random", &["count", "?seed"], list_random);
     b.value("Number.PI", Value::Number(std::f64::consts::PI));
     b.value("Number.E", Value::Number(std::f64::consts::E));
     b.value("Number.Epsilon", Value::Number(f64::from_bits(1)));
@@ -495,6 +520,134 @@ fn is_even(_: &Interp, args: &[Value]) -> Result<Value, MError> {
 
 fn is_odd(_: &Interp, args: &[Value]) -> Result<Value, MError> {
     Ok(Value::Logical(req_num(args, 0)?.abs() % 2.0 == 1.0))
+}
+
+fn log(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let base = num_arg(args, 1)?;
+    number_or_null(args, |n| {
+        Ok(Value::Number(match base {
+            None => n.ln(),
+            Some(b) => n.log(b),
+        }))
+    })
+}
+
+/// A whole number at least 0 for the counting functions: a 64-bit integer, then unsigned.
+fn whole(n: f64) -> Result<f64, MError> {
+    let i = to_int64(n)?;
+    if i < 0 {
+        return Err(MError::expression(format!(
+            "This function operates only on Unsigned values, but value {i} doesn't match the Unsigned pattern."
+        )));
+    }
+    Ok(n)
+}
+
+/// `low · (low + 1) · … · high` in doubles; stops at infinity (171! overflows), so the loop is
+/// bounded whatever the arguments.
+fn product(low: f64, high: f64) -> f64 {
+    let mut p = 1.0f64;
+    let mut k = low.max(1.0);
+    while k <= high && p.is_finite() {
+        p *= k;
+        k += 1.0;
+    }
+    p
+}
+
+fn factorial(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    number_or_null(args, |n| Ok(Value::Number(product(2.0, whole(n)?))))
+}
+
+/// `n` and `k` of `Number.Combinations` and `Number.Permutations`; `None` when either is null.
+fn set_and_size(args: &[Value]) -> Result<Option<(f64, f64)>, MError> {
+    let (Some(n), Some(k)) = (num_arg(args, 0)?, num_arg(args, 1)?) else {
+        return Ok(None);
+    };
+    Ok(Some((whole(n)?, whole(k)?)))
+}
+
+/// `Number.Combinations(n, k)`: 0 when `k` is greater than `n`.
+fn combinations(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let Some((n, k)) = set_and_size(args)? else {
+        return Ok(Value::Null);
+    };
+    if k > n {
+        return Ok(Value::Number(0.0));
+    }
+    // C(n, k) = C(n, n - k); each step keeps an integer: c · (n - k + i) / i. C(2m, m) passes the
+    // double range before m = 600, so the loop stops early at infinity.
+    let k = k.min(n - k);
+    let mut c = 1.0f64;
+    let mut i = 1.0f64;
+    while i <= k && c.is_finite() {
+        c = c * (n - k + i) / i;
+        i += 1.0;
+    }
+    Ok(Value::Number(c.round()))
+}
+
+/// `Number.Permutations(n, k)`: 0 when `k` is greater than `n`.
+fn permutations(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let Some((n, k)) = set_and_size(args)? else {
+        return Ok(Value::Null);
+    };
+    if k > n {
+        return Ok(Value::Number(0.0));
+    }
+    Ok(Value::Number(product(n - k + 1.0, n)))
+}
+
+/// A uniformly distributed double in `[0, 1)` from 64 random bits.
+fn unit(bits: u64) -> f64 {
+    (bits >> 11) as f64 / (1u64 << 53) as f64
+}
+
+fn random(it: &Interp, _: &[Value]) -> Result<Value, MError> {
+    Ok(Value::Number(unit(it.next_random())))
+}
+
+fn random_between(it: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let (bottom, top) = (req_num(args, 0)?, req_num(args, 1)?);
+    Ok(Value::Number(
+        bottom + unit(it.next_random()) * (top - bottom),
+    ))
+}
+
+/// SplitMix64 step for `List.Random` with a seed: the same seed gives the same list.
+fn split_mix(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+fn list_random(it: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let count = match arg(args, 0) {
+        Value::Number(n) => {
+            if n.fract() != 0.0 || !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(n) {
+                return Err(MError::expression(
+                    "The number is out of range of a 32 bit integer value.",
+                ));
+            }
+            usize::try_from(*n as i64)
+                .map_err(|_| MError::expression("The 'count' argument is out of range."))?
+        }
+        other => return Err(convert_error(other, "Number")),
+    };
+    it.check_rows(count)?;
+    let mut seeded = int_arg(args, 1)?.map(|seed| seed as u64);
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        it.tick()?;
+        let bits = match seeded.as_mut() {
+            Some(state) => split_mix(state),
+            None => it.next_random(),
+        };
+        out.push(Value::Number(unit(bits)));
+    }
+    Ok(Value::List(crate::value::ListValue::from_values(out)))
 }
 
 fn integer_from(args: &[Value], facet: Facet) -> Result<Value, MError> {

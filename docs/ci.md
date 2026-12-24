@@ -340,6 +340,7 @@ is where real bugs show up.
 | `pbir_json` | typed PBIR files, `read_pbir`, `to_report_ast`, `write_pbir` | typed round-trip identical; `write_pbir` keeps files; AST stable after write + read |
 | `m_parse` | M lexer, parser, printer | spans valid; `parse(print(parse(x))) == parse(x)`; printing is a fixed point |
 | `m_eval` | `pbi_m::Engine` with tiny limits and `NoBlobResolver` (NUL-separated shared queries) | no `MError::Internal` |
+| `m_xml` | `Xml.Document` and `Xml.Tables` on arbitrary bytes (a binary value, so the encoding is sniffed) under tight limits and `NoBlobResolver` | no `MError::Internal`; no DTD or external entity is read |
 | `enter_data` | `pbi_core::enter_data`: `EnterData::parse` of M text (Desktop's Create Table query: compressed rows, `type table`, `Changed Type`), `check_values`, `to_m`, `table` | a recognized table with a valid shape writes M that is recognized as the same content |
 | `dax_parse` | `pbi_dax::syntax` expression/query/function parsers, printers, visitor | spans valid and nested; compact and pretty printer round-trip |
 | `dax_service` | `pbi_dax::service` diagnostics (both source kinds, a small and an unknown model), signature help, hover and completion at every offset of a short text (64 spread offsets of a long one); the first byte is the completion limit | spans inside the text on char boundaries; at most `MAX_DIAGNOSTICS` diagnostics; at most the requested completion items, none empty |

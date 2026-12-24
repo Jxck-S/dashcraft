@@ -96,6 +96,17 @@ pub struct RecordType {
 #[derive(Debug, Clone)]
 pub struct TableType {
     pub columns: Vec<(Arc<str>, TypeValue)>,
+    /// `Type.AddTableKey` / `Table.AddKey` keys.
+    pub keys: Vec<TableKey>,
+    /// `Type.ReplaceTablePartitionKey` / `Table.ReplacePartitionKey` columns.
+    pub partition_key: Option<Vec<Arc<str>>>,
+}
+
+/// A key of a table type: column names and whether it is the primary key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableKey {
+    pub columns: Vec<Arc<str>>,
+    pub primary: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -130,6 +141,8 @@ struct TypeDef {
     kind: TypeKind,
     nullable: bool,
     facet: Option<Facet>,
+    /// `Type.ReplaceFacets` values (`MaxLength`, `NativeTypeName`, …); not part of equality.
+    facets: Arc<[(Arc<str>, Value)]>,
 }
 
 /// An M type value.
@@ -156,6 +169,7 @@ impl TypeValue {
             kind,
             nullable: false,
             facet: None,
+            facets: Arc::new([]),
         }))
     }
 
@@ -181,11 +195,48 @@ impl TypeValue {
             kind: TypeKind::Primitive(facet.base()),
             nullable: false,
             facet: Some(facet),
+            facets: Arc::new([]),
         }))
     }
 
     pub fn table(columns: Vec<(Arc<str>, TypeValue)>) -> Self {
-        Self::new(TypeKind::Table(TableType { columns }))
+        Self::new(TypeKind::Table(TableType {
+            columns,
+            keys: Vec::new(),
+            partition_key: None,
+        }))
+    }
+
+    /// The keys of a table type (empty for other types).
+    pub fn table_keys(&self) -> &[TableKey] {
+        match &self.0.kind {
+            TypeKind::Table(t) => &t.keys,
+            _ => &[],
+        }
+    }
+
+    /// The facets set by `Type.ReplaceFacets`, as `(name, value)` pairs.
+    pub(crate) fn facet_values(&self) -> &[(Arc<str>, Value)] {
+        &self.0.facets
+    }
+
+    /// This type with other facet values (`Type.ReplaceFacets`).
+    #[must_use]
+    pub(crate) fn with_facet_values(&self, facets: Vec<(Arc<str>, Value)>) -> Self {
+        let mut def = (*self.0).clone();
+        def.facets = facets.into();
+        Self(Arc::new(def))
+    }
+
+    /// This type with another kind, keeping nullability, the facet type and facet values.
+    #[must_use]
+    pub(crate) fn with_kind(&self, kind: TypeKind) -> Self {
+        Self(Arc::new(TypeDef {
+            kind,
+            nullable: self.0.nullable,
+            facet: self.0.facet,
+            facets: self.0.facets.clone(),
+        }))
     }
 
     /// `type nullable T`.
@@ -341,6 +392,9 @@ pub(crate) fn primitive_conforms(p: PrimitiveType, kind: ValueKind) -> bool {
 pub fn type_of(v: &Value) -> TypeValue {
     match v.plain() {
         Value::Table(t) => t.table_type(),
+        Value::Function(f) if f.declared_type().is_some() => {
+            f.declared_type().cloned().unwrap_or_else(TypeValue::any)
+        }
         Value::Function(f) => TypeValue::new(TypeKind::Function(FunctionType {
             params: f
                 .params()

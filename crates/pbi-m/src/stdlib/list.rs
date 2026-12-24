@@ -15,6 +15,7 @@ use crate::value::{FunctionValue, Lazy, ListValue, Value};
 
 pub(super) fn register(b: &mut Builder) {
     b.func("List.Select", &["list", "selection"], select);
+    b.func("List.FindText", &["list", "text"], find_text);
     b.func("List.Transform", &["list", "transform"], transform);
     b.func("List.IsEmpty", &["list"], is_empty);
     b.func("List.RemoveNulls", &["list"], remove_nulls);
@@ -282,6 +283,18 @@ fn index_of(
     Ok(None)
 }
 
+/// `List.FindText`: the items that are texts containing `text` or lists or records holding one.
+fn find_text(it: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let needle = super::args::req_text(args, 1)?;
+    let mut out = Vec::new();
+    for v in items(it, req_list(args, 0)?)? {
+        if super::table_rows::has_text(it, &v, needle)? {
+            out.push(v);
+        }
+    }
+    Ok(Value::List(ListValue::from_values(out)))
+}
+
 fn contains(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     let list = items(it, req_list(args, 0)?)?;
     Ok(Value::Logical(
@@ -456,9 +469,22 @@ fn sum(it: &Interp, args: &[Value]) -> Result<Value, MError> {
 }
 
 fn average(it: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let values = items(it, req_list(args, 0)?)?;
+    if let Some(first) = values.iter().find(|v| !v.is_null())
+        && matches!(
+            first,
+            Value::Date(_)
+                | Value::DateTime(_)
+                | Value::DateTimeZone(_)
+                | Value::Time(_)
+                | Value::Duration(_)
+        )
+    {
+        return temporal_average(it, first, &values);
+    }
     let mut total = 0.0;
     let mut n = 0usize;
-    for v in items(it, req_list(args, 0)?)? {
+    for v in values {
         match v {
             Value::Null => {}
             Value::Number(x) => {
@@ -473,6 +499,36 @@ fn average(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     } else {
         Value::Number(total / n as f64)
     })
+}
+
+/// The average of dates, times and durations: the first value plus the mean of every value's
+/// distance from it, in whole 100-nanosecond ticks truncated toward zero (a date average is a
+/// date, a `datetimezone` one keeps the first value's offset).
+fn temporal_average(it: &Interp, first: &Value, values: &[Value]) -> Result<Value, MError> {
+    const TICKS_PER_SECOND: i128 = 10_000_000;
+    let mut ticks: i128 = 0;
+    let mut n: i128 = 0;
+    for v in values.iter().filter(|v| !v.is_null()) {
+        it.tick()?;
+        let Value::Duration(d) = arithmetic(BinaryOp::Subtract, v, first)? else {
+            return Err(convert_error(v, "Number"));
+        };
+        ticks = ticks
+            .checked_add(
+                i128::from(d.num_seconds()) * TICKS_PER_SECOND + i128::from(d.subsec_nanos()) / 100,
+            )
+            .ok_or_else(|| MError::expression("The duration is out of range."))?;
+        n += 1;
+    }
+    let mean = ticks / n.max(1);
+    let seconds = i64::try_from(mean / TICKS_PER_SECOND).ok();
+    let nanos = i64::try_from(mean % TICKS_PER_SECOND * 100).ok();
+    let delta = seconds
+        .and_then(chrono::TimeDelta::try_seconds)
+        .zip(nanos.map(chrono::TimeDelta::nanoseconds))
+        .and_then(|(s, ns)| s.checked_add(&ns))
+        .ok_or_else(|| MError::expression("The duration is out of range."))?;
+    arithmetic(BinaryOp::Add, first, &Value::Duration(delta))
 }
 
 fn extreme(it: &Interp, args: &[Value], want: Ordering) -> Result<Value, MError> {
