@@ -36,6 +36,7 @@ mod rows;
 mod storage;
 #[cfg(test)]
 mod tests;
+pub mod write;
 mod xml;
 
 use std::collections::HashSet;

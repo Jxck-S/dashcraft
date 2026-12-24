@@ -334,6 +334,7 @@ is where real bugs show up.
 | `xpress9_encode` | `pbi_vertipaq::xpress9::fuzz_compress` (encoder session, one-shot `compress`, `DataModel` writer; parameters, seed and input split from the first bytes) | each output decodes back to the input under `Limits::SMALL` |
 | `abf` | `pbi_vertipaq::fuzz_abf` (ABF container, `metadata.sqlitedb`) | |
 | `vertipaq` | `pbi_vertipaq::fuzz_vertipaq` (IDF, dictionaries, Huffman, whole pipeline) | |
+| `metadata_write` | `pbi_vertipaq::fuzz_metadata_write`: the `metadata.sqlitedb` writer on an untrusted base database (`read_tables`, `read_tmsl`, `apply` and `structural` of the read-back model), or a TMSL model written as a fresh database (`fresh_with_data`) | |
 | `tmdl` | `pbi_tmdl` parser, loader, both writers (NUL-separated files) | CST re-emits the input; `load(write(m)) == m` |
 | `tmsl` | `pbi_tmsl` read/write (UTF-8/UTF-16) | `to_json(read(x))` equals `x` (key order and exponent spelling aside); written bytes read back to the same model and re-write identically |
 | `pbir_layout` | `read_legacy_layout`, `legacy_to_report_ast` | outer layout re-serializes identically |

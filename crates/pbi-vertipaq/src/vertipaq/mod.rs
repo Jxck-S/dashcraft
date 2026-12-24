@@ -34,11 +34,13 @@
 mod convert;
 mod decode;
 pub mod dictionary;
+pub mod encode;
 mod error;
 mod huffman;
 pub mod idf;
 pub mod idfmeta;
 mod reader;
+pub mod system;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) mod test_support;
 #[cfg(test)]
@@ -51,6 +53,11 @@ pub use decode::{
     decode_table_with_diagnostics, open_pbix_data,
 };
 pub use dictionary::{Dictionary, parse_dictionary};
+pub use encode::{
+    CellValue, ColumnStats, EncodeOptions, EncodedColumn, EncodingRequest, SegmentStatsOut,
+    StorageType, StringCompression, ValueParams, cells_from_arrow, encode_column,
+    encode_column_with_ids, encode_row_number, encode_row_number_from,
+};
 pub use error::VertipaqError;
 pub use idf::decode_idf;
 pub use idfmeta::{ColumnPartitionMeta, SegmentEncoding, SegmentMeta, parse_idfmeta};

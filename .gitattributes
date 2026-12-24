@@ -15,6 +15,7 @@ reference/groundtruth/gt4/** -text
 *.pbix binary
 *.pbit binary
 *.abf binary
+*.sqlitedb binary
 *.vpax binary
 *.xlsx binary
 *.xlsm binary

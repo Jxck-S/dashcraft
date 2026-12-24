@@ -222,3 +222,10 @@ path = "fuzz_targets/bpa_rules.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "metadata_write"
+path = "fuzz_targets/metadata_write.rs"
+test = false
+doc = false
+bench = false

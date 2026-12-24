@@ -1,0 +1,444 @@
+{
+  "model": {
+    "name": "Model",
+    "annotations": [
+      {
+        "name": "ModelNote",
+        "value": "m1"
+      }
+    ],
+    "culture": "en-US",
+    "cultures": [
+      {
+        "name": "fr-FR",
+        "annotations": [
+          {
+            "name": "CultureNote",
+            "value": "cu"
+          }
+        ],
+        "extendedProperties": [
+          {
+            "name": "CultureExt",
+            "value": "e-CultureExt"
+          }
+        ],
+        "translations": {
+          "model": {
+            "name": "Model",
+            "perspectives": [
+              {
+                "name": "Lite",
+                "translatedCaption": "Leger"
+              }
+            ],
+            "tables": [
+              {
+                "name": "Sales",
+                "columns": [
+                  {
+                    "name": "Amount",
+                    "translatedCaption": "Montant",
+                    "translatedDisplayFolder": "Dossier"
+                  }
+                ],
+                "hierarchies": [
+                  {
+                    "name": "Geo",
+                    "levels": [
+                      {
+                        "name": "Region",
+                        "translatedCaption": "Region FR"
+                      }
+                    ],
+                    "translatedCaption": "Geo FR"
+                  }
+                ],
+                "translatedCaption": "Ventes",
+                "translatedDescription": "Table des ventes"
+              }
+            ],
+            "translatedCaption": "Modele"
+          }
+        }
+      }
+    ],
+    "defaultPowerBIDataSourceVersion": "powerBI_V3",
+    "discourageImplicitMeasures": true,
+    "expressions": [
+      {
+        "name": "Threshold",
+        "annotations": [
+          {
+            "name": "ExprNote",
+            "value": "e"
+          }
+        ],
+        "expression": "10 meta [IsParameterQuery=true, Type=\"Number\", IsParameterQueryRequired=true]",
+        "extendedProperties": [
+          {
+            "name": "ExprExt",
+            "value": "e-ExprExt"
+          }
+        ],
+        "kind": "m",
+        "lineageTag": "22222222-2222-4222-8222-222222222222",
+        "mAttributes": "[X = 1]",
+        "queryGroup": "Params"
+      }
+    ],
+    "mAttributes": "[Version = 1]",
+    "perspectives": [
+      {
+        "name": "Lite",
+        "annotations": [
+          {
+            "name": "PerspNote",
+            "value": "p1"
+          }
+        ],
+        "description": "persp",
+        "extendedProperties": [
+          {
+            "name": "PerspExt",
+            "value": "e-PerspExt"
+          }
+        ],
+        "tables": [
+          {
+            "name": "Sales",
+            "annotations": [
+              {
+                "name": "PtNote",
+                "value": "pt"
+              }
+            ],
+            "columns": [
+              {
+                "name": "Amount"
+              },
+              {
+                "name": "Region",
+                "annotations": [
+                  {
+                    "name": "PcNote",
+                    "value": "pc"
+                  }
+                ]
+              }
+            ],
+            "hierarchies": [
+              {
+                "name": "Geo",
+                "annotations": [
+                  {
+                    "name": "PhNote",
+                    "value": "v-PhNote"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "name": "Param",
+            "includeAll": true
+          }
+        ]
+      }
+    ],
+    "queryGroups": [
+      {
+        "annotations": [
+          {
+            "name": "QgNote",
+            "value": "q"
+          }
+        ],
+        "description": "qg",
+        "folder": "Params"
+      }
+    ],
+    "roles": [
+      {
+        "name": "Reader",
+        "annotations": [
+          {
+            "name": "RoleNote",
+            "value": "r1"
+          }
+        ],
+        "description": "role desc",
+        "extendedProperties": [
+          {
+            "name": "RoleExt",
+            "value": "e-RoleExt"
+          }
+        ],
+        "modelPermission": "read",
+        "tablePermissions": [
+          {
+            "name": "Sales",
+            "annotations": [
+              {
+                "name": "TpNote",
+                "value": "tp"
+              }
+            ],
+            "extendedProperties": [
+              {
+                "name": "TpExt",
+                "value": "e-TpExt"
+              }
+            ],
+            "filterExpression": "Sales[Region] = \"North\""
+          },
+          {
+            "name": "Param",
+            "metadataPermission": "none"
+          }
+        ]
+      }
+    ],
+    "tables": [
+      {
+        "name": "Sales",
+        "annotations": [
+          {
+            "name": "TableNote",
+            "value": "t1"
+          }
+        ],
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "Id",
+            "annotations": [
+              {
+                "name": "ColNote",
+                "value": "c1"
+              }
+            ],
+            "dataType": "int64",
+            "extendedProperties": [
+              {
+                "name": "ColStr",
+                "value": "s"
+              }
+            ],
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Id]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Amount",
+            "dataType": "double",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Amount]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Region",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Region]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "City",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[City]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Double",
+            "dataType": "double",
+            "displayFolder": "Calc",
+            "expression": "Sales[Amount] * 2",
+            "isDataTypeInferred": true,
+            "type": "calculated"
+          }
+        ],
+        "description": "Sales table",
+        "hierarchies": [
+          {
+            "name": "Geo",
+            "description": "geo",
+            "displayFolder": "H",
+            "extendedProperties": [
+              {
+                "name": "HierExt",
+                "value": "e-HierExt"
+              }
+            ],
+            "hideMembers": "hideBlankMembers",
+            "levels": [
+              {
+                "name": "Region",
+                "column": "Region",
+                "extendedProperties": [
+                  {
+                    "name": "LevelExt",
+                    "value": "e-LevelExt"
+                  }
+                ],
+                "ordinal": 0
+              },
+              {
+                "name": "City",
+                "column": "City",
+                "ordinal": 1
+              }
+            ]
+          }
+        ],
+        "lineageTag": "11111111-1111-4111-8111-111111111111",
+        "measures": [
+          {
+            "name": "Dyn",
+            "displayFolder": "Folder",
+            "expression": "SUM(Sales[Amount])"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Sales",
+            "source": {
+              "expression": "DATATABLE(\"Id\", INTEGER, \"Amount\", DOUBLE, \"Region\", STRING, \"City\", STRING, {{1, 10.5, \"North\", \"Oslo\"}, {2, 20, \"South\", \"Rome\"}})",
+              "type": "calculated"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Time Calc",
+        "calculationGroup": {
+          "annotations": [
+            {
+              "name": "CgNote",
+              "value": "cg1"
+            }
+          ],
+          "calculationItems": [
+            {
+              "name": "Current",
+              "description": "cur",
+              "expression": "SELECTEDMEASURE()",
+              "ordinal": 0
+            },
+            {
+              "name": "Double",
+              "expression": "SELECTEDMEASURE() * 2",
+              "formatStringDefinition": {
+                "expression": "\"0.00\""
+              },
+              "ordinal": 1
+            }
+          ],
+          "description": "cg desc",
+          "precedence": 10
+        },
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "Item",
+            "dataType": "string",
+            "sortByColumn": "Ordinal",
+            "sourceColumn": "Name"
+          },
+          {
+            "name": "Ordinal",
+            "dataType": "int64",
+            "isHidden": true,
+            "sourceColumn": "Ordinal"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Time Calc",
+            "source": {
+              "type": "calculationGroup"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Param",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "Param",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "sourceColumn": "[Value1]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Param Fields",
+            "dataType": "string",
+            "extendedProperties": [
+              {
+                "name": "ParameterMetadata",
+                "type": "json",
+                "value": {
+                  "kind": 2,
+                  "version": 3
+                }
+              }
+            ],
+            "isDataTypeInferred": true,
+            "isHidden": true,
+            "sortByColumn": "Param Order",
+            "sourceColumn": "[Value2]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Param Order",
+            "dataType": "int64",
+            "isDataTypeInferred": true,
+            "isHidden": true,
+            "sourceColumn": "[Value3]",
+            "type": "calculatedTableColumn"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Param",
+            "source": {
+              "expression": "{(\"Total\", NAMEOF('Sales'[Total]), 0), (\"Dyn\", NAMEOF('Sales'[Dyn]), 1)}",
+              "type": "calculated"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

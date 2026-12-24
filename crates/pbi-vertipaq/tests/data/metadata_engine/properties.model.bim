@@ -1,0 +1,329 @@
+{
+  "model": {
+    "name": "Model",
+    "culture": "en-US",
+    "dataSourceDefaultMaxConnections": 5,
+    "dataSourceVariablesOverrideBehavior": "allow",
+    "dataSources": [
+      {
+        "name": "WithOptions",
+        "connectionDetails": {
+          "address": {
+            "database": "db",
+            "server": "srv"
+          },
+          "protocol": "tds"
+        },
+        "contextExpression": "let x = 1 in x",
+        "maxConnections": 3,
+        "options": {
+          "commandTimeout": "PT1M"
+        },
+        "type": "structured"
+      },
+      {
+        "name": "Acct",
+        "account": "dom\\user",
+        "impersonationMode": "impersonateAccount",
+        "provider": "System.Data.SqlClient"
+      }
+    ],
+    "defaultMeasure": {
+      "measure": "M1",
+      "table": "Det"
+    },
+    "defaultPowerBIDataSourceVersion": "powerBI_V3",
+    "disableAutoExists": 1,
+    "discourageCompositeModels": true,
+    "expressions": [
+      {
+        "name": "DatabaseQuery",
+        "expression": [
+          "let",
+          "    database = AnalysisServices.Database(\"powerbi://api.powerbi.com/v1.0/myorg/ws\", \"ds\")",
+          "in",
+          "    database"
+        ],
+        "kind": "m"
+      },
+      {
+        "name": "Src",
+        "expression": "\"srv\" meta [IsParameterQuery=true, Type=\"Text\", IsParameterQueryRequired=true]",
+        "kind": "m",
+        "remoteParameterName": "RemoteSrv",
+        "sourceLineageTag": "slt"
+      },
+      {
+        "name": "RangeStart",
+        "expression": "#datetime(2024, 1, 1, 0, 0, 0) meta [IsParameterQuery=true, Type=\"DateTime\", IsParameterQueryRequired=true]",
+        "kind": "m"
+      },
+      {
+        "name": "RangeEnd",
+        "expression": "#datetime(2025, 1, 1, 0, 0, 0) meta [IsParameterQuery=true, Type=\"DateTime\", IsParameterQueryRequired=true]",
+        "kind": "m"
+      }
+    ],
+    "forceUniqueNames": true,
+    "maxParallelismPerQuery": 2,
+    "maxParallelismPerRefresh": 4,
+    "selectionExpressionBehavior": "visual",
+    "sourceQueryCulture": "fr-FR",
+    "tables": [
+      {
+        "name": "Det",
+        "alternateSourcePrecedence": 2,
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "K",
+            "alignment": "right",
+            "dataCategory": "Uncategorized",
+            "dataType": "int64",
+            "displayOrdinal": 3,
+            "encodingHint": "value",
+            "isDefaultLabel": true,
+            "isKey": true,
+            "isUnique": true,
+            "keepUniqueRows": true,
+            "sourceColumn": "K",
+            "sourceProviderType": "Int32",
+            "summarizeBy": "sum",
+            "tableDetailPosition": 1
+          },
+          {
+            "name": "V",
+            "dataType": "int64",
+            "isAvailableInMdx": false,
+            "isDefaultImage": true,
+            "isNullable": false,
+            "sourceColumn": "V"
+          }
+        ],
+        "excludeFromModelRefresh": true,
+        "measures": [
+          {
+            "name": "M1",
+            "expression": "COUNTROWS(Det)"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Det-DQ",
+            "dataView": "full",
+            "mode": "directQuery",
+            "source": {
+              "expression": [
+                "let",
+                "    Source = Sql.Database(\"srv\", \"db\"),",
+                "    T = Source{[Schema=\"dbo\",Item=\"Det\"]}[Data]",
+                "in",
+                "    T"
+              ],
+              "type": "m"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Agg",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "S",
+            "alternateOf": {
+              "baseColumn": {
+                "column": "V",
+                "table": "Det"
+              },
+              "summarization": "sum"
+            },
+            "dataType": "int64",
+            "isNameInferred": true,
+            "sourceColumn": "[S]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "C",
+            "alternateOf": {
+              "baseTable": "Det",
+              "summarization": "count"
+            },
+            "dataType": "int64",
+            "isNameInferred": true,
+            "sourceColumn": "[C]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "G",
+            "alternateOf": {
+              "baseColumn": {
+                "column": "K",
+                "table": "Det"
+              }
+            },
+            "dataType": "int64",
+            "isNameInferred": true,
+            "sourceColumn": "[G]",
+            "type": "calculatedTableColumn"
+          }
+        ],
+        "isHidden": true,
+        "partitions": [
+          {
+            "name": "Agg",
+            "source": {
+              "expression": "DATATABLE(\"S\", INTEGER, \"C\", INTEGER, \"G\", INTEGER, {{2, 1, 1}})",
+              "type": "calculated"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Remote",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "A",
+            "dataType": "int64",
+            "sourceColumn": "A",
+            "sourceLineageTag": "A"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Remote",
+            "mode": "directQuery",
+            "source": {
+              "entityName": "dl_table",
+              "expressionSource": "DatabaseQuery",
+              "schemaName": "dbo",
+              "type": "entity"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Inc0",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "D",
+            "dataType": "dateTime",
+            "sourceColumn": "D"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Inc0",
+            "mode": "import",
+            "source": {
+              "expression": [
+                "let",
+                "    Source = Sql.Database(\"srv\", \"db\"),",
+                "    T = Source{[Schema=\"dbo\",Item=\"Det\"]}[Data]",
+                "in",
+                "    T"
+              ],
+              "type": "m"
+            }
+          }
+        ],
+        "refreshPolicy": {
+          "incrementalGranularity": "day",
+          "incrementalPeriods": 1,
+          "policyType": "basic",
+          "rollingWindowGranularity": "month",
+          "rollingWindowPeriods": 1,
+          "sourceExpression": "let\n    Source = Sql.Database(\"srv\", \"db\"),\n    F = Table.SelectRows(Source, each [D] >= RangeStart and [D] < RangeEnd)\nin\n    F"
+        }
+      },
+      {
+        "name": "Hyb",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "K",
+            "dataType": "int64",
+            "sourceColumn": "K"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Hyb-DQ",
+            "dataCoverageDefinition": {
+              "description": "dc",
+              "expression": "RELATED(Det[K]) > 0"
+            },
+            "dataView": "full",
+            "mode": "directQuery",
+            "source": {
+              "expression": [
+                "let",
+                "    Source = Sql.Database(\"srv\", \"db\"),",
+                "    T = Source{[Schema=\"dbo\",Item=\"Det\"]}[Data]",
+                "in",
+                "    T"
+              ],
+              "type": "m"
+            }
+          },
+          {
+            "name": "Hyb-Imp",
+            "mode": "import",
+            "source": {
+              "expression": [
+                "let",
+                "    Source = Sql.Database(\"srv\", \"db\"),",
+                "    T = Source{[Schema=\"dbo\",Item=\"Det\"]}[Data]",
+                "in",
+                "    T"
+              ],
+              "type": "m"
+            }
+          }
+        ]
+      }
+    ],
+    "valueFilterBehavior": "coalesced"
+  }
+}

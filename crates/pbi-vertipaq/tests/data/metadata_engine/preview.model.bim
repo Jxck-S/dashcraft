@@ -1,0 +1,212 @@
+{
+  "model": {
+    "name": "Model",
+    "analyticsAIMetadata": [
+      {
+        "name": "Insights",
+        "measureAnalysisDefinition": {
+          "measures": [
+            "Total"
+          ],
+          "version": 1
+        }
+      }
+    ],
+    "annotations": [
+      {
+        "name": "Provenance",
+        "value": "Fixture: synthetic model (G16 preview features)"
+      }
+    ],
+    "bindingInfoCollection": [
+      {
+        "name": "Warehouse binding",
+        "annotations": [
+          {
+            "name": "BindNote",
+            "value": "b"
+          }
+        ],
+        "connectionId": "00000000-0000-0000-0000-0000000000aa",
+        "description": "binding hint",
+        "type": "dataBindingHint"
+      }
+    ],
+    "culture": "en-US",
+    "defaultDirectLakeIndexingBehavior": "full",
+    "defaultPowerBIDataSourceVersion": "powerBI_V3",
+    "directLakeBehavior": "directQueryOnly",
+    "excludedArtifacts": [
+      {
+        "artifactType": 7,
+        "reference": {
+          "name": "Sales_Local"
+        }
+      }
+    ],
+    "expressions": [
+      {
+        "name": "DatabaseQuery",
+        "excludedArtifacts": [
+          {
+            "artifactType": 3,
+            "reference": {
+              "name": "staging",
+              "schema": "dbo"
+            }
+          }
+        ],
+        "expression": [
+          "let",
+          "    database = Sql.Database(\"lake.example.invalid\", \"warehouse\")",
+          "in",
+          "    database"
+        ],
+        "kind": "m",
+        "mAttributes": "[Version = \"1\"]"
+      }
+    ],
+    "metadataAccessPolicy": "calculationDefinitions",
+    "perspectives": [
+      {
+        "name": "Explore",
+        "tables": [
+          {
+            "name": "Sales",
+            "columns": [
+              {
+                "name": "Region"
+              }
+            ],
+            "sets": [
+              {
+                "name": "Big sales"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "tables": [
+      {
+        "name": "Sales",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "Amount",
+            "dataType": "int64",
+            "lineageTag": "c-amount",
+            "sourceColumn": "amount"
+          },
+          {
+            "name": "Region",
+            "dataType": "string",
+            "sourceColumn": "region"
+          }
+        ],
+        "directLakeIndexingBehavior": "explicit",
+        "excludedArtifacts": [
+          {
+            "artifactType": 4,
+            "reference": {
+              "name": "Discount"
+            }
+          },
+          {
+            "artifactType": 8,
+            "reference": {
+              "name": "Margin",
+              "reason": "test"
+            }
+          }
+        ],
+        "measures": [
+          {
+            "name": "Total",
+            "expression": "SUM(Sales[Amount])"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Sales",
+            "mode": "directQuery",
+            "source": {
+              "entityName": "sales",
+              "expressionSource": "DatabaseQuery",
+              "schemaName": "dbo",
+              "type": "entity"
+            }
+          }
+        ],
+        "sets": [
+          {
+            "name": "Big sales",
+            "annotations": [
+              {
+                "name": "SetNote",
+                "value": "s"
+              }
+            ],
+            "description": "dynamic set",
+            "displayFolder": "Sets",
+            "expression": "FILTER(VALUES(Sales[Region]), [Total] > 10)",
+            "extendedProperties": [
+              {
+                "name": "SetExt",
+                "type": "json",
+                "value": {
+                  "v": 1
+                }
+              }
+            ],
+            "isDynamic": true
+          },
+          {
+            "name": "All regions",
+            "expression": "VALUES(Sales[Region])",
+            "isHidden": true
+          }
+        ]
+      },
+      {
+        "name": "Local",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "Value",
+            "dataType": "int64",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Value]",
+            "type": "calculatedTableColumn"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Local",
+            "source": {
+              "expression": "{1, 2, 3}",
+              "type": "calculated"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -5,6 +5,20 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-24
+
+### BIcraft port, wave 2b part 1: VertiPaq, ABF and `metadata.sqlitedb` writers
+
+- **What**:
+  - `pbi-vertipaq` gains `vertipaq::encode` (column encoders: dictionaries with Huffman-compressed strings, value and hash encodings, bit-packed and run-length segments, `.idf`/`.idfmeta`/`.hidx` files, row numbers) and `vertipaq::system` (`H$` attribute, `R$` relationship and `U$` user-hierarchy system tables, case-insensitive ordinal collation).
+  - `abf`: an ABF backup writer (`AbfWriter`) and the layout of a new backup (`new_backup`, database key, `\\?\C:\DashCraft\Data` server root).
+  - `metadata::write`: a `metadata.sqlitedb` writer on `rusqlite` (the dependency the reader already uses): a fresh database from a TMSL model (`fresh`, `fresh_with_data`), metadata edits of an existing database (`apply`), and structural edits that add, remove and rename tables, columns, relationships and hierarchies with their storage rows and files (`structural`); every write is read back and compared with the intended model. Fixtures: synthetic models written by the Analysis Services engine (no paths or hosts).
+  - Fuzz target `metadata_write` (27 targets); `*.sqlitedb` is binary in `.gitattributes`.
+  - Ported from BIcraft `crates/vertipaq/src/{encode/*,system/*,bitpack,huffman,idfmeta,column}.rs` (the writing halves), `crates/abf/src/{writer,text,fresh}.rs`, `crates/metadata/src/**` and their tests at `688fe94` (MIT; `lcid.rs` and `calendar.rs` only from its locale crate, none of its CLDR data); provenance headers; `THIRD_PARTY_NOTICES.md` §4, `crates/pbi-vertipaq/REFERENCES.md` #17.
+- **Why**: ADR-0031 Phase 2 wave 2b (a PBIX with new data); GAPS §13.1. Split in two: these writers, then the `DataModel` builder and `convert.pbix` (part 2).
+- **Numbers**: 182 new tests in `pbi-vertipaq` (245 unit tests in all, plus integration tests `abf_writer`, `system_tables` and `metadata_write`), including the engine-written fixtures and mutation smoke tests; a code review found an unbounded load of a hostile database (now bounded to 1 GiB, column names to 1,024 bytes) and an overflow on an extreme `Locale`, both fixed with regression tests; GAPS §13.1 ABF writer, VertiPaq encoders and `metadata.sqlitedb` writer ❌ 0 → 🟡 3, §13 average 1.8.
+- **Open**: collation is case-insensitive ordinal only (BIcraft's linguistic collation needs CLDR data); SQLite pages are not byte-identical to Desktop's; binary columns are stored as base64 text; backups with `ApplyCompression` are refused for edits; adding or removing calculation items is refused; measure data types are inferred only for literals; no PBIX is written with new data until part 2.
+
 ## 2026-12-23
 
 ### BIcraft port, wave 8: engine scale
