@@ -924,10 +924,11 @@ metadata and every column) ~4.9 ms median of 30 (perf scenario P06). Synthetic 1
 ~52 ms, `DateTime` ~17 ms. ~150k mutated real/synthetic inputs ran through
 `fuzz_vertipaq` and full decoding without a panic.
 
-Not implemented: `XM123` (row-number column, never decoded), `XMREGeneral` and unknown
-compression classes (`Unsupported` error), real dictionaries with 4-byte elements,
-the `.hidx` hash index and `H$`
-sort-order tables (not needed for values), `DictionaryArray` output.
+The reader skips the row-number column (`XM123`, its values are the row positions), refuses
+`XMREGeneral` and unknown compression classes (`Unsupported` error) and real dictionaries
+with 4-byte elements, does not decode the `.hidx` hash index or the `H$` sort-order tables
+(values do not need them; the writers of §7.8–§7.10 produce them) and returns plain Arrow
+arrays, not `DictionaryArray`s.
 
 ### 7.8 Column encoder (`src/vertipaq/encode/`)
 
@@ -1069,20 +1070,31 @@ input. `AttributeHierarchy::from_members` rebuilds a stored hierarchy.
 **Reader quirk.** `decode_idf` adds the segment's `min_data_id` (2 here) to `NoSplit`
 values, instead of the base. Tests that decode system tables with the reader subtract 2.
 
-**Collation (deviation).** `pbi-locale` has no collation, so this module has a minimal one
-and there is no new layer edge. `Collation::for_culture` orders text by:
+**Collation.** `pbi-locale` has no collation, so this module has its own and there is no new
+layer edge. `Collation::for_culture` gives every culture the engine's case-insensitive "word
+sort" as observed black-box on Power BI Desktop 2.161's engine (ADR-0011; `ORDER BY` over
+`UNICHAR` values and `<` over short strings, for U+0009–U+017F, the combining marks
+U+0300–U+036F, U+2010–U+205E and the currency signs; `word_sort.rs`). Texts compare level by
+level:
 
-1. Unicode lowercase;
-2. lowercase before uppercase on ties;
-3. UTF-16 code units.
+1. primary weights: blanks (space, then U+00A0, tab, line feed, carriage return), symbols
+   (ASCII punctuation in code-point order without `'`, `-` and `+<=>`; Latin-1 punctuation,
+   quotes, currency signs; then `+<=>` and the other Latin-1 symbols), U+0080–U+009F, digits
+   (`½` before `1`, `²` with `2`), then letters; case and accents are ignored, `æ` `œ` `ß`
+   `þ` `ĳ` are two letters, `ŋ` `ſ` `ŧ` letters of their own;
+2. accents, left to right, in the engine's accent order (`a` < `ª` < `á` < `à` < `â` < `ä`;
+   a combining mark weighs as the precomposed letter: `e` + U+0301 = `é`);
+3. U+007F, apostrophe, hyphen and the dashes U+2010–U+2015, which have no primary weight:
+   by position, then kind (`ab` < `a'b` < `a-b` < `ab-` < `ac`, `coop` < `co-op` < `cop`);
+4. case, lowercase first (the engine compares case-insensitively; this only orders texts it
+   finds equal), then UTF-16 code units.
 
-This agrees with Desktop's linguistic sort on case-only differences, accents of one letter
-and plain ASCII words. It differs on:
-
-- punctuation: Desktop sorts most symbols before digits and letters, and hyphens and
-  apostrophes only break ties;
-- French backward accents;
-- culture-tailored letters.
+U+00AD, U+034F, U+202A–U+202E, U+20B6–U+20C0 and the control characters are ignored. The
+probe's whole single-character order, its 2215 primary-equal pairs and its 7826 orders of
+ignorables are reproduced. Not modelled: characters outside the probed ranges keep their
+category (blank, symbol, digit, letter) and follow the observed ones of it by code point (the
+engine's order of other scripts' symbols and digits is not known); French backward accents;
+culture-tailored letters.
 
 `TextStorage` says which texts the engine stores as one value, and relationship keys match
 on it:
@@ -1093,7 +1105,76 @@ on it:
   trailing blanks;
 - values computed by DAX keep their trailing blanks.
 
-*(tests)* There are 15 unit tests, and 14 integration tests in `tests/system_tables.rs`. The
+*(tests)* There are 16 unit tests, and 14 integration tests in `tests/system_tables.rs`. The
 integration tests encode `H$`, `R$` and `U$` tables, decode them with this crate's reader, and
 check engine-shaped expectations: sort orders, −1 bias, multiple segments, referential
 violations, and level definitions.
+
+### 7.10 DataModel builder and editor (`src/datamodel/`)
+
+Ported from BIcraft (provenance headers in the files); the format facts are those of §3.1,
+§5.4, §7.8 and §7.9 and of the ABF writer, put together. Models are TMSL JSON (a `model`
+object or a database object), as for the metadata writer; values are `CellValue`s
+(`TableValues::from_batch` takes an Arrow `RecordBatch` through `cells_from_arrow`).
+
+| Entry point | Does |
+|---|---|
+| `empty_data_model(_at)(model)` | the image of a brand-new database: header, `ADDITIONAL_LOG`, `PARTITIONS`, `<id>.1.db.xml`, `0.CryptKey.bin`, the fresh `metadata.sqlitedb` (§5.4), `LOG`; XPress9-framed |
+| `build_data_model(_at)(model, data)` | `empty_data_model_at`, then every table, column, relationship, hierarchy and the rest of the model added by the editor as if the user had added them to an empty file (one `TableValues` per table, calculated tables included, calculated columns as columns) |
+| `set_partition_queries(_at)(part, queries)` | sets the M query of named tables' partitions, nothing else (a table written from a stand-in empty source gets its real query back) |
+| `DataModelEditor::open(part, limits)` | an existing part (XPress9 within `limits`, or a plain ABF) and its stored model (`base()`, `row_count`, `partition_rows`, `column_values`, `column_sort_order`) |
+| `changes(model)`, `changes_refreshing(model, refresh)` | the structural differences (`Changes`): tables added, removed, renamed, replaced (partitions changed, or refreshed); columns added, removed, renamed; relationships and user hierarchies added and removed |
+| `write(_at)`, `write_partitioned`, `write_refreshed` | the new part. The caller gives values for every table in `Changes::tables_needing_data` and every added column (`StructuralData`); other tables keep their stored files |
+
+**Stages of a structural write.** (1) Every new column is encoded (§7.8) with its `H$`
+table (§7.9); relationship keys come from the new values or are decoded from the backup, and
+each new relationship gets its `R$` index, each new user hierarchy its `U$` table. (2) The
+metadata writer (§5.4, `structural_renamed_at`) writes the rows, renames first, and returns the
+ABF files to remove and add. (3) A replaced table is written in two stages: removed with the
+relationships that touch it, then added back under the same name, lineage tags, measures and
+relationships. (4) The backup is re-packed (`AbfWriter`) and compressed like the input
+(uncompressed stays uncompressed). Without structural changes the write is the metadata-only
+`apply`.
+
+**Checks.** Each encoded column is decoded again and must give back its values (one id per
+distinct stored value); the metadata writer reads back what it wrote; the new backup parses and
+its model loads; a compressed part is decompressed and compared with the backup. Nothing is
+returned when a check fails (`DataModelError::Verify`). Inputs are bounded: at most `MAX_ROWS`
+(2²⁸, the decoder's default) rows per table; a part is decompressed within the caller's
+`Limits`; sizes and counts use checked arithmetic.
+
+**Refusals** (`DataModelError::Structural`, every problem joined): a table or column without
+values, columns of different lengths, values the column type cannot hold
+(`ColumnValues::coerce_to` does the engine's conversions first), a blank or duplicate key on
+the "one" side of a relationship (under the culture's `TextStorage`), partition row counts that
+do not add up, and whatever the metadata writer refuses (§5.4).
+
+**Model input.** A table the stored model keeps but whose TMSL lists no row-number column
+(TMSL from `pbi-model` and Desktop's `DataModelSchema` leave it out) keeps its stored one. The
+fresh build keeps a database `id` given in the database object (a GUID) and uses the model's
+`compatibilityLevel` (default 1606) and culture (LCID, default 1033) in the database object.
+
+*Checked in Desktop* (writer check GT-6, Power BI Desktop 2.161): the Acme Outfitters PBIX
+built by `convert.pbix` mode `full` opens without a repair prompt. Unrefreshed, so the engine
+answers from these files, it gives the recorded results of all 649 cases of the four Acme
+corpora (exactly, or within the 1e-9 tolerance and the unordered-rows rule of the ground-truth
+README), and the same results as a Desktop refresh for 190 `ORDER BY` queries over the model's
+columns (two differ in the last digit of a sum).
+
+*Deviations from Desktop (and from the BIcraft original):* text sort orders use §7.9's
+collation (the observed word sort; other scripts and tailorings approximated); rows are stored
+in source order (the engine reorders the rows of a segment for compression, so an unordered
+query lists rows or groups in another order, and floating-point sums can differ in the last
+digit); storage names follow §5.4; the database key is derived from the clock; binary values
+sort by their base64 text; a part whose ABF uses `ApplyCompression` or CRCs is not edited; the
+SQLite page layout is not Desktop's (§5.4); calculation items cannot be added or removed in
+place (replace the table). Not ported: BIcraft's parallel encoding of tables ahead of the
+write, and its tests with more than one million rows.
+
+*(tests)* `src/datamodel/tests.rs`: a model built from scratch (every column type, blanks,
+calculated table and column, relationship, user hierarchy, role, measures) reads back with
+`open_pbix_data` and `load_model`; the same inputs give the same bytes; an empty model;
+`from_batch`; refusals; structural edits (add, remove, rename, replace) round-trip; multiple
+segments and partitions; partition queries. `pbi-core`'s `tests/pbix.rs` and `pbi-ops`'s
+`tests/save.rs` write the Acme Outfitters model and its data and the Microsoft samples, reopen
+them and compare the expected values.

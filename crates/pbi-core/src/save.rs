@@ -41,11 +41,19 @@
 //!   `DiagramLayout` (the source's while unchanged, else the edited layouts
 //!   as compact JSON), and a package source's `Version`, `Settings` and
 //!   `Metadata` when Desktop accepts them.
-//! - **PBIX** ([`export_pbix`], [`PbixMode`]): a thin report live-connected
-//!   to a model published in a Power BI workspace, or a PBIX repacked with
-//!   its original `DataModel` (bytes unchanged; refused after model edits,
-//!   since writing a `DataModel` is not supported yet) or `Connections`, and
-//!   its other parts. `SecurityBindings` is never written.
+//! - **PBIX** ([`export_pbix`], [`PbixMode`]):
+//!   - a thin report live-connected to a model published in a Power BI
+//!     workspace;
+//!   - a PBIX repacked with its original `DataModel` (bytes unchanged while
+//!     the model is; after model edits the `DataModel` is rewritten by
+//!     [`pbi_vertipaq::DataModelEditor`]: metadata-only edits keep the stored
+//!     data, structural ones need the values of the new or changed tables and
+//!     columns, [`ModelData`]) or `Connections`, and its other parts;
+//!   - a PBIX built from scratch ([`PbixMode::Full`]): a `DataModel` holding
+//!     the document's model and the loaded values of every table
+//!     ([`pbi_vertipaq::build_data_model_at`]).
+//!
+//!   `SecurityBindings` is never written.
 
 use std::collections::HashSet;
 use std::fs;
@@ -53,6 +61,8 @@ use std::path::{Component, Path};
 use std::sync::Arc;
 
 use pbi_model::{DatasetReference, DiagramLayout, Document, Model, SourceFormat};
+pub use pbi_vertipaq::{CellValue, ColumnValues, TableValues};
+use pbi_vertipaq::{DataModelEditor, DataModelError, NewColumnValues, StructuralData};
 use serde_json::{Value, json};
 
 use crate::container::Container;
@@ -332,8 +342,37 @@ pub enum PbixMode {
     },
     /// The source PBIX repacked: the report as it is now, the original
     /// `DataModel` (or the live connection of a thin PBIX) and the other
-    /// parts unchanged.
+    /// parts unchanged. After model edits the `DataModel` is rewritten:
+    /// metadata-only edits keep the stored data; structural ones (tables,
+    /// columns, relationships or hierarchies added, removed, renamed or
+    /// repartitioned) take the new values from [`ModelData`].
     Repack,
+    /// A PBIX built from scratch (any source with a local model): a
+    /// `DataModel` holding the document's model and the values of every
+    /// table from [`ModelData`] (calculated tables and columns included).
+    Full,
+}
+
+/// Where a PBIX write that encodes data ([`PbixMode::Full`], a structural
+/// [`PbixMode::Repack`]) gets the values of a model table.
+#[derive(Clone, Copy)]
+pub struct ModelData<'a> {
+    /// The values of the named model table as loaded: a column per model
+    /// column (calculated ones included; others are ignored), one value per
+    /// row. Values are converted to the model column's type
+    /// ([`ColumnValues::coerce_to`]).
+    pub table: &'a (dyn Fn(&str) -> Result<TableValues, CoreError> + Sync),
+    /// Windows FILETIME ticks stamped into the `DataModel` (`None`: now).
+    /// With a fixed clock the same inputs give the same `DataModel` bytes.
+    pub now: Option<i64>,
+}
+
+impl std::fmt::Debug for ModelData<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ModelData")
+            .field("now", &self.now)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Writes `doc` as a PBIX to `out_path` ([`pbix_bytes`]).
@@ -349,20 +388,38 @@ pub fn export_pbix(
     fs::write(out_path, bytes).map_err(|e| CoreError::io(out_path, e))
 }
 
-/// The PBIX archive [`export_pbix`] writes: the first report, plus
+/// The PBIX archive [`export_pbix`] writes: [`pbix_bytes_with_data`]
+/// without data (a full PBIX and a repack after structural model edits are
+/// refused).
+///
+/// # Errors
+/// As [`pbix_bytes_with_data`].
+pub fn pbix_bytes(doc: &OpenedDocument, mode: &PbixMode) -> Result<Vec<u8>, CoreError> {
+    pbix_bytes_with_data(doc, mode, None)
+}
+
+/// A PBIX archive of `doc`: the first report, plus
 ///
 /// - [`PbixMode::Thin`]: a live connection to the published model;
 /// - [`PbixMode::Repack`] (a PBIX source only): the source's `DataModel`
-///   bytes unchanged (or its `Connections` for a thin PBIX) and its other
-///   parts, except `SecurityBindings`.
+///   (bytes unchanged while the model is, rewritten after model edits) or
+///   its `Connections` for a thin PBIX, and its other parts, except
+///   `SecurityBindings`;
+/// - [`PbixMode::Full`]: a new `DataModel` built from the model and `data`
+///   (checked by reading it back), and the source's package parts
+///   (`Version`, `Settings`, `Metadata`) when it is a PBIX or PBIT.
 ///
 /// # Errors
 /// [`CoreError::Save`] if the document has no report, the connection or
 /// model of a thin PBIX is unusable, the source of a repack is not a PBIX
-/// with a `DataModel` or a live connection, or the model was edited since
-/// the PBIX was opened (its `DataModel` would no longer match; writing one
-/// is not supported yet).
-pub fn pbix_bytes(doc: &OpenedDocument, mode: &PbixMode) -> Result<Vec<u8>, CoreError> {
+/// with a `DataModel` or a live connection, a full PBIX has no local model
+/// or no `data`, a structural model edit has no `data`, or the model or a
+/// value cannot be written (the reason is given).
+pub fn pbix_bytes_with_data(
+    doc: &OpenedDocument,
+    mode: &PbixMode,
+    data: Option<&ModelData<'_>>,
+) -> Result<Vec<u8>, CoreError> {
     let source = doc
         .report_sources
         .first()
@@ -381,16 +438,28 @@ pub fn pbix_bytes(doc: &OpenedDocument, mode: &PbixMode) -> Result<Vec<u8>, Core
             };
             pbi_pbix::write_thin_pbix(report.parts(), &remote, &extras)
         }
+        PbixMode::Full => {
+            let model = doc.document.model.as_ref().ok_or_else(|| {
+                CoreError::Save("a PBIX with data needs a local semantic model".into())
+            })?;
+            let data = data.ok_or_else(|| {
+                CoreError::Save("a PBIX built from scratch needs the model's data".into())
+            })?;
+            let data_model = full_data_model(doc, model, data)?;
+            let layout = diagram_layout_text(doc, originals.diagram_layout.as_deref())?;
+            let extras = originals.extras(layout.as_deref(), &report.carried);
+            pbi_pbix::write_pbix(data_model, report.parts(), &extras)
+        }
         PbixMode::Repack => {
             if doc.document.source.format != SourceFormat::Pbix {
                 return Err(CoreError::Save(
-                    "only a PBIX can be repacked (export a PBIT, or write a thin PBIX)".into(),
+                    "only a PBIX can be repacked (export a PBIT, or write a thin PBIX or one with data)".into(),
                 ));
             }
             let container = &doc.container;
             if container.is_file(pbi_pbix::part::DATA_MODEL) {
-                ensure_model_unedited(doc)?;
-                let data_model = container.read(pbi_pbix::part::DATA_MODEL)?;
+                let stored = container.read(pbi_pbix::part::DATA_MODEL)?;
+                let data_model = repacked_data_model(doc, stored, data)?;
                 let carried = carried_parts(doc, false, &report.carried)?;
                 let layout = diagram_layout_text(doc, originals.diagram_layout.as_deref())?;
                 let extras = originals.extras(layout.as_deref(), &carried);
@@ -464,6 +533,12 @@ impl Originals {
 /// `model.bim` or PBIT schema) or Desktop's. A model without a database
 /// name gets a stable GUID-shaped one, as Desktop always names it.
 fn model_schema(doc: &OpenedDocument, model: &Model) -> String {
+    let (model, options) = schema_model(doc, model);
+    pbi_tmsl::write_text(&model, &options)
+}
+
+/// The model as [`model_schema`] writes it, with its TMSL write options.
+fn schema_model(doc: &OpenedDocument, model: &Model) -> (Model, pbi_tmsl::WriteOptions) {
     let format = match &doc.model_source {
         Some(ModelSource::Tmsl { write_options, .. }) => write_options.format.clone(),
         _ => pbi_tmsl::TmslFormat::data_model_schema(),
@@ -476,16 +551,55 @@ fn model_schema(doc: &OpenedDocument, model: &Model) -> String {
         format,
         ..pbi_tmsl::WriteOptions::default()
     };
-    let text = pbi_tmsl::write_text(&model, &options);
     let named = pbi_tmsl::to_json(&model, &options)
         .get("name")
         .and_then(Value::as_str)
         .is_some_and(|n| !n.trim().is_empty());
-    if named {
-        return text;
+    if !named {
+        let text = pbi_tmsl::write_text(&model, &options);
+        options.database_name = Some(pbi_pbix::stable_guid(&text));
     }
-    options.database_name = Some(pbi_pbix::stable_guid(&text));
-    pbi_tmsl::write_text(&model, &options)
+    (model, options)
+}
+
+/// The model as the `DataModel` writer takes it: the TMSL database object of
+/// [`model_schema`], without empty arrays (the writer keeps an empty
+/// collection as an unmodelled property, which no model diff accepts).
+fn model_tmsl(doc: &OpenedDocument, model: &Model) -> Value {
+    fn strip(v: &mut Value) {
+        match v {
+            Value::Object(map) => {
+                map.retain(|_, v| !v.as_array().is_some_and(Vec::is_empty));
+                map.values_mut().for_each(strip);
+            }
+            Value::Array(items) => items.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    let (model, options) = schema_model(doc, model);
+    let mut value = pbi_tmsl::to_json(&model, &options);
+    strip(&mut value);
+    // JSON linguistic metadata is text in the model: keep it verbatim rather
+    // than reformatted from the TMSL object.
+    let cultures = value
+        .pointer_mut("/model/cultures")
+        .and_then(Value::as_array_mut);
+    for c in cultures.into_iter().flatten() {
+        let Some(text) = c
+            .get("name")
+            .and_then(Value::as_str)
+            .and_then(|n| model.cultures.iter().find(|m| m.name == n))
+            .and_then(|m| m.linguistic_metadata.clone())
+        else {
+            continue;
+        };
+        if let Some(content) = c.pointer_mut("/linguisticMetadata/content")
+            && content.is_object()
+        {
+            *content = Value::String(text);
+        }
+    }
+    value
 }
 
 /// The `DiagramLayout` text: the source's while it holds the document's
@@ -669,11 +783,11 @@ fn carried_parts(
     Ok(out)
 }
 
-/// Refuses a repack whose model differs from the source's `DataModel`
-/// schema: the data would no longer match the model.
-fn ensure_model_unedited(doc: &OpenedDocument) -> Result<(), CoreError> {
+/// Whether the model is the one the source's `DataModel` holds (no model
+/// edits since the PBIX was opened).
+fn model_unedited(doc: &OpenedDocument) -> Result<bool, CoreError> {
     let Some(current) = &doc.document.model else {
-        return Ok(());
+        return Ok(true);
     };
     let Some(ModelSource::Abf { archive, entry, .. }) = &doc.model_source else {
         return Err(CoreError::Save(
@@ -699,14 +813,269 @@ fn ensure_model_unedited(doc: &OpenedDocument) -> Result<(), CoreError> {
         model: Some(current.clone()),
         ..Document::default()
     };
-    if crate::diff::diff_documents(&before, &after).is_empty() {
-        Ok(())
-    } else {
-        Err(CoreError::Save(
-            "the model was edited since the PBIX was opened; writing a PBIX with data after model edits needs the DataModel writer, which is not supported yet (export a PBIT or save as PBIP instead)"
-                .into(),
-        ))
+    Ok(crate::diff::diff_documents(&before, &after).is_empty())
+}
+
+fn data_model_error(e: DataModelError) -> CoreError {
+    CoreError::Save(format!("cannot write the DataModel: {e}"))
+}
+
+/// A repack after model edits: the edited model (and as TMSL), the editor
+/// of the stored `DataModel` and the changes against it.
+struct RepackEdit<'a> {
+    model: &'a Model,
+    tmsl: Value,
+    editor: DataModelEditor,
+    changes: pbi_vertipaq::datamodel::Changes,
+}
+
+/// The model edits a repack writes into `stored` (`None` while the model is
+/// unedited).
+fn repack_edit<'a>(
+    doc: &'a OpenedDocument,
+    stored: &[u8],
+) -> Result<Option<RepackEdit<'a>>, CoreError> {
+    if model_unedited(doc)? {
+        return Ok(None);
     }
+    let Some(model) = &doc.document.model else {
+        return Ok(None);
+    };
+    let tmsl = model_tmsl(doc, model);
+    let editor =
+        DataModelEditor::open(stored, &pbi_vertipaq::Limits::DEFAULT).map_err(data_model_error)?;
+    let changes = editor.changes(&tmsl).map_err(data_model_error)?;
+    Ok(Some(RepackEdit {
+        model,
+        tmsl,
+        editor,
+        changes,
+    }))
+}
+
+/// The tables whose values the `changes` need (new, replaced or
+/// repartitioned tables, tables with new columns), in change order.
+fn data_tables(changes: &pbi_vertipaq::datamodel::Changes) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let tables = changes
+        .tables_needing_data()
+        .chain(changes.added_columns.iter().map(|(t, _)| t));
+    for t in tables {
+        if !out.iter().any(|o| o.eq_ignore_ascii_case(t)) {
+            out.push(t.clone());
+        }
+    }
+    out
+}
+
+/// The model tables whose values [`pbix_bytes_with_data`] asks [`ModelData`]
+/// for in `mode`: every table for [`PbixMode::Full`]; for
+/// [`PbixMode::Repack`] the new, replaced or repartitioned tables and those
+/// with new columns since the PBIX was opened (none while the model is
+/// unedited or the edits are metadata only); none for [`PbixMode::Thin`].
+///
+/// # Errors
+/// [`CoreError::Save`] when the stored `DataModel` of a repack cannot be
+/// read or compared with the edited model.
+pub fn pbix_tables_needing_data(
+    doc: &OpenedDocument,
+    mode: &PbixMode,
+) -> Result<Vec<String>, CoreError> {
+    match mode {
+        PbixMode::Thin { .. } => Ok(Vec::new()),
+        PbixMode::Full => Ok(doc
+            .document
+            .model
+            .iter()
+            .flat_map(|m| &m.tables)
+            .map(|t| t.name.clone())
+            .collect()),
+        PbixMode::Repack => {
+            let container = &doc.container;
+            if doc.document.source.format != SourceFormat::Pbix
+                || !container.is_file(pbi_pbix::part::DATA_MODEL)
+            {
+                return Ok(Vec::new());
+            }
+            let stored = container.read(pbi_pbix::part::DATA_MODEL)?;
+            Ok(repack_edit(doc, &stored)?
+                .map(|e| data_tables(&e.changes))
+                .unwrap_or_default())
+        }
+    }
+}
+
+/// The `DataModel` of a repack: the stored part while the model is
+/// unedited, else the stored part rewritten with the edited model (the data
+/// of new, replaced or repartitioned tables and of new columns from `data`).
+fn repacked_data_model(
+    doc: &OpenedDocument,
+    stored: Vec<u8>,
+    data: Option<&ModelData<'_>>,
+) -> Result<Vec<u8>, CoreError> {
+    let Some(RepackEdit {
+        model,
+        tmsl,
+        editor,
+        changes,
+    }) = repack_edit(doc, &stored)?
+    else {
+        return Ok(stored);
+    };
+    let structural = if data_tables(&changes).is_empty() {
+        StructuralData::default()
+    } else {
+        let Some(data) = data else {
+            return Err(CoreError::Save(format!(
+                "the model was edited structurally since the PBIX was opened ({}); writing its DataModel needs the data of the new and changed tables and columns (load the model's data first)",
+                describe_changes(&changes)
+            )));
+        };
+        let mut tables = Vec::new();
+        for name in changes.tables_needing_data() {
+            tables.push(model_table_values(model, name, data)?);
+        }
+        let mut columns: Vec<NewColumnValues> = Vec::new();
+        let mut loaded: Vec<TableValues> = Vec::new();
+        for (table, column) in &changes.added_columns {
+            if !loaded.iter().any(|t| t.name == *table) {
+                loaded.push(model_table_values(model, table, data)?);
+            }
+            let values = loaded
+                .iter_mut()
+                .find(|t| t.name == *table)
+                .and_then(|t| t.columns.iter_mut().find(|c| c.name == *column))
+                .map(|c| std::mem::take(&mut c.values))
+                .ok_or_else(|| {
+                    CoreError::Save(format!("no data for the new column '{table}'[{column}]"))
+                })?;
+            columns.push(NewColumnValues {
+                table: table.clone(),
+                column: column.clone(),
+                values,
+            });
+        }
+        StructuralData { tables, columns }
+    };
+    match data.and_then(|d| d.now) {
+        Some(now) => editor.write_at(&tmsl, &structural, now),
+        None => editor.write(&tmsl, &structural),
+    }
+    .map_err(data_model_error)
+}
+
+/// A `DataModel` built from scratch: `model` with the values of every table.
+fn full_data_model(
+    doc: &OpenedDocument,
+    model: &Model,
+    data: &ModelData<'_>,
+) -> Result<Vec<u8>, CoreError> {
+    let tmsl = model_tmsl(doc, model);
+    let mut tables = Vec::with_capacity(model.tables.len());
+    for t in &model.tables {
+        tables.push(model_table_values(model, &t.name, data)?);
+    }
+    let structural = StructuralData {
+        tables,
+        columns: Vec::new(),
+    };
+    match data.now {
+        Some(now) => pbi_vertipaq::build_data_model_at(&tmsl, &structural, now),
+        None => pbi_vertipaq::build_data_model(&tmsl, &structural),
+    }
+    .map_err(data_model_error)
+}
+
+/// The values of model table `name` from `data`, named and typed as the
+/// model's columns (matched by exact name, then case-insensitively); columns
+/// the model does not have are left out.
+fn model_table_values(
+    model: &Model,
+    name: &str,
+    data: &ModelData<'_>,
+) -> Result<TableValues, CoreError> {
+    let table = model
+        .tables
+        .iter()
+        .find(|t| t.name == name)
+        .or_else(|| {
+            model
+                .tables
+                .iter()
+                .find(|t| t.name.eq_ignore_ascii_case(name))
+        })
+        .ok_or_else(|| CoreError::Save(format!("the model has no table '{name}'")))?;
+    let mut values = (data.table)(&table.name)?;
+    let mut columns = Vec::with_capacity(table.columns.len());
+    for c in &table.columns {
+        let index = values
+            .columns
+            .iter()
+            .position(|v| v.name == c.name)
+            .or_else(|| {
+                values
+                    .columns
+                    .iter()
+                    .position(|v| v.name.eq_ignore_ascii_case(&c.name))
+            });
+        let Some(index) = index else {
+            continue;
+        };
+        let mut column = values.columns.swap_remove(index);
+        column.name.clone_from(&c.name);
+        column
+            .coerce_to(&c.data_type)
+            .map_err(|e| CoreError::Save(format!("table '{}': {e}", table.name)))?;
+        columns.push(column);
+    }
+    Ok(TableValues {
+        name: table.name.clone(),
+        columns,
+    })
+}
+
+/// The structural changes, listed for a message.
+fn describe_changes(c: &pbi_vertipaq::datamodel::Changes) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut list = |what: &str, items: Vec<String>| {
+        if !items.is_empty() {
+            out.push(format!("{what}: {}", items.join(", ")));
+        }
+    };
+    let pair = |(a, b): &(String, String)| format!("'{a}'[{b}]");
+    list("tables added", c.added_tables.clone());
+    list("tables removed", c.removed_tables.clone());
+    list("tables with new data", c.replaced_tables.clone());
+    list(
+        "tables renamed",
+        c.renamed_tables
+            .iter()
+            .map(|(a, b)| format!("{a} → {b}"))
+            .collect(),
+    );
+    list("columns added", c.added_columns.iter().map(pair).collect());
+    list(
+        "columns removed",
+        c.removed_columns.iter().map(pair).collect(),
+    );
+    list(
+        "columns renamed",
+        c.renamed_columns
+            .iter()
+            .map(|(t, a, b)| format!("'{t}'[{a}] → [{b}]"))
+            .collect(),
+    );
+    list("relationships added", c.added_relationships.clone());
+    list("relationships removed", c.removed_relationships.clone());
+    list(
+        "hierarchies added",
+        c.added_hierarchies.iter().map(pair).collect(),
+    );
+    list(
+        "hierarchies removed",
+        c.removed_hierarchies.iter().map(pair).collect(),
+    );
+    out.join("; ")
 }
 
 // ---------------------------------------------------------------------------

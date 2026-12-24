@@ -6,13 +6,11 @@
 //! attribute-hierarchy members, and the [`TextStorage`] that says which texts the engine
 //! stores as one value (what relationship keys match on).
 //!
-//! [`Collation`] is a simplification of the linguistic order Power BI Desktop uses (case-
-//! insensitive, accent-sensitive, "word sort", per-culture tailorings): it orders texts by
-//! their Unicode lowercase, lowercase before uppercase on ties, then by UTF-16 code units.
-//! It agrees with the engine on letters that differ only by case, on accents of one base
-//! letter and on plain ASCII words; it differs for punctuation (the engine sorts most
-//! symbols before digits and letters, and hyphens and apostrophes only break ties), French
-//! backward accents and tailored letters (`FORMAT-NOTES.md` §7.9).
+//! [`Collation`] approximates the linguistic order Power BI Desktop uses: the engine's
+//! case-insensitive, accent-sensitive "word sort", as observed on its engine
+//! (`word_sort.rs`): blanks, symbols, digits, then letters; accents of one letter after
+//! it (`e` < `é` < `f`); apostrophes and hyphens only break ties. Per-culture tailorings
+//! and French backward accents are not modelled (`FORMAT-NOTES.md` §7.9).
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -25,10 +23,11 @@ use crate::vertipaq::encode::CellValue;
 pub enum Collation {
     /// UTF-16 code-unit order, case-sensitive; two strings are equal only when identical.
     Ordinal,
-    /// Case-insensitive order: the Unicode lowercase of each character by UTF-16 code
-    /// units, then lowercase before uppercase, then the UTF-16 code units. Two strings are
-    /// equivalent when their lowercase forms and their UTF-16 lengths are equal (`"A"` =
-    /// `"a"`, `"Ω"` = `"ω"`, but `"é"` ≠ `"e\u{301}"`).
+    /// Case-insensitive order, the engine's "word sort" as observed: primary letters,
+    /// digits and symbols, then accents, then apostrophes and hyphens, then lowercase
+    /// before uppercase, then the UTF-16 code units. Two strings are equivalent when their
+    /// lowercase forms and their UTF-16 lengths are equal (`"A"` = `"a"`, `"Ω"` = `"ω"`,
+    /// but `"é"` ≠ `"e\u{301}"`).
     #[default]
     IgnoreCase,
 }
@@ -78,13 +77,7 @@ impl Collation {
     pub(crate) fn sort_key(&self, s: &str, out: &mut Vec<u32>) {
         match self {
             Collation::Ordinal => out.extend(s.encode_utf16().map(u32::from)),
-            Collation::IgnoreCase => {
-                // Primary level: lowercase units plus one, so the level end (0) sorts first.
-                out.extend(lowercase_units(s).map(|u| u32::from(u) + 1));
-                out.push(0);
-                // Case level: lowercase (and uncased) characters before uppercase ones.
-                out.extend(s.chars().map(|c| if c.is_uppercase() { 2 } else { 1 }));
-            }
+            Collation::IgnoreCase => super::word_sort::sort_key(s, out),
         }
     }
 }
@@ -356,7 +349,7 @@ mod tests {
         assert_eq!(
             words,
             [
-                "", "a", "A", "ab", "Ab", "b", "B", "e", "f", "z", "é", "ω", "Ω"
+                "", "a", "A", "ab", "Ab", "b", "B", "e", "é", "f", "z", "ω", "Ω"
             ]
         );
         assert!(c.equivalent("RÉSUMÉ", "résumé"));
@@ -382,6 +375,108 @@ mod tests {
                 c.compare(a, b),
                 "{a:?} {b:?}"
             );
+        }
+    }
+
+    /// Orders observed on Power BI Desktop 2.161's engine (`ORDER BY` and `<` over
+    /// synthetic strings).
+    #[test]
+    fn ignore_case_order_follows_the_engine() {
+        let c = Collation::IgnoreCase;
+        let mut ascii: Vec<String> = (0x20u8..=0x7F)
+            .filter(|b| !b.is_ascii_uppercase())
+            .map(|b| char::from(b).to_string())
+            .collect();
+        ascii.sort_by(|a, b| c.compare(a, b));
+        assert_eq!(
+            ascii.concat(),
+            "\u{7F}'- !\"#$%&()*,./:;?@[\\]^_`{|}~+<=>0123456789abcdefghijklmnopqrstuvwxyz"
+        );
+        let mut latin = vec![
+            "b", "ą", "æ", "à", "á", "â", "a", "ª", "ä", "ae", "ã", "å", "ă", "ā",
+        ];
+        latin.sort_by(|a, b| c.compare(a, b));
+        assert_eq!(
+            latin,
+            [
+                "a", "ª", "á", "à", "â", "ä", "ă", "ā", "ã", "å", "ą", "ae", "æ", "b"
+            ]
+        );
+        let ascending = [
+            ("ab", "a-b"),
+            ("a-b", "ac"),
+            ("coop", "co-op"),
+            ("co-op", "cop"),
+            ("ab", "a'b"),
+            ("a'b", "a-b"),
+            ("a-bc", "ab-c"),
+            ("a'-b", "a-'b"),
+            ("a-b", "ab-"),
+            ("a", "a-"),
+            ("a b", "ab"),
+            ("a_b", "ab"),
+            ("a b", "a_b"),
+            ("a!", "a1"),
+            ("a1", "a10"),
+            ("a10", "a2"),
+            ("a b", "a\tb"),
+            ("a b", "a\u{A0}b"),
+            ("a\u{2003}b", "a!b"),
+            ("!", "\u{2192}"),
+            ("\u{2192}", "0"),
+            ("e", "é"),
+            ("é", "f"),
+            ("a", "á"),
+            ("á", "à"),
+            ("aá", "áa"),
+            ("áa", "ab"),
+            ("n", "ñ"),
+            ("ñ", "o"),
+            ("o", "ø"),
+            ("ø", "p"),
+            ("l", "ł"),
+            ("ł", "m"),
+            ("i", "ı"),
+            ("sz", "ſ"),
+            ("ſ", "t"),
+            ("nz", "ŋ"),
+            ("ŋ", "o"),
+            ("tz", "ŧ"),
+            ("z", "ω"),
+            ("½", "1"),
+            ("²", "3"),
+            ("$", "€"),
+            ("$", "£"),
+            ("£", "¥"),
+            ("±", "0"),
+            ("ben.chen33@trailpost.example", "ben.chen339@inbox.example"),
+        ];
+        for (a, b) in ascending {
+            assert!(c.compare(a, b).is_lt(), "{a:?} < {b:?}");
+        }
+        // Equal for the engine (only the case level and the code units tell them apart).
+        let levels = |s: &str| {
+            let mut k = Vec::new();
+            c.sort_key(s, &mut k);
+            let ends: Vec<usize> = k
+                .iter()
+                .enumerate()
+                .filter(|(_, w)| **w == 0)
+                .map(|(i, _)| i)
+                .collect();
+            k.truncate(ends.get(2).copied().unwrap_or(k.len()));
+            k
+        };
+        for (a, b) in [
+            ("e\u{301}", "é"),
+            ("ß", "ss"),
+            ("æ", "ae"),
+            ("Œ", "oe"),
+            ("Ａ", "a"),
+            ("a\u{AD}b", "ab"),
+            ("Àb", "àb"),
+        ] {
+            assert_eq!(levels(a), levels(b), "{a:?} = {b:?}");
         }
     }
 }

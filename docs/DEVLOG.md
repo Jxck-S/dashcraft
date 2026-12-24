@@ -7,6 +7,19 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-24
 
+### BIcraft port, wave 2b part 2: a PBIX with data (`DataModel` builder and editor)
+
+- **What**:
+  - `pbi-vertipaq` gains `datamodel`: `build_data_model` (a `DataModel` from scratch: a TMSL model plus the values of every table, encoded with the part 1 writers and checked by reading it back) and `DataModelEditor` (an existing `DataModel` with metadata edits, or structural ones: tables, columns, relationships and hierarchies added, removed, renamed or repartitioned, new data only where needed).
+  - `vertipaq::system::word_sort`: attribute-hierarchy text order follows Power BI Desktop's observed word sort (black-box probes of 584 characters in Desktop 2.161, ADR-0011; DashCraft's own code), replacing the case-insensitive ordinal order, which put `Customers[Email]` in a different order than Desktop.
+  - `pbi-core`: `PbixMode::Full`, `ModelData`, `pbix_bytes_with_data`, `pbix_tables_needing_data`; a repack writes model edits instead of refusing them.
+  - `convert.pbix`: mode `full` (refreshes first, refused during "View as"), repack with edits, output `dataTables`; `dashcraft convert --to pbix` builds a full PBIX from a non-PBIX input or with `--full` (`--source`, `--blob-map`).
+  - Fuzz target `datamodel_edit` (28 targets; seed: the synthetic test model's `DataModel`).
+  - Ported from BIcraft `crates/pbix/src/{fresh,structural}.rs` and `crates/pbix/tests/{fresh,structural_synthetic}.rs` at `688fe94` (MIT); provenance headers; `THIRD_PARTY_NOTICES.md` §4, `crates/pbi-vertipaq/REFERENCES.md` #17. Not ported: BIcraft's parallel table encoding, its tests over 1M rows and its Desktop-JSON-language tests.
+- **Why**: ADR-0031 Phase 2 wave 2b (a PBIX with new data), completing ROADMAP BIcraft item 2; GAPS §1 PBIX write and §13.1. Builds on part 1 (`1822af0`).
+- **Numbers**: Desktop 2.161 opens the full Acme Outfitters PBIX built from the PBIP without repair; GT-6 (recorded without refresh) is equivalent on all 649 cases: acme-metadata 5/5 identical, acme-tables 6/11 (5 row order only), acme-measures 309/601 (273 last-digit float, 19 group order only), acme-calcgroup-rls 20/32 (12 last-digit float); 188 of 190 scratch `ORDER BY` queries identical to Desktop's own load (2 last-digit sums). 1,035 tests across `pbi-vertipaq`, `pbi-core`, `pbi-ops` and `dashcraft-cli` (19 new datamodel tests, 4 in `pbi-core`, 2 in `pbi-ops`, 2 in the CLI, plus a damaged-input test); a code review found that reading a stored column back (in a structural write, `column_values` or the fuzz target) had no memory cap, so a few bytes of run-length segment could declare millions of rows of one long text: values read back are now bounded by `DecodeLimits::max_column_bytes` (`DataModelEditor::with_decode_limits`; `DecodeLimits::SMALL` in the fuzz target), with two regression tests. GAPS §1 PBIX write 🟡 2 → ✅ 4 (§1 3.5 → 3.6); §13.1 ABF, VertiPaq and `metadata.sqlitedb` writers 🟡 3 → ✅ 4 and a new ✅ 4 `DataModel` row (§13 1.8 → 1.9).
+- **Open**: segment rows stay in source order (Desktop reorders them for compression, hence last-digit float differences); the word sort is approximated outside the probed ranges and for culture tailorings; hashed storage names and SQLite pages differ from Desktop's; binary values sort by their base64 text; backups with `ApplyCompression` or CRCs are not edited; calculation items cannot be added or removed in a repack; a thin PBIX and an edited repack are not yet checked in Desktop.
+
 ### BIcraft port, wave 2b part 1: VertiPaq, ABF and `metadata.sqlitedb` writers
 
 - **What**:

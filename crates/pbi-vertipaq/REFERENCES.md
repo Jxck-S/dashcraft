@@ -203,23 +203,23 @@ which is a structural port of the Microsoft XPress9 encoder:
 <full MIT licence text>
 ```
 
-## References used for the VertiPaq encoders, ABF writer and `metadata.sqlitedb` writer (BIcraft port, wave 2b)
+## References used for the VertiPaq encoders, ABF writer, `metadata.sqlitedb` writer and `DataModel` builder (BIcraft port, wave 2b)
 
 Verified 2026-12-24 (BIcraft's `LICENSE-MIT` and `LICENSE-APACHE`; the `abf`, `vertipaq`,
-`metadata`, `model` and `tmsl` crates take the workspace licence; `locale` adds Unicode-3.0 for
+`metadata`, `pbix`, `model` and `tmsl` crates take the workspace licence; `locale` adds Unicode-3.0 for
 its CLDR data, which was not used).
 
 | # | Reference | URL / version | Licence (verified) | Copyright line | Used for |
 |---|---|---|---|---|---|
-| 17 | **BIcraft** `crates/{vertipaq,abf,metadata}` (Rust), with parts of `crates/{model,tmsl,locale}` | https://github.com/digorpeptra/BIcraft @ `688fe948a6b41111b88e6b553aa31bd065201773` | **MIT OR Apache-2.0**, used under MIT | `Copyright (c) 2026 BIcraft contributors` | **Ported**: the column encoders (`src/encode/*`, writing halves of `bitpack.rs`, `huffman.rs`, `idfmeta.rs`, `CellValue` of `column.rs`) → `src/vertipaq/encode/`; the `H$`/`R$`/`U$` system tables (`src/system/*`) → `src/vertipaq/system/`; the ABF writer and new-backup layout (`crates/abf/src/{writer,text,fresh}.rs`) → `src/abf/{writer,fresh}.rs`; the `metadata.sqlitedb` writer (`crates/metadata/src/**`, with the model, TMSL and LCID helpers it needs) → `src/metadata/write/`; tests and the engine-written fixtures `tests/data/metadata_engine/` (see the README there). The SQLite access uses `rusqlite` (#10) instead of BIcraft's own SQLite page writer. Every file carries the provenance header. |
+| 17 | **BIcraft** `crates/{vertipaq,abf,metadata}` and part of `crates/pbix` (Rust), with parts of `crates/{model,tmsl,locale}` | https://github.com/digorpeptra/BIcraft @ `688fe948a6b41111b88e6b553aa31bd065201773` | **MIT OR Apache-2.0**, used under MIT | `Copyright (c) 2026 BIcraft contributors` | **Ported**: the column encoders (`src/encode/*`, writing halves of `bitpack.rs`, `huffman.rs`, `idfmeta.rs`, `CellValue` of `column.rs`) → `src/vertipaq/encode/`; the `H$`/`R$`/`U$` system tables (`src/system/*`) → `src/vertipaq/system/`; the ABF writer and new-backup layout (`crates/abf/src/{writer,text,fresh}.rs`) → `src/abf/{writer,fresh}.rs`; the `metadata.sqlitedb` writer (`crates/metadata/src/**`, with the model, TMSL and LCID helpers it needs) → `src/metadata/write/`; the `DataModel` builder and editor (`crates/pbix/src/{fresh,structural}.rs` and their tests `crates/pbix/tests/{fresh,structural_synthetic}.rs`) → `src/datamodel/`; tests and the engine-written fixtures `tests/data/metadata_engine/` (see the README there). The attribute-hierarchy text order (`src/vertipaq/system/word_sort.rs`) is DashCraft's own, observed black-box from Power BI Desktop (ADR-0011), and replaces BIcraft's ordinal fallback. The SQLite access uses `rusqlite` (#10) instead of BIcraft's own SQLite page writer. Every file carries the provenance header. |
 
 ### Text for `THIRD_PARTY_NOTICES.md` (addition)
 
 ```
-pbi-vertipaq (VertiPaq encoders, system tables, ABF writer, metadata.sqlitedb writer) contains
-code ported from BIcraft:
-  https://github.com/digorpeptra/BIcraft (crates/vertipaq, crates/abf, crates/metadata, and parts
-  of crates/model, crates/tmsl, crates/locale, at 688fe948a6b41111b88e6b553aa31bd065201773)
+pbi-vertipaq (VertiPaq encoders, system tables, ABF writer, metadata.sqlitedb writer, DataModel
+builder and editor) contains code ported from BIcraft:
+  https://github.com/digorpeptra/BIcraft (crates/vertipaq, crates/abf, crates/metadata, parts of
+  crates/pbix, crates/model, crates/tmsl, crates/locale, at 688fe948a6b41111b88e6b553aa31bd065201773)
   Copyright (c) 2026 BIcraft contributors
   Licensed under the MIT License.
 ```

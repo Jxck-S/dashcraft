@@ -18,7 +18,7 @@ For task-oriented recipes (CI checks, golden comparisons, exports), see the [use
 | `dashcraft open <path>` | Opens the file in the desktop app (`dashcraft-app`) |
 | `dashcraft convert <path> --to pbip --out <dir> [--force]` | Writes a PBIP project (TMDL + PBIR) |
 | `dashcraft convert <path> --to pbit --out <file> [--report <name>] [--force]` | Writes a PBIT template (model schema and one report, no data) |
-| `dashcraft convert <path> --to pbix --out <file> [--report <name>] [--thin-connection <url> --thin-model <name>] [--force]` | Writes a PBIX: a PBIX repacked around its own `DataModel`, or a thin report connected to a published model |
+| `dashcraft convert <path> --to pbix --out <file> [--report <name>] [--full] [--source auto\|m\|cache] [--blob-map <file>] [--thin-connection <url> --thin-model <name>] [--force]` | Writes a PBIX: a PBIX repacked with its edits, a PBIX built from scratch with the model and its data (`--full`, the default for inputs other than a PBIX), or a thin report connected to a published model |
 | `dashcraft lint <path> [--json] [--pretty] [--deny errors\|warnings\|infos] [--disable <RULE>]… [--no-layout]` | Broken-reference linter: visual fields, `queryRef`s, filters, sorts, interactions, DAX/M references, relationships, query groups, layout ([rules](../crates/pbi-core/src/lint/RULES.md)) |
 | `dashcraft analyze <path> [--rules <json>]… [--no-built-in] [--min-severity error\|warning\|info] [--category <name>]… [--rule <id>]… [--fail-on error\|warning\|info\|none] [--json] [--pretty]` | Best Practice Analyzer: the 71 built-in model rules (Microsoft's `BPARules.json`) and rule files in the same format; rules it cannot evaluate are listed with the reason ([rules](../crates/pbi-core/src/lint/RULES.md#best-practice-analyzer)) |
 | `dashcraft refresh <path> [--source auto\|m\|cache] [--blob-map <file>] [--tables <t1,t2>] [--json] [--pretty]` | Loads the data headlessly (a PBIP's local data cache, M partitions, embedded PBIX data, calculated columns and tables) and prints rows, time and status per table, with hints |
@@ -69,7 +69,7 @@ Global flags:
 
 - Never overwrites a non-empty output folder or an existing file unless you pass `--force`.
 - A PBIT holds one report. `--to pbit` writes the first report, or the one named by `--report` (exact name), and warns if other reports were left out.
-- `--to pbix` (registry command `convert.pbix`) also writes one report, chosen the same way. Without the thin flags it repacks a PBIX: the report is written as it is now and the `DataModel` and the other parts are kept byte for byte (a live-connected PBIX keeps its `Connections`); any other input fails. Model edits would leave the `DataModel` stale, so a PBIX whose model was edited is refused (writing a PBIX with data after model edits needs the `DataModel` writer, not yet supported: export a PBIT or save as PBIP). With `--thin-connection powerbi://…/<workspace> --thin-model <name>` it writes a thin report from any input: no model and no data, live-connected to the published semantic model. Every package is checked against the loader rules before it is written, and `SecurityBindings` is never written.
+- `--to pbix` (registry command `convert.pbix`) also writes one report, chosen the same way. A PBIX input is repacked (mode `repack`): the report is written as it is now and the `DataModel` and the other parts are kept byte for byte (a live-connected PBIX keeps its `Connections`); after model edits the `DataModel` is rewritten in place, keeping the stored data, and new, replaced or repartitioned tables and new columns take the data loaded in the session. Any other input, or a PBIX with `--full`, is built from scratch (mode `full`): a new `DataModel` with the semantic model and the data of every table, calculated tables and columns included, loaded first as `refresh` loads it (`--source`, `--blob-map`); a table whose data cannot be loaded fails the command with the reason. The result notes how many tables were encoded. A PBIX holds every row, so writing data is refused while "View as" is active. Known differences from Desktop's own files (the file opens in Power BI Desktop and its query results match, ground truth GT-6): rows are stored in source order rather than Desktop's compression order, the SQLite pages of `metadata.sqlitedb` differ, and calculation items cannot be added or removed in a repack. With `--thin-connection powerbi://…/<workspace> --thin-model <name>` it writes a thin report from any input: no model and no data, live-connected to the published semantic model. Every package is checked against the loader rules before it is written, and `SecurityBindings` is never written.
 
 ### `lint`
 
@@ -87,7 +87,7 @@ Global flags:
 - Exits with 2 on findings of `error` severity; `--fail-on warning` (or `info`) also fails on lower severities, `--fail-on none` never fails.
 - `--json` prints `{ schemaVersion: 1, path, ok, summary { rules, evaluated, partial, unsupported, skipped, findings, errors, warnings, infos }, findings[] { ruleId, ruleName, category, severity, severityLevel, description, objectType, object, name, table? }, findingsOmitted, rules[] { ruleId, ruleName, category, severity, severityLevel, source, status: evaluated|partial|unsupported|skipped, objects, findings, reason?, expression?, fixExpression? }, invalidRules[] { source, index, reason } }`.
 
-### Data commands: `refresh`, `measures`, `export --table`, `render`
+### Data commands: `refresh`, `measures`, `export --table`, `render`, `convert --to pbix`
 
 - These load data offline. M partitions that read `AzureStorage.Blobs` need `--blob-map <file>`: a `blob-map.json` that maps blob URLs to local files, relative to the map. Without it those tables fail with an "offline" hint. Other data-access functions (`Sql.Database`, `Web.Contents`, `File.Contents`, …) are never evaluated; their tables fail with an "unsupported" status.
 - PBIX, `.abf` and Power Pivot files use their embedded data.
@@ -377,6 +377,8 @@ $ dashcraft convert reference/examples/acme-outfitters/AcmeOutfitters.pbip --to 
     --out out/AcmeOutfitters.pbit --report "Acme Outfitters - Stores"
 $ dashcraft convert report.pbix --to pbip --out ./report-project
 $ dashcraft convert report.pbix --to pbix --out out/report.pbix   # same DataModel, report rewritten
+$ dashcraft convert reference/examples/acme-outfitters/AcmeOutfitters.pbip --to pbix \
+    --out out/AcmeOutfitters.pbix --blob-map reference/examples/acme-outfitters/blob-map.json   # model and data
 $ dashcraft convert reference/examples/acme-outfitters/AcmeOutfitters.pbip --to pbix \
     --out out/Stores.pbix --report "Acme Outfitters - Stores" \
     --thin-connection "powerbi://api.powerbi.com/v1.0/myorg/Acme Analytics" --thin-model AcmeOutfitters

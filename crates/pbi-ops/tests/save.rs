@@ -15,8 +15,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use common::{
-    ACME, MINI_TOTAL, MS_PBIX, PBIP, Runner, copy_dir, expected, fixture, mini_pbip, ms_expected,
-    tmp_dir,
+    ACME, BLOB_MAP, MINI_TOTAL, MS_PBIX, PBIP, Runner, copy_dir, expected, fixture, mini_pbip,
+    ms_expected, tmp_dir, values,
 };
 use pbi_ops::{CallerKind, Ctx, DocChangedEvent, OpErrorCode};
 use pbi_session::{SequentialIdentifiers, SessionOptions};
@@ -954,11 +954,26 @@ async fn save_as_from_a_pbix_keeps_the_loaded_data() {
     assert_eq!(reopened["format"], "pbip");
 }
 
-/// `convert.pbix` repacks an opened PBIX around its unchanged `DataModel`:
-/// a report edit is written and the data still loads; a model edit is
-/// refused with a typed error.
+/// The description of the table `name` in the document's model.
+fn table_description(r: &Runner, doc: &str, name: &str) -> Option<String> {
+    let document = r.ws.get(doc).unwrap().session().document();
+    document
+        .model
+        .as_ref()
+        .unwrap()
+        .tables
+        .iter()
+        .find(|t| t.name == name)
+        .unwrap_or_else(|| panic!("no table {name}"))
+        .description
+        .clone()
+}
+
+/// `convert.pbix` repacks an opened PBIX around its `DataModel`: a report
+/// edit and a metadata-only model edit are written over the stored data,
+/// and a new calculated column encodes its table from the loaded data.
 #[tokio::test(flavor = "multi_thread")]
-async fn convert_pbix_repacks_report_edits_and_refuses_model_edits() {
+async fn convert_pbix_repacks_report_and_model_edits() {
     let (Some(pbix), Some(facts)) = (fixture(MS_PBIX), ms_expected(MS_PBIX)) else {
         return;
     };
@@ -967,12 +982,18 @@ async fn convert_pbix_repacks_report_edits_and_refuses_model_edits() {
         .iter()
         .max_by_key(|t| t["rows"].as_u64().unwrap())
         .unwrap();
-    let count = format!("COUNTROWS('{}')", largest["name"].as_str().unwrap());
+    let name = largest["name"].as_str().unwrap();
+    let count = format!("COUNTROWS('{name}')");
     let r = Runner::new();
     let doc = r.open(json!({"path": pbix})).await;
     r.run(
         "report.page.rename",
         json!({"docId": doc, "page": "1", "displayName": "Pipeline overview"}),
+    )
+    .await;
+    r.run(
+        "model.object.setDescription",
+        json!({"docId": doc, "table": name, "text": "Edited"}),
     )
     .await;
     let dir = tmp_dir("convert-pbix-");
@@ -981,6 +1002,11 @@ async fn convert_pbix_repacks_report_edits_and_refuses_model_edits() {
         .run("convert.pbix", json!({"docId": doc, "outPath": out}))
         .await;
     assert_eq!(written["mode"], "repack", "{written}");
+    assert_eq!(
+        written.get("dataTables"),
+        None,
+        "the stored data: {written}"
+    );
     assert_eq!(written["bytes"], json!(fs::metadata(&out).unwrap().len()));
     let again = r
         .try_run("convert.pbix", json!({"docId": doc, "outPath": out}))
@@ -993,24 +1019,119 @@ async fn convert_pbix_repacks_report_edits_and_refuses_model_edits() {
     assert_eq!(scalar(&fresh, &reopened, &count).await, largest["rows"]);
     let pages = fresh.run("report.pages", json!({"docId": reopened})).await;
     assert_eq!(pages["pages"][0]["displayName"], "Pipeline overview");
+    assert_eq!(
+        table_description(&fresh, &reopened, name).as_deref(),
+        Some("Edited")
+    );
 
     r.run(
-        "model.object.setDescription",
-        json!({"docId": doc, "table": largest["name"], "text": "Edited"}),
+        "model.column.create",
+        json!({"docId": doc, "table": name, "name": "Row One", "expression": "1"}),
     )
     .await;
-    let refused = r
-        .try_run(
-            "convert.pbix",
-            json!({"docId": doc, "outPath": dir.path().join("Model.pbix")}),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(refused.code, OpErrorCode::Unsupported, "{refused:?}");
-    assert!(refused.message.contains("DataModel writer"), "{refused:?}");
-    assert!(!dir.path().join("Model.pbix").exists());
+    let column = dir.path().join("Column.pbix");
+    let written = r
+        .run("convert.pbix", json!({"docId": doc, "outPath": column}))
+        .await;
+    assert_eq!(written["dataTables"], json!([name]), "{written}");
+    let fresh = Runner::new();
+    let reopened = fresh.open(json!({"path": column})).await;
+    assert_eq!(scalar(&fresh, &reopened, &count).await, largest["rows"]);
+    assert_eq!(
+        scalar(&fresh, &reopened, &format!("SUM('{name}'[Row One])")).await,
+        largest["rows"]
+    );
+    assert_eq!(
+        table_description(&fresh, &reopened, name).as_deref(),
+        Some("Edited")
+    );
 }
 
+/// `convert.pbix` mode `full` builds a PBIX from scratch with the semantic
+/// model and the data loaded in the session. Each written PBIX (one per
+/// report) reopens from its own VertiPaq data, with no M refresh, and shows
+/// every value of `expected.json`: row counts, measures, the report's cards,
+/// "View as" and the drill steps.
+#[tokio::test(flavor = "multi_thread")]
+async fn convert_pbix_full_writes_the_model_and_its_loaded_data() {
+    let (Some(pbip), Some(map), Some(exp)) = (fixture(PBIP), fixture(BLOB_MAP), expected()) else {
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "autoRefresh": false}))
+        .await;
+    let dir = tmp_dir("convert-full-");
+    let full = |out: &str, report: &Value| json!({"docId": doc, "outPath": dir.path().join(out), "mode": "full", "report": report});
+    let unloaded = r
+        .try_run("convert.pbix", full("Unloaded.pbix", &Value::Null))
+        .await
+        .unwrap_err();
+    assert_eq!(unloaded.code, OpErrorCode::Unsupported, "{unloaded:?}");
+    assert!(unloaded.message.contains("data.refresh"), "{unloaded:?}");
+    let mut thin = full("Thin.pbix", &Value::Null);
+    thin["model"] = json!("Acme Outfitters");
+    let mixed = r.try_run("convert.pbix", thin).await.unwrap_err();
+    assert_eq!(mixed.code, OpErrorCode::InvalidParams, "{mixed:?}");
+
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    let mut loaded: Vec<&str> = refresh["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    loaded.sort_unstable();
+
+    let mut cards = 0;
+    for (i, report) in exp.0["reports"].as_array().unwrap().iter().enumerate() {
+        // A PBIX's report takes the file's name.
+        let name = report["report"].as_str().unwrap();
+        let written = r
+            .run("convert.pbix", full(&format!("{name}.pbix"), &json!(name)))
+            .await;
+        assert_eq!(
+            (&written["mode"], &written["report"]),
+            (&json!("full"), &json!(name)),
+            "{written}"
+        );
+        let mut data_tables = strings(&written["dataTables"]);
+        data_tables.sort_unstable();
+        assert_eq!(data_tables, loaded, "every table with its data");
+
+        let fresh = Runner::new();
+        let reopened = fresh
+            .run("doc.open", json!({"path": written["outPath"]}))
+            .await;
+        assert_eq!(
+            (&reopened["format"], &reopened["reports"][0]["name"]),
+            (&json!("pbix"), &json!(name)),
+            "{reopened}"
+        );
+        let id = reopened["docId"].as_str().unwrap();
+        // A PBIX loads its own VertiPaq data (no blob map: M could not run).
+        let loaded = fresh.run("data.refresh", json!({"docId": id})).await;
+        assert_eq!(loaded["ok"], true, "{loaded}");
+        let status = fresh.run("data.tables", json!({"docId": id})).await;
+        for (table, rows) in exp.row_counts() {
+            assert_eq!(
+                values::table(&status["tables"], table)["rows"],
+                rows,
+                "{table}"
+            );
+        }
+        if i == 0 {
+            values::assert_measures(&fresh, id, &exp).await;
+            values::assert_view_as(&fresh, id, &exp).await;
+        }
+        cards += values::assert_report_values(&fresh, id, &exp, name).await;
+        if exp.0["drill"][0]["report"] == name {
+            values::assert_drill(&fresh, id, &exp).await;
+        }
+    }
+    assert_eq!(cards, 39, "every card of expected.json");
+}
 /// `convert.pbix` in thin mode writes a report connected to a published
 /// semantic model, which reopens as a live-connected report.
 #[tokio::test(flavor = "multi_thread")]
