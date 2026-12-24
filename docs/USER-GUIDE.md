@@ -221,6 +221,7 @@ The new column behaves like any other column: it sorts and filters, has statisti
 
 - The status bar counts the **reader diagnostics** (errors, warnings, infos) found while opening the file: unreadable parts, unsupported properties, remote models, and so on. Click the counter for the list (severity, code, message, origin; clicking a message selects its object) and a **Detection** tab with the format, confidence, signals, models, reports and parts DashCraft found.
 - **Broken references** (fields missing from the model, stale `queryRef`s, filters, sorts, interactions, DAX and M references, relationships, overlapping visuals) are checked by `dashcraft lint`; see [CI recipes](#lint-gate) and the [rule list](../crates/pbi-core/src/lint/RULES.md). The linter also checks the model: ambiguous relationship paths, sort-by columns with more than one value per value (on the loaded data), visible measures in hidden tables. With a local model the app runs it on the document as edited, shortly after each edit, undo, redo and refresh: the status bar shows **Problems (N)** (click it) and the diagnostics panel's **Problems** tab lists the findings with their rule, message (click to select the object) and origin.
+- **Best practices**: `dashcraft analyze model.pbip` runs Microsoft's Best Practice Analyzer rules on the semantic model (performance, DAX, formatting, naming, maintenance and error prevention), or your own rule files in the same format with `--rules`; see the [CLI reference](CLI.md#analyze) and the [rule notes](../crates/pbi-core/src/lint/RULES.md#best-practice-analyzer).
 - A visual whose data cannot be computed shows ⚠ "Can't display this visual"; hover it for the reason. Measures that fail show ⚠ in the Measures panel and the Data pane tooltip.
 
 ## AI features (opt-in)
@@ -276,6 +277,14 @@ jq -r '.findings[] | "\(.severity) \(.rule) \(.origin.path) \(.message)"' lint.j
 ```
 
 `--no-layout` skips the layout rules (visuals outside the page, overlaps). Each finding has a file, a JSON pointer or line, and usually a suggested fix.
+
+The same kind of gate for the model's best practices:
+
+```sh
+dashcraft analyze report.pbip                      # fails (exit 2) on error-severity rules
+dashcraft analyze report.pbip --fail-on warning --rules team-rules.json --json > bpa.json
+jq -r '.findings[] | "\(.severity) \(.ruleId) \(.object)"' bpa.json
+```
 
 ### Check KPI values
 

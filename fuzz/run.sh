@@ -22,7 +22,7 @@ case "$target" in
   m_parse | m_eval | m_service | enter_data) dict=m ;;
   dax_parse | dax_service) dict=dax ;;
   tmdl | tmdl_service) dict=tmdl ;;
-  tmsl | pbir_json | pbir_layout | linguistic | pbix_check) dict=json ;;
+  tmsl | pbir_json | pbir_layout | linguistic | pbix_check | bpa_rules) dict=json ;;
   xlsx | m_xml) dict=xlsx ;;
   *) dict= ;;
 esac

@@ -207,6 +207,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`doc.save`](#docsave) | Saves the edits into the opened PBIP project, writing only changed files; files changed on disk since the open are a conflict unless overwrite. | M A W |
 | [`doc.saveAs`](#docsaveas) | Saves the document, edits included, as a new PBIP project from any format and continues editing there: later doc.save writes to it; imported data is not carried over. | M L A W |
 | [`doc.lint`](#doclint) | Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report. | A |
+| [`model.analyze`](#modelanalyze) | Runs Best Practice Analyzer rules (the 71 built-in rules and rule files) on the model as edited; rules the interpreter cannot evaluate are reported, not skipped. | A |
 | [`data.refresh`](#datarefresh) | Loads the data offline (PBIP cache, M partitions with the blob map, embedded PBIX data, calculated objects); per-table rows, time and status. | M L A |
 | [`data.tables`](#datatables) | Loaded rows, columns and last refresh status of every table, the derived columns and the local data cache. | A |
 | [`data.page`](#datapage) | One page of a table's rows (sorted, SQL-filtered), raw or formatted; loads the data on first use. | A |
@@ -1565,6 +1566,44 @@ Examples:
 
 - All rules: `{"docId":"d1"}`
 - Warnings and worse, no overlap rule: `{"docId":"d1","minSeverity":"warning","disable":["LINT016"]}`
+
+### `model.analyze`
+
+**Best Practice Analyzer.** Runs Best Practice Analyzer rules (the 71 built-in rules and rule files) on the model as edited; rules the interpreter cannot evaluate are reported, not skipped.
+
+_agent-safe; since 0.8.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `rules` (optional) | string[] | Rule files (Best Practice Analyzer JSON) to run, read under the path policy. A rule replaces an earlier one (built-in or from an earlier file) with the same id. |
+| `includeBuiltIn` (optional) | boolean \| null | Run the 71 built-in rules (default `true`). |
+| `minSeverity` (optional) | `"error"` \| `"warning"` \| `"info"` \| null | Run only rules of at least this severity (default `info`: all; rule severities 1, 2 and 3 and above are `info`, `warning` and `error`). |
+| `categories` (optional) | string[] | Run only rules of these categories (case-insensitive), e.g. `["Performance"]`. |
+| `ruleIds` (optional) | string[] | Run only these rule ids (case-insensitive). |
+| `maxFindings` (optional) | integer \| null | Most findings returned (default 10000, at most 100000); the rest are counted in `findingsOmitted`. |
+| `failOn` (optional) | `"error"` \| `"warning"` \| `"info"` \| null | `ok` is `false` for findings at or above this severity (default `error`), as `dashcraft analyze --fail-on`. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `schemaVersion` | integer |  |
+| `path` | string | The document path as given. |
+| `ok` | boolean | No finding at or above `failOn`. |
+| `summary` | AnalyzeSummaryOut | Counts of the analysis. |
+| `findings` | BpaFindingOut[] | Findings in rule order, then object order. |
+| `findingsOmitted` | integer | Findings left out by `maxFindings`. |
+| `rules` | RuleOutcomeOut[] | Every rule run, with its status. |
+| `invalidRules` | InvalidRuleOut[] | Rule file entries that could not be read (no ID, too long, not an object). |
+
+Examples:
+
+- Built-in rules: `{"docId":"d1"}`
+- Warnings and worse, performance rules only: `{"docId":"d1","minSeverity":"warning","categories":["Performance"]}`
+- Own rules instead of the built-in ones: `{"docId":"d1","rules":["rules/team-rules.json"],"includeBuiltIn":false,"failOn":"warning"}`
 
 ## Data
 

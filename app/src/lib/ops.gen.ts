@@ -132,6 +132,25 @@ export interface AiStatusOut {
   settings: AiSettings
 }
 
+/** Counts of the analysis. */
+export interface AnalyzeSummaryOut {
+  /** Rules run (after the filters). */
+  rules: number
+  /** Rules evaluated on every object in their scope. */
+  evaluated: number
+  /** Rules evaluated on some objects only (see `reason`). */
+  partial: number
+  /** Rules not evaluated: an unsupported construct, property or scope (see `reason`). */
+  unsupported: number
+  /** Rules not run: the model's compatibility level is below the rule's. */
+  skipped: number
+  /** Findings, including those left out by `maxFindings`. */
+  findings: number
+  errors: number
+  warnings: number
+  infos: number
+}
+
 export interface ApiKeyClearParams {
   /** Provider id. */
   provider: string
@@ -291,6 +310,28 @@ export interface BoundFieldOut {
   table?: string | null
   field?: string | null
   isMeasure: boolean
+}
+
+/** One rule violation. */
+export interface BpaFindingOut {
+  /** The rule id, e.g. `AVOID_FLOATING_POINT_DATA_TYPES`. */
+  ruleId: string
+  ruleName: string
+  category: string
+  /** `error`, `warning` or `info`. */
+  severity: string
+  /** The rule's severity as in the rule file (1-5). */
+  severityLevel: number
+  /** The rule's description (what is wrong and how to fix it). */
+  description: string
+  /** The object's kind (`Measure`, `Data Column`, `Relationship`, …). */
+  objectType: string
+  /** The object, in DAX syntax where there is one (`'Sales'[Amount]`, `[Total]`). */
+  object: string
+  /** The object's own name. */
+  name: string
+  /** The table the object belongs to. */
+  table?: string | null
 }
 
 /** Schema summary of a PBIP local data cache (`.pbi/cache.abf`). */
@@ -4406,6 +4447,15 @@ export interface Inspect {
   connector?: ConnectorOut | null
 }
 
+/** A rule file entry that is not a usable rule. */
+export interface InvalidRuleOut {
+  /** The rule file. */
+  source: string
+  /** 0-based position in the file's rule list. */
+  index: number
+  reason: string
+}
+
 /**
  * Structure found while detecting (paths relative to the input folder,
  * the `.pbip` folder or the archive root).
@@ -5202,6 +5252,55 @@ export interface MergeFileParams {
    * over `ours`).
    */
   overwrite?: boolean
+}
+
+/** The `analyze --json` report (`schemaVersion` 1) plus `ok`. */
+export interface ModelAnalyzeOut {
+  schemaVersion: number
+  /** The document path as given. */
+  path: string
+  /** No finding at or above `failOn`. */
+  ok: boolean
+  summary: AnalyzeSummaryOut
+  /** Findings in rule order, then object order. */
+  findings: BpaFindingOut[]
+  /** Findings left out by `maxFindings`. */
+  findingsOmitted: number
+  /** Every rule run, with its status. */
+  rules: RuleOutcomeOut[]
+  /** Rule file entries that could not be read (no ID, too long, not an object). */
+  invalidRules: InvalidRuleOut[]
+}
+
+export interface ModelAnalyzeParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * Rule files (Best Practice Analyzer JSON) to run, read under the path policy. A rule
+   * replaces an earlier one (built-in or from an earlier file) with the same id.
+   */
+  rules?: string[]
+  /** Run the 71 built-in rules (default `true`). */
+  includeBuiltIn?: boolean | null
+  /**
+   * Run only rules of at least this severity (default `info`: all; rule severities 1, 2 and
+   * 3 and above are `info`, `warning` and `error`).
+   */
+  minSeverity?: SeverityParam | null
+  /** Run only rules of these categories (case-insensitive), e.g. `["Performance"]`. */
+  categories?: string[]
+  /** Run only these rule ids (case-insensitive). */
+  ruleIds?: string[]
+  /**
+   * Most findings returned (default 10000, at most 100000); the rest are counted in
+   * `findingsOmitted`.
+   */
+  maxFindings?: number | null
+  /**
+   * `ok` is `false` for findings at or above this severity (default `error`), as
+   * `dashcraft analyze --fail-on`.
+   */
+  failOn?: SeverityParam | null
 }
 
 export interface ModelCulturesOut {
@@ -6810,6 +6909,29 @@ export type RuleJoin = 'and' | 'or'
 
 /** A comparison of a filter rule. */
 export type RuleOperator = 'equals' | 'notEquals' | 'greaterThan' | 'greaterThanOrEqual' | 'lessThan' | 'lessThanOrEqual' | 'in' | 'notIn' | 'contains' | 'isBlank' | 'isNotBlank'
+
+/** How one rule went. */
+export interface RuleOutcomeOut {
+  ruleId: string
+  ruleName: string
+  category: string
+  /** `error`, `warning` or `info`. */
+  severity: string
+  severityLevel: number
+  /** `built-in` or the rule file it came from. */
+  source: string
+  /** `evaluated`, `partial`, `unsupported` or `skipped`. */
+  status: string
+  /** Objects the rule was evaluated on. */
+  objects: number
+  findings: number
+  /** Why the rule is `partial`, `unsupported` or `skipped`. */
+  reason?: string | null
+  /** The rule's expression, when it is `partial` or `unsupported`. */
+  expression?: string | null
+  /** The rule's `FixExpression`, reported as is (never applied). */
+  fixExpression?: string | null
+}
 
 /** A value of a filter rule. */
 export type RuleValue = string | number | boolean
@@ -8747,6 +8869,8 @@ export interface OpsCommands {
   'doc.saveAs': { params: DocumentSaveAsParams; output: DocumentSaveAsOut }
   /** Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report. */
   'doc.lint': { params: DocLintParams; output: LintOut }
+  /** Runs Best Practice Analyzer rules (the 71 built-in rules and rule files) on the model as edited; rules the interpreter cannot evaluate are reported, not skipped. */
+  'model.analyze': { params: ModelAnalyzeParams; output: ModelAnalyzeOut }
   /** Loads the data offline (PBIP cache, M partitions with the blob map, embedded PBIX data, calculated objects); per-table rows, time and status. */
   'data.refresh': { params: DataRefreshParams; output: RefreshOut }
   /** Loaded rows, columns and last refresh status of every table, the derived columns and the local data cache. */
@@ -9025,6 +9149,7 @@ export const OPS_META = {
   'doc.save': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: true },
   'doc.saveAs': { category: 'edit', mutatesDocument: true, longRunning: true, agentSafe: true, writesFiles: true },
   'doc.lint': { category: 'lint', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.analyze': { category: 'lint', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'data.refresh': { category: 'data', mutatesDocument: true, longRunning: true, agentSafe: true, writesFiles: false },
   'data.tables': { category: 'data', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'data.page': { category: 'data', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
@@ -9354,6 +9479,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     docSaveAs: (params: DocumentSaveAsParams, options?: O) => run('doc.saveAs', params, options),
     /** Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report. */
     docLint: (params: DocLintParams, options?: O) => run('doc.lint', params, options),
+    /** Runs Best Practice Analyzer rules (the 71 built-in rules and rule files) on the model as edited; rules the interpreter cannot evaluate are reported, not skipped. */
+    modelAnalyze: (params: ModelAnalyzeParams, options?: O) => run('model.analyze', params, options),
     /** Loads the data offline (PBIP cache, M partitions with the blob map, embedded PBIX data, calculated objects); per-table rows, time and status. */
     dataRefresh: (params: DataRefreshParams, options?: O) => run('data.refresh', params, options),
     /** Loaded rows, columns and last refresh status of every table, the derived columns and the local data cache. */

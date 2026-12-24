@@ -717,6 +717,13 @@ header naming its source and commit; the MIT text is in §6.
     string and GUID parsing ← `extra.rs`; in `crates/pbi-m/src/stdlib/text.rs` the fixed-width,
     length, position and range combiners ← `extra.rs`, `infer_number_type` ← `infer.rs` and
     `lines_to_binary` (byte order mark choice) ← `binfmt.rs`.
+  - Best Practice Analyzer: `crates/pbi-core/src/lint/bpa/{mod,linq,tokens,eval,objects}.rs` ←
+    `crates/bpa/src/{lib,linq,tokens,eval,objects}.rs` (adapted to our model, with depth, work
+    and size limits for untrusted rule files); `crates/pbi-core/src/lint/bpa/regex.rs` ←
+    `crates/pbir/src/regex.rs`; the unit tests
+    `crates/pbi-core/src/lint/bpa/{tests,tests_constructs,tests_default}.rs` ←
+    `crates/bpa/src/{tests,tests_constructs,tests_default}.rs`; the rule file and its notice
+    `crates/pbi-core/src/lint/bpa/rules/` ← `crates/bpa/rules/`.
   - Report templates: the 13 PBIP projects `reference/templates/<id>/` and the manifest
     `reference/templates/templates.json` ← BIcraft's `assets/templates/<id>/{en.json,meta.json}`
     and their page backgrounds, replayed by BIcraft's CLI (`template.new`, then `file.save_as`) and
@@ -730,6 +737,11 @@ header naming its source and commit; the MIT text is in §6.
     `7030fe7407615160e54d152e4ef704eede2fdd7e`): MIT, "Copyright (c) Microsoft Corporation."
     Licence file: `crates/pbi-vertipaq/LICENSE-MIT-microsoft-xpress9`. BIcraft's encoder is a
     structural port of it, and the test vectors are its output on synthetic inputs.
+  - Microsoft's Best Practice Analyzer rules (`BestPracticeRules/BPARules.json` of
+    https://github.com/microsoft/Analysis-Services at `50e8ce5028dd7046e73974ec69cb79af225e41b0`):
+    MIT, "Copyright (c) 2016 Microsoft". Bundled unmodified in
+    `crates/pbi-core/src/lint/bpa/rules/BPARules.json` and embedded in the binaries; licence file
+    `crates/pbi-core/src/lint/bpa/rules/LICENSE`, source, commit and SHA-256 in `SOURCE.txt`.
 
 ## 5. References consulted (not bundled)
 

@@ -1,13 +1,14 @@
-//! The command registry behind `detect`, `inspect`, `lint` and
+//! The command registry behind `detect`, `inspect`, `lint`, `analyze` and
 //! `convert --to pbix`: these subcommands run `doc.detect`, `doc.open`,
-//! `doc.inspect`, `doc.lint` and `convert.pbix` (ADR-0007) and only print
-//! the result, as the command's JSON or as text.
+//! `doc.inspect`, `doc.lint`, `model.analyze` and `convert.pbix` (ADR-0007)
+//! and only print the result, as the command's JSON or as text.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow};
 use pbi_model::Document;
+use pbi_ops::commands::analyze::ModelAnalyze;
 use pbi_ops::commands::export::ConvertPbix;
 use pbi_ops::commands::inspect::DocInspect;
 use pbi_ops::commands::lint::DocLint;
@@ -37,7 +38,8 @@ impl Ops {
                 .with::<DocDetect>()
                 .with::<DocOpen>()
                 .with::<DocInspect>()
-                .with::<DocLint>(),
+                .with::<DocLint>()
+                .with::<ModelAnalyze>(),
         )
     }
 
