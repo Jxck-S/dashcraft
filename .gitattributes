@@ -6,6 +6,8 @@
 # CRLF on purpose: a fuzz seed for CRLF input, and Microsoft's licence file kept as published.
 fuzz/seeds/tmsl/alphabetical_crlf.bim -text
 reference/samples/microsoft/LICENSE -text
+# Microsoft's Best Practice Analyzer rules, kept byte for byte as published (CRLF).
+crates/pbi-core/src/lint/bpa/rules/BPARules.json -text
 # Power BI Desktop's own TMDL (CRLF, blank last line), compared byte for byte.
 reference/groundtruth/gt4/** -text
 

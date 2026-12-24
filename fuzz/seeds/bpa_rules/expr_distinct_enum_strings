@@ -1,0 +1,2 @@
+
+Model.AllColumns.Select(c => iif(c.Name == "C0", DataType.String, c.Description)).Distinct().Count() > 0 and "a,b,c".Split(",").Select(s => iif(s == "a", COLUMN_OR_MEASURE, iif(s == "b", COLUMN, s))).Distinct().Count() == 2

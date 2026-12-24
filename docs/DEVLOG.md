@@ -7,6 +7,16 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-23
 
+### BIcraft port, wave 5: Best Practice Analyzer
+
+- **What**:
+  - `pbi-core` gains `lint::bpa`: a Dynamic LINQ parser and interpreter over the model's Tabular Object Model properties (read from its TMSL form, unknown fields included), `DependsOn`/`ReferencedBy` and `Tokenize()` from `pbi-dax`, and a non-backtracking regular-expression matcher for `RegEx.IsMatch`. Microsoft's 71 rules (`BPARules.json` of `microsoft/Analysis-Services` at `50e8ce5`, MIT) are embedded unmodified; rule files in the same format add to or replace them.
+  - Registry command `model.analyze` (agent-safe, read-only, cancellable; 188 commands) and `dashcraft analyze` (exit 2 on findings at `--fail-on`); fuzz target `bpa_rules` (26 targets).
+  - Ported from BIcraft `crates/bpa/src/{lib,linq,tokens,eval,objects}.rs`, `crates/pbir/src/regex.rs` and the bpa tests at `688fe94` (MIT), with limits added for untrusted rule files (expression depth 256; step and byte budgets per object and per rule that every builtin, comparison and regular expression draws on; a compiled-pattern cache capped at 32 MiB; a 16 MiB analysis stack); `model.analyze` is cancellable and reports `cancelled`; provenance headers; `THIRD_PARTY_NOTICES.md` §4.
+- **Why**: ADR-0031 Phase 2 wave 5; GAPS §13.4.
+- **Numbers**: all 71 rules evaluate fully on Acme (185 findings) and the four committed Microsoft samples; tests: 43 unit and 2 integration tests in `pbi-core`, 6 through `Registry::execute`, 3 CLI; three code reviews (hangs, quadratic builtins, regex memory) fixed; GAPS §13.4 BPA row 🟡 1 → ✅ 4.
+- **Open**: a measure's `DataType` comes from static DAX types, which differ from Desktop's engine for `INT` and `AVERAGEX` of a currency; five rules read statistics annotations that VertiPaq Analyzer writes, which DashCraft does not produce (they find nothing without them); budgets are per rule, not per analysis, so a file of many heavy rules can run for minutes in the CLI (the registry command can be cancelled).
+
 ### BIcraft port, wave 4: report templates
 
 - **What**:

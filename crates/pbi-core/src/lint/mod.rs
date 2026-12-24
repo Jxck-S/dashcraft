@@ -23,6 +23,7 @@
 //! }
 //! ```
 
+pub mod bpa;
 mod dax;
 mod m;
 mod model;

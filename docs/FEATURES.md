@@ -16,6 +16,7 @@ plan to close them is in [DESKTOP-PLAN.md](DESKTOP-PLAN.md).
 - Exports: table to CSV (optional formula-injection guard) or Parquet; model to JSON or a Markdown data dictionary. Conversion to a PBIP project or PBIT template.
 - Report templates: 13 ready-made reports on synthetic data (retail, sales pipeline, marketing, finance, SaaS, supply chain, plant, energy, project portfolio, support, people, hospital, charity) written as PBIP projects by `template.apply` ([list](../reference/templates/README.md)).
 - Broken-reference and model linter ([23 rules](../crates/pbi-core/src/lint/RULES.md)), including stale `queryRef`s, ambiguous relationship paths and sort-by violations; the app re-runs it after each edit (Problems tab).
+- Best Practice Analyzer: Microsoft's 71 rules, or your own rule files in the same format, checked on the semantic model (`dashcraft analyze`, `model.analyze`), with severity, category and rule filters and a CI exit code ([rules](../crates/pbi-core/src/lint/RULES.md#best-practice-analyzer)).
 
 **Report Renderer**
 

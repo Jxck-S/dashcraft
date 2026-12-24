@@ -20,6 +20,7 @@ For task-oriented recipes (CI checks, golden comparisons, exports), see the [use
 | `dashcraft convert <path> --to pbit --out <file> [--report <name>] [--force]` | Writes a PBIT template (model schema and one report, no data) |
 | `dashcraft convert <path> --to pbix --out <file> [--report <name>] [--thin-connection <url> --thin-model <name>] [--force]` | Writes a PBIX: a PBIX repacked around its own `DataModel`, or a thin report connected to a published model |
 | `dashcraft lint <path> [--json] [--pretty] [--deny errors\|warnings\|infos] [--disable <RULE>]… [--no-layout]` | Broken-reference linter: visual fields, `queryRef`s, filters, sorts, interactions, DAX/M references, relationships, query groups, layout ([rules](../crates/pbi-core/src/lint/RULES.md)) |
+| `dashcraft analyze <path> [--rules <json>]… [--no-built-in] [--min-severity error\|warning\|info] [--category <name>]… [--rule <id>]… [--fail-on error\|warning\|info\|none] [--json] [--pretty]` | Best Practice Analyzer: the 71 built-in model rules (Microsoft's `BPARules.json`) and rule files in the same format; rules it cannot evaluate are listed with the reason ([rules](../crates/pbi-core/src/lint/RULES.md#best-practice-analyzer)) |
 | `dashcraft refresh <path> [--source auto\|m\|cache] [--blob-map <file>] [--tables <t1,t2>] [--json] [--pretty]` | Loads the data headlessly (a PBIP's local data cache, M partitions, embedded PBIX data, calculated columns and tables) and prints rows, time and status per table, with hints |
 | `dashcraft measures <path> [--source …] [--blob-map <file>] [--report <name>] [--json] [--pretty]` | Refreshes, then prints every measure's formatted value; `--report` applies that report's filters. Failed measures show ⚠ and their DAX |
 | `dashcraft export <path> --table <name> --format csv\|parquet --out <file> [--source …] [--blob-map <file>] [--formatted] [--bom] [--excel-safe] [--delimiter <c>] [--compression zstd\|snappy\|none] [--force]` | Refreshes, then writes one table's data |
@@ -35,7 +36,7 @@ For task-oriented recipes (CI checks, golden comparisons, exports), see the [use
 | `dashcraft merge <base> <ours> <theirs> [-o <file>] [--report <file>] [--path <name>] [--force]` | Three-way merge of one project file by object (`.tmdl`, `model.bim`, PBIR JSON): prints the merged file (or writes it with `-o`) and lists the conflicts on stderr ([below](#merge-merge-driver)) |
 | `dashcraft merge-driver <%O> <%A> <%B> [<%P>]` | The same merge as a git merge driver: writes the result into `%A`; other files are merged line by line with `git merge-file` ([below](#merge-merge-driver)) |
 
-Flags shared by every command that reads a model (`inspect`, `convert`, `lint`, `refresh`, `measures`, `export`, `render`):
+Flags shared by every command that reads a model (`inspect`, `convert`, `lint`, `analyze`, `refresh`, `measures`, `export`, `render`):
 
 - `--include-system-tables` keeps the internal VertiPaq tables (`H$`, `R$`, `U$`) of PBIX/ABF models.
 - `--no-pbix-schema` skips decompressing the PBIX `DataModel` (or a PBIP's `.pbi/cache.abf`) to read the model schema. It's faster, but the model is reported as not loaded.
@@ -49,9 +50,9 @@ Global flags:
 
 | Code | Meaning |
 |---|---|
-| 0 | Success. Warning and Info diagnostics don't change the exit code (`lint --deny` can make them fail). |
+| 0 | Success. Warning and Info diagnostics don't change the exit code (`lint --deny` and `analyze --fail-on` can make them fail). |
 | 1 | Fatal error: missing, unreadable, refused or unsupported input, usage error, output already exists, app not found. The error is printed on stderr as `dashcraft: error: …`. |
-| 2 | The input was read, but it has Error diagnostics (or, for `lint`, findings at or above the `--deny` severity). The output is still complete; with `--json` the errors are in `diagnostics`. For `refresh`, `measures`, `export --table` and `render`: a table or calculated column failed to refresh, a measure failed, or (`render`) a visual's query failed. The output is still written. If the exported table itself failed, `export` exits with 1 and writes nothing. |
+| 2 | The input was read, but it has Error diagnostics (or, for `lint`, findings at or above the `--deny` severity; for `analyze`, findings at or above the `--fail-on` severity). The output is still complete; with `--json` the errors are in `diagnostics`. For `refresh`, `measures`, `export --table` and `render`: a table or calculated column failed to refresh, a measure failed, or (`render`) a visual's query failed. The output is still written. If the exported table itself failed, `export` exits with 1 and writes nothing. |
 
 `merge` and `merge-driver` follow git's merge-driver contract instead: 0 when the merge is clean, 1 when conflicts are left, 2 for errors and usage errors ([below](#merge-merge-driver)).
 
@@ -62,7 +63,7 @@ Global flags:
 - `--pretty` implies `--json`.
 - `inspect --no-expressions` leaves out all DAX, M and query text: measures, calculated columns and tables, partitions, parameter values and role filters. Use it when sharing output.
 - `inspect` reports reader diagnostics only. Run `lint` for broken references.
-- `detect`, `inspect` and `lint` run the registry commands `doc.detect`, `doc.open` + `doc.inspect` and `doc.lint` (the same ones as `dashcraft run`, the app and MCP), so their JSON is the command's result (`lint` leaves out `ok`). Their path must be valid Unicode, as every command parameter is JSON; otherwise they fail with `cannot open <path>: the path is not valid Unicode`.
+- `detect`, `inspect`, `lint` and `analyze` run the registry commands `doc.detect`, `doc.open` + `doc.inspect`, `doc.lint` and `model.analyze` (the same ones as `dashcraft run`, the app and MCP), so their JSON is the command's result (`lint` leaves out `ok`). Their path must be valid Unicode, as every command parameter is JSON; otherwise they fail with `cannot open <path>: the path is not valid Unicode`.
 
 ### `convert`
 
@@ -75,6 +76,16 @@ Global flags:
 - Prints findings grouped by file, each with its JSON pointer or line, plus a fix hint where there is one.
 - Exits with 2 on Error findings or reader errors. `--deny warnings` (or `infos`) also fails on lower severities. `--disable LINT016` skips a rule; `--no-layout` skips LINT015 and LINT016.
 - `--json` prints `{ schemaVersion: 1, path, summary { errors, warnings, infos, byRule, notes? }, findings[] { rule, severity, message, origin? { path, pointer?, line? }, object?, suggestion? }, readerErrors[] }`.
+
+### `analyze`
+
+- Runs the Best Practice Analyzer over the model as read: Microsoft's 71 best-practice rules (`BPARules.json` of microsoft/Analysis-Services, MIT, bundled unmodified) plus any `--rules` files in the same JSON format (an array of rules with `ID`, `Name`, `Category`, `Description`, `Severity`, `Scope`, `Expression`, optional `FixExpression` and `CompatibilityLevel`). Rule expressions are Dynamic LINQ predicates; the supported subset and the coverage of the built-in rules (all 71 evaluate) are in [RULES.md](../crates/pbi-core/src/lint/RULES.md#best-practice-analyzer).
+- `--rules FILE` is repeatable; a rule replaces an earlier one (built-in or from an earlier file) with the same ID. `--no-built-in` runs only the `--rules` files. A rule file entry that is not a usable rule (no ID, an expression over 64 KiB) is skipped with a warning on stderr; a file that is not a rule list, not JSON, larger than 16 MiB or with more than 10,000 rules is a fatal error.
+- `--min-severity`, `--category` (repeatable) and `--rule` (repeatable) select the rules run. Severities 1, 2 and 3 (and above) of the rule files are `info`, `warning` and `error`.
+- Prints findings grouped by rule (worst first), each with the object kind and the object (`'Sales'[Amount]`, `[Total]`), then the rules that were not fully evaluated with the reason, then the counts.
+- A rule the interpreter cannot evaluate is never silently skipped: it is `unsupported` (an unknown property, method or scope, or an expression that does not parse) or `partial` (evaluated on some objects only), with the reason and the expression. A rule above the model's compatibility level is `skipped`. `FixExpression`s are reported, never applied.
+- Exits with 2 on findings of `error` severity; `--fail-on warning` (or `info`) also fails on lower severities, `--fail-on none` never fails.
+- `--json` prints `{ schemaVersion: 1, path, ok, summary { rules, evaluated, partial, unsupported, skipped, findings, errors, warnings, infos }, findings[] { ruleId, ruleName, category, severity, severityLevel, description, objectType, object, name, table? }, findingsOmitted, rules[] { ruleId, ruleName, category, severity, severityLevel, source, status: evaluated|partial|unsupported|skipped, objects, findings, reason?, expression?, fixExpression? }, invalidRules[] { source, index, reason } }`.
 
 ### Data commands: `refresh`, `measures`, `export --table`, `render`
 

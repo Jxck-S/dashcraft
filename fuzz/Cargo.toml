@@ -215,3 +215,10 @@ path = "fuzz_targets/pbix_check.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "bpa_rules"
+path = "fuzz_targets/bpa_rules.rs"
+test = false
+doc = false
+bench = false

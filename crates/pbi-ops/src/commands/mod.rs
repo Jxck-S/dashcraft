@@ -2,6 +2,7 @@
 //! struct implementing [`Command`](crate::Command); [`catalog`] registers
 //! them in catalog order.
 
+pub mod analyze;
 pub mod auto_date_time;
 pub mod calc_group;
 pub mod canvas;
@@ -213,6 +214,7 @@ pub fn catalog() -> Registry {
         .with::<edit::DocumentSaveAs>()
         // lint
         .with::<lint::DocLint>()
+        .with::<analyze::ModelAnalyze>()
         // data
         .with::<data::DataRefresh>()
         .with::<data::DataTables>()

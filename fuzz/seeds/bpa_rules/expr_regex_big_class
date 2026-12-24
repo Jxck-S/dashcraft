@@ -1,0 +1,2 @@
+
+Model.AllColumns.Any(RegEx.IsMatch("aaaaaaaaaa".Replace("a", "aaaaaaaaaaaaaaaa").Replace("a", "aaaaaaaaaaaaaaaa").Replace("a", "aaaaaaaaaaaaaaaa"), "[" + "bbbb".Replace("b", "bbbbbbbbbbbbbbbb").Replace("b", "bbbbbbbbbbbbbbbb").Replace("b", "bbbbbbbbbbbbbbbb").Replace("b", "bbbbbbbbbbbbbbbb") + "]"))

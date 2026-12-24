@@ -15,6 +15,7 @@
 //! to stderr through [`Context`] (honours `--quiet`).
 
 pub mod ai;
+pub mod analyze;
 pub mod commands;
 pub mod convert;
 pub mod detect;
@@ -49,6 +50,9 @@ pub enum Command {
     /// Check for broken references: visual fields, queryRefs, filters,
     /// DAX/M, relationships, interactions and layout (exit 2 on errors).
     Lint(lint::LintArgs),
+    /// Run the Best Practice Analyzer: the 71 built-in model rules and rule files
+    /// (--rules); unsupported rules are listed (exit 2 on errors).
+    Analyze(analyze::AnalyzeArgs),
     /// Load the data offline (M partitions with --blob-map, embedded PBIX
     /// data, calculated columns and tables) and print rows, time and status
     /// per table (exit 2 if a table fails).
@@ -105,6 +109,7 @@ impl Command {
             Command::Open(args) => open::run(args, ctx),
             Command::Convert(args) => convert::run(args, ctx),
             Command::Lint(args) => lint::run(args, ctx),
+            Command::Analyze(args) => analyze::run(args, ctx),
             Command::Refresh(args) => refresh::run(args, ctx),
             Command::Measures(args) => measures::run(args, ctx),
             Command::Export(args) => export::run(args, ctx),
