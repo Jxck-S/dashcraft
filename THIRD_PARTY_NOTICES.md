@@ -705,6 +705,10 @@ header naming its source and commit; the MIT text is in §6.
     `crates/render/src/{gantt_tests,keyinf_tests}.rs`, and the Gantt fixture of
     `crates/pbi-render/tests/visuals_ported.rs` ← `crates/render/src/gantt_tests.rs`. The Gantt reads the role and object names of
     Microsoft's MIT Gantt custom visual (`capabilities.json`); none of its code is copied or run.
+  - PBIX and PBIT package writer: `crates/pbi-pbix/src/{lib,check,content_types,names}.rs` ←
+    `crates/pbixwriter/src/{lib,check,content_types,names}.rs`; `crates/pbi-pbix/src/package.rs` ←
+    `crates/opc/src/package.rs` (adapted: in-memory parts, our read caps);
+    `crates/pbi-pbix/tests/{pbit,verified_facts}.rs` ← `crates/pbixwriter/tests/{pbit,verified_facts}.rs`.
 - Third-party code that BIcraft carries and that came with the port:
   - Microsoft XPress9 encoder (Extensible Storage Engine `dev/ese/src/_xpress9/` at
     `7030fe7407615160e54d152e4ef704eede2fdd7e`): MIT, "Copyright (c) Microsoft Corporation."

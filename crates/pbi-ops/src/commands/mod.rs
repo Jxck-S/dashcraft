@@ -278,6 +278,7 @@ pub fn catalog() -> Registry {
         .with::<pdf::ExportPdf>()
         .with::<export::ConvertPbip>()
         .with::<export::ConvertPbit>()
+        .with::<export::ConvertPbix>()
         // transform
         .with::<transform::TextParsePeople>()
         .with::<transform::TextPreviewPeople>()

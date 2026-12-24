@@ -1387,6 +1387,39 @@ export interface ConvertPbitParams {
   overwrite?: boolean
 }
 
+export interface ConvertPbixOut {
+  outPath: string
+  mode: PbixModeParam
+  /** The report written. */
+  report: string
+  /** Reports left out (a PBIX holds one). */
+  omittedReports: string[]
+  bytes: number
+}
+
+export interface ConvertPbixParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** Output `.pbix` file. */
+  outPath: string
+  /** `repack` (default; the document must be a PBIX) or `thin`. */
+  mode?: PbixModeParam
+  /**
+   * Thin mode: the workspace connection (`powerbi://…`, as Power BI
+   * Desktop shows it for a workspace).
+   */
+  connection?: string | null
+  /** Thin mode: the published semantic model's name. */
+  model?: string | null
+  /**
+   * The report to include (a PBIX holds one; exact name, default the
+   * first).
+   */
+  report?: string | null
+  /** Replace an existing file. */
+  overwrite?: boolean
+}
+
 /** Totals over `model`, `extraModels` and `reports`. */
 export interface Counts {
   tables: number
@@ -5751,6 +5784,9 @@ export interface PathParams {
   path: string
 }
 
+/** How `convert.pbix` gets its model. */
+export type PbixModeParam = 'repack' | 'thin'
+
 export interface PeoplePreviewOut {
   /** Table name (model spelling). */
   table: string
@@ -8754,6 +8790,8 @@ export interface OpsCommands {
   'convert.pbip': { params: ConvertPbipParams; output: ConvertPbipOut }
   /** Writes a PBIT template (model schema and one report, no data), unsaved edits included. */
   'convert.pbit': { params: ConvertPbitParams; output: ConvertPbitOut }
+  /** Writes a PBIX: an opened PBIX repacked around its unchanged DataModel (report edits included, model edits refused), or a thin report connected to a published semantic model. */
+  'convert.pbix': { params: ConvertPbixParams; output: ConvertPbixOut }
   /** Parses one people-picker cell (a Python-style list of dicts) into `First Last` names (the "Parse people field" transform). */
   'text.parsePeople': { params: ParsePeopleParams; output: ParsePeopleOut }
   /** Parses every cell of a text column as a people list: outcome counts and distinct samples with their parsed form (before data.addDerivedColumn). */
@@ -8966,6 +9004,7 @@ export const OPS_META = {
   'export.pdf': { category: 'export', mutatesDocument: false, longRunning: true, agentSafe: true, writesFiles: true },
   'convert.pbip': { category: 'convert', mutatesDocument: false, longRunning: true, agentSafe: true, writesFiles: true },
   'convert.pbit': { category: 'convert', mutatesDocument: false, longRunning: true, agentSafe: true, writesFiles: true },
+  'convert.pbix': { category: 'convert', mutatesDocument: false, longRunning: true, agentSafe: true, writesFiles: true },
   'text.parsePeople': { category: 'transform', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'text.previewPeople': { category: 'transform', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'ai.status': { category: 'ai', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
@@ -9352,6 +9391,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     convertPbip: (params: ConvertPbipParams, options?: O) => run('convert.pbip', params, options),
     /** Writes a PBIT template (model schema and one report, no data), unsaved edits included. */
     convertPbit: (params: ConvertPbitParams, options?: O) => run('convert.pbit', params, options),
+    /** Writes a PBIX: an opened PBIX repacked around its unchanged DataModel (report edits included, model edits refused), or a thin report connected to a published semantic model. */
+    convertPbix: (params: ConvertPbixParams, options?: O) => run('convert.pbix', params, options),
     /** Parses one people-picker cell (a Python-style list of dicts) into `First Last` names (the "Parse people field" transform). */
     textParsePeople: (params: ParsePeopleParams, options?: O) => run('text.parsePeople', params, options),
     /** Parses every cell of a text column as a people list: outcome counts and distinct samples with their parsed form (before data.addDerivedColumn). */

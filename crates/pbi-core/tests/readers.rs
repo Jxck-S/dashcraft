@@ -18,7 +18,7 @@ use pbi_core::reader::part_kind;
 use pbi_core::redact::REDACTED;
 use pbi_core::{
     CoreError, ModelSource, OpenOptions, OpenedDocument, ReportSource, SaveOptions, codes,
-    export_pbit, open_bytes, open_path, save_as_pbip,
+    export_pbit, open_bytes, open_path, pbit_bytes, save_as_pbip,
 };
 use pbi_model::{
     Condition, CrossFilter, DatasetReference, Document, FieldExpr, Literal, Model, ModelStatus,
@@ -1350,10 +1350,17 @@ fn pbit_export_round_trip() {
     assert_eq!(&schema[..2], b"{\0", "UTF-16LE without BOM");
     assert_eq!(zip.read_text("Version").unwrap().text, "1.32");
     // Power BI Desktop rejects a `QueriesSettings` without its version string
-    // and TMSL hierarchy levels without an ordinal (found by the ground-truth
-    // writer check, reference/groundtruth/README.md).
+    // (the Mashup package version) and TMSL hierarchy levels without an
+    // ordinal (found by the ground-truth writer check,
+    // reference/groundtruth/README.md): the default `Settings` carries a
+    // version older than any Desktop that reads PBIR in a package.
     let settings = zip.read_text("Settings").unwrap().text;
-    assert!(!settings.contains("QueriesSettings"), "{settings}");
+    assert_eq!(settings, pbi_pbix::SETTINGS_JSON);
+    let settings: Value = serde_json::from_str(&settings).unwrap();
+    assert_eq!(
+        settings["QueriesSettings"]["Version"],
+        pbi_pbix::MASHUP_PACKAGE_VERSION
+    );
     let schema: Value =
         serde_json::from_str(&zip.read_text("DataModelSchema").unwrap().text).unwrap();
     let products = schema["model"]["tables"]
@@ -1385,6 +1392,23 @@ fn pbit_export_round_trip() {
         }
     }
     let mut actual = doc.model.clone().unwrap();
+    // Desktop always names the database in `DataModelSchema` (with a GUID):
+    // the unnamed PBIP database gets a stable GUID-shaped name.
+    assert_eq!(expected.database.as_ref().unwrap().name, None);
+    let name = actual.database.as_ref().unwrap().name.clone().unwrap();
+    assert!(
+        name.len() == 36 && name.split('-').map(str::len).eq([8, 4, 4, 4, 12]),
+        "{name}"
+    );
+    let again_bytes = pbit_bytes(&opened).unwrap();
+    let zip2 =
+        pbi_core::container::ZipContainer::from_bytes(again_bytes, Default::default()).unwrap();
+    assert_eq!(
+        zip2.read("DataModelSchema").unwrap(),
+        zip.read("DataModelSchema").unwrap(),
+        "the name is stable"
+    );
+    expected.database.as_mut().unwrap().name = Some(name);
     // Object-level security and translations keep each format's own shape in
     // `extra`: compare them typed, then leave them out of the comparison.
     let typed = security_and_translations(&mut actual);

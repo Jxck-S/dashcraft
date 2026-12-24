@@ -152,7 +152,10 @@ Update **2026-12-23** (BIcraft port, Phase 1): new §13 *BIcraft parity*, one ro
 Update **2026-12-23** (BIcraft port, wave 1): the XPress9 encoder and `DataModel` writer are ported into `pbi-vertipaq` (byte-identical to Microsoft's C encoder on 30 vectors; Desktop's bytes on the committed samples): §13.1 row ❌ 0 → ✅ 4, §13 average 1.1 → 1.2.
 
 Update **2026-12-23** (BIcraft port, wave 3): three-way merge by object of TMDL, TMSL and PBIR files (merge.file, dashcraft merge, a git merge driver): §13.4 row ❌ 0 → ✅ 4, §13 average 1.2 → 1.3; the §9 registry row counts 184 commands.
+
 Update **2026-12-23** (BIcraft port, wave 6): the decomposition tree and the Gantt (`ganttChart` and Microsoft's MIT Gantt custom visual, drawn natively) are ported into `pbi-render`, and key influencers gets a frame (no statistics). §5 splits the *AI visuals* row: decomposition tree 3, Gantt 3, key influencers 1, Q&A and smart narrative stay 0 (§5 average stays 2.5). §13.3 rows ❌ 0 → 🟡 3, 🟡 1 and 🟡 3 (§13 average 1.3 → 1.4).
+
+Update **2026-12-23** (BIcraft port, wave 2a): the PBIX and PBIT package writer `pbi-pbix` (`convert.pbix`: a PBIX repacked around its own `DataModel`, or a thin report; Desktop 2.161 opens the PBIT and the repacked samples with the same values): §1 *PBIX write* ❌ 0 → 🟡 2 (§1 3.4 → 3.5), §13.1 package writer ❌ 0 → ✅ 4 and thin PBIX ❌ 0 → 🟡 3, §13 average 1.4 → 1.5; the §9 registry row counts 185 commands and the fuzzing row 24 targets.
 
 ## How to read it
 
@@ -170,7 +173,7 @@ Update **2026-12-23** (BIcraft port, wave 6): the decomposition tree and the Gan
 
 | # | Area | Avg score | Rows ✅ / 🟡 / ❌ | Biggest gaps |
 |---|---|---|---|---|
-| 1 | [File formats](#1-file-formats) | 3.4 | 13 / 9 / 4 | PBIX write (now in scope); `DataMashup` only kept; bookmarks partly applied; Fabric remote mode |
+| 1 | [File formats](#1-file-formats) | 3.5 | 13 / 10 / 3 | PBIX with new or edited data (wave 2b); `DataMashup` only kept; bookmarks partly applied; Fabric remote mode |
 | 2 | [M language and library](#2-m-language-and-library) | 3.4 | 7 / 4 / 2 | Library breadth (387 of Desktop's 941 functions), the M formatter, remaining OS cultures beyond 39 bundled locales, other data sources |
 | 3 | [DAX](#3-dax) | 3.9 | 5 / 6 / 0 | Financial, `INFO.*` and visual-calculation functions; exact auto-exist; relationship overrides in `RELATED`/`SUMMARIZE` |
 | 4 | [Engine features](#4-engine-features) | 4.1 | 13 / 3 / 2 | Incremental refresh, relationship overrides in `RELATED`/`SUMMARIZE` |
@@ -182,7 +185,7 @@ Update **2026-12-23** (BIcraft port, wave 6): the decomposition tree and the Gan
 | 10 | [App UX vs Power BI Desktop](#10-app-ux-vs-power-bi-desktop) | 2.7 | 15 / 10 / 5 | Report editing, Power Query editing, the Format pane |
 | 11 | [Platform and packaging](#11-platform-and-packaging) | 2.7 | 7 / 2 / 4 | Signing and notarization, auto-update, ARM64 Windows/Linux |
 | 12 | [Security and fuzzing](#12-security-and-fuzzing) | 3.3 | 8 / 2 / 2 | Legal review (ADR-0003), staged-file scanning in CI |
-| 13 | [BIcraft parity](#13-bicraft-parity) | 1.4 | 6 / 25 / 28 | PBIX writing (package, ABF, VertiPaq and metadata writers), BIcraft's own visuals, templates, BPA rules, connectors, server |
+| 13 | [BIcraft parity](#13-bicraft-parity) | 1.5 | 7 / 26 / 26 | PBIX data writers (ABF, VertiPaq, metadata), BIcraft's own visuals, templates, BPA rules, connectors, server |
 
 Overall: the **viewer** (formats, engines, rendering of the example and sample reports, performance) is at
 3–5 and the automation surface (registry, MCP server, opt-in AI layer) at 4; the **Desktop**
@@ -205,7 +208,7 @@ Source: [FORMATS.md](../FORMATS.md), `crates/pbi-core/src/reader/`.
 | PBIR read + write | ✅ | 5 | every fixture file re-written byte-for-byte (`crates/pbi-pbir/tests/roundtrip.rs`) | — |
 | PBIR-Legacy `report.json` / PBIX `Report/Layout` read + write | ✅ | 4 | `pbi-pbir::legacy`, synthetic `crates/pbi-pbir/tests/legacy.rs`; legacy `Layout` reports in `reference/samples/microsoft/`; their themes and images in the CLI, `render.*` and the canvas (`pbi_ops::canvas::report_theme`) | — |
 | PBIX read: report, model, embedded VertiPaq data | ✅ | 4 | `crates/pbi-vertipaq/tests/` on the Microsoft sample PBIX files (decoded tables cross-checked with pbixray by hash) | Legal review before release (ADR-0003) |
-| PBIX write | ❌ | 0 | needs the XPress9, ABF, VertiPaq and `metadata.sqlitedb` writers; in scope since ADR-0031 (was out of scope) | Port BIcraft's writer (§13.1, Phase 2 waves 1–2) |
+| PBIX write | 🟡 | 2 | `convert.pbix`: a PBIX repacked around its own `DataModel` (refused after model edits) or a thin report; `crates/pbi-pbix/tests/`, `crates/pbi-core/tests/pbix.rs`; Desktop 2.161 opens the repacked samples with the same values ([ground truth](../reference/groundtruth/README.md#writer-checks-gt-6-desktop-opens-dashcrafts-output)) | A PBIX with new data: port BIcraft's ABF, VertiPaq and `metadata.sqlitedb` writers (§13.1, wave 2b); check a thin PBIX against a published model |
 | PBIT read + write (`export_pbit`) | ✅ | 4 | `crates/pbi-core/tests/readers.rs`; a Desktop-saved PBIT in `reference/samples/microsoft/` | Compare `export_pbit` output with a Desktop export (blocked: Windows) |
 | PBIP `.pbi/cache.abf` data | ✅ | 4 | `pbi-session::cache`; `crates/pbi-session/tests/{acceptance,robustness}.rs` | A real cache fixture (blocked) |
 | `.abf` backups | ✅ | 4 | `pbi-core::reader::single` + `pbi-vertipaq` | — |
@@ -418,7 +421,7 @@ Source: `crates/pbi-ops`, [ADR-0007](adr/0007-command-registry.md), [COMMANDS.md
 
 | Capability | Status | Score | Evidence | Next step |
 |---|---|---|---|---|
-| Registry: 184 typed commands (including `merge.file`, `model.setMeasureExpression`, `model.measure.create`/`update`/`delete`/`move`, `model.measure.kpi.get`/`set`, `model.format.catalog`/`describe`, `model.relationship.create`/`update`/`delete`/`validate`/`detect`, `model.column.create`/`update`/`delete`, `model.table.create`/`update`/`delete`/`markAsDate`, `model.hierarchy.create`/`update`/`delete`, `model.enterData`/`.update`/`.get`, `model.group.create`/`update`/`get`, `model.autoDateTime.get`/`set`, `model.diagram`/`.update`, `model.explorer`, `model.calcGroup.*`/`model.calcItem.*`, `model.fieldParameter.*`, `model.whatIf.*`, `security.role.*`, `model.perspective.*`, `model.culture.*`/`model.translation.set`, `model.synonyms`/`.set`, `model.function.*`, `model.settings.get`/`update`, `model.dependencies`, `model.object.rename`, `model.object.setDescription`, `report.visual.move`/`resize`, grouped `doc.applyEdits`, history, `doc.save` and `doc.saveAs`) plus 9 opt-in `ai.*` commands (4 agent-safe), JSON Schemas, `Workspace`, `OpError`, cancellation, progress | ✅ | 4 | `crates/pbi-ops/tests/{registry,e2e}.rs`; `dashcraft commands --json` | — |
+| Registry: 185 typed commands (including `convert.pbix`, `merge.file`, `model.setMeasureExpression`, `model.measure.create`/`update`/`delete`/`move`, `model.measure.kpi.get`/`set`, `model.format.catalog`/`describe`, `model.relationship.create`/`update`/`delete`/`validate`/`detect`, `model.column.create`/`update`/`delete`, `model.table.create`/`update`/`delete`/`markAsDate`, `model.hierarchy.create`/`update`/`delete`, `model.enterData`/`.update`/`.get`, `model.group.create`/`update`/`get`, `model.autoDateTime.get`/`set`, `model.diagram`/`.update`, `model.explorer`, `model.calcGroup.*`/`model.calcItem.*`, `model.fieldParameter.*`, `model.whatIf.*`, `security.role.*`, `model.perspective.*`, `model.culture.*`/`model.translation.set`, `model.synonyms`/`.set`, `model.function.*`, `model.settings.get`/`update`, `model.dependencies`, `model.object.rename`, `model.object.setDescription`, `report.visual.move`/`resize`, grouped `doc.applyEdits`, history, `doc.save` and `doc.saveAs`) plus 9 opt-in `ai.*` commands (4 agent-safe), JSON Schemas, `Workspace`, `OpError`, cancellation, progress | ✅ | 4 | `crates/pbi-ops/tests/{registry,e2e}.rs`; `dashcraft commands --json` | — |
 | CLI `commands`, `run`, `run --batch` | ✅ | 4 | `crates/dashcraft-cli/tests/ops.rs` | — |
 | JSON-RPC 2.0 over stdio (`serve --stdio`, `$/cancel`) | ✅ | 4 | `crates/pbi-ops/tests/rpc.rs` | — |
 | Path policy for agents (read/write roots, `..` and symlink escapes) | 🟡 | 3 | `crates/pbi-ops/tests/path_policy.rs`; `PathPolicy`, `check_blob_map`, and `pbi-ops` export/render writes confined via `cap-std` `Dir` handles (`files::tests::confined_write_blocks_post_check_symlink_swap_toctou`); `pbi-core`/`pbi-session` readers and `doc.save`/`doc.saveAs` still use paths after checking | Thread `cap-std` `Dir` handles into `pbi-core`/`pbi-session` readers and saves (ADR-0007) |
@@ -497,7 +500,7 @@ Source: [SECURITY.md](SECURITY.md), [docs/ci.md](ci.md#fuzz-targets).
 |---|---|---|---|---|
 | No `unsafe`; no `unwrap`/`expect` outside tests | ✅ | 5 | workspace lints; clippy `-D warnings` | — |
 | Untrusted-input hardening (caps, zip-slip, symlinks, DTDs refused) | ✅ | 5 | `crates/pbi-core/tests/containers.rs`; fuzzing found and fixed a drive-letter zip-slip | — |
-| Fuzzing: 23 `cargo-fuzz` targets, nightly | ✅ | 4 | `fuzz/fuzz_targets/`, `.github/workflows/fuzz.yml` | Dedicated targets for RDL, VPAX, legacy XML metadata (only via `open_bytes` today) |
+| Fuzzing: 24 `cargo-fuzz` targets, nightly | ✅ | 4 | `fuzz/fuzz_targets/`, `.github/workflows/fuzz.yml` | Dedicated targets for RDL, VPAX, legacy XML metadata (only via `open_bytes` today) |
 | Secret redaction in metadata and connection strings | ✅ | 4 | FORMATS.md; reader tests | — |
 | App hardening (CSP, minimal capabilities, sanitized SVG) | ✅ | 4 | app/README "Security" | — |
 | No script execution, no telemetry | ✅ | 5 | AGENTS.md rules 4–5 | — |
@@ -534,8 +537,8 @@ and [PORTING-BICRAFT.md](PORTING-BICRAFT.md). Inventory of BIcraft at commit
 | BIcraft feature | BIcraft source | Status | Score | DashCraft today | Target | Validation | Phase |
 |---|---|---|---|---|---|---|---|
 | XPress9 encoder (LZ77 and Huffman with Power BI Desktop's parameters) and the `DataModel` framing writer | `xpress9` (`enc_lz77.rs`, `enc_huffman.rs`, `datamodel.rs`; a port of Microsoft's ESE XPress9, MIT) | ✅ | 4 | Ported (wave 1): `pbi_vertipaq::xpress9::{compress, Xpress9Encoder, compress_datamodel}`; byte-identical to Microsoft's C encoder on 30 vectors (`crates/pbi-vertipaq/tests/xpress9_vectors.rs`); re-encodes the committed samples' `DataModel` to Desktop's bytes apart from signature and CRC fields (`fixture_reencodes_like_desktop`); fuzz target `xpress9_encode` | `pbi-vertipaq` | BIcraft: 29 decode vectors; Desktop opens its PBIX → `unit` (encode → our decoder, fuzz), then `desktop` through a written PBIX | 2: wave 1 |
-| PBIX package writer: OPC parts, `[Content_Types].xml`, `Version`, `Settings`, `Metadata`, `DiagramLayout`, `Connections`, `Report/Layout` or PBIR, `DataModel` (no `SecurityBindings`), and a package checker | `pbixwriter`, `opc` | ❌ | 0 | PBIT only (`export_pbit`); §1 *PBIX write* | New `pbi-pbix` (L2) | BIcraft: packaging rules read from Desktop-saved files (`verified_facts.rs`) → `unit` round-trip, then `service` (Desktop opens it, manual) | 2: wave 2 |
-| Thin PBIX: a report with a live connection to a remote model | `pbixwriter` (`write_thin_pbix`) | ❌ | 0 | — | `pbi-pbix` | As above | 2: wave 2 |
+| PBIX package writer: OPC parts, `[Content_Types].xml`, `Version`, `Settings`, `Metadata`, `DiagramLayout`, `Connections`, `Report/Layout` or PBIR, `DataModel` (no `SecurityBindings`), and a package checker | `pbixwriter`, `opc` | ✅ | 4 | Ported (wave 2a): `pbi-pbix` writes PBIT and PBIX packages and checks Desktop's loader rules first (`crates/pbi-pbix/tests/{pbit,verified_facts}.rs`, fuzz target `pbix_check`); Desktop 2.161 opens the PBIT (648 of 649 ground-truth cases identical, the other is Desktop's template import) and the repacked samples (268 of 268 non-volatile cases) | New `pbi-pbix` (L2) | BIcraft: packaging rules read from Desktop-saved files (`verified_facts.rs`) → `unit` round-trip, then `service` (Desktop opens it, manual) | 2: wave 2 |
+| Thin PBIX: a report with a live connection to a remote model | `pbixwriter` (`write_thin_pbix`) | 🟡 | 3 | Ported (wave 2a): `convert.pbix` with `mode: "thin"`, `connection` and `model`; checked by the package checker and DashCraft's reader, not yet in Desktop (needs a published model) | `pbi-pbix` | As above | 2: wave 2 |
 | ABF backup writer | `abf` (`writer.rs`) | ❌ | 0 | ABF read (§1) | `pbi-vertipaq` | BIcraft: writer → reader round-trip; Desktop opens its PBIX → `unit`, then `service` | 2: wave 2 |
 | VertiPaq encoders: IDF segments, dictionaries, hierarchy indexes | `vertipaq` (`src/encode/`) | ❌ | 0 | VertiPaq read (§1) | `pbi-vertipaq` | As above | 2: wave 2 |
 | `metadata.sqlitedb` writer | `metadata` (`build.rs`, `write.rs`), BIcraft's own `sqlite` crate | ❌ | 0 | Read only | `pbi-vertipaq` | BIcraft: Analysis Services outputs on synthetic models (`metadata/tests/engine/`) → `unit`, then `service` | 2: wave 2 (needs a SQLite writer: a dependency decision) |

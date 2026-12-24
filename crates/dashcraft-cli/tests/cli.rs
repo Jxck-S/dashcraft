@@ -735,8 +735,20 @@ fn usage_errors_are_fatal_and_help_succeeds() {
     let o = dashcraft(&["inspect"]);
     assert_exit(&o, 1);
     assert!(stderr(&o).contains("Usage"), "{}", stderr(&o));
-    let o = dashcraft(&["convert", PBIP, "--to", "pbix", "--out", "x"]);
+    let o = dashcraft(&["convert", PBIP, "--to", "xlsx", "--out", "x"]);
     assert_exit(&o, 1);
+    let o = dashcraft(&[
+        "convert",
+        PBIP,
+        "--to",
+        "pbix",
+        "--thin-model",
+        "M",
+        "--out",
+        "x",
+    ]);
+    assert_exit(&o, 1);
+    assert!(stderr(&o).contains("--thin-connection"), "{}", stderr(&o));
 
     let o = dashcraft(&["--help"]);
     assert_exit(&o, 0);
@@ -854,6 +866,77 @@ fn convert_pbip_to_pbit_round_trips_through_inspect() {
     ]);
     assert_exit(&o, 1);
     assert!(stderr(&o).contains("no report named 'Nope'"));
+}
+
+#[test]
+fn convert_to_pbix_repacks_a_pbix_and_writes_thin_reports() {
+    let project = inspect_json(PBIP, &[]);
+    let dir = tmp_dir();
+    let thin = dir.path().join("out/Thin.pbix");
+    let o = dashcraft(&[
+        "convert",
+        PBIP,
+        "--to",
+        "pbix",
+        "--out",
+        path_arg(&thin),
+        "--thin-connection",
+        "powerbi://api.powerbi.com/v1.0/myorg/Acme Analytics",
+        "--thin-model",
+        "Acme Outfitters",
+        "--report",
+        "Acme Outfitters - Stores",
+    ]);
+    assert_exit(&o, 0);
+    assert!(stderr(&o).contains("wrote PBIX"), "{}", stderr(&o));
+    let v = inspect_json(path_arg(&thin), &[]);
+    assert_eq!(v["source"]["format"], "pbix");
+    assert_eq!(v["modelStatus"]["status"], "remote");
+    assert!(v["model"].is_null());
+    assert_eq!(count(&v, "reports"), 1);
+    assert_eq!(
+        page_shape(&v["reports"][0]),
+        page_shape(find_report(&project, "Acme Outfitters - Stores"))
+    );
+    assert_eq!(v["reports"][0]["datasetReference"]["kind"], "byConnection");
+
+    // A repack needs a PBIX input.
+    let repack = dir.path().join("Repack.pbix");
+    let o = dashcraft(&["convert", PBIP, "--to", "pbix", "--out", path_arg(&repack)]);
+    assert_exit(&o, 1);
+    assert!(stderr(&o).contains("only a PBIX"), "{}", stderr(&o));
+    assert!(!repack.exists());
+
+    if optional_fixture(MS_PBIX).is_none() {
+        return;
+    }
+    let source = inspect_json(MS_PBIX, &[]);
+    let o = dashcraft(&[
+        "convert",
+        MS_PBIX,
+        "--to",
+        "pbix",
+        "--out",
+        path_arg(&repack),
+    ]);
+    assert_exit(&o, 0);
+    let v = inspect_json(path_arg(&repack), &[]);
+    assert_eq!(v["source"]["format"], "pbix");
+    assert_eq!(model_counts(&v), model_counts(&source));
+    assert_eq!(
+        page_shape(&v["reports"][0]),
+        page_shape(&source["reports"][0])
+    );
+    let o = dashcraft(&[
+        "convert",
+        MS_PBIX,
+        "--to",
+        "pbix",
+        "--out",
+        path_arg(&repack),
+    ]);
+    assert_exit(&o, 1);
+    assert!(stderr(&o).contains("already exists; use --force"));
 }
 
 #[test]

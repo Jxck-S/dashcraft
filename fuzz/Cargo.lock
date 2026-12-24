@@ -519,6 +519,7 @@ dependencies = [
  "pbi-m",
  "pbi-model",
  "pbi-pbir",
+ "pbi-pbix",
  "pbi-session",
  "pbi-tmdl",
  "pbi-tmsl",
@@ -1991,6 +1992,7 @@ dependencies = [
  "pbi-m",
  "pbi-model",
  "pbi-pbir",
+ "pbi-pbix",
  "pbi-tmdl",
  "pbi-tmsl",
  "pbi-vertipaq",
@@ -2077,6 +2079,15 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "pbi-pbix"
+version = "0.7.0"
+dependencies = [
+ "serde_json",
+ "thiserror",
+ "zip",
 ]
 
 [[package]]

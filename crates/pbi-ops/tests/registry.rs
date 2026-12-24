@@ -169,6 +169,7 @@ fn catalog_covers_the_v1_surface() {
         "export.pdf",
         "convert.pbip",
         "convert.pbit",
+        "convert.pbix",
         "text.parsePeople",
         "text.previewPeople",
     ] {

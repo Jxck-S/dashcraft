@@ -954,6 +954,105 @@ async fn save_as_from_a_pbix_keeps_the_loaded_data() {
     assert_eq!(reopened["format"], "pbip");
 }
 
+/// `convert.pbix` repacks an opened PBIX around its unchanged `DataModel`:
+/// a report edit is written and the data still loads; a model edit is
+/// refused with a typed error.
+#[tokio::test(flavor = "multi_thread")]
+async fn convert_pbix_repacks_report_edits_and_refuses_model_edits() {
+    let (Some(pbix), Some(facts)) = (fixture(MS_PBIX), ms_expected(MS_PBIX)) else {
+        return;
+    };
+    let tables = facts["model"]["tables"].as_array().unwrap();
+    let largest = tables
+        .iter()
+        .max_by_key(|t| t["rows"].as_u64().unwrap())
+        .unwrap();
+    let count = format!("COUNTROWS('{}')", largest["name"].as_str().unwrap());
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbix})).await;
+    r.run(
+        "report.page.rename",
+        json!({"docId": doc, "page": "1", "displayName": "Pipeline overview"}),
+    )
+    .await;
+    let dir = tmp_dir("convert-pbix-");
+    let out = dir.path().join("Edited.pbix");
+    let written = r
+        .run("convert.pbix", json!({"docId": doc, "outPath": out}))
+        .await;
+    assert_eq!(written["mode"], "repack", "{written}");
+    assert_eq!(written["bytes"], json!(fs::metadata(&out).unwrap().len()));
+    let again = r
+        .try_run("convert.pbix", json!({"docId": doc, "outPath": out}))
+        .await
+        .unwrap_err();
+    assert_eq!(again.code, OpErrorCode::Io, "{again:?}");
+
+    let fresh = Runner::new();
+    let reopened = fresh.open(json!({"path": out})).await;
+    assert_eq!(scalar(&fresh, &reopened, &count).await, largest["rows"]);
+    let pages = fresh.run("report.pages", json!({"docId": reopened})).await;
+    assert_eq!(pages["pages"][0]["displayName"], "Pipeline overview");
+
+    r.run(
+        "model.object.setDescription",
+        json!({"docId": doc, "table": largest["name"], "text": "Edited"}),
+    )
+    .await;
+    let refused = r
+        .try_run(
+            "convert.pbix",
+            json!({"docId": doc, "outPath": dir.path().join("Model.pbix")}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, OpErrorCode::Unsupported, "{refused:?}");
+    assert!(refused.message.contains("DataModel writer"), "{refused:?}");
+    assert!(!dir.path().join("Model.pbix").exists());
+}
+
+/// `convert.pbix` in thin mode writes a report connected to a published
+/// semantic model, which reopens as a live-connected report.
+#[tokio::test(flavor = "multi_thread")]
+async fn convert_pbix_writes_a_thin_report() {
+    let Some(pbip) = fixture(PBIP) else { return };
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let dir = tmp_dir("convert-thin-");
+    let out = dir.path().join("Thin.pbix");
+    let base = json!({"docId": doc, "outPath": out, "mode": "thin"});
+    let missing = r.try_run("convert.pbix", base.clone()).await.unwrap_err();
+    assert_eq!(missing.code, OpErrorCode::InvalidParams, "{missing:?}");
+    let mut params = base;
+    params["connection"] = json!("powerbi://api.powerbi.com/v1.0/myorg/Acme Analytics");
+    params["model"] = json!("Acme Outfitters");
+    let written = r.run("convert.pbix", params).await;
+    assert_eq!(written["mode"], "thin", "{written}");
+    assert!(!written["omittedReports"].as_array().unwrap().is_empty());
+
+    let fresh = Runner::new();
+    let opened = fresh
+        .run("doc.open", json!({"path": out, "autoRefresh": false}))
+        .await;
+    assert_eq!(opened["format"], "pbix", "{opened}");
+    assert_eq!(
+        (&opened["hasModel"], &opened["tables"]),
+        (&json!(false), &json!(0)),
+        "{opened}"
+    );
+    assert_eq!(opened["reports"].as_array().unwrap().len(), 1, "{opened}");
+
+    // A repack needs a PBIX source.
+    let repack = r
+        .try_run(
+            "convert.pbix",
+            json!({"docId": doc, "outPath": dir.path().join("Repack.pbix")}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(repack.code, OpErrorCode::Unsupported, "{repack:?}");
+}
+
 /// The lineage tag of the measure `name` in the document's model.
 fn measure_tag(r: &Runner, doc: &str, name: &str) -> Option<String> {
     let document = r.ws.get(doc).unwrap().session().document();

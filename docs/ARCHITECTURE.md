@@ -82,6 +82,7 @@ graph TD
   core --> tmdl
   core --> tmsl[pbi-tmsl]
   core --> pbir
+  core --> pbix[pbi-pbix]
   core --> vertipaq
   core --> dax
   core --> m
@@ -95,7 +96,7 @@ graph TD
   vertipaq --> model
 ```
 
-Taken from the crates' `Cargo.toml` files (normal dependencies). Every crate except `pbi-m` and `pbi-locale` also depends on `pbi-model` directly (edges omitted for readability). `pbi-core` uses `pbi-dax` and `pbi-m` to parse DAX and M (linter, mashup readers) and `pbi-vertipaq` to read model schemas from ABF backups; `pbi-render` uses `pbi-core` only in tests. Since the app runs every domain operation through the registry, it depends on `pbi-ops` for documents, data, DAX, measures and the canvas, and directly only on `pbi-core` and `pbi-model` (the app-only views), `pbi-session` (`SessionOptions` for the workspace's open hook), `pbi-m` (the swappable `BlobResolver`), `pbi-tmdl` (the TMDL view) and `pbi-ai` (its registry is `pbi_ai::catalog()`, the core commands plus the opt-in `ai.*` commands, and it installs the AI host with the app's `ai.json` and the OS keychain); it no longer uses `pbi-render` or `pbi-engine` directly. `pbi-ai` registers the `ai.*` commands into the registry (an allowed same-layer edge); its HTTP/TLS and keychain crates reach only `pbi-ai` and the two front ends that depend on it.
+Taken from the crates' `Cargo.toml` files (normal dependencies). Every crate except `pbi-m`, `pbi-locale` and `pbi-pbix` also depends on `pbi-model` directly (edges omitted for readability). `pbi-core` uses `pbi-dax` and `pbi-m` to parse DAX and M (linter, mashup readers) and `pbi-vertipaq` to read model schemas from ABF backups, and `pbi-pbix` (an allowed same-layer edge) to assemble and check PBIT and PBIX packages; `pbi-render` uses `pbi-core` only in tests. Since the app runs every domain operation through the registry, it depends on `pbi-ops` for documents, data, DAX, measures and the canvas, and directly only on `pbi-core` and `pbi-model` (the app-only views), `pbi-session` (`SessionOptions` for the workspace's open hook), `pbi-m` (the swappable `BlobResolver`), `pbi-tmdl` (the TMDL view) and `pbi-ai` (its registry is `pbi_ai::catalog()`, the core commands plus the opt-in `ai.*` commands, and it installs the AI host with the app's `ai.json` and the OS keychain); it no longer uses `pbi-render` or `pbi-engine` directly. `pbi-ai` registers the `ai.*` commands into the registry (an allowed same-layer edge); its HTTP/TLS and keychain crates reach only `pbi-ai` and the two front ends that depend on it.
 
 ## Crate responsibilities
 
@@ -106,7 +107,8 @@ Taken from the crates' `Cargo.toml` files (normal dependencies). Every crate exc
 | `pbi-tmdl` | Lossless TMDL CST, model mapping, Desktop-style writer | `parse_file`, `load_model`, `write_model` |
 | `pbi-tmsl` | TMSL JSON (`model.bim`, PBIT `DataModelSchema`) ↔ model, layout-preserving | `read_bim`, `read_data_model_schema`, `write_bim`, `write_data_model_schema` |
 | `pbi-pbir` | PBIR, PBIR-Legacy and PBIX `Layout` types (lossless: unknown fields, key order and number spellings kept), report AST conversion, themes and `ThemeDataColor` | `read_pbir`, `write_pbir`, `read_legacy_layout`, `to_report_ast` |
-| `pbi-core` | Detection, containers, readers, redaction, PBIP/PBIT writers, linter | `open_path`, `open_bytes`, `save_as_pbip`, `export_pbit`, `lint` |
+| `pbi-core` | Detection, containers, readers, redaction, PBIP, PBIT and PBIX writers, linter | `open_path`, `open_bytes`, `save_as_pbip`, `export_pbit`, `export_pbix`, `lint` |
+| `pbi-pbix` | PBIX and PBIT package writer ported from BIcraft (ADR-0031): Desktop's part order and `[Content_Types].xml`, `Version`, `Settings`, `Metadata`, `DiagramLayout`, `Connections`, report parts, a `DataModel` passed through or a live connection, deterministic ZIP; a checker of Desktop's loader rules run before every write (no workspace dependencies) | `write_pbit`, `write_pbix`, `write_thin_pbix`, `check_package` |
 | `pbi-m` | M lexer, parser, printer, lazy evaluator, standard library, connectors, Power BI Desktop's library catalog (language service) | `Engine`, `parse_document`, `BlobResolver`, `library_names`, `service::catalog` |
 | `pbi-engine` | Arrow storage, relationship graph, filter propagation, storage-engine operations, DataFusion SQL | `Engine`, `EngineSnapshot`, `FilterContext` |
 | `pbi-dax` | DAX lexer, parser, printer, formula engine, function library, format strings | `evaluate_measure`, `EvalContext`, `format_value`, `supported_functions` |
@@ -144,7 +146,7 @@ flowchart LR
 
 DashCraft is read-only, but the core types are built for an editor ([ADR-0004](adr/0004-desktop-ready-architecture.md)):
 
-- **Lossless readers and writers.** TMDL re-emits byte-for-byte from its CST; PBIR files re-serialize JSON-identical (key order and number spellings included); TMSL preserves its layout. Unknown properties live in `extra` bags and are written back. `save_as_pbip` and `export_pbit` already write PBIP and PBIT (`dashcraft convert`). PBIX is not written yet: the XPress9 encoder exists (`pbi_vertipaq::xpress9`), the package, ABF, VertiPaq and metadata writers come with the BIcraft port (ADR-0031).
+- **Lossless readers and writers.** TMDL re-emits byte-for-byte from its CST; PBIR files re-serialize JSON-identical (key order and number spellings included); TMSL preserves its layout. Unknown properties live in `extra` bags and are written back. `save_as_pbip`, `export_pbit` and `export_pbix` write PBIP, PBIT and PBIX (`dashcraft convert`). A PBIX is written as a thin report or repacked around its own `DataModel` (`pbi-pbix`); a PBIX with new data needs the ABF, VertiPaq and metadata writers, which come with the BIcraft port (ADR-0031; the XPress9 encoder is in `pbi_vertipaq::xpress9`).
 - **Stable identity.** Every object has an `ObjectId` assigned on load that survives renames; the app, diagnostics and commands use it.
 - **Command layer.** Edits are `Command`s whose `apply` validates first and returns the exact inverse; `History` provides undo, redo and dirty tracking; `ChangeEvent`s tell a UI what changed. Implemented: `SetMeasureExpression`, `SetDescription`, `SetVisualPosition`, `RenameTable`/`RenameColumn`/`RenameMeasure`/`RenameExpression` (rewriting structured references: relationships, role permissions, report fields, `queryRef`s, filters and formatting selectors, partition expression sources and `PBI_QueryOrder`; `pbi-session` adds the DAX and M text rewrites at token level), `CommandGroup` and `ReplaceObjects`. The CLI and app do not mutate model structs directly.
 - **Async, cancellable engines.** Refresh, DAX queries and visual queries take cancellation tokens; the app cancels superseded renders and refreshes.
@@ -154,7 +156,7 @@ DashCraft is read-only, but the core types are built for an editor ([ADR-0004](a
 ## Security boundaries
 
 - `pbi-core` is the boundary between untrusted bytes and parsers: containers enforce caps and path rules; detection reads at most 32 MiB of a single file with a bounded JSON scanner; the RDL reader refuses DTDs and caps nodes.
-- Every parser and decoder returns `Result`, uses checked arithmetic on sizes read from files and caps allocations; the workspace denies `unsafe` code; clippy flags `unwrap`/`expect` outside tests (warnings are errors in CI). 23 `cargo-fuzz` targets cover the parsers, decoders (including Parquet and XLSX), culture parsers and the DAX, M and TMDL language services ([ci.md](ci.md#fuzz-targets)).
+- Every parser and decoder returns `Result`, uses checked arithmetic on sizes read from files and caps allocations; the workspace denies `unsafe` code; clippy flags `unwrap`/`expect` outside tests (warnings are errors in CI). 24 `cargo-fuzz` targets cover the parsers, decoders (including Parquet and XLSX), culture parsers and the DAX, M and TMDL language services ([ci.md](ci.md#fuzz-targets)).
 - M has no file, database or network access; the only external data path is the `BlobResolver`. DAX has no I/O.
 - Metadata is redacted before it is stored; connection strings in RDL files are always redacted.
 - The app's webview has no file system, shell or HTTP plugins; all file access happens in Rust commands; report SVG is generated by pbi-render and still sanitized in the front end.

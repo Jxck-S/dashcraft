@@ -7,7 +7,21 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-23
 
-### BIcraft port, wave 6a: decomposition tree, Gantt and a key influencers frame
+### BIcraft port, wave 2a: PBIX and PBIT package writer
+
+- **What**:
+  - New L2 crate `pbi-pbix` (dependencies: `zip`, `serde_json`, `thiserror`): writes PBIT and PBIX packages (OPC parts, `[Content_Types].xml`, `Version`, `Settings`, `Metadata`, `DiagramLayout`, `Report/Layout`, `DataModelSchema` or `DataModel` or `Connections`; never `SecurityBindings`) and checks Desktop's loader rules before writing (`check_package`, `check_bytes`).
+  - `pbi-core::export_pbit` now writes through it; new `export_pbix` with two modes: *repack* (a PBIX source only: its `DataModel` bytes, or a thin PBIX's `Connections`, kept as is and the report rewritten; refused after model edits, since no VertiPaq writer exists yet) and *thin* (report only, live connection to a published model).
+  - Registry command `convert.pbix` (185 commands) and `dashcraft convert --to pbix [--thin-connection <url> --thin-model <name>]`; fuzz target `pbix_check` (24 targets).
+  - Ported from BIcraft `crates/pbixwriter` and `crates/opc/src/package.rs` at `688fe94` (MIT); provenance headers; `THIRD_PARTY_NOTICES.md` §4.
+- **Why**: ADR-0031 Phase 2 wave 2; GAPS §1 *PBIX write* and §13.1.
+- **Numbers**:
+  - Tests: pbi-pbix 34 (writer, checker, BIcraft's verified loader facts), pbi-core 7 (`tests/pbix.rs`), pbi-ops 2 through `Registry::execute`, CLI 1.
+  - Desktop 2.161 (GT-6): the Acme PBIT written by `pbi-pbix` is identical on 648 of 649 cases (the other is `Targets[Month]`'s format string, which Desktop's template import resets, as before); the three committed Microsoft samples repacked with `dashcraft convert --to pbix` open without a repair or error and are identical on 268 of 268 non-volatile cases (Corporate Spend 79, Revenue Opportunities 97, Regional Sales 92; 18 cases that depend on today's date differ between any two days).
+  - GAPS §1 *PBIX write* ❌ 0 → 🟡 2; §13.1 package writer ❌ 0 → ✅ 4, thin PBIX ❌ 0 → 🟡 3.
+- **Open**: wave 2b (ABF, VertiPaq and `metadata.sqlitedb` writers: a PBIX with new or edited data); a thin PBIX is not yet checked in Desktop (it needs a model published in the service; ROADMAP *Open items*).
+
+### BIcraft port, wave 6a: decomposition tree, Gantt and a key influencers frame (`993f9f6`)
 
 - **What**:
   - `pbi-render`: `decompositionTreeVisual` (query in `query/exec/decomp.rs`: the saved levels and selected path of `expansionStates`, each level the analysed value by one Explain-by column under the selected members above; drawing in `visuals/decomp.rs` with bars, values, connectors, level headers, scroll arrows; an AI split's field is DashCraft's own pick, drawn with the lightbulb and a warning, as Power BI doesn't save it).
