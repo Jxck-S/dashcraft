@@ -1,0 +1,59 @@
+---
+source: crates/pbi-render/tests/visuals_ported.rs
+expression: dump(&g)
+---
+group .pbi-decomposition-tree
+  group clip 0,0 900x420
+    path 153.3,156.1 51x62 stroke #118DFF 1.5
+    path 153.3,218.1 51x0 stroke #EFEFEF 1
+    path 153.3,218.1 51x62 stroke #EFEFEF 1
+    path 333.3,125.1 51x31 stroke #118DFF 1.5
+    path 333.3,156.1 51x31 stroke #EFEFEF 1
+    path 513.3,125.1 51x0 stroke #118DFF 1.5 dash 1.5,2.5
+    rect 24.3,213.1 130x10 fill #EFEFEF
+    rect 24.3,213.1 130x10 stroke #C8C8C8 1
+    rect 24.3,213.1 130x10 fill #118DFF
+    text "Staff Sum" 29.2,237.1 Start 9pt #252423 bold
+    text "100" 29.2,250.7 Start 9pt #252423
+    rect 204.3,151.1 130x10 fill #EFEFEF
+    rect 204.3,151.1 130x10 stroke #C8C8C8 1
+    rect 204.3,151.1 130x10 fill #118DFF
+    text "Central" 209.2,175.1 Start 9pt #252423 bold
+    text "60" 209.2,188.7 Start 9pt #252423
+    rect 204.3,213.1 130x10 fill #EFEFEF
+    rect 204.3,213.1 65x10 fill #118DFF
+    text "West" 209.2,237.1 Start 9pt #252423
+    text "30" 209.2,250.7 Start 9pt #252423
+    rect 204.3,275.1 130x10 fill #EFEFEF
+    rect 204.3,275.1 21.7x10 fill #118DFF
+    text "East" 209.2,299.1 Start 9pt #252423
+    text "10" 209.2,312.7 Start 9pt #252423
+    rect 384.3,120.1 130x10 fill #EFEFEF
+    rect 384.3,120.1 130x10 stroke #C8C8C8 1
+    rect 384.3,120.1 130x10 fill #118DFF
+    text "Outlet" 389.2,144.1 Start 9pt #252423 bold
+    text "40" 389.2,157.7 Start 9pt #252423
+    rect 384.3,182.1 130x10 fill #EFEFEF
+    rect 384.3,182.1 65x10 fill #118DFF
+    text "Flagship" 389.2,206.1 Start 9pt #252423
+    text "20" 389.2,219.7 Start 9pt #252423
+    rect 564.3,120.1 130x10 fill #EFEFEF
+    rect 564.3,120.1 130x10 stroke #C8C8C8 1
+    rect 564.3,120.1 130x10 fill #118DFF
+    text "Large" 569.2,144.1 Start 9pt #252423 bold
+    text "40" 569.2,157.7 Start 9pt #252423
+    rect 0,0 900x66.2 fill #FFFFFF
+    text "Region" 204.3,36.3 Start 12pt #252423
+    rect 204.3,38.9 130x2 fill #118DFF
+    text "×" 327.8,36.6 Middle 15pt #605E5C
+    text "Central" 204.3,56.6 Start 9pt #252423
+    text "Format" 384.3,36.3 Start 12pt #252423
+    rect 384.3,38.9 130x2 fill #118DFF
+    text "×" 507.8,36.6 Middle 15pt #605E5C
+    text "Outlet" 384.3,56.6 Start 9pt #252423
+    text "Size" 564.3,36.3 Start 12pt #252423
+    rect 564.3,38.9 130x2 fill #118DFF
+    text "×" 687.8,36.6 Middle 15pt #605E5C
+    rect 549.1,24.6 8.4x8.4 r4.2 stroke #118DFF 1.1
+    line 551.3,34.3 555.3,34.3 stroke #118DFF 1.1
+    line 551.8,36.1 554.8,36.1 stroke #118DFF 1.1

@@ -26,6 +26,8 @@ use super::plan::{
 };
 use super::{QueryEnv, QueryLimits, VisualQueryError};
 
+mod decomp;
+
 type Row = Vec<Value>;
 
 /// DAX query for a grouped evaluation: `SUMMARIZECOLUMNS(groups…, "v0",
@@ -258,6 +260,7 @@ pub(crate) fn run_visual_with_base(
         Shape::Table => exec.table(),
         Shape::Matrix => exec.matrix(),
         Shape::Chart => exec.chart(),
+        Shape::Decomp => exec.decomp(),
         Shape::Empty => Ok(DataView::empty()),
     };
     match result {

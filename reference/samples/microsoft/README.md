@@ -74,6 +74,9 @@ placeholders are the types DashCraft draws as a labelled box ([docs/VISUALS.md](
 Every PBIX row count and measure name above matches an independent decoder, and the report
 structure matches a raw parse of the package (see [Cross-checks](#cross-checks)).
 
+The counts are not re-measured since 0.2.0. Drawn since then: the maps and `ribbonChart` (0.4.0),
+`decompositionTreeVisual` and a `keyDriversVisual` frame (BIcraft port, wave 6).
+
 ## What each file exercises
 
 ### Revenue Opportunities.pbix
@@ -104,7 +107,7 @@ structure matches a raw parse of the package (see [Cross-checks](#cross-checks))
   design (`IF` and `ISINSCOPE` branches).
 - **Report:** 3 pages (one hidden tooltip page); `advancedSlicerVisual` (button slicers), new cards
   with reference labels, stacked area, clustered bar/column, line charts, a matrix with data bars and
-  conditional colours; `azureMap` and `decompositionTreeVisual` are placeholders.
+  conditional colours; `azureMap` and `decompositionTreeVisual` (placeholders in 0.2.0, drawn now).
 - **Render warnings:** conditional formatting not supported on `cardVisual` reference labels and
   accent bar, `lineChart` line styles, `stackedAreaChart` and `azureMap` data points.
 - **Data:** 167,099 rows (`Calculations` 166,216).
@@ -121,9 +124,9 @@ structure matches a raw parse of the package (see [Cross-checks](#cross-checks))
   text measures (e.g. "Use the slicer to adjust the forecast, current value is 0").
 - **Report:** 9 pages (8 hidden, reached through 21 page navigators and a bookmark navigator); groups,
   shapes, images, funnel, scatter, combo, ribbon chart, matrices and tables with conditional icons and
-  data bars, key influencers, decomposition tree, smart narrative. Placeholders: 9 `image`, 3
+  data bars, key influencers, decomposition tree, smart narrative. Placeholders in 0.2.0: 9 `image`, 3
   `keyDriversVisual`, `shapeMap`, `ribbonChart`, `decompositionTreeVisual`, `aiNarratives`, the custom
-  visual.
+  visual; all but `aiNarratives` and the custom visual are drawn now (key influencers as a frame).
 - **Render warnings:** conditional formatting on line charts and the shape map; the `StartsWith` rule
   of a conditional icon.
 - **Lint:** 3 errors that are genuine broken references in the sample (checked against the model):
