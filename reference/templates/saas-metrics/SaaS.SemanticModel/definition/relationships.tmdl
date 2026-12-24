@@ -1,0 +1,20 @@
+relationship 1ca08978-bb3a-49ae-8303-57641755307a
+	fromColumn: 'MRR snapshot'.Month
+	toColumn: Date.Date
+
+relationship 889956e9-fce8-4401-a13a-cd2df2d54226
+	fromColumn: 'MRR snapshot'.CustomerKey
+	toColumn: Customer.CustomerKey
+
+relationship 7331e036-d3a2-4b8f-afb5-45dbc0552f24
+	fromColumn: 'MRR movement'.Month
+	toColumn: Date.Date
+
+relationship a3cc95ea-d243-4cc1-bd25-7e0f0db5047f
+	fromColumn: 'MRR movement'.CustomerKey
+	toColumn: Customer.CustomerKey
+
+relationship 287c07e4-b70a-41cb-b33b-08ddb133ed26
+	fromColumn: 'MRR movement'.TypeKey
+	toColumn: 'Movement type'.TypeKey
+

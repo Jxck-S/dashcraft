@@ -1,0 +1,33 @@
+table Status
+	lineageTag: dc5c6679-1a6a-4b3f-a207-d7e4f8f68f9b
+
+	column StatusKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 53f6559f-ca47-4c21-8136-16f576958a97
+		summarizeBy: sum
+		sourceColumn: StatusKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Status
+		dataType: string
+		lineageTag: e3d325e7-b383-4187-8d3d-8e0b69f2bc94
+		summarizeBy: none
+		sourceColumn: Status
+		sortByColumn: StatusKey
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Status = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("ATQAy/9bWyIxIiwiT24gdHJhY2siXSxbIjIiLCJBdCByaXNrIl0sWyIzIiwiT2ZmIHRyYWNrIl1d", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [StatusKey = _t, Status = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"StatusKey", Int64.Type}, {"Status", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,561 @@
+table Project
+	lineageTag: 068b8bec-5a57-4aeb-8c60-780eb9d6faf0
+
+	measure 'Status date' = EOMONTH(MAXX(FILTER(ALL(Cost), NOT ISBLANK(Cost[Actual cost])), Cost[Month]), 0)
+		formatString: d mmm yyyy
+		displayFolder: Portfolio
+		lineageTag: a73850f5-0b83-441b-8c8c-a41ef27f0b3e
+
+	measure 'CPI target' = MAX(Targets[CPI target])
+		formatString: 0.00
+		displayFolder: Targets
+		lineageTag: 3a83ca90-f1da-4175-9d4e-f9644de296d5
+
+	measure 'SPI target' = MAX(Targets[SPI target])
+		formatString: 0.00
+		displayFolder: Targets
+		lineageTag: cbda284b-a64d-4940-beba-8178d5114cd5
+
+	measure 'Index tolerance' = MAX(Targets[Index tolerance])
+		formatString: 0.00
+		displayFolder: Targets
+		lineageTag: 11fe8ef0-3506-4824-a4ed-e2e0c05fbd23
+
+	measure 'Cost at completion target' = MAX(Targets[Cost at completion target])
+		formatString: 0.00
+		displayFolder: Targets
+		lineageTag: 61e87320-aa2a-4f83-8d7d-962c6273e620
+
+	measure 'Cost at completion tolerance' = MAX(Targets[Cost at completion tolerance])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: 2d077f7a-17b2-4fdc-97a1-f4c9269d7215
+
+	measure 'Critical score' = MAX(Targets[Critical score])
+		formatString: 0
+		displayFolder: Targets
+		lineageTag: 1be8971a-0892-45cb-9e35-5437e85a18f5
+
+	measure 'Watch score' = MAX(Targets[Watch score])
+		formatString: 0
+		displayFolder: Targets
+		lineageTag: a4541307-0d9d-426f-9384-fb3356a9358c
+
+	measure 'Milestone horizon months' = MAX(Targets[Milestone horizon months])
+		formatString: 0
+		displayFolder: Targets
+		lineageTag: 3d51e965-657c-40ea-b529-e1084a55f094
+
+	measure 'Milestone horizon' = EOMONTH([Status date], [Milestone horizon months])
+		formatString: d mmm yyyy
+		displayFolder: Milestones
+		lineageTag: 0969f575-8404-43a8-8fe0-65838a23b94a
+
+	measure Projects = COUNTROWS(Project)
+		formatString: #,0
+		displayFolder: Portfolio
+		lineageTag: 4273dfde-6489-4651-a3f3-9310785c7ef6
+
+	measure 'Portfolio budget' = SUM(Project[Budget])
+		formatString: €#,0
+		displayFolder: Cost
+		lineageTag: c6ce47fa-3c16-4867-b74a-127038bee667
+
+	measure Spent = SUM(Cost[Actual cost])
+		formatString: €#,0
+		displayFolder: Cost
+		lineageTag: 2a053d70-7578-4d4f-b4fe-f23f45e0d507
+
+	measure 'Planned value' = VAR t = [Status date] RETURN CALCULATE(SUM(Cost[Planned cost]), Cost[Month] <= t)
+		formatString: €#,0
+		displayFolder: Cost
+		lineageTag: 22122ff4-3a37-4743-bb48-bcfc5e38687d
+
+	measure 'Earned value' = SUMX(Project, Project[Budget] * Project[Progress])
+		formatString: €#,0
+		displayFolder: Cost
+		lineageTag: d5194574-a2d1-49dd-a2ad-32a675ca94c4
+
+	measure 'Progress %' = DIVIDE([Earned value], [Portfolio budget])
+		formatString: 0%
+		displayFolder: Portfolio
+		lineageTag: c1c8e4ad-00d2-4fac-84e1-03d2ef14eacb
+
+	measure 'Planned %' = DIVIDE([Planned value], [Portfolio budget])
+		formatString: 0%
+		displayFolder: Portfolio
+		lineageTag: a2882911-57f9-47fe-9173-711228893f00
+
+	measure 'Budget used %' = DIVIDE([Spent], [Portfolio budget])
+		formatString: 0%
+		displayFolder: Cost
+		lineageTag: 42e55e6c-1500-4c9a-a783-20a1c8ce4e76
+
+	measure 'Cost performance' = DIVIDE([Earned value], [Spent])
+		formatString: 0.00
+		displayFolder: Cost
+		lineageTag: d1551c04-1e02-4189-bf8a-83826d8919fa
+
+	measure 'Schedule performance' = DIVIDE([Earned value], [Planned value])
+		formatString: 0.00
+		displayFolder: Cost
+		lineageTag: 73b29234-141d-4ba3-85e3-fdb349674c88
+
+	measure 'Forecast at completion' = SUMX(Project, VAR ev = Project[Budget] * Project[Progress] VAR ac = CALCULATE(SUM(Cost[Actual cost])) RETURN IF(ev > 0, Project[Budget] * ac / ev, Project[Budget]))
+		formatString: €#,0
+		displayFolder: Cost
+		lineageTag: 8f36339f-53bf-4256-8320-1d02c4ed8d1b
+
+	measure 'Overrun k' = DIVIDE([Forecast at completion] - [Portfolio budget], 1000)
+		formatString: #,0
+		displayFolder: Cost
+		lineageTag: 7b8f8f7b-166a-48a5-901b-9ce16145faa1
+
+	measure 'Cumulative plan' = CALCULATE(SUM(Cost[Planned cost]), FILTER(ALL('Date'), 'Date'[Date] <= MAX('Date'[Date])))
+		formatString: €#,0
+		displayFolder: Cost
+		lineageTag: 87d82bb5-fb7f-497b-8c75-2a5f5dd23e57
+
+	measure 'Cumulative spend' = IF(MIN('Date'[Date]) > [Status date], BLANK(), CALCULATE(SUM(Cost[Actual cost]), FILTER(ALL('Date'), 'Date'[Date] <= MAX('Date'[Date]))))
+		formatString: €#,0
+		displayFolder: Cost
+		lineageTag: 9081b5a0-41c7-4738-92ca-f4f1402bd698
+
+	measure 'In spend window' = VAR d = MIN('Date'[Date]) VAR a = CALCULATE(MIN(Cost[Month]), ALL(Cost)) VAR b = EOMONTH(CALCULATE(MAX(Project[Forecast finish]), ALL(Project)), 0) RETURN IF(d >= a && d <= b, 1, 0)
+		formatString: 0
+		displayFolder: Cost
+		lineageTag: 554b197c-8041-409d-ab39-82dbaa4a7d14
+
+	measure 'Milestones open in horizon' = VAR h = [Milestone horizon] RETURN CALCULATE(COUNTROWS(Milestone), Milestone[Done] = FALSE(), Milestone[Due] <= h)
+		formatString: #,0
+		displayFolder: Milestones
+		lineageTag: 7db297f5-69a0-4fcf-b081-ca62c1b1e96e
+
+	measure 'Milestones late' = VAR t = [Status date] RETURN CALCULATE(COUNTROWS(Milestone), Milestone[Done] = FALSE(), Milestone[Due] <= t)
+		formatString: #,0
+		displayFolder: Milestones
+		lineageTag: 2bd6f156-9469-4fde-84f6-a6af16383486
+
+	measure 'Milestone in horizon' = VAR d = MAX(Milestone[Due]) VAR k = MAX(Milestone[MilestoneKey]) VAR h = [Milestone horizon] VAR r = CALCULATE(COUNTROWS(Milestone), REMOVEFILTERS(Milestone[Milestone]), REMOVEFILTERS(Project[Project]), Milestone[Done] = FALSE(), FILTER(ALL(Milestone[Due], Milestone[MilestoneKey]), Milestone[Due] <= h && (Milestone[Due] < d || (Milestone[Due] = d && Milestone[MilestoneKey] < k)))) RETURN IF(ISINSCOPE(Milestone[Milestone]) && NOT ISBLANK(d) && d <= h && r < 9, 1)
+		formatString: 0
+		displayFolder: Milestones
+		lineageTag: 2d72ce06-ce33-4193-a567-e89f56e3aaeb
+
+	measure 'Milestones title' = "Milestones due by " & FORMAT([Milestone horizon], "d mmmm", "en-US")
+		displayFolder: Milestones
+		lineageTag: b26ff229-6d93-4428-9464-cb8dfd9186f7
+
+	measure 'Milestone status' = VAR t = [Status date] VAR d = MAX(Milestone[Due]) VAR f = MAX(Milestone[Forecast]) VAR late = INT(t - d) VAR slip = ROUND((f - d) / 7, 0) RETURN IF(NOT ISINSCOPE(Milestone[Milestone]), BLANK(), IF(ISBLANK(d), BLANK(), IF(d <= t, IF(late < 7, late & IF(late = 1, " day", " days"), ROUND(late / 7, 0) & " wk") & " late", IF(slip > 0, "Slips " & slip & " wk", "On plan"))))
+		displayFolder: Milestones
+		lineageTag: 9db0d315-d011-434e-9fde-ff39fee3622e
+
+	measure 'Milestone colour' = IF(MAX(Milestone[Due]) <= [Status date], "#B23A30", IF(MAX(Milestone[Forecast]) > MAX(Milestone[Due]), "#8C5E0A", "#2A7F6A"))
+		displayFolder: Milestones
+		lineageTag: 54e84ab1-e552-48e9-9ed3-4f93bf21ea5e
+
+	measure 'Milestone tint' = IF(MAX(Milestone[Due]) <= [Status date], "#F8E4E1", IF(MAX(Milestone[Forecast]) > MAX(Milestone[Due]), "#F7EDD9", "#E2F0EA"))
+		displayFolder: Milestones
+		lineageTag: 8d672669-72c2-4e2c-947a-d2b527eebef2
+
+	measure 'Milestone key' = MAX(Milestone[MilestoneKey])
+		displayFolder: Milestones
+		lineageTag: 21a4b669-6dc0-43e6-8204-05214f6e7d12
+
+	measure 'Open risks' = CALCULATE(COUNTROWS(Risk), Risk[Open] = TRUE())
+		formatString: #,0
+		displayFolder: Risks
+		lineageTag: aa066f4e-24ec-419d-b9c7-3561867d93d6
+
+	measure 'Critical risks' = VAR c = [Critical score] RETURN COUNTROWS(FILTER(Risk, Risk[Open] && Risk[Likelihood] * Risk[Impact] >= c))
+		formatString: #,0
+		displayFolder: Risks
+		lineageTag: 1cf0d44a-c9ac-498e-959f-2f99bbddfe59
+
+	measure 'Risk cell' = VAR n = [Open risks] RETURN IF(n > 0, FORMAT(n, "0"), "")
+		displayFolder: Risks
+		lineageTag: 82ab60b2-9b91-47ac-bac2-59f6cf4edb1e
+
+	measure 'Risk zone colour' = VAR s = MAX(Likelihood[LikelihoodKey]) * MAX(Impact[ImpactKey]) RETURN SWITCH(TRUE(), s >= [Critical score], "#E7B5AE", s >= [Watch score], "#EFD9AE", s >= 4, "#E4E7DC", "#F1F0EA")
+		displayFolder: Risks
+		lineageTag: eee4051a-1cee-423d-bbdf-ebf160cfa143
+
+	measure Finish = MAX(Project[Forecast finish])
+		formatString: MMM yyyy
+		displayFolder: Schedule
+		lineageTag: 8c12e380-ddaf-49dc-a008-2860afbd2e3c
+
+	measure Slip = VAR f = MAX(Project[Forecast finish]) VAR w = IF(ISBLANK(f), BLANK(), ROUND((f - MAX(Project[Baseline finish])) / 7, 0)) RETURN IF(ISBLANK(w), BLANK(), IF(w <= 0, "on plan", "+" & w & " wk"))
+		displayFolder: Schedule
+		lineageTag: 4e9ffaf9-ef26-4ec6-9341-83cd4f2e60ab
+
+	measure Done = [Progress %]
+		formatString: 0%
+		displayFolder: Schedule
+		lineageTag: 9d33db20-50ab-4512-9e9b-794f1257560c
+
+	measure 'At finish' = VAR b = [Portfolio budget] VAR r = ROUND(DIVIDE([Forecast at completion] - b, b), 2) RETURN IF(NOT ISINSCOPE(Project[Project]) || ISBLANK(b), BLANK(), IF(r > 0, "over by " & FORMAT(r, "0%", "en-US"), "within budget"))
+		displayFolder: Schedule
+		lineageTag: 339c6980-6876-4d7f-b7a1-93cdbb64c94c
+
+	measure 'On track n' = FORMAT(CALCULATE([Projects], Project[StatusKey] = 1) + 0, "0")
+		displayFolder: Display
+		lineageTag: 1ce13cbb-0562-419a-bc55-94c8f4b589f4
+
+	measure 'Of projects text' = " of " & FORMAT([Projects], "0")
+		displayFolder: Display
+		lineageTag: 06e743db-f1fd-41f1-b2ed-aecf4b680db5
+
+	measure 'At risk text' = FORMAT(CALCULATE([Projects], Project[StatusKey] = 2) + 0, "0") & " at risk"
+		displayFolder: Display
+		lineageTag: 1a18abe7-cb31-4660-a8b0-4e19b841fd71
+
+	measure 'Off track text' = FORMAT(CALCULATE([Projects], Project[StatusKey] = 3) + 0, "0") & " off track"
+		displayFolder: Display
+		lineageTag: 33ff1e4c-c358-49ca-bee0-6bb5aebdb673
+
+	measure 'Complete text' = FORMAT([Progress %], "0%", "en-US")
+		displayFolder: Display
+		lineageTag: 5e5d15cc-0d2d-4d46-8a80-df17747edc8c
+
+	measure 'Planned pct text' = "plan: " & FORMAT([Planned %], "0%", "en-US") & " by now"
+		displayFolder: Display
+		lineageTag: 4d0de07f-9df6-44e9-a229-7eb4106fff19
+
+	measure 'Spent text' = "€" & FORMAT([Spent] / 1000000, "0.00", "en-US") & "M"
+		displayFolder: Display
+		lineageTag: ce927bff-eca0-426c-a08e-0c05f67458a2
+
+	measure 'Budget used text' = FORMAT([Budget used %], "0%", "en-US") & " of " & "€" & FORMAT([Portfolio budget] / 1000000, "0.0", "en-US") & "M" & " budget"
+		displayFolder: Display
+		lineageTag: a611d174-8b9f-4fd6-b189-777809e42f6f
+
+	measure 'CPI text' = FORMAT([Cost performance], "0.00", "en-US")
+		displayFolder: Display
+		lineageTag: 3d2204c4-e570-497c-9273-f2ae378e30de
+
+	measure 'SPI text' = FORMAT([Schedule performance], "0.00", "en-US")
+		displayFolder: Display
+		lineageTag: 981e1176-f384-4143-a8d7-e95cb5c1e027
+
+	measure 'CPI target text' = "  · target " & FORMAT([CPI target], "0.00", "en-US")
+		displayFolder: Display
+		lineageTag: d26456cd-0785-4a6c-af56-0974c6ed2f17
+
+	measure 'SPI target text' = "  · target " & FORMAT([SPI target], "0.00", "en-US")
+		displayFolder: Display
+		lineageTag: 0acff171-70c0-4e21-a6cb-60c8bd2933f6
+
+	measure 'CPI word bad' = VAR x = [Cost performance] VAR lo = [CPI target] - [Index tolerance] VAR hi = [CPI target] + [Index tolerance] RETURN IF(x < lo, "▼ over cost", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 5e905e3d-6283-4c1e-9db6-5c91570cf33f
+
+	measure 'CPI word good' = VAR x = [Cost performance] VAR lo = [CPI target] - [Index tolerance] VAR hi = [CPI target] + [Index tolerance] RETURN IF(x > hi, "▲ under cost", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 995fced6-50f6-4572-8f86-80b77b7a2d2f
+
+	measure 'CPI word flat' = VAR x = [Cost performance] VAR lo = [CPI target] - [Index tolerance] VAR hi = [CPI target] + [Index tolerance] RETURN IF(x >= lo && x <= hi, "on cost", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: ae5d2aea-b164-48ce-b4cc-ae3c60f1abb4
+
+	measure 'SPI word bad' = VAR x = [Schedule performance] VAR lo = [SPI target] - [Index tolerance] VAR hi = [SPI target] + [Index tolerance] RETURN IF(x < lo, "▼ behind plan", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: e5ad4a34-612f-4836-8ba4-4752d9e18a62
+
+	measure 'SPI word good' = VAR x = [Schedule performance] VAR lo = [SPI target] - [Index tolerance] VAR hi = [SPI target] + [Index tolerance] RETURN IF(x > hi, "▲ ahead of plan", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 935407ef-5c7d-4707-82f4-5676d1e7719b
+
+	measure 'SPI word flat' = VAR x = [Schedule performance] VAR lo = [SPI target] - [Index tolerance] VAR hi = [SPI target] + [Index tolerance] RETURN IF(x >= lo && x <= hi, "on plan", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: b1f72384-9e81-4787-9887-22ee09af47b0
+
+	measure 'Milestones late text' = FORMAT([Milestones late] + 0, "0")
+		displayFolder: Display
+		lineageTag: ab491e5f-42b6-41c9-a846-06af678ae808
+
+	measure 'Milestones due text' = VAR h = [Milestone horizon] RETURN "of " & FORMAT([Milestones open in horizon] + 0, "0") & " open, due by " & FORMAT(h, "d mmm", "en-US")
+		displayFolder: Display
+		lineageTag: 104c26fd-11cc-4a6a-9971-254cffe3cac2
+
+	measure 'Critical text' = FORMAT([Critical risks] + 0, "0")
+		displayFolder: Display
+		lineageTag: 2ca22263-f292-453c-9b68-cc3425109e10
+
+	measure 'Open risks text' = "of " & FORMAT([Open risks] + 0, "0") & " open · score " & FORMAT([Critical score], "0") & "+"
+		displayFolder: Display
+		lineageTag: a38b562d-24d6-4cea-a4a6-83cabcf37c4c
+
+	measure 'Critical zone text' = "▢ red frame: critical, score " & FORMAT([Critical score], "0") & "+"
+		displayFolder: Display
+		lineageTag: b4a90610-4fad-4f9e-9057-a84e180324a0
+
+	measure 'Plan text' = "€" & FORMAT([Planned value] / 1000000, "0.00", "en-US") & "M"
+		displayFolder: Display
+		lineageTag: 9d084686-facb-4aac-b1ec-eebab6fda7b6
+
+	measure 'EV text' = "€" & FORMAT([Earned value] / 1000000, "0.00", "en-US") & "M"
+		displayFolder: Display
+		lineageTag: a24a7d94-c20a-4122-9742-ff2578bb9365
+
+	measure 'EAC text' = "€" & FORMAT([Forecast at completion] / 1000000, "0.00", "en-US") & "M"
+		displayFolder: Display
+		lineageTag: 451734fe-7e5e-443e-bf31-2f6d55a9d28b
+
+	measure 'Spend vs plan text' = FORMAT(DIVIDE([Spent] - [Planned value], [Planned value]), "+0.0%;−0.0%", "en-US") & " vs plan to date (" & [Plan text] & ")"
+		displayFolder: Display
+		lineageTag: bd2dd898-c034-4411-8584-0313de48b71d
+
+	measure 'EV context' = FORMAT([Progress %], "0%", "en-US") & " of the work done"
+		displayFolder: Display
+		lineageTag: 9aaf52e2-7b23-4420-a71a-f2b0ed2e958b
+
+	measure 'EAC var good' = VAR d = ([Forecast at completion] - [Portfolio budget]) / 1000000 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.01, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+€0.00;−€0.00", "en-US") & "M", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 9c529ff9-0a5f-46c8-92aa-fb6f4c3fb72f
+
+	measure 'EAC var bad' = VAR d = ([Forecast at completion] - [Portfolio budget]) / 1000000 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.01, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+€0.00;−€0.00", "en-US") & "M", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 1ec97f90-6f78-4808-be80-a2bcd645fcdf
+
+	measure 'EAC var flat' = VAR d = ([Forecast at completion] - [Portfolio budget]) / 1000000 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.01, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "€0.00", "en-US") & "M", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 0b9f647d-0cf6-441c-bbae-dcf6ca69c54d
+
+	measure 'Spend subtitle' = "Cumulative, € · budget " & "€" & FORMAT([Portfolio budget] / 1000000, "0.0", "en-US") & "M" & " (dashed) · spend runs to " & FORMAT([Status date], "d mmmm yyyy", "en-US")
+		displayFolder: Display
+		lineageTag: 54e54777-aa28-4b48-a5e7-5c973ad61c37
+
+	measure 'Overrun subtitle' = "Minus budget, k€ · the 6 largest of " & FORMAT(COUNTROWS(FILTER(ALL(Project[Project]), [Overrun k] > 0)), "0") & " projects forecast over"
+		displayFolder: Display
+		lineageTag: b8272bc4-90a7-421e-b460-d7eee767404b
+
+	measure 'Overrun colour' = IF([Overrun k] > 0, "#B23A30", "#2A7F6A")
+		displayFolder: Display
+		lineageTag: 39b5e3a1-f38a-474d-b3cb-e244bf5c8f86
+
+	measure 'Progress var good' = VAR d = ([Progress %] - [Planned %]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0;−0", "en-US") & " pts", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 6367d192-e1bf-4d21-83cf-9051b377d551
+
+	measure 'Progress var bad' = VAR d = ([Progress %] - [Planned %]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0;−0", "en-US") & " pts", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 5c4c6bf3-7190-4900-8726-a69bc4eff6be
+
+	measure 'Progress var flat' = VAR d = ([Progress %] - [Planned %]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0", "en-US") & " pts", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 4b77a16a-4bea-47d7-b3d0-33aaf4ae140e
+
+	measure 'CPI bar bad' = VAR x = [Cost performance] VAR lo = [CPI target] - [Index tolerance] RETURN IF(x < lo, MAX(0.5, MIN(1.5, x)))
+		formatString: 0.00
+		displayFolder: Display
+		lineageTag: 674dc5c8-da56-4720-8a9c-20208f442af1
+
+	measure 'CPI bar ok' = VAR x = [Cost performance] VAR lo = [CPI target] - [Index tolerance] RETURN IF(x >= lo, MAX(0.5, MIN(1.5, x)))
+		formatString: 0.00
+		displayFolder: Display
+		lineageTag: 806c8a8b-89df-4411-9411-ffc1db6e68b4
+
+	measure 'SPI bar bad' = VAR x = [Schedule performance] VAR lo = [SPI target] - [Index tolerance] RETURN IF(x < lo, MAX(0.5, MIN(1.5, x)))
+		formatString: 0.00
+		displayFolder: Display
+		lineageTag: 7b85ed99-7b90-4b3b-99a2-559a0560ebd4
+
+	measure 'SPI bar ok' = VAR x = [Schedule performance] VAR lo = [SPI target] - [Index tolerance] RETURN IF(x >= lo, MAX(0.5, MIN(1.5, x)))
+		formatString: 0.00
+		displayFolder: Display
+		lineageTag: 4e617d76-c936-45ff-9be7-5675d5bc5253
+
+	measure 'EAC ratio' = DIVIDE([Forecast at completion], [Portfolio budget])
+		formatString: 0.00
+		displayFolder: Cost
+		lineageTag: bc5620a3-0da0-4a68-83ae-17a7274309c8
+
+	measure 'EAC bar bad' = VAR x = [EAC ratio] VAR hi = [Cost at completion target] + [Cost at completion tolerance] RETURN IF(x > hi, MAX(0.5, MIN(1.5, x)))
+		formatString: 0.00
+		displayFolder: Display
+		lineageTag: 071287c4-fbcb-4cf6-97b9-b131d08da404
+
+	measure 'EAC bar ok' = VAR x = [EAC ratio] VAR hi = [Cost at completion target] + [Cost at completion tolerance] RETURN IF(x <= hi, MAX(0.5, MIN(1.5, x)))
+		formatString: 0.00
+		displayFolder: Display
+		lineageTag: 1447c96a-318f-420d-8148-1daf96537d5f
+
+	measure 'Heat n' = VAR l = SELECTEDVALUE(RiskCell[LikelihoodKey]) VAR i = SELECTEDVALUE(RiskCell[ImpactKey]) RETURN CALCULATE(COUNTROWS(Risk), Risk[Open] = TRUE(), Risk[Likelihood] = l, Risk[Impact] = i) + 0
+		formatString: 0
+		displayFolder: Risks
+		lineageTag: 35daeb03-eb79-465c-be11-209236b21f4c
+
+	measure 'Heat x0' = MIN(RiskCell[ImpactKey]) - 0.96
+		formatString: 0.00
+		displayFolder: Risks
+		lineageTag: 496757a4-f80f-4ecb-8d4d-3703702cf1b1
+
+	measure 'Heat x1' = MIN(RiskCell[ImpactKey]) - 0.04
+		formatString: 0.00
+		displayFolder: Risks
+		lineageTag: 36a7d55a-e01e-455b-84bd-ba3b02d7e923
+
+	measure 'Heat y0' = MIN(RiskCell[LikelihoodKey]) - 0.94
+		formatString: 0.00
+		displayFolder: Risks
+		lineageTag: 5623f31e-b5e2-43e4-a446-febce379cadb
+
+	measure 'Heat y1' = MIN(RiskCell[LikelihoodKey]) - 0.06
+		formatString: 0.00
+		displayFolder: Risks
+		lineageTag: 9a077e72-d026-41f3-ba88-41772553ecb7
+
+	measure 'Heat xc' = MIN(RiskCell[ImpactKey]) - 0.5
+		formatString: 0.00
+		displayFolder: Risks
+		lineageTag: d9b67e8e-ba32-47a3-be0a-395f3c68ccdf
+
+	measure 'Heat yc' = MIN(RiskCell[LikelihoodKey]) - 0.5
+		formatString: 0.00
+		displayFolder: Risks
+		lineageTag: cb8a204c-2720-434f-85e9-ed5481354b71
+
+	measure 'Heat dark' = VAR n = [Heat n] VAR mx = MAXX(ALL(RiskCell), [Heat n]) RETURN IF(n > 0 && n < mx * 0.55, n)
+		formatString: 0
+		displayFolder: Risks
+		lineageTag: cb4d2d93-d518-43a7-b494-82bc7df94aa1
+
+	measure 'Heat light' = VAR n = [Heat n] VAR mx = MAXX(ALL(RiskCell), [Heat n]) RETURN IF(n > 0 && n >= mx * 0.55, n)
+		formatString: 0
+		displayFolder: Risks
+		lineageTag: 9b5867e5-3884-4944-ad7e-b193efbadedf
+
+	measure 'Heat cx0' = IF(MIN(RiskCell[LikelihoodKey]) * MIN(RiskCell[ImpactKey]) >= [Critical score], MIN(RiskCell[ImpactKey]) - 0.995)
+		formatString: 0.00
+		displayFolder: Risks
+		lineageTag: 403f531d-f976-4f83-bced-13a3fd791814
+
+	measure 'Heat cx1' = IF(MIN(RiskCell[LikelihoodKey]) * MIN(RiskCell[ImpactKey]) >= [Critical score], MIN(RiskCell[ImpactKey]) - 0.005)
+		formatString: 0.00
+		displayFolder: Risks
+		lineageTag: 1678d000-9d70-48cf-a8fb-27a1782a51d3
+
+	measure 'Heat cy0' = IF(MIN(RiskCell[LikelihoodKey]) * MIN(RiskCell[ImpactKey]) >= [Critical score], MIN(RiskCell[LikelihoodKey]) - 0.99)
+		formatString: 0.00
+		displayFolder: Risks
+		lineageTag: bd641f51-397a-45cd-9590-06ac0d240726
+
+	measure 'Heat cy1' = IF(MIN(RiskCell[LikelihoodKey]) * MIN(RiskCell[ImpactKey]) >= [Critical score], MIN(RiskCell[LikelihoodKey]) - 0.01)
+		formatString: 0.00
+		displayFolder: Risks
+		lineageTag: f53d1db5-d66b-429a-9e49-939584636e98
+
+	measure 'Header text' = "PROJECT PORTFOLIO  ·  STATUS DATE " & UPPER(FORMAT([Status date], "d mmmm yyyy", "en-US"))
+		displayFolder: Display
+		lineageTag: 6cc992d4-d897-45c8-9e29-e82efd1c58a3
+
+	measure 'Gantt span text' = "months from " & FORMAT(CALCULATE(MIN(Project[Start]), ALL(Project)), "mmmm yyyy", "en-US") & " to " & FORMAT(CALCULATE(MAX(Project[Forecast finish]), ALL(Project)), "mmmm yyyy", "en-US") & "  ·  "
+		displayFolder: Display
+		lineageTag: 456df32e-aafd-4319-a3b3-39668189baac
+
+	measure 'Gantt status text' = "status date " & FORMAT([Status date], "d mmmm yyyy", "en-US")
+		displayFolder: Display
+		lineageTag: 8d0f40dd-d7ec-4f0e-83c2-f7ed840430af
+
+	column ProjectKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 53253fa4-544a-41ef-b3ce-1e35379a931e
+		summarizeBy: sum
+		sourceColumn: ProjectKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Project
+		dataType: string
+		lineageTag: 3fc5b7b4-f186-4243-9d04-6d3a7a8282d8
+		summarizeBy: none
+		sourceColumn: Project
+
+		annotation SummarizationSetBy = Automatic
+
+	column ProgrammeKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: d9dfffd4-a50f-4d77-964d-302e788dbbc3
+		summarizeBy: sum
+		sourceColumn: ProgrammeKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column StatusKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: e75f8e60-ee68-4df1-be1e-e875a1a966d7
+		summarizeBy: sum
+		sourceColumn: StatusKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Start
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 8c025a79-f92e-40f6-a554-1e97edc2f1ee
+		summarizeBy: none
+		sourceColumn: Start
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column 'Baseline finish'
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 7c84dcb1-edfe-45d1-b1cf-642b9dacdf88
+		summarizeBy: none
+		sourceColumn: Baseline finish
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column 'Forecast finish'
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 6467a029-a227-44a6-9d8a-3a03df6606b2
+		summarizeBy: none
+		sourceColumn: Forecast finish
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Budget
+		dataType: double
+		lineageTag: 6811a0cd-e3fe-40ff-aba9-e7f8fdc65a27
+		summarizeBy: sum
+		sourceColumn: Budget
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Progress
+		dataType: double
+		lineageTag: 255a2f12-8777-479c-8641-12bd135a9f7a
+		summarizeBy: none
+		sourceColumn: Progress
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Project = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("bZPNbqMwFIVfBbEuFdc2f8tRO4uROtJIo9Esoi5ccpNYBYxsQpW37zUkxglEQeIY+O7hcLzbxRA/xa9ykFHfyOGgTRu1ekRa5HS4iyxleZJCkmY3ASyB8lGAyFL60Vn6XOXx+9MuZiR+6w/VYCT7PuLP6Q3psYz+syicYLkXfBbAmccWbMI6Yy8nrD/1eYgM7tGqY3clc0/mnkweIWFFMAYqEmXuwSVMYEHiTfaD7gl7MGhPV68QUisPIupK5IvdspioLrY/Ro2yvhD2qOyAhpbEHVckab6dw02USwzlxHWrv7rByA5dDB9n1exv2QZc4BufbfILzhmvFr984rqg/mJzSCyaUdVI7F6bQXXHVSkyGuCBIuHpo8iEp8+VcPP/deqgcB8N2GB/0t3l6pgHXIDtlDe4c8rulpezHXSLJnJ+ZXO1uth1NfakPGHZowBYUhZi4oJTr9jKbh/R7sBa2iAKFrLLoLscAsvM3ZqDR2dzFtM7/qhrtJYyHhV+2VUvirAXW32D5fsVcxLgTL3pi2yGS9QbfTSybXG1PwrfjGWz3YVRiVUW7oGfiepGreo5BHEXQkmkABP0gaa5AcWyO8j9xHSE/9LgSZ8tRraWXbeglyAqYnhalrDyUYj8Dv3+DQ==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [ProjectKey = _t, Project = _t, ProgrammeKey = _t, StatusKey = _t, Start = _t, #"Baseline finish" = _t, #"Forecast finish" = _t, Budget = _t, Progress = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"ProjectKey", Int64.Type}, {"Project", type text}, {"ProgrammeKey", Int64.Type}, {"StatusKey", Int64.Type}, {"Start", type date}, {"Baseline finish", type date}, {"Forecast finish", type date}, {"Budget", type number}, {"Progress", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,43 @@
+table Likelihood
+	lineageTag: ba8f1c68-b5d0-4c5a-9eb2-f032e8293ba0
+
+	column LikelihoodKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 6e1481a7-a290-406b-b09e-986cf6662c9f
+		summarizeBy: none
+		sourceColumn: LikelihoodKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Likelihood
+		dataType: string
+		lineageTag: 4772af55-1f9d-4799-b961-1d7a4d33c82b
+		summarizeBy: none
+		sourceColumn: Likelihood
+		sortByColumn: Order
+
+		annotation SummarizationSetBy = Automatic
+
+	column Order
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: ce3e2c91-bbd9-4fd9-bc56-cd7453bee7a5
+		summarizeBy: none
+		sourceColumn: Order
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Likelihood = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("Pcs9CoAwDIbhq0jmLv27hYMIuoQMChmKQaGdentjwE55ePmCCB4crEdlPRnIIQTVdku5WLoyWYyq5WmtnPIto8Wkmv9dsJRVO9c+jX8PRC8=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [LikelihoodKey = _t, Likelihood = _t, Order = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"LikelihoodKey", Int64.Type}, {"Likelihood", type text}, {"Order", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

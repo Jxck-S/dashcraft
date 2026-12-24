@@ -1,0 +1,45 @@
+table Targets
+	isHidden
+	lineageTag: e623facd-357c-4324-ba2f-510ba71a63bd
+
+	column 'Within target goal'
+		dataType: double
+		lineageTag: e4248409-4db0-4d36-9bec-3dd1e36b1145
+		summarizeBy: sum
+		sourceColumn: Within target goal
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Satisfaction goal'
+		dataType: double
+		lineageTag: 21bb04bf-1a1c-4170-a2b2-a0b26fe09f9a
+		summarizeBy: sum
+		sourceColumn: Satisfaction goal
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Agent alert gap'
+		dataType: double
+		lineageTag: bb2efc31-914a-415f-beab-0c416e2b0ee4
+		summarizeBy: sum
+		sourceColumn: Agent alert gap
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Targets = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45WMtCzVNKBkwbGSrGxAA==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [#"Within target goal" = _t, #"Satisfaction goal" = _t, #"Agent alert gap" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Within target goal", type number}, {"Satisfaction goal", type number}, {"Agent alert gap", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

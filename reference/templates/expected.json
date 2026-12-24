@@ -1,0 +1,168 @@
+{
+  "retail": {
+    "tables": {
+      "Channel": 3,
+      "Date": 730,
+      "Product": 19,
+      "Sales": 5592,
+      "Store": 12
+    },
+    "measures": 47
+  },
+  "sales-pipeline": {
+    "tables": {
+      "Month": 27,
+      "Opportunity": 4711,
+      "Quota": 324,
+      "Rep": 12,
+      "Snapshot": 1,
+      "Stage": 5,
+      "Targets": 1
+    },
+    "measures": 78
+  },
+  "marketing-campaigns": {
+    "tables": {
+      "Campaign": 15,
+      "Channel": 6,
+      "Lead cohort": 40,
+      "Month": 23,
+      "Performance": 277
+    },
+    "measures": 112
+  },
+  "finance-pnl": {
+    "tables": {
+      "Account": 13,
+      "Actuals": 1716,
+      "Bridge step": 7,
+      "Budget": 1872,
+      "Date": 730,
+      "Department": 6,
+      "Statement line": 17
+    },
+    "measures": 60
+  },
+  "saas-metrics": {
+    "tables": {
+      "Customer": 692,
+      "Date": 730,
+      "Movement type": 4,
+      "MRR movement": 1393,
+      "MRR snapshot": 6279,
+      "Targets": 1
+    },
+    "measures": 54
+  },
+  "supply-chain": {
+    "tables": {
+      "ABC metric": 2,
+      "Category": 6,
+      "DC": 3,
+      "PO line": 1240,
+      "SKU": 600,
+      "Snapshot": 1,
+      "Stock": 1800,
+      "Supplier": 12,
+      "Targets": 1,
+      "Week": 26,
+      "Weekly": 468
+    },
+    "measures": 116
+  },
+  "plant": {
+    "tables": {
+      "Cause": 7,
+      "Date": 82,
+      "Downtime": 2315,
+      "Line": 4,
+      "Production": 720,
+      "Shift": 3,
+      "Targets": 1
+    },
+    "measures": 66
+  },
+  "energy": {
+    "tables": {
+      "Daily": 5592,
+      "Date": 699,
+      "Site": 8,
+      "Targets": 1,
+      "Weather": 699
+    },
+    "measures": 92
+  },
+  "project-portfolio": {
+    "tables": {
+      "Cost": 145,
+      "Date": 730,
+      "Impact": 5,
+      "Likelihood": 5,
+      "Milestone": 56,
+      "Programme": 4,
+      "Project": 14,
+      "Risk": 36,
+      "RiskCell": 25,
+      "Status": 3,
+      "Targets": 1
+    },
+    "measures": 101
+  },
+  "support": {
+    "tables": {
+      "Age band": 6,
+      "Agent": 10,
+      "Channel": 4,
+      "Date": 91,
+      "Priority": 4,
+      "Reason": 8,
+      "Targets": 1,
+      "Ticket": 19375
+    },
+    "measures": 71
+  },
+  "people-analytics": {
+    "tables": {
+      "Band": 5,
+      "Department": 7,
+      "Employee": 1263,
+      "Engagement": 63,
+      "Month": 36,
+      "Reason": 8,
+      "Settings": 1,
+      "Snapshot": 1
+    },
+    "measures": 74
+  },
+  "care": {
+    "tables": {
+      "Bed day": 637,
+      "Date": 91,
+      "Discharge": 3745,
+      "Hour": 24,
+      "Slot": 168,
+      "Targets": 1,
+      "Time band": 7,
+      "Triage": 5,
+      "Visit": 13325,
+      "Ward": 7
+    },
+    "measures": 67
+  },
+  "charity": {
+    "tables": {
+      "Channel": 5,
+      "Date": 1126,
+      "Donor": 3742,
+      "Gift": 19292,
+      "Grant": 25,
+      "Income source": 4,
+      "Other income": 48,
+      "Programme": 4,
+      "Settings": 1,
+      "Source": 2,
+      "Stage": 5
+    },
+    "measures": 88
+  }
+}

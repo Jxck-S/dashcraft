@@ -1,0 +1,21 @@
+relationship f98aa66e-6bcb-40e2-b87b-78ec7619e9cc
+	fromColumn: Opportunity.RepKey
+	toColumn: Rep.RepKey
+
+relationship 0562fa0d-e336-416f-8ce4-023a78fb8529
+	fromColumn: Quota.RepKey
+	toColumn: Rep.RepKey
+
+relationship 7133da98-b01f-46ef-8677-957f41515fe2
+	fromColumn: Opportunity.'Close month'
+	toColumn: Month.Month
+
+relationship 18db6123-f279-4fb6-9679-11d1c273b8c2
+	fromColumn: Quota.Month
+	toColumn: Month.Month
+
+relationship 48d49cab-7803-4d03-82bb-dbed52c5b301
+	isActive: false
+	fromColumn: Opportunity.'Created month'
+	toColumn: Month.Month
+

@@ -1,0 +1,44 @@
+table Week
+	lineageTag: 62de8928-9102-4e9f-bfcc-8d7bb8eb557a
+
+	column 'Week start'
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 59db972c-17ea-473b-9180-7e0846f09df7
+		summarizeBy: none
+		sourceColumn: Week start
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Week
+		dataType: string
+		lineageTag: 4cf3132d-7f08-4581-8a03-153d07f8abb3
+		summarizeBy: none
+		sourceColumn: Week
+		sortByColumn: 'Week start'
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Week no'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 8fe0b379-d493-4c97-8b8b-5a48d365c251
+		summarizeBy: none
+		sourceColumn: Week no
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Week = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("VdJBDoUgDATQu7jWhNJR9CQsjPe/xu8Mi98mZjYvFBh83623fh0tPtv2bXaPjPj2JLcEFBSxU8KMyNK75KJcVR7JoIwkI1DC3SKymEu4MiJLbxRnRhQZEt4q4i/30TTNecKILLam0d2rrGnswFFEvUxnB34W0d7TeSvPHTxxPAnTRxFb09iB30X6msYO/Kmi9wHPjtSBtaPpfcCVsCKm9wETvYreB+wAXkSvOcETInVgdrQ1jbvhrLKmcSWuIramsQOMIvoHJ3iriO/7AQ==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [#"Week start" = _t, Week = _t, #"Week no" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Week start", type date}, {"Week", type text}, {"Week no", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

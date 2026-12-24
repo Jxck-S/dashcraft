@@ -1,0 +1,352 @@
+table Channel
+	lineageTag: dc4ac82d-2831-4c43-b93c-5a9e25f20623
+
+	measure Goal = MAX(Targets[Within target goal])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: 1caa29c0-f226-4c20-a8f1-98053946bf10
+
+	measure 'Satisfaction goal' = MAX(Targets[Satisfaction goal])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: 871af5b8-63b8-4159-9939-309a910a7a09
+
+	measure 'Alert gap' = MAX(Targets[Agent alert gap])
+		formatString: 0.00
+		displayFolder: Targets
+		lineageTag: 5e089d22-61bd-418c-bc0b-802e7b67254d
+
+	measure 'First date' = CALCULATE(MIN(Ticket[Date]), ALL(Ticket))
+		formatString: yyyy-mm-dd
+		displayFolder: Period
+		lineageTag: c260bb24-cb0d-4a70-a8c2-8760c7216355
+
+	measure 'Latest date' = CALCULATE(MAX(Ticket[Date]), ALL(Ticket))
+		formatString: yyyy-mm-dd
+		displayFolder: Period
+		lineageTag: bcc6286f-103c-4b47-8a20-3305f38ee257
+
+	measure Weeks = ROUND(DIVIDE(DATEDIFF([First date], [Latest date], DAY) + 1, 7), 0)
+		formatString: 0
+		displayFolder: Period
+		lineageTag: 60dc10e8-3edc-4aaf-bc24-d278add1f42d
+
+	measure 'Period text' = VAR s = [First date] VAR e = [Latest date] RETURN FORMAT([Weeks], "0") & " weeks, " & IF(YEAR(s) = YEAR(e), FORMAT(s, "d mmmm", "en-US"), FORMAT(s, "d mmmm yyyy", "en-US")) & " to " & FORMAT(e, "d mmmm yyyy", "en-US")
+		displayFolder: Display
+		lineageTag: a01f2016-2c77-4098-8c40-9a9ea7f5bf6e
+
+	measure 'Goal text' = "the " & FORMAT([Goal], "0%", "en-US") & " goal"
+		displayFolder: Display
+		lineageTag: 64c6808e-cee5-4595-a4c1-820158c61e85
+
+	measure 'Footer goal' = "goal: " & FORMAT([Goal], "0%", "en-US") & " of tickets within target"
+		displayFolder: Display
+		lineageTag: 6b2d34eb-4a59-47f3-8e5c-4e60b9a7bd79
+
+	measure 'SLA subtitle' = "Share of tickets · dashed: " & [Goal text]
+		displayFolder: Display
+		lineageTag: 68995d57-c72c-42a1-a660-fd3dde7b0bdd
+
+	measure 'Csat subtitle' = "Rated 4 or 5 out of 5 · dashed: the " & FORMAT([Satisfaction goal], "0%", "en-US") & " goal"
+		displayFolder: Display
+		lineageTag: b40324f9-be40-4026-b3bc-0a041afcdc44
+
+	measure 'Agents subtitle' = FORMAT([Weeks], "0") & " weeks · red: " & FORMAT([Alert gap] * 100, "0", "en-US") & " points or more under the team"
+		displayFolder: Display
+		lineageTag: 2b3351f0-0b70-4e23-a140-da2754d92d4a
+
+	measure Tickets = COUNTROWS(Ticket)
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: a5e04150-9889-4797-840a-a40acbecfadc
+
+	measure 'Tickets a day' = DIVIDE([Tickets], COUNTROWS(VALUES(Ticket[Date])))
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: e340e0ab-4532-455a-a32c-d4ae33396e67
+
+	measure 'Email tickets' = CALCULATE([Tickets], Ticket[ChannelKey] = 1)
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: 2b123980-196b-441c-a7f6-c473c53a49fc
+
+	measure 'Chat tickets' = CALCULATE([Tickets], Ticket[ChannelKey] = 2)
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: 7eced1bf-3033-402e-a3b9-2b155a8dd5f4
+
+	measure 'Phone tickets' = CALCULATE([Tickets], Ticket[ChannelKey] = 3)
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: 23c2cc0e-a94c-4eef-b426-7559e896622e
+
+	measure 'Web form tickets' = CALCULATE([Tickets], Ticket[ChannelKey] = 4)
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: 18704f7d-2cbe-4cee-8e5e-53a19a5e8fa9
+
+	measure 'Created last week' = VAR e = CALCULATE(MAX(Ticket[Date]), ALL(Ticket)) RETURN CALCULATE([Tickets], Ticket[Date] > e - 7, ALL('Date'))
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: 400aac29-79b9-444e-a4da-409dc6115450
+
+	measure 'Solved last week' = VAR e = CALCULATE(MAX(Ticket[Date]), ALL(Ticket)) RETURN CALCULATE([Tickets], Ticket[Solved date] > e - 7, ALL('Date'))
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: cbef629e-63f3-4f99-9ee7-1fc408450c5c
+
+	measure 'Reply within target' = DIVIDE(COUNTROWS(FILTER(Ticket, Ticket[First reply min] <= RELATED(Priority[Reply target min]))), [Tickets])
+		formatString: 0%
+		displayFolder: Service levels
+		lineageTag: 5eb945d1-4dd0-4a2b-b4d6-4ac5776dcdda
+
+	measure Solved = CALCULATE([Tickets], Ticket[Solved] = TRUE())
+		formatString: #,0
+		displayFolder: Volume
+		lineageTag: 05bab80b-f6e0-4da5-9277-b8d3d958b5e4
+
+	measure 'Resolved within target' = DIVIDE(COUNTROWS(FILTER(Ticket, Ticket[Solved] = TRUE() && Ticket[Resolution h] <= RELATED(Priority[Resolution target h]))), [Solved])
+		formatString: 0%
+		displayFolder: Service levels
+		lineageTag: 2f598ab6-a4ce-428d-a4d4-33618b9c08bb
+
+	measure 'Median reply min' = MEDIAN(Ticket[First reply min])
+		formatString: #,0" min"
+		displayFolder: Service levels
+		lineageTag: 3aabb5cf-9713-4a2a-a05f-c8594f36e162
+
+	measure 'Median resolution h' = CALCULATE(MEDIAN(Ticket[Resolution h]), Ticket[Solved] = TRUE())
+		formatString: #,0.0
+		displayFolder: Service levels
+		lineageTag: 667ba622-9813-49fd-8d7b-2e8c74b4966b
+
+	measure 'Median reply' = VAR x = [Median reply min] RETURN IF(ISBLANK(x), BLANK(), IF(x < 60, FORMAT(x, "0", "en-US") & " min", FORMAT(x / 60, "0.0", "en-US") & " h"))
+		displayFolder: Service levels
+		lineageTag: d5c5d34d-528d-4c57-88ee-c1262032b52c
+
+	measure 'Median resolution' = VAR x = [Median resolution h] RETURN IF(ISBLANK(x), BLANK(), IF(x < 48, FORMAT(x, "0.0", "en-US") & " h", FORMAT(x / 24, "0.0", "en-US") & " days"))
+		displayFolder: Service levels
+		lineageTag: e68bcb25-1845-454c-85b1-9d6473329a9e
+
+	measure 'Open now' = CALCULATE([Tickets], Ticket[Solved] = FALSE())
+		formatString: #,0
+		displayFolder: Queue
+		lineageTag: f594b67e-cbed-4566-ac3e-c6437708e7fb
+
+	measure 'Open P1' = CALCULATE([Open now], Ticket[PriorityKey] = 1)
+		formatString: #,0
+		displayFolder: Queue
+		lineageTag: 3d167bd8-5f24-4bac-a76f-9a156f165ce6
+
+	measure 'Open P2' = CALCULATE([Open now], Ticket[PriorityKey] = 2)
+		formatString: #,0
+		displayFolder: Queue
+		lineageTag: f9a8205e-95a0-47c8-a120-1b32dbc19c9b
+
+	measure 'Open P3' = CALCULATE([Open now], Ticket[PriorityKey] = 3)
+		formatString: #,0
+		displayFolder: Queue
+		lineageTag: dac37653-fed5-475c-a615-8766482aab33
+
+	measure 'Open P4' = CALCULATE([Open now], Ticket[PriorityKey] = 4)
+		formatString: #,0
+		displayFolder: Queue
+		lineageTag: 038365e5-90d9-4388-8c88-a2027c36c47f
+
+	measure 'Tickets an hour' = DIVIDE([Tickets], CALCULATE(DISTINCTCOUNT(Ticket[Date]), ALL(Ticket[Hour])))
+		formatString: #,0.0
+		displayFolder: Volume
+		lineageTag: dc1549a9-8633-445c-a4c8-784d9d623aaf
+
+	measure Ratings = CALCULATE([Tickets], NOT ISBLANK(Ticket[Rating]))
+		formatString: #,0
+		displayFolder: Satisfaction
+		lineageTag: 1c438788-e59e-4270-99c6-4b678242a513
+
+	measure Satisfied = DIVIDE(CALCULATE([Tickets], Ticket[Rating] >= 4), [Ratings])
+		formatString: 0%
+		displayFolder: Satisfaction
+		lineageTag: 18fee865-07e2-4071-bca0-0bc8f77b5eef
+
+	measure 'Reason share' = DIVIDE([Tickets], CALCULATE([Tickets], ALL(Reason)))
+		formatString: 0%
+		displayFolder: Volume
+		lineageTag: a9417264-727f-4bb8-8ab5-412c2f8186a1
+
+	measure 'Team resolved' = CALCULATE([Resolved within target], ALL(Agent))
+		formatString: 0%
+		displayFolder: Service levels
+		lineageTag: 4e214bc4-1b99-4efd-86e8-f7a5bbb7a698
+
+	measure 'Team reply' = CALCULATE([Reply within target], ALL(Agent))
+		formatString: 0%
+		displayFolder: Service levels
+		lineageTag: 4236eeb9-1d97-4c67-a711-0c96ecc6aedb
+
+	measure 'Target colour' = IF([Reply within target] <= [Team reply] - [Alert gap], "#C23E1E", "#1B1A2E")
+		displayFolder: Service levels
+		lineageTag: ccdf5e61-3c8a-4bad-ac44-b5c77bb054b8
+
+	measure 'Resolution colour' = IF([Resolved within target] <= [Team resolved] - [Alert gap], "#C23E1E", "#1B1A2E")
+		displayFolder: Service levels
+		lineageTag: a5757690-e851-4952-9a18-71cea85095ca
+
+	measure 'S tickets' = FORMAT([Tickets], "#,0", "en-US")
+		displayFolder: Display
+		lineageTag: 9842221d-94d5-4052-811c-f2ea9eed63f2
+
+	measure 'S tickets ctx' = FORMAT([Tickets a day], "#,0", "en-US") & " a day · " & FORMAT([Created last week], "#,0", "en-US") & " in the last week"
+		displayFolder: Display
+		lineageTag: dd4e99cc-2e25-4c97-aac4-bac060d36e4d
+
+	measure 'S reply' = FORMAT([Reply within target], "0%", "en-US")
+		displayFolder: Display
+		lineageTag: 8733b30c-f270-46e7-8a37-87ff31c3bc65
+
+	measure 'S reply good' = IF([Reply within target] >= [Goal], UNICHAR(9650) & " meets " & [Goal text], UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: cba7393b-1398-43f0-a701-be90919f4dd5
+
+	measure 'S reply bad' = VAR d = ROUND(([Goal] - [Reply within target]) * 100, 0) RETURN IF([Reply within target] < [Goal], UNICHAR(9660) & " " & FORMAT(d, "0", "en-US") & IF(d = 1, " pt below ", " pts below ") & [Goal text], UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 233b83e4-9b33-474c-80f9-b5539ae80292
+
+	measure 'S res' = FORMAT([Resolved within target], "0%", "en-US")
+		displayFolder: Display
+		lineageTag: 25f673ab-c9de-42ba-9338-3f7c5806931b
+
+	measure 'S res good' = IF([Resolved within target] >= [Goal], UNICHAR(9650) & " meets " & [Goal text], UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 05ed7604-2f0e-4d44-baed-88558096adfc
+
+	measure 'S res bad' = VAR d = ROUND(([Goal] - [Resolved within target]) * 100, 0) RETURN IF([Resolved within target] < [Goal], UNICHAR(9660) & " " & FORMAT(d, "0", "en-US") & IF(d = 1, " pt below ", " pts below ") & [Goal text], UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: a0e0e0f6-6133-46bb-a4a9-fc193c057a25
+
+	measure 'S csat' = FORMAT([Satisfied], "0%", "en-US")
+		displayFolder: Display
+		lineageTag: ac3359ba-8f3f-4dd5-b7d4-77a6bd7ef3c7
+
+	measure 'S csat ctx' = "Rated 4 or 5 out of 5 · " & FORMAT([Ratings], "#,0", "en-US") & " ratings"
+		displayFolder: Display
+		lineageTag: be08420d-db4e-489e-a87e-580f00905e30
+
+	measure 'S open' = FORMAT([Open now], "#,0", "en-US")
+		displayFolder: Display
+		lineageTag: 35d993eb-74af-44a2-bfb2-2e72b316d65f
+
+	measure 'S open ctx' = FORMAT(CALCULATE([Open now], Ticket[AgeBandKey] >= 4), "#,0", "en-US") & " waiting more than a week"
+		displayFolder: Display
+		lineageTag: 6161515a-886c-435d-b621-53099925d685
+
+	measure 'S week' = FORMAT([Created last week], "#,0", "en-US")
+		displayFolder: Display
+		lineageTag: 396732a2-3adb-48a2-bf97-cf7367d29e03
+
+	measure 'S week ctx' = VAR d = [Created last week] - [Solved last week] RETURN FORMAT([Solved last week], "#,0", "en-US") & " solved · the queue " & IF(d > 0, "grew by " & FORMAT(d, "#,0", "en-US"), IF(d < 0, "shrank by " & FORMAT(-d, "#,0", "en-US"), "held steady"))
+		displayFolder: Display
+		lineageTag: 782f77e3-2f24-4769-901f-4d97e46662bf
+
+	measure 'Week subtitle' = "Tickets a week, by channel · the busiest week had " & FORMAT(MAXX(VALUES('Date'[WeekStart]), [Tickets]), "#,0", "en-US")
+		displayFolder: Display
+		lineageTag: dcf8322e-b9a4-4d82-840e-29dd8a25a94a
+
+	measure 'Reason subtitle' = "Share of all tickets · " & MAXX(TOPN(1, ALL(Reason[Reason]), [Tickets]), Reason[Reason]) & " comes first"
+		displayFolder: Display
+		lineageTag: ee51af15-66eb-4a2d-b322-4a6b1fe4f304
+
+	measure 'Reply vs target' = DIVIDE([Median reply min], MAX(Priority[Reply target min]))
+		formatString: 0%
+		displayFolder: Chart
+		lineageTag: 6023d033-9d40-4065-b774-c0ad8bd0fa27
+
+	measure 'Reply target mark' = DIVIDE(MAX(Priority[Reply target min]), MAX(Priority[Reply target min]))
+		formatString: 0%
+		displayFolder: Chart
+		lineageTag: 521a4346-25c3-4ccf-9b43-0b05e143e49e
+
+	measure 'Resolution vs target' = DIVIDE([Median resolution h], MAX(Priority[Resolution target h]))
+		formatString: 0%
+		displayFolder: Chart
+		lineageTag: fc247050-88f2-4b23-aa4e-9c9eca1fe9f5
+
+	measure 'Resolution target mark' = DIVIDE(MAX(Priority[Resolution target h]), MAX(Priority[Resolution target h]))
+		formatString: 0%
+		displayFolder: Chart
+		lineageTag: 47fc32ca-0fbb-4a08-892e-52cb69dc8801
+
+	measure 'Bul reply txt 1' = CALCULATE([Median reply], Priority[PriorityKey] = 1) & " of " & LOOKUPVALUE(Priority[Reply target], Priority[PriorityKey], 1)
+		displayFolder: Display
+		lineageTag: f8b959f8-8dba-4977-a342-d34f38d93c50
+
+	measure 'Bul res txt 1' = CALCULATE([Median resolution], Priority[PriorityKey] = 1) & " of " & LOOKUPVALUE(Priority[Resolution target], Priority[PriorityKey], 1)
+		displayFolder: Display
+		lineageTag: 992a67d0-4609-4aad-891d-dba217e05222
+
+	measure 'Bul reply txt 2' = CALCULATE([Median reply], Priority[PriorityKey] = 2) & " of " & LOOKUPVALUE(Priority[Reply target], Priority[PriorityKey], 2)
+		displayFolder: Display
+		lineageTag: dda9aa6b-9c8b-4ecc-9ea8-abe89846bef5
+
+	measure 'Bul res txt 2' = CALCULATE([Median resolution], Priority[PriorityKey] = 2) & " of " & LOOKUPVALUE(Priority[Resolution target], Priority[PriorityKey], 2)
+		displayFolder: Display
+		lineageTag: d15ea586-b926-44c7-8592-59c1884e8ede
+
+	measure 'Bul reply txt 3' = CALCULATE([Median reply], Priority[PriorityKey] = 3) & " of " & LOOKUPVALUE(Priority[Reply target], Priority[PriorityKey], 3)
+		displayFolder: Display
+		lineageTag: e9d9c112-65b2-43ad-ab7e-af46fe35f46f
+
+	measure 'Bul res txt 3' = CALCULATE([Median resolution], Priority[PriorityKey] = 3) & " of " & LOOKUPVALUE(Priority[Resolution target], Priority[PriorityKey], 3)
+		displayFolder: Display
+		lineageTag: afbb258c-f88c-49af-be39-236509f74680
+
+	measure 'Bul reply txt 4' = CALCULATE([Median reply], Priority[PriorityKey] = 4) & " of " & LOOKUPVALUE(Priority[Reply target], Priority[PriorityKey], 4)
+		displayFolder: Display
+		lineageTag: 38f1d716-48fc-4f6c-bbcb-21b627aa839c
+
+	measure 'Bul res txt 4' = CALCULATE([Median resolution], Priority[PriorityKey] = 4) & " of " & LOOKUPVALUE(Priority[Resolution target], Priority[PriorityKey], 4)
+		displayFolder: Display
+		lineageTag: 97288cce-315d-4602-bdb5-1fe15f22b933
+
+	measure 'Reply axis top' = MAXX(ALL(Channel[Channel]), [Median reply min]) * 1.35
+		formatString: 0
+		displayFolder: Chart
+		lineageTag: 09ea59e1-3ffe-4ad5-bf44-5891e5ef9ea7
+
+	measure 'Target pill' = IF([Reply within target] <= [Team reply] - [Alert gap], "#FBE9E4", "#FFFFFF")
+		displayFolder: Display
+		lineageTag: 4710e58e-ca1a-42e7-be79-1c49bff3be0a
+
+	measure 'Resolution pill' = IF([Resolved within target] <= [Team resolved] - [Alert gap], "#FBE9E4", "#FFFFFF")
+		displayFolder: Display
+		lineageTag: d399755c-4b1a-41bf-996b-fa940b799d5a
+
+	column ChannelKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 984a9561-abe3-4f41-a49f-e49e36846e1e
+		summarizeBy: sum
+		sourceColumn: ChannelKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Channel
+		dataType: string
+		lineageTag: a0b89cc3-8a2a-468c-88e6-a8424567c391
+		summarizeBy: none
+		sourceColumn: Channel
+		sortByColumn: ChannelKey
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Channel = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("ATsAxP9bWyIxIiwiRW1haWwiXSxbIjIiLCJDaGF0Il0sWyIzIiwiUGhvbmUiXSxbIjQiLCJXZWIgZm9ybSJdXQ==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [ChannelKey = _t, Channel = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"ChannelKey", Int64.Type}, {"Channel", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

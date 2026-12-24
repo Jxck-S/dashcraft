@@ -32,6 +32,7 @@ pub mod report_edit;
 pub mod roles;
 pub mod security;
 pub mod synonyms;
+pub mod template;
 pub mod tmdl;
 pub mod transform;
 pub mod what_if;
@@ -102,6 +103,8 @@ pub fn catalog() -> Registry {
         .with::<recovery::RecoveryList>()
         .with::<recovery::RecoveryRestore>()
         .with::<recovery::RecoveryDiscard>()
+        .with::<template::TemplateList>()
+        .with::<template::TemplateApply>()
         // inspect
         .with::<inspect::DocInspect>()
         .with::<inspect::ModelTables>()

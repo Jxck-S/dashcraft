@@ -330,6 +330,16 @@ dashcraft convert project.pbip --to pbit --out template.pbit --report "Sales Rep
 dashcraft convert report.pbix --to pbix --out copy.pbix         # same data, report rewritten
 ```
 
+### Start from a template
+
+DashCraft has 13 report templates on synthetic data ([list](../reference/templates/README.md)). Write one as a PBIP project, then open it in DashCraft or Power BI Desktop:
+
+```sh
+dashcraft run template.list -p category=finance --pretty
+dashcraft run template.apply -p id=finance-pnl -p outDir=finance --pretty      # an empty or new folder
+dashcraft render finance/Finance.pbip --all-pages --out-dir finance-pages --force
+```
+
 ### Example GitHub Actions job
 
 ```yaml

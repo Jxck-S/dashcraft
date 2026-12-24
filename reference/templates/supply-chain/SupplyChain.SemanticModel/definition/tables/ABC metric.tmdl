@@ -1,0 +1,33 @@
+table 'ABC metric'
+	lineageTag: c9febd5a-3b72-4e5a-bee7-d7427f899d2c
+
+	column Metric
+		dataType: string
+		lineageTag: 3675936a-3ed6-47a4-bbf8-09649d92f1e0
+		summarizeBy: none
+		sourceColumn: Metric
+		sortByColumn: Order
+
+		annotation SummarizationSetBy = Automatic
+
+	column Order
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: d9a409f6-eb63-4b8b-8de5-5b290b9e20a2
+		summarizeBy: none
+		sourceColumn: Order
+
+		annotation SummarizationSetBy = Automatic
+
+	partition 'ABC metric' = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45WCvYOLVbSUTJUitWJVgpLzClNBfKMlGJjAQ==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Metric = _t, Order = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Metric", type text}, {"Order", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

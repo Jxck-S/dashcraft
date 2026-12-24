@@ -1,0 +1,28 @@
+relationship cd78f5d6-0836-4cbd-bd20-28418be17671
+	fromColumn: Gift.Date
+	toColumn: Date.Date
+
+relationship a3416073-b97a-477d-b005-dc61612eaf71
+	fromColumn: Gift.DonorKey
+	toColumn: Donor.DonorKey
+
+relationship ccf2eeda-0177-4f95-88bc-069e417227af
+	fromColumn: Gift.ChannelKey
+	toColumn: Channel.ChannelKey
+
+relationship 917f050a-44cf-471c-bf48-5568ab58825e
+	fromColumn: Grant.StageKey
+	toColumn: Stage.StageKey
+
+relationship c9029423-cce0-44a1-90ee-6ec38e85094a
+	fromColumn: Grant.ProgrammeKey
+	toColumn: Programme.ProgrammeKey
+
+relationship a26a491a-b31f-4de3-b272-d193e6e984d8
+	fromColumn: 'Other income'.Month
+	toColumn: Date.Date
+
+relationship 86136db5-21d5-443a-8c61-cb7b1df03809
+	fromColumn: 'Other income'.SourceKey
+	toColumn: Source.SourceKey
+

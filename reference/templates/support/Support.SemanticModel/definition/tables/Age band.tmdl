@@ -1,0 +1,33 @@
+table 'Age band'
+	lineageTag: 65728ddb-7c85-4655-a14b-ff28db6fa49e
+
+	column AgeBandKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 36e8105e-7e62-4f87-abe8-e5f73328f75c
+		summarizeBy: sum
+		sourceColumn: AgeBandKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Age band'
+		dataType: string
+		lineageTag: 0d0fc224-38f4-42f0-96a6-6fefceef6080
+		summarizeBy: none
+		sourceColumn: Age band
+		sortByColumn: AgeBandKey
+
+		annotation SummarizationSetBy = Automatic
+
+	partition 'Age band' = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("Rc2xCYAwEEbhVcLVKbxcom5hZXWkEGJroSDYuYMbOol/LHLtB4+nSkye5q2su2NXlouyVwowfu8nVDl+EpCABqMIGkEczVItE1A6wx44nTg0zB8=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [AgeBandKey = _t, #"Age band" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"AgeBandKey", Int64.Type}, {"Age band", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,471 @@
+table Employee
+	lineageTag: 71aaf0ef-fae3-42c6-b5ab-5ad86531acf7
+
+	measure 'High attrition step' = MAX(Settings[High attrition])
+		formatString: 0%
+		displayFolder: Settings
+		lineageTag: ff11b773-5e15-4740-a426-1757e3828c99
+
+	measure 'Smallest cell shown' = MAX(Settings[Smallest cell])
+		formatString: 0
+		displayFolder: Settings
+		lineageTag: d9d12498-d4bb-49b8-9bb4-22c78fdadca5
+
+	measure 'Smallest group shown' = MAX(Settings[Smallest group])
+		formatString: 0
+		displayFolder: Settings
+		lineageTag: 4c1d54c9-3732-4819-8a2c-5f93dddd6aca
+
+	measure 'In last 24 months' = VAR a = MAX(Snapshot[As of]) VAR s = DATE(YEAR(a), MONTH(a), 1) VAR m0 = MIN(Month[Month]) RETURN IF(m0 <= a && m0 >= EDATE(s, -23), 1, 0)
+		formatString: 0
+		isHidden
+		displayFolder: Filters
+		lineageTag: 35413785-beed-40b1-8cad-f3d3e2ea6945
+
+	measure 'In last 12 months' = VAR a = MAX(Snapshot[As of]) VAR s = DATE(YEAR(a), MONTH(a), 1) VAR m0 = MIN(Month[Month]) RETURN IF(m0 <= a && m0 >= EDATE(s, -11), 1, 0)
+		formatString: 0
+		isHidden
+		displayFolder: Filters
+		lineageTag: 08e49ce3-b1d4-4a2f-a484-7307af52f0d6
+
+	measure 'In pulse window' = VAR a = MAX(Snapshot[As of]) VAR s = DATE(YEAR(a), MONTH(a), 1) VAR m0 = MIN(Month[Month]) RETURN IF(m0 <= a && MAX(Month[Month]) > EDATE(s, -27), 1, 0)
+		formatString: 0
+		isHidden
+		displayFolder: Filters
+		lineageTag: 9c1b9e1e-3c24-427d-897a-f58a372cfca1
+
+	measure Headcount = VAR a = MAX(Snapshot[As of]) VAR e0 = EOMONTH(MAX(Month[Month]), 0) VAR e = IF(e0 > a, a, e0) RETURN CALCULATE(COUNTROWS(Employee), Employee[Hire date] <= e, Employee[Leave date] > e)
+		formatString: #,0
+		displayFolder: People
+		lineageTag: 6f91138c-a44f-4fba-b4e2-261c51f4868e
+
+	measure People = VAR a = MAX(Snapshot[As of]) RETURN CALCULATE(COUNTROWS(Employee), Employee[Hire date] <= a, Employee[Leave date] > a)
+		formatString: #,0
+		displayFolder: People
+		lineageTag: 37548fae-913f-4466-a9b3-be23ad555107
+
+	measure 'People year ago' = VAR a = MAX(Snapshot[As of]) VAR y = EDATE(a, -12) RETURN CALCULATE(COUNTROWS(Employee), Employee[Hire date] <= y, Employee[Leave date] > y)
+		formatString: #,0
+		displayFolder: People
+		lineageTag: fe2a5946-04b5-45d8-bd0b-8d3d111b73af
+
+	measure Joiners = VAR s = MIN(Month[Month]) VAR e = EOMONTH(MAX(Month[Month]), 0) RETURN CALCULATE(COUNTROWS(Employee), Employee[Hire date] >= s, Employee[Hire date] <= e)
+		formatString: #,0
+		displayFolder: People
+		lineageTag: b4cc8448-60a1-4a71-9dd7-edb3b2ba778b
+
+	measure Leavers = VAR s = MIN(Month[Month]) VAR e = EOMONTH(MAX(Month[Month]), 0) RETURN CALCULATE(COUNTROWS(Employee), Employee[Leave date] >= s, Employee[Leave date] <= e)
+		formatString: #,0
+		displayFolder: People
+		lineageTag: 62a2f955-ba6a-4bc7-b7ed-97dec72e7745
+
+	measure 'Leavers below' = -[Leavers]
+		formatString: #,0;#,0
+		displayFolder: People
+		lineageTag: 7f81efe1-c0b3-482b-b8f2-be68f2ee365c
+
+	measure 'Joiners 12m' = VAR a = MAX(Snapshot[As of]) VAR y = EDATE(a, -12) RETURN CALCULATE(COUNTROWS(Employee), Employee[Hire date] > y, Employee[Hire date] <= a)
+		formatString: #,0
+		displayFolder: People
+		lineageTag: b32f1511-992e-49c7-91c4-b1cb639418a0
+
+	measure 'Leavers 12m' = VAR a = MAX(Snapshot[As of]) VAR y = EDATE(a, -12) RETURN CALCULATE(COUNTROWS(Employee), Employee[Leave date] > y, Employee[Leave date] <= a)
+		formatString: #,0
+		displayFolder: Leavers
+		lineageTag: 2ff930c4-b59a-49d5-b5a8-dba4c47024ec
+
+	measure 'Leavers prev 12m' = VAR a = MAX(Snapshot[As of]) VAR y = EDATE(a, -12) RETURN CALCULATE(COUNTROWS(Employee), Employee[Leave date] > EDATE(a, -24), Employee[Leave date] <= y)
+		formatString: #,0
+		displayFolder: Leavers
+		lineageTag: 6ebd7625-55be-4517-b3b9-fb71569b4764
+
+	measure Attrition = VAR a = MAX(Snapshot[As of]) VAR y = EDATE(a, -12) VAR lo = SELECTEDVALUE(Band[Lower], 0) VAR hi = SELECTEDVALUE(Band[Upper], 99) VAR x = CALCULATE(COUNTROWS(Employee), Employee[Leave date] > y, Employee[Leave date] <= a, Employee[Exit tenure] >= lo && Employee[Exit tenure] < hi) + 0 VAR h = (CALCULATE(COUNTROWS(Employee), Employee[Hire date] <= a - lo * 365.25, Employee[Hire date] > a - hi * 365.25, Employee[Leave date] > a) + CALCULATE(COUNTROWS(Employee), Employee[Hire date] <= y - lo * 365.25, Employee[Hire date] > y - hi * 365.25, Employee[Leave date] > y)) / 2 RETURN IF(h >= [Smallest cell shown], DIVIDE(x, h))
+		formatString: 0%
+		displayFolder: People
+		lineageTag: 8b9599b8-1fdb-4efa-a648-80adbc9b9b41
+
+	measure 'Attrition prev' = VAR a = MAX(Snapshot[As of]) VAR y = EDATE(a, -12) VAR y2 = EDATE(a, -24) VAR lo = SELECTEDVALUE(Band[Lower], 0) VAR hi = SELECTEDVALUE(Band[Upper], 99) VAR x = CALCULATE(COUNTROWS(Employee), Employee[Leave date] > y2, Employee[Leave date] <= y, Employee[Exit tenure] >= lo && Employee[Exit tenure] < hi) + 0 VAR h = (CALCULATE(COUNTROWS(Employee), Employee[Hire date] <= y - lo * 365.25, Employee[Hire date] > y - hi * 365.25, Employee[Leave date] > y) + CALCULATE(COUNTROWS(Employee), Employee[Hire date] <= y2 - lo * 365.25, Employee[Hire date] > y2 - hi * 365.25, Employee[Leave date] > y2)) / 2 RETURN IF(h >= [Smallest cell shown], DIVIDE(x, h))
+		formatString: 0%
+		displayFolder: People
+		lineageTag: 9aec85f3-05ec-4082-b173-0ad99002e786
+
+	measure 'Attrition b1' = CALCULATE([Attrition], Band[Order] = 1)
+		formatString: 0%
+		displayFolder: People
+		lineageTag: e0958f5e-bff6-4cda-8136-cc25baeb9e93
+
+	measure 'Heat fill b1' = VAR v = [Attrition b1] VAR t = [High attrition step] RETURN IF(ISBLANK(v), "#FFFFFF", IF(v >= t, "#B5562E", IF(v >= t * 0.72, "#3F7253", IF(v >= t * 0.48, "#8AAE84", IF(v >= t * 0.24, "#B5C9A8", "#F1F1E6")))))
+		isHidden
+		displayFolder: Display
+		lineageTag: 75bcf3c3-f986-4495-a30b-278a1aea68c8
+
+	measure 'Heat ink b1' = VAR v = [Attrition b1] VAR t = [High attrition step] RETURN IF(NOT ISBLANK(v) && v >= t * 0.72, "#FFFFFF", "#1F2B22")
+		isHidden
+		displayFolder: Display
+		lineageTag: 40f591f4-1e81-4555-8d82-59428f4024bd
+
+	measure 'Attrition b2' = CALCULATE([Attrition], Band[Order] = 2)
+		formatString: 0%
+		displayFolder: People
+		lineageTag: 84b1b787-3b6c-40f9-9961-d11ff21acf2b
+
+	measure 'Heat fill b2' = VAR v = [Attrition b2] VAR t = [High attrition step] RETURN IF(ISBLANK(v), "#FFFFFF", IF(v >= t, "#B5562E", IF(v >= t * 0.72, "#3F7253", IF(v >= t * 0.48, "#8AAE84", IF(v >= t * 0.24, "#B5C9A8", "#F1F1E6")))))
+		isHidden
+		displayFolder: Display
+		lineageTag: 52e18112-17e9-4f5d-901b-252e5acff938
+
+	measure 'Heat ink b2' = VAR v = [Attrition b2] VAR t = [High attrition step] RETURN IF(NOT ISBLANK(v) && v >= t * 0.72, "#FFFFFF", "#1F2B22")
+		isHidden
+		displayFolder: Display
+		lineageTag: c58881cc-8f61-4f36-a4b1-de2017d0efe3
+
+	measure 'Attrition b3' = CALCULATE([Attrition], Band[Order] = 3)
+		formatString: 0%
+		displayFolder: People
+		lineageTag: 0f98bd7f-29b5-47ac-b7b3-83c70ac153ef
+
+	measure 'Heat fill b3' = VAR v = [Attrition b3] VAR t = [High attrition step] RETURN IF(ISBLANK(v), "#FFFFFF", IF(v >= t, "#B5562E", IF(v >= t * 0.72, "#3F7253", IF(v >= t * 0.48, "#8AAE84", IF(v >= t * 0.24, "#B5C9A8", "#F1F1E6")))))
+		isHidden
+		displayFolder: Display
+		lineageTag: 1af8a31e-149c-4721-b413-30349d3964b5
+
+	measure 'Heat ink b3' = VAR v = [Attrition b3] VAR t = [High attrition step] RETURN IF(NOT ISBLANK(v) && v >= t * 0.72, "#FFFFFF", "#1F2B22")
+		isHidden
+		displayFolder: Display
+		lineageTag: 3ee1ef31-c340-4dd5-b52f-5fe0f26692c7
+
+	measure 'Attrition b4' = CALCULATE([Attrition], Band[Order] = 4)
+		formatString: 0%
+		displayFolder: People
+		lineageTag: 00be844c-5e01-426f-834b-7537b104e24d
+
+	measure 'Heat fill b4' = VAR v = [Attrition b4] VAR t = [High attrition step] RETURN IF(ISBLANK(v), "#FFFFFF", IF(v >= t, "#B5562E", IF(v >= t * 0.72, "#3F7253", IF(v >= t * 0.48, "#8AAE84", IF(v >= t * 0.24, "#B5C9A8", "#F1F1E6")))))
+		isHidden
+		displayFolder: Display
+		lineageTag: 07e78315-c141-48da-952a-31cfd6cdfc56
+
+	measure 'Heat ink b4' = VAR v = [Attrition b4] VAR t = [High attrition step] RETURN IF(NOT ISBLANK(v) && v >= t * 0.72, "#FFFFFF", "#1F2B22")
+		isHidden
+		displayFolder: Display
+		lineageTag: 7da0b2a0-f562-4a29-9286-b2112fc5d914
+
+	measure 'Attrition b5' = CALCULATE([Attrition], Band[Order] = 5)
+		formatString: 0%
+		displayFolder: People
+		lineageTag: ba755b70-921e-48df-af2c-199c865a6400
+
+	measure 'Heat fill b5' = VAR v = [Attrition b5] VAR t = [High attrition step] RETURN IF(ISBLANK(v), "#FFFFFF", IF(v >= t, "#B5562E", IF(v >= t * 0.72, "#3F7253", IF(v >= t * 0.48, "#8AAE84", IF(v >= t * 0.24, "#B5C9A8", "#F1F1E6")))))
+		isHidden
+		displayFolder: Display
+		lineageTag: 139320a9-dcbf-41da-a7c2-46054d57f46f
+
+	measure 'Heat ink b5' = VAR v = [Attrition b5] VAR t = [High attrition step] RETURN IF(NOT ISBLANK(v) && v >= t * 0.72, "#FFFFFF", "#1F2B22")
+		isHidden
+		displayFolder: Display
+		lineageTag: e40bfa70-8312-4d49-a1ab-3bb49256b3f9
+
+	measure 'Attrition avg headcount' = VAR a = MAX(Snapshot[As of]) VAR y = EDATE(a, -12) VAR lo = SELECTEDVALUE(Band[Lower], 0) VAR hi = SELECTEDVALUE(Band[Upper], 99) RETURN (CALCULATE(COUNTROWS(Employee), Employee[Hire date] <= a - lo * 365.25, Employee[Hire date] > a - hi * 365.25, Employee[Leave date] > a) + CALCULATE(COUNTROWS(Employee), Employee[Hire date] <= y - lo * 365.25, Employee[Hire date] > y - hi * 365.25, Employee[Leave date] > y)) / 2
+		formatString: #,0.0
+		isHidden
+		displayFolder: People
+		lineageTag: 0017e2a8-274e-43b1-bd1d-6a1c504b8eb0
+
+	measure 'Gender share' = VAR n = [People] RETURN IF(n >= [Smallest group shown], DIVIDE(n, CALCULATE([People], REMOVEFILTERS(Employee[Gender], Employee[Gender order]))))
+		formatString: 0%
+		displayFolder: Diversity
+		lineageTag: c6359e80-022d-4360-9cfe-9e910228eac2
+
+	measure 'Share g1' = CALCULATE([Gender share], Employee[Gender order] = 1)
+		formatString: 0%
+		displayFolder: Diversity
+		lineageTag: 91025703-7a26-44eb-97f4-88097577f87b
+
+	measure 'Share g2' = CALCULATE([Gender share], Employee[Gender order] = 2)
+		formatString: 0%
+		displayFolder: Diversity
+		lineageTag: 0a7b033e-ca53-4f60-84e6-cd14e579a3bc
+
+	measure 'Share g3' = CALCULATE([Gender share], Employee[Gender order] = 3)
+		formatString: 0%
+		displayFolder: Diversity
+		lineageTag: ac070778-ab6e-4396-a6b6-457555e6684b
+
+	measure 'Women share' = DIVIDE(CALCULATE([People], Employee[Gender order] = 1), [People])
+		formatString: 0%
+		displayFolder: Diversity
+		lineageTag: 7559f897-fd98-443f-8053-eae807ce9d8d
+
+	measure 'Voluntary leavers' = VAR a = MAX(Snapshot[As of]) VAR y = EDATE(a, -12) RETURN CALCULATE(COUNTROWS(Employee), Employee[Leave date] > y, Employee[Leave date] <= a, Reason[Voluntary] = 1)
+		formatString: #,0
+		displayFolder: Leavers
+		lineageTag: 9f0a1562-e23a-44eb-80f8-aa1b9a5b4a1f
+
+	measure 'Involuntary leavers' = VAR a = MAX(Snapshot[As of]) VAR y = EDATE(a, -12) RETURN CALCULATE(COUNTROWS(Employee), Employee[Leave date] > y, Employee[Leave date] <= a, Reason[Voluntary] = 0)
+		formatString: #,0
+		displayFolder: Leavers
+		lineageTag: 244390a0-9628-4f02-8351-1681baffbcad
+
+	measure Regretted = VAR a = MAX(Snapshot[As of]) VAR y = EDATE(a, -12) RETURN CALCULATE(COUNTROWS(Employee), Employee[Leave date] > y, Employee[Leave date] <= a, Employee[Regretted flag] = 1)
+		formatString: #,0
+		displayFolder: Leavers
+		lineageTag: 50ba5b45-d502-430c-8217-e3058e15e3cc
+
+	measure 'Not regretted' = VAR a = MAX(Snapshot[As of]) VAR y = EDATE(a, -12) RETURN CALCULATE(COUNTROWS(Employee), Employee[Leave date] > y, Employee[Leave date] <= a, Employee[Regretted flag] = 0, Reason[Voluntary] = 1)
+		formatString: #,0
+		displayFolder: Leavers
+		lineageTag: 28d6a667-c34d-4721-94c6-cb041666f01d
+
+	measure 'First year leavers' = VAR a = MAX(Snapshot[As of]) VAR y = EDATE(a, -12) RETURN CALCULATE(COUNTROWS(Employee), Employee[Leave date] > y, Employee[Leave date] <= a, Employee[Exit tenure] < 1)
+		formatString: #,0
+		displayFolder: Leavers
+		lineageTag: 32024c72-1325-47c2-b312-ce527a1afd44
+
+	measure 'Band share' = DIVIDE([Leavers 12m], CALCULATE([Leavers 12m], REMOVEFILTERS(Reason)))
+		formatString: 0%
+		displayFolder: Leavers
+		lineageTag: d312d7ca-03f8-49f1-8ac6-ea86a982cec3
+
+	measure 'Share r1' = CALCULATE([Band share], Reason[Group order] = 1)
+		formatString: 0%
+		displayFolder: Leavers
+		lineageTag: f50486c9-8221-456a-9a5e-7baa04af479f
+
+	measure 'Share r2' = CALCULATE([Band share], Reason[Group order] = 2)
+		formatString: 0%
+		displayFolder: Leavers
+		lineageTag: dbef284d-3dcc-4088-8e8e-b78d4070ce71
+
+	measure 'Share r3' = CALCULATE([Band share], Reason[Group order] = 3)
+		formatString: 0%
+		displayFolder: Leavers
+		lineageTag: dd767695-02f5-4931-afc6-1e521c237197
+
+	measure 'Share r4' = CALCULATE([Band share], Reason[Group order] = 4)
+		formatString: 0%
+		displayFolder: Leavers
+		lineageTag: 555b2c16-807c-43f5-9bc3-801ae165a5b8
+
+	measure 'Reason colour' = VAR n = [Leavers 12m] VAR mx = MAXX(ALL(Reason), [Leavers 12m]) RETURN IF(n = mx, "#B5562E", IF(SELECTEDVALUE(Reason[Voluntary]) = 1, "#2F5D46", "#6F766C"))
+		displayFolder: Display
+		lineageTag: 3aa7362a-84da-43bc-a6e3-0f366a4313f9
+
+	measure 'As of text' = VAR a = MAX(Snapshot[As of]) RETURN FORMAT(a, "d", "en-US") & " " & FORMAT(a, "MMMM yyyy", "en-US")
+		displayFolder: Display
+		lineageTag: 87111270-faeb-4074-9c68-8b06038bd93c
+
+	measure 'Kicker 1' = VAR a = MAX(Snapshot[As of]) RETURN "PEOPLE · " & UPPER(FORMAT(a, "MMMM yyyy", "en-US"))
+		displayFolder: Display
+		lineageTag: 9b356318-f85b-4a15-b847-21de0257109b
+
+	measure 'People text' = IF(ISBLANK([People]), "–", FORMAT([People], "#,0", "en-US"))
+		displayFolder: Display
+		lineageTag: 710a5772-b858-4466-b6fd-a2c7d3c6b96c
+
+	measure 'Attrition text' = IF(ISBLANK([Attrition]), "–", FORMAT([Attrition], "0.0%", "en-US"))
+		displayFolder: Display
+		lineageTag: c19a2d35-def8-4395-ab41-e41aad5e835c
+
+	measure 'Engagement text' = IF(ISBLANK([Engagement latest]), "–", FORMAT([Engagement latest], "0", "en-US"))
+		displayFolder: Display
+		lineageTag: 80642a93-cd2a-4276-91d6-f204523c9a13
+
+	measure 'Women text' = IF(ISBLANK([Women share]), "–", FORMAT([Women share], "0%", "en-US"))
+		displayFolder: Display
+		lineageTag: db817d37-3400-4b8f-b745-6dc8fa990c5a
+
+	measure 'Voluntary text' = IF(ISBLANK(DIVIDE([Voluntary leavers], [Leavers 12m])), "–", FORMAT(DIVIDE([Voluntary leavers], [Leavers 12m]), "0%", "en-US"))
+		displayFolder: Display
+		lineageTag: 66cd4c2c-7f85-41d9-8d8f-38a5e1dbc353
+
+	measure 'Regretted text' = IF(ISBLANK(([Regretted] + 0)), "–", FORMAT(([Regretted] + 0), "#,0", "en-US"))
+		displayFolder: Display
+		lineageTag: 26c63801-aa3e-4f9e-9c59-8f615158a022
+
+	measure 'First year text' = IF(ISBLANK(DIVIDE([First year leavers] + 0, [Leavers 12m])), "–", FORMAT(DIVIDE([First year leavers] + 0, [Leavers 12m]), "0%", "en-US"))
+		displayFolder: Display
+		lineageTag: 3bc68f9c-1506-4129-b7aa-de3da1455fbb
+
+	measure 'Heat subtitle' = "Last 12 months · darker is higher · terracotta: " & FORMAT([High attrition step], "0%", "en-US") & " or more"
+		displayFolder: Display
+		lineageTag: ecf9e23e-8216-4321-8d91-e231b0dc0d8e
+
+	measure Footnote = "Synthetic data, aggregated: no individual records. Groups under " & FORMAT([Smallest group shown], "0", "en-US") & " people and heat-map cells under " & FORMAT([Smallest cell shown], "0", "en-US") & " are not shown. As of " & [As of text] & "."
+		displayFolder: Display
+		lineageTag: 00e3c4b1-c0f7-4e95-b41c-bc02bb1a6304
+
+	measure 'Mix footnote' = "Groups under " & FORMAT([Smallest group shown], "0", "en-US") & " people are not shown, so a bar can stop short of 100%."
+		displayFolder: Display
+		lineageTag: 004e888a-b1ec-45b8-a31f-7c5e7fca6b7d
+
+	measure 'People chg' = VAR d = [People] - [People year ago] VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "#,0;#,0", "en-US"), IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "#,0;#,0", "en-US"), "= " & FORMAT(0, "0", "en-US"))) & " vs a year ago"
+		displayFolder: Display
+		lineageTag: 7ab73ad8-fde5-4f78-8fee-f86a3e634793
+
+	measure 'Attrition chg' = VAR d = ([Attrition] - [Attrition prev]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "0.0;0.0", "en-US"), IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "0.0;0.0", "en-US"), "= " & FORMAT(0, "0", "en-US"))) & " pt vs previous 12 months"
+		displayFolder: Display
+		lineageTag: dcc6037f-bf72-415c-bffd-f530ade043c0
+
+	measure 'Engagement chg' = VAR d = [Engagement latest] - [Engagement year ago] VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "0.0;0.0", "en-US"), IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "0.0;0.0", "en-US"), "= " & FORMAT(0, "0", "en-US"))) & " vs a year ago"
+		displayFolder: Display
+		lineageTag: aba2bd69-6f54-4823-8dfb-a1ed85fe6294
+
+	measure 'Regretted context' = FORMAT(DIVIDE([Regretted], [Leavers 12m]), "0%", "en-US") & " of leavers · people we wanted to keep"
+		displayFolder: Display
+		lineageTag: 3da6ee7e-9600-45fe-93ed-a14b3bfc63dd
+
+	measure 'Voluntary context' = FORMAT([Voluntary leavers], "#,0", "en-US") & " of " & FORMAT([Leavers 12m], "#,0", "en-US") & " leavers resigned or retired"
+		displayFolder: Display
+		lineageTag: b6e17d60-5b92-41a7-b981-edde5cc00e58
+
+	measure 'First year context' = FORMAT([First year leavers], "#,0", "en-US") & " people left within twelve months of joining"
+		displayFolder: Display
+		lineageTag: 684d3412-a8da-4f59-9e87-f382790b1017
+
+	measure 'Standfirst 1' = VAR t = ADDCOLUMNS(ALL(Department), "r", [Attrition]) VAR r1 = MAXX(t, [r]) VAR p1 = MAXX(FILTER(t, [r] = r1), Department[Phrase]) VAR r2 = MAXX(FILTER(t, [r] < r1), [r]) VAR p2 = MAXX(FILTER(t, [r] = r2), Department[Phrase]) VAR dn = [People] - [People year ago] VAR x = [Attrition] VAR x0 = [Attrition prev] RETURN FORMAT([People], "#,0", "en-US") & " people work here, " & IF(dn > 0, FORMAT(dn, "#,0", "en-US") & " more than", IF(dn < 0, FORMAT(-dn, "#,0", "en-US") & " fewer than", "as many as")) & " a year ago. " & FORMAT([Leavers 12m], "#,0", "en-US") & " left in the last twelve months, an attrition rate of " & FORMAT(x, "0.0%", "en-US") & IF(x < x0, ", down from ", IF(x > x0, ", up from ", ", the same as ")) & FORMAT(x0, "0.0%", "en-US") & ". " & UPPER(LEFT(p1, 1)) & MID(p1, 2, 200) & " (" & FORMAT(r1, "0%", "en-US") & ") and " & p2 & " (" & FORMAT(r2, "0%", "en-US") & ") lose the most people."
+		displayFolder: Display
+		lineageTag: 02bfca1a-dfd8-4e79-b3b0-0fc26e410edb
+
+	measure 'Standfirst 2' = VAR tv = ADDCOLUMNS(FILTER(ALL(Reason), Reason[Voluntary] = 1), "n", [Leavers 12m]) VAR nv = MAXX(tv, [n]) VAR pv = MAXX(FILTER(tv, [n] = nv), Reason[Phrase]) RETURN FORMAT(DIVIDE([Voluntary leavers], [Leavers 12m]), "0%", "en-US") & " of the " & FORMAT([Leavers 12m], "#,0", "en-US") & " people who left in the last twelve months chose to go, most often for " & pv & ". " & FORMAT([Regretted], "#,0", "en-US") & " were people we wanted to keep, and " & FORMAT(DIVIDE([First year leavers], [Leavers 12m]), "0%", "en-US") & " left within their first year."
+		displayFolder: Display
+		lineageTag: 977c8bbe-668a-405c-a127-b35a5074b2a9
+
+	column EmpKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: b0b4a728-4a3e-4759-a386-9fec69968f5e
+		summarizeBy: none
+		sourceColumn: EmpKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column DeptKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 32fc5744-d7d2-4b64-9056-5ee2e0583459
+		summarizeBy: none
+		sourceColumn: DeptKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Hire date'
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 63968979-e050-460a-addc-be904802faf2
+		summarizeBy: none
+		sourceColumn: Hire date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column 'Leave date'
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: fa8448b6-9b16-4999-9f56-5b2825788787
+		summarizeBy: none
+		sourceColumn: Leave date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column ReasonKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 53905e02-3ce7-4249-9900-dec76a33ce9e
+		summarizeBy: none
+		sourceColumn: ReasonKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Exit tenure'
+		dataType: double
+		lineageTag: 8254b333-9b53-4ba2-8cf6-900af0f473bd
+		summarizeBy: none
+		sourceColumn: Exit tenure
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Exit band'
+		dataType: string
+		lineageTag: 50b4dd8c-8aa7-432c-ab5d-71e8f791cb73
+		summarizeBy: none
+		sourceColumn: Exit band
+		sortByColumn: 'Exit band order'
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Exit band order'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: c1fd0a73-70ab-4b1c-b34a-9843af929742
+		summarizeBy: none
+		sourceColumn: Exit band order
+
+		annotation SummarizationSetBy = Automatic
+
+	column Gender
+		dataType: string
+		lineageTag: 8c6aa9d7-3028-4af7-90f0-e6ea603b371f
+		summarizeBy: none
+		sourceColumn: Gender
+		sortByColumn: 'Gender order'
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Gender order'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: ab273ece-7b62-41ba-a53a-87e32bd03ae3
+		summarizeBy: none
+		sourceColumn: Gender order
+
+		annotation SummarizationSetBy = Automatic
+
+	column Level
+		dataType: string
+		lineageTag: 6046d5a7-2bf6-40e4-8947-bcd6c71b938b
+		summarizeBy: none
+		sourceColumn: Level
+		sortByColumn: 'Level order'
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Level order'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 16756e59-5a78-4d18-a93c-1ded86d49050
+		summarizeBy: none
+		sourceColumn: Level order
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Regretted flag'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: a0136a5f-8dda-42bb-82a1-8a3cdd30e301
+		summarizeBy: none
+		sourceColumn: Regretted flag
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Employee = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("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", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [EmpKey = _t, DeptKey = _t, #"Hire date" = _t, #"Leave date" = _t, ReasonKey = _t, #"Exit tenure" = _t, #"Exit band" = _t, #"Exit band order" = _t, Gender = _t, #"Gender order" = _t, Level = _t, #"Level order" = _t, #"Regretted flag" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"EmpKey", Int64.Type}, {"DeptKey", Int64.Type}, {"Hire date", type date}, {"Leave date", type date}, {"ReasonKey", Int64.Type}, {"Exit tenure", type number}, {"Exit band", type text}, {"Exit band order", Int64.Type}, {"Gender", type text}, {"Gender order", Int64.Type}, {"Level", type text}, {"Level order", Int64.Type}, {"Regretted flag", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

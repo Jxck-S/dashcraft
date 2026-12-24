@@ -1,0 +1,33 @@
+table Hour
+	lineageTag: ab6d80c4-3079-4a6e-9c1c-eb78efe513fc
+
+	column Hour
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: fe8cf80c-6772-41f5-b773-915c727eb5c7
+		summarizeBy: none
+		sourceColumn: Hour
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Hour label'
+		dataType: string
+		lineageTag: e21ae2ca-550b-406a-8e09-e9728ea50507
+		summarizeBy: none
+		sourceColumn: Hour label
+		sortByColumn: Hour
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Hour = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("RdC5DcBADAPBXhQ7EOXfrRzcfxvGwhAv3IgDjhEZS2Q+mfEuI0Spq6jqWqm1a6O2rp3auw7q6Dqps+uirq6bur0ORhODRtYIjswRHtkjQDJIiGSRIMkkYZJNAiWjhEpWFaqyqlDV/AhVWVWo6le9Hw==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Hour = _t, #"Hour label" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Hour", Int64.Type}, {"Hour label", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

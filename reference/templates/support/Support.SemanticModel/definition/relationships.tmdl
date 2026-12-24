@@ -1,0 +1,24 @@
+relationship add103c1-c53f-4562-99b9-4e142af05d3a
+	fromColumn: Ticket.Date
+	toColumn: Date.Date
+
+relationship 1c311d73-e4b8-4bba-9f5c-085489b20ea4
+	fromColumn: Ticket.ChannelKey
+	toColumn: Channel.ChannelKey
+
+relationship bd282137-c73d-4ead-9d32-945bcba6a1d3
+	fromColumn: Ticket.PriorityKey
+	toColumn: Priority.PriorityKey
+
+relationship 034ebaac-dc26-42a0-b14d-35647a17fd6a
+	fromColumn: Ticket.ReasonKey
+	toColumn: Reason.ReasonKey
+
+relationship 0d26e9aa-a940-4836-a6ef-14468d2e422c
+	fromColumn: Ticket.AgentKey
+	toColumn: Agent.AgentKey
+
+relationship 0f067602-59a4-4a46-9ba1-537e65223437
+	fromColumn: Ticket.AgeBandKey
+	toColumn: 'Age band'.AgeBandKey
+

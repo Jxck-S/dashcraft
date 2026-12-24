@@ -835,6 +835,12 @@ fn platform(item_type: &str, display_name: &str) -> Vec<u8> {
     }))
 }
 
+/// A fresh `config.logicalId` for a `.platform` file, as Desktop gives a new
+/// project (a random-looking v4-style UUID, different on every call).
+pub fn new_logical_id() -> String {
+    pseudo_uuid("logicalId", "")
+}
+
 /// A random-looking v4-style UUID (not cryptographic; `logicalId`s only
 /// need to be unique per workspace).
 fn pseudo_uuid(a: &str, b: &str) -> String {

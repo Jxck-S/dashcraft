@@ -1,0 +1,33 @@
+table Stage
+	lineageTag: a86da890-ac26-416d-813d-7b14b8ec7fed
+
+	column StageKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: bff184df-2457-4599-9bad-ab21fec7243f
+		summarizeBy: sum
+		sourceColumn: StageKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Stage
+		dataType: string
+		lineageTag: fdc58c5a-04d4-4e5a-a300-766e9ce5b381
+		summarizeBy: none
+		sourceColumn: Stage
+		sortByColumn: StageKey
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Stage = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("Nco9CoAwDEDhu2Tu4t8BBBdnx9BBTMRAqKUGvL4p1PF7PEToIMBKnExOYYIYEHpPc876e3Bv111M5bHWxvq8e6Hmyb3woZJqiB8=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [StageKey = _t, Stage = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"StageKey", Int64.Type}, {"Stage", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

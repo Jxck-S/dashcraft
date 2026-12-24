@@ -1,0 +1,51 @@
+table Supplier
+	lineageTag: ee1115f7-6f0f-4e4c-8f02-b66b1e211e15
+
+	column SupplierKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: e523e4b4-13da-4d81-b1c1-48e96b15e81b
+		summarizeBy: none
+		sourceColumn: SupplierKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Supplier
+		dataType: string
+		lineageTag: 0130bce4-a53f-4038-9920-71ada5025c27
+		summarizeBy: none
+		sourceColumn: Supplier
+
+		annotation SummarizationSetBy = Automatic
+
+	column CatKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 022715d3-f52e-4081-be09-41803220ddd8
+		summarizeBy: none
+		sourceColumn: CatKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Defect ppm'
+		dataType: int64
+		formatString: 0
+		lineageTag: 31b3a74f-4a2d-4328-9099-0c2503ad5231
+		summarizeBy: none
+		sourceColumn: Defect ppm
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Supplier = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("ZZCxDsIgEIZfhTDXhIPS0tVE42jSselAkDRE0oHWwbeX6+GgrP/3cdz908SBN3w8CWBXu+1+9WnLAYZKCz43E5ckyEoYBAmKBMXO3qawLsjxUSuJt8Tbfy67MkCToNnobUSKE8EQ7Ah2v1CXpz3Rnt3ej2RfMThU8EeAohhSTK2orzKQMrBL9G5PwdmYE1zLFAPEoYColXxmcahKAHa37mmXfGoOcH9ZqgTqEmRlHFXMHw==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [SupplierKey = _t, Supplier = _t, CatKey = _t, #"Defect ppm" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"SupplierKey", Int64.Type}, {"Supplier", type text}, {"CatKey", Int64.Type}, {"Defect ppm", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

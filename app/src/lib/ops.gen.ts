@@ -7435,6 +7435,83 @@ export interface TableUpdateOut {
   removedColumns?: string[]
 }
 
+export interface TemplateApplyOut {
+  /** The template written. */
+  id: string
+  /** The output folder. */
+  outDir: string
+  /** The project's `.pbip` file, relative to `outDir`. */
+  pbip: string
+  /** Files written, relative to `outDir`. */
+  files: string[]
+  /** Bytes written. */
+  bytes: number
+  /** The opened document, with `open`. */
+  document?: DocSummary | null
+}
+
+export interface TemplateApplyParams {
+  /** The template id from `template.list` (case-insensitive). */
+  id: string
+  /**
+   * Output folder (created if missing; must be empty unless
+   * `overwrite`).
+   */
+  outDir: string
+  /**
+   * Write into a non-empty folder (files with the same paths are
+   * replaced).
+   */
+  overwrite?: boolean
+  /**
+   * Open the written project (as `doc.open` with its defaults) and
+   * return its summary in `document`.
+   */
+  open?: boolean
+}
+
+/** A built-in report template. */
+export interface TemplateInfo {
+  /** The id to pass to `template.apply` (`retail`, `finance-pnl`, …). */
+  id: string
+  /** Category id: `sales`, `finance`, `operations`, `people` or `public`. */
+  category: string
+  /** Category, for people (`Sales and marketing`, …). */
+  categoryName: string
+  /** Template name, for people. */
+  name: string
+  /** What the report shows, in a sentence or two. */
+  description: string
+  /** Page names, in order. */
+  pages: string[]
+  /** The day the synthetic data runs to (ISO date). */
+  asOf: string
+  /** The project's `.pbip` file, relative to the output folder. */
+  pbip: string
+}
+
+export interface TemplateListOut {
+  source: TemplateSource
+  /** Templates in gallery order. */
+  templates: TemplateInfo[]
+}
+
+export interface TemplateListParams {
+  /**
+   * Only this category (`sales`, `finance`, `operations`, `people`,
+   * `public`; case-insensitive).
+   */
+  category?: string | null
+}
+
+/** Where the templates come from. */
+export interface TemplateSource {
+  /** The project they were ported from. */
+  project: string
+  /** Its commit. */
+  commit: string
+}
+
 /**
  * A cursor in a DAX text: `offset`, `utf16Offset`, or `line` with
  * `column`.
@@ -8456,6 +8533,10 @@ export interface OpsCommands {
   'doc.recovery.restore': { params: RecoveryIdParams; output: RecoveryRestoreOut }
   /** Deletes a recovery journal and the unsaved edits it holds. */
   'doc.recovery.discard': { params: RecoveryIdParams; output: RecoveryDiscardOut }
+  /** Lists the built-in report templates (ready-made PBIP projects on synthetic data) with their category, description and pages. */
+  'template.list': { params: TemplateListParams; output: TemplateListOut }
+  /** Writes a built-in report template as a PBIP project (TMDL model with synthetic data, PBIR report, theme) into a folder, and optionally opens it. */
+  'template.apply': { params: TemplateApplyParams; output: TemplateApplyOut }
   /** The full model, reports and reader diagnostics: the `dashcraft inspect --json` schema (schemaVersion 1). */
   'doc.inspect': { params: DocInspectParams; output: Inspect }
   /** Every model table with its columns, measure names, partitions, hierarchies and loaded row count. */
@@ -8837,6 +8918,8 @@ export const OPS_META = {
   'doc.recovery.list': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: false, writesFiles: false },
   'doc.recovery.restore': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: false, writesFiles: false },
   'doc.recovery.discard': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: false, writesFiles: true },
+  'template.list': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'template.apply': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: true },
   'doc.inspect': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.tables': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.measures': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
@@ -9057,6 +9140,10 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     docRecoveryRestore: (params: RecoveryIdParams, options?: O) => run('doc.recovery.restore', params, options),
     /** Deletes a recovery journal and the unsaved edits it holds. */
     docRecoveryDiscard: (params: RecoveryIdParams, options?: O) => run('doc.recovery.discard', params, options),
+    /** Lists the built-in report templates (ready-made PBIP projects on synthetic data) with their category, description and pages. */
+    templateList: (params: TemplateListParams = {}, options?: O) => run('template.list', params, options),
+    /** Writes a built-in report template as a PBIP project (TMDL model with synthetic data, PBIR report, theme) into a folder, and optionally opens it. */
+    templateApply: (params: TemplateApplyParams, options?: O) => run('template.apply', params, options),
     /** The full model, reports and reader diagnostics: the `dashcraft inspect --json` schema (schemaVersion 1). */
     docInspect: (params: DocInspectParams, options?: O) => run('doc.inspect', params, options),
     /** Every model table with its columns, measure names, partitions, hierarchies and loaded row count. */

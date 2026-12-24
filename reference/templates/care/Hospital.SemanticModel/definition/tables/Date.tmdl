@@ -1,0 +1,122 @@
+table Date
+	lineageTag: 9f1cf640-de3d-4447-bf98-ace3278c85fc
+	dataCategory: Time
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: Long Date
+		lineageTag: 2835e265-6c86-4605-af7b-0cce67342512
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Year
+		dataType: int64
+		formatString: 0
+		lineageTag: a64b6709-0c0b-4671-b639-6d9b0ecb1ce9
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	column Quarter
+		dataType: string
+		lineageTag: 4df4c62f-7eb9-4d64-85a3-d482cc9c3f2c
+		summarizeBy: none
+		sourceColumn: Quarter
+
+		annotation SummarizationSetBy = Automatic
+
+	column MonthNo
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 030d0a4b-da7f-44d4-9009-1e65e60a872f
+		summarizeBy: none
+		sourceColumn: MonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column Month
+		dataType: string
+		lineageTag: 4703d54c-220b-4879-b511-b9621d48a04a
+		summarizeBy: none
+		sourceColumn: Month
+		sortByColumn: MonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column YearMonthNo
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 90a8c6d5-38c0-424c-889f-4582968d4737
+		summarizeBy: none
+		sourceColumn: YearMonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column YearMonth
+		dataType: string
+		lineageTag: a7d8d4fd-0025-435c-bc0a-a9e18e611097
+		summarizeBy: none
+		sourceColumn: YearMonth
+		sortByColumn: YearMonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column WeekdayNo
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: b097d7c2-8fee-4827-b544-1a579e80c293
+		summarizeBy: none
+		sourceColumn: WeekdayNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column Weekday
+		dataType: string
+		lineageTag: c25df1a8-2795-4f85-b9e1-45d430ae62a3
+		summarizeBy: none
+		sourceColumn: Weekday
+		sortByColumn: WeekdayNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column MonthStart
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 9dbcbeeb-a956-4f1c-83b3-1fa47e52158d
+		summarizeBy: none
+		sourceColumn: MonthStart
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column WeekNo
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: c9cdf162-277e-4b29-9f0c-7bc34c970de9
+		summarizeBy: none
+		sourceColumn: WeekNo
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Date = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("rdbNattAFIbhWyleJzD/PzfQXVtKCl2ELEpraDZJCHGuP5KRgs8XDeLkfIuxOZLnwYgXNLe3h+BCuXb92vnD1XmYvn7G6aNP6+b4tFx1y/jl/IMwrV+n43Lvfbs/3F1diEEhzvd/H//tiFEhpvk//j/tiEkh5ml9fb7fEbNCnNfNn5cdsSjEOg+nhx2xKsR5+7fHPbHZ6wlS7PZ6pOidvR4Qvb0eEIO9HhCjvR4Qk70eELO9nijFYq8HxGqvB8RmrwfEbq9HisHZ6wHR2+sBMdjrSVKM9npATPZ6QMz2ekAs9npArPZ6QGz2ekDs9nqyEKOz13MheifPZnMd51fZj7/r41/HzXzW/UAGDQn9DMioISGgAZk0JBQ0ILOGhIQGZNGQ0NBKFklWDQkRDchGiAjITohIkuKQ9tmIgPSEiIAMhIiAjISIqiQTISIgMyEiIAshIiArISIgGyEiIDshIkkGR4ioSdITIgIyECICMhIiAjIRIgIyEyICshAiArISIuqSbISIgOyEiCQZHSEiID0hokvSbxwG5wvfH19Xchm3I/KbZNCQGNE2GTUkRrSQ09MRZtKYWNHAzBoTMxqYRWNiRwOzakwMaWA2QklodkJKYH48E36mJS9Nz2gJzMBoCczIaAnMxGgJzMxoCczCaAnMymgpSLMxWgKzM1qSZnCMlsD0jJbADIyWwIyMlsBMjJaiNDOjJTALoyUwK6MlMBujJTA7oyVpRsdoaTLv3gA=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Date = _t, Year = _t, Quarter = _t, MonthNo = _t, Month = _t, YearMonthNo = _t, YearMonth = _t, WeekdayNo = _t, Weekday = _t, MonthStart = _t, WeekNo = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Date", type date}, {"Year", Int64.Type}, {"Quarter", type text}, {"MonthNo", Int64.Type}, {"Month", type text}, {"YearMonthNo", Int64.Type}, {"YearMonth", type text}, {"WeekdayNo", Int64.Type}, {"Weekday", type text}, {"MonthStart", type date}, {"WeekNo", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

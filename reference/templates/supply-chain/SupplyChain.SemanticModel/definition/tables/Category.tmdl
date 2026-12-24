@@ -1,0 +1,32 @@
+table Category
+	lineageTag: 1f709a31-8ba7-40fe-8c45-7853a854204e
+
+	column CatKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 31bc7a75-62ea-43c0-a517-87a413ed4803
+		summarizeBy: none
+		sourceColumn: CatKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Category
+		dataType: string
+		lineageTag: c1b9d83b-ec0c-4b8f-ab8e-303ee970b5d5
+		summarizeBy: none
+		sourceColumn: Category
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Category = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("Jcw9CoAwDEDhu2Tu4u8BBMVRcCwdQgylGDqkdfD2Bju+b3jeQwcONiyVM2uB4Dz0JgujphwbDAYno7Qarfb3UnwkUaPJaBWmqolQfpqNDqQbo20ghA8=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [CatKey = _t, Category = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"CatKey", Int64.Type}, {"Category", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

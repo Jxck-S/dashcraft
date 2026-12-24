@@ -1,0 +1,95 @@
+table Targets
+	isHidden
+	lineageTag: 47a2381c-cfe7-42a4-98f9-7f3d3686cd2e
+
+	column 'CPI target'
+		dataType: double
+		lineageTag: 936e5714-1891-4314-a8e9-623d659fe56f
+		summarizeBy: sum
+		sourceColumn: CPI target
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'SPI target'
+		dataType: double
+		lineageTag: 502ffda0-4b67-4e2f-82e5-059c65155eff
+		summarizeBy: sum
+		sourceColumn: SPI target
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Index tolerance'
+		dataType: double
+		lineageTag: c08448b8-8f75-4387-9704-883427a4ff4c
+		summarizeBy: sum
+		sourceColumn: Index tolerance
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Cost at completion target'
+		dataType: double
+		lineageTag: 6dff9d59-9e95-401c-ac1c-497dcb310e34
+		summarizeBy: sum
+		sourceColumn: Cost at completion target
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Cost at completion tolerance'
+		dataType: double
+		lineageTag: d30bc506-2430-4f9c-8100-d321122653c5
+		summarizeBy: sum
+		sourceColumn: Cost at completion tolerance
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Critical score'
+		dataType: double
+		lineageTag: f727024f-cba8-4ce0-b9c9-f65505f0eccc
+		summarizeBy: sum
+		sourceColumn: Critical score
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Watch score'
+		dataType: double
+		lineageTag: 403daecd-ca9f-4651-85b6-52cfa99424ee
+		summarizeBy: sum
+		sourceColumn: Watch score
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Milestone horizon months'
+		dataType: double
+		lineageTag: b6819ec5-9831-47c2-bcbd-4799a743e734
+		summarizeBy: sum
+		sourceColumn: Milestone horizon months
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Targets = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45WMlTSAWMDPQMjNKYpkLAAi8XGAgA=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [#"CPI target" = _t, #"SPI target" = _t, #"Index tolerance" = _t, #"Cost at completion target" = _t, #"Cost at completion tolerance" = _t, #"Critical score" = _t, #"Watch score" = _t, #"Milestone horizon months" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"CPI target", type number}, {"SPI target", type number}, {"Index tolerance", type number}, {"Cost at completion target", type number}, {"Cost at completion tolerance", type number}, {"Critical score", type number}, {"Watch score", type number}, {"Milestone horizon months", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

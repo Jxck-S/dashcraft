@@ -1,0 +1,12 @@
+relationship 9c320ee1-b66e-4090-af13-59404b166839
+	fromColumn: Performance.CampaignKey
+	toColumn: Campaign.CampaignKey
+
+relationship cd761671-95b7-4c84-9a66-7bdc920bed39
+	fromColumn: Campaign.ChannelKey
+	toColumn: Channel.ChannelKey
+
+relationship b4006e23-47ce-4f6e-b69f-7673202f4823
+	fromColumn: Performance.Month
+	toColumn: Month.Month
+

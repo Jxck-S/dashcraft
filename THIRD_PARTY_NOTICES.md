@@ -717,6 +717,14 @@ header naming its source and commit; the MIT text is in §6.
     string and GUID parsing ← `extra.rs`; in `crates/pbi-m/src/stdlib/text.rs` the fixed-width,
     length, position and range combiners ← `extra.rs`, `infer_number_type` ← `infer.rs` and
     `lines_to_binary` (byte order mark choice) ← `binfmt.rs`.
+  - Report templates: the 13 PBIP projects `reference/templates/<id>/` and the manifest
+    `reference/templates/templates.json` ← BIcraft's `assets/templates/<id>/{en.json,meta.json}`
+    and their page backgrounds, replayed by BIcraft's CLI (`template.new`, then `file.save_as`) and
+    post-processed by `scripts/templates/port_bicraft.py` (English only, BIcraft's names and own
+    visuals removed); `crates/pbi-ops/src/commands/template.rs` ← `crates/engine/src/template.rs`
+    and `crates/templates/src/lib.rs`. BIcraft's `SOURCE.txt` of each template says its data,
+    model, theme, backgrounds and icons are BIcraft's own work; the thumbnails are rendered by
+    DashCraft.
 - Third-party code that BIcraft carries and that came with the port:
   - Microsoft XPress9 encoder (Extensible Storage Engine `dev/ese/src/_xpress9/` at
     `7030fe7407615160e54d152e4ef704eede2fdd7e`): MIT, "Copyright (c) Microsoft Corporation."

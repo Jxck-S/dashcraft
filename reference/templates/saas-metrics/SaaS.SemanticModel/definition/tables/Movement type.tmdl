@@ -1,0 +1,52 @@
+table 'Movement type'
+	lineageTag: 1aec02d8-b02f-4489-9918-7ca4b6e95033
+
+	column TypeKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: c5679e6b-775f-493c-99d9-0542dadbff1d
+		summarizeBy: sum
+		sourceColumn: TypeKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Code
+		dataType: string
+		isHidden
+		lineageTag: 10beae45-de16-4bd1-936f-5ad149110202
+		summarizeBy: none
+		sourceColumn: Code
+
+		annotation SummarizationSetBy = Automatic
+
+	column Movement
+		dataType: string
+		lineageTag: 2f456d57-1d3a-4e95-8fcc-ab7d86c77354
+		summarizeBy: none
+		sourceColumn: Movement
+		sortByColumn: Order
+
+		annotation SummarizationSetBy = Automatic
+
+	column Order
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: dd11b42a-ce1d-4280-81e5-bcae94942ce3
+		summarizeBy: sum
+		sourceColumn: Order
+
+		annotation SummarizationSetBy = Automatic
+
+	partition 'Movement type' = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("JYm7CoAwDAD/JXOXPv5ACk7VRRRKhiKCLqnUin6+SV2O4y5G0KAg+Fm4PUwNqCIYNr+MwvdMdB2Z2E17lq0bgjBTLWmt/7XtOun9JNzvIt0B4gc=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [TypeKey = _t, Code = _t, Movement = _t, Order = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"TypeKey", Int64.Type}, {"Code", type text}, {"Movement", type text}, {"Order", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "SemanticModel",
+    "displayName": "Charity"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "a89ba26f-9453-5cf2-a140-810990dc83e9"
+  }
+}

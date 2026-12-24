@@ -1,0 +1,52 @@
+table Ward
+	lineageTag: 252340c1-3660-4678-89fe-dfe1e24ddef7
+
+	column WardKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: fe141caf-b1aa-4f01-8652-6bfceaad8911
+		summarizeBy: sum
+		sourceColumn: WardKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Ward
+		dataType: string
+		lineageTag: b5dc5670-c26f-4e38-aedd-80e9576b43c2
+		summarizeBy: none
+		sourceColumn: Ward
+		sortByColumn: 'Ward order'
+
+		annotation SummarizationSetBy = Automatic
+
+	column Beds
+		dataType: int64
+		formatString: 0
+		lineageTag: 9b0f713c-ced0-4ef8-b2c7-81593f4f1b1b
+		summarizeBy: sum
+		sourceColumn: Beds
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Ward order'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 191261ba-4709-4efb-82fb-f1d1865e7c77
+		summarizeBy: sum
+		sourceColumn: Ward order
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Ward = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("PY6xDoMwDER/BWVmKARC16pDx1ZdowxRsKglSpAThv59bQ8sp0uefT7vTWda8wDCWAlT4YcdWDoTWm96drd0VGi+MGPCDYQ7ll65ZfeGsiPFmukn/wKtQom5R5oxr3lRdmUZlI3snlQ/eY8SrGcvLKNSp5U2oLg25aAFNNpKG6cDE7uXbJ6le9meTAh/", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [WardKey = _t, Ward = _t, Beds = _t, #"Ward order" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"WardKey", Int64.Type}, {"Ward", type text}, {"Beds", Int64.Type}, {"Ward order", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

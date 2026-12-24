@@ -1,0 +1,55 @@
+table Band
+	lineageTag: 0e2f5bd7-e529-4608-9cdf-f098a7952b25
+
+	column Band
+		dataType: string
+		lineageTag: 9848828e-ad5a-4686-9bf9-5cf94c883497
+		summarizeBy: none
+		sourceColumn: Band
+		sortByColumn: Order
+
+		annotation SummarizationSetBy = Automatic
+
+	column Order
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: c9be8365-5b6d-49b0-b504-f51d24f70b13
+		summarizeBy: none
+		sourceColumn: Order
+
+		annotation SummarizationSetBy = Automatic
+
+	column Lower
+		dataType: double
+		isHidden
+		lineageTag: 73088297-31b6-4771-a0e7-7b0c3c407978
+		summarizeBy: none
+		sourceColumn: Lower
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Upper
+		dataType: double
+		isHidden
+		lineageTag: 2ff47f9d-bd21-4d4f-a89e-992a06975faf
+		summarizeBy: none
+		sourceColumn: Upper
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Band = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("LcyxDYBQCEXRVX5opQCU4iduQlhCKzt3cEMnkeArCMk9gQjah47rICatkd7JQfrejxWcVQxqLVbikBXqLV6iAto616H8/2QBIDLNSZkf", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Band = _t, Order = _t, Lower = _t, Upper = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Band", type text}, {"Order", Int64.Type}, {"Lower", type number}, {"Upper", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

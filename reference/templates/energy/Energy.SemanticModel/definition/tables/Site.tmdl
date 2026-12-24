@@ -1,0 +1,462 @@
+table Site
+	lineageTag: cf37ce46-21a9-46e0-b498-4a9c0b9eb368
+
+	measure 'Latest date' = CALCULATE(MAX(Daily[Date]), ALL(Daily))
+		displayFolder: Period
+		lineageTag: 5913af33-4c89-44c1-a803-c8b1b323cbb0
+
+	measure 'First date' = CALCULATE(MIN(Daily[Date]), ALL(Daily))
+		displayFolder: Period
+		lineageTag: afb8356b-ef56-4e2c-89f6-2d3901d36d9e
+
+	measure 'YTD start' = DATE(YEAR([Latest date]), 1, 1)
+		displayFolder: Period
+		lineageTag: 804c280e-5f4a-4d52-8289-fb6d4b1b1d46
+
+	measure 'PY start' = EDATE([YTD start], -12)
+		displayFolder: Period
+		lineageTag: 3342b809-0a98-4804-badb-9142811d872c
+
+	measure 'PY end' = EDATE([Latest date], -12)
+		displayFolder: Period
+		lineageTag: 4a219d50-7678-46b2-ac1e-f52b46560cd4
+
+	measure 'In YTD' = IF(MIN('Date'[Date]) <= [Latest date] && MAX('Date'[Date]) >= [YTD start], 1, 0)
+		formatString: 0
+		displayFolder: Period
+		lineageTag: 263796c4-5719-4669-8c55-2f5433eea91d
+
+	measure 'CY text' = FORMAT(YEAR([Latest date]), "0")
+		displayFolder: Display
+		lineageTag: 074237d9-9721-42ab-82b5-e0282461f55c
+
+	measure 'PY text' = FORMAT(YEAR([Latest date]) - 1, "0")
+		displayFolder: Display
+		lineageTag: f1b909ac-4a46-4f52-b346-2ceef520fdd1
+
+	measure 'Vs PY' = " vs " & FORMAT(YEAR([Latest date]) - 1, "0")
+		displayFolder: Display
+		lineageTag: 6c24b603-b7e6-4b71-bd7c-c9f2bbae6175
+
+	measure 'Peak alert' = MAX(Targets[Peak alert share])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: 3322719a-9564-4971-9bcf-e8a4a114de21
+
+	measure Electricity = SUM(Daily[Electricity MWh])
+		formatString: #,0
+		displayFolder: Use
+		lineageTag: 77c9387e-232e-4d27-9ad4-d97697033c0d
+
+	measure Gas = SUM(Daily[Gas MWh])
+		formatString: #,0
+		displayFolder: Use
+		lineageTag: d2741c53-53b4-46ab-b8fd-9cf1a57c2800
+
+	measure Energy = [Electricity] + [Gas]
+		formatString: #,0
+		displayFolder: Use
+		lineageTag: 66ae6a8f-c77f-461c-bf37-e9dec2b68821
+
+	measure Forecast = SUM(Daily[Forecast MWh])
+		formatString: #,0
+		displayFolder: Use
+		lineageTag: 55ad09b6-ab95-41e8-b5af-b7cfd052af49
+
+	measure 'Energy YTD' = CALCULATE([Energy], DATESBETWEEN('Date'[Date], [YTD start], [Latest date]))
+		formatString: #,0
+		displayFolder: Use
+		lineageTag: be82390f-398e-4866-9ada-9883b57f9ce3
+
+	measure 'Energy PY YTD' = CALCULATE([Energy], DATESBETWEEN('Date'[Date], [PY start], [PY end]))
+		formatString: #,0
+		displayFolder: Use
+		lineageTag: 1e289fb9-bb3f-4b73-ba4c-06bff8b402cb
+
+	measure Days = COUNTROWS(VALUES('Date'[Date]))
+		formatString: #,0
+		displayFolder: Use
+		lineageTag: 8a41d358-fadf-4b17-82ee-6a670e20dca6
+
+	measure 'Use per day' = DIVIDE([Energy], [Days])
+		formatString: #,0
+		displayFolder: Use
+		lineageTag: 3b3c0770-5818-48c9-a094-69f60b426e82
+
+	measure 'Forecast per day' = DIVIDE([Forecast], [Days])
+		formatString: #,0
+		displayFolder: Use
+		lineageTag: 4777bbd2-57b0-4baf-8da4-6f75841708e6
+
+	measure 'Last year per day' = DIVIDE(CALCULATE([Energy], SAMEPERIODLASTYEAR('Date'[Date])), [Days])
+		formatString: #,0
+		displayFolder: Use
+		lineageTag: a6ef4aee-1a29-43ac-b5be-2acfd418d561
+
+	measure 'Forecast YTD' = CALCULATE([Forecast], DATESBETWEEN('Date'[Date], [YTD start], [Latest date]))
+		formatString: #,0
+		displayFolder: Use
+		lineageTag: 69c5f43a-862e-40bd-b0e8-39297581fe54
+
+	measure 'Last year' = CALCULATE([Energy], SAMEPERIODLASTYEAR('Date'[Date]))
+		formatString: #,0
+		displayFolder: Use
+		lineageTag: 95ba6867-f83f-4341-bc3b-41ed7374a7ab
+
+	measure 'Degree days' = SUM(Weather[Degree days])
+		formatString: #,0
+		displayFolder: Weather
+		lineageTag: 55f7cace-f703-4e38-b062-9756718b19b1
+
+	measure 'Electricity cost' = SUM(Daily[Electricity cost])
+		formatString: €#,0
+		displayFolder: Cost
+		lineageTag: 1ebef9e8-1b8b-487d-9ae6-18d95c0e16c5
+
+	measure 'Gas cost' = SUM(Daily[Gas cost])
+		formatString: €#,0
+		displayFolder: Cost
+		lineageTag: ed02ba53-8526-4e60-8ca7-062737661969
+
+	measure Cost = [Electricity cost] + [Gas cost]
+		formatString: €#,0
+		displayFolder: Cost
+		lineageTag: d1c2e3ad-c735-463e-a826-998d35a4b302
+
+	measure 'Cost per MWh' = DIVIDE([Cost], [Energy])
+		formatString: €#,0
+		displayFolder: Cost
+		lineageTag: 001b2b15-9969-4756-833e-6e6417eba948
+
+	measure 'Electricity cost per MWh' = DIVIDE([Electricity cost], [Electricity])
+		formatString: €#,0
+		displayFolder: Cost
+		lineageTag: bd8ae5c3-0c4a-4880-9647-84e1e8e7a247
+
+	measure 'Gas cost per MWh' = DIVIDE([Gas cost], [Gas])
+		formatString: €#,0
+		displayFolder: Cost
+		lineageTag: 1c5442e1-b56e-4098-9427-3493df29e993
+
+	measure 'Emissions electricity' = SUM(Daily[Electricity emissions t])
+		formatString: #,0
+		displayFolder: Carbon
+		lineageTag: 2d5ad594-2c08-4de9-956c-e0ffefa2726a
+
+	measure 'Emissions gas' = SUM(Daily[Gas emissions t])
+		formatString: #,0
+		displayFolder: Carbon
+		lineageTag: 75c5c52c-a594-499b-a5f1-f6e7f40cffba
+
+	measure Emissions = [Emissions electricity] + [Emissions gas]
+		formatString: #,0
+		displayFolder: Carbon
+		lineageTag: b635bdd2-b0df-494f-b589-8187db2d781d
+
+	measure 'Carbon intensity' = DIVIDE([Emissions] * 1000, [Energy])
+		formatString: #,0
+		displayFolder: Carbon
+		lineageTag: d32a39c1-e7e5-400a-aede-e7b01789da7c
+
+	measure 'Intensity this year' = VAR y = YEAR([Latest date]) RETURN CALCULATE([Carbon intensity], 'Date'[Year] = y)
+		formatString: #,0
+		displayFolder: Carbon
+		lineageTag: 9d2b9bb8-a43b-42f7-8c74-002d9357d10a
+
+	measure 'Intensity last year' = VAR y = YEAR([Latest date]) - 1 RETURN CALCULATE([Carbon intensity], 'Date'[Year] = y)
+		formatString: #,0
+		displayFolder: Carbon
+		lineageTag: 27c0aea9-23f9-4ad3-af42-8b7fdbb1a16d
+
+	measure 'Peak kW' = MAX(Daily[Peak kW])
+		formatString: #,0
+		displayFolder: Demand
+		lineageTag: cd368105-3285-48e5-b905-eef517488544
+
+	measure 'Peak share' = DIVIDE(CALCULATE([Peak kW], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])), MAX(Site[Contracted kW]))
+		formatString: 0.0%
+		displayFolder: Demand
+		lineageTag: aa16ecc3-f888-4047-aee9-13806ad24228
+
+	measure 'Peak colour' = IF([Peak share] >= [Peak alert], "#D2483F", "#1D4E89")
+		displayFolder: Demand
+		lineageTag: 95c2864c-a856-473c-ab34-c20638299b59
+
+	measure 'Gas per day' = DIVIDE([Gas], COUNTROWS(VALUES('Date'[Date])))
+		formatString: 0.0
+		displayFolder: Weather
+		lineageTag: e3f0eebf-b951-426b-aba5-1b40a9f28d89
+
+	measure 'Elec per day' = DIVIDE([Electricity], [Days])
+		formatString: 0.0
+		displayFolder: Use
+		lineageTag: 4f48fc94-67b5-49ab-95e3-eee95527a5be
+
+	measure 'Cost per day' = DIVIDE([Cost], [Days])
+		formatString: €#,0
+		displayFolder: Cost
+		lineageTag: a30f3309-5c0c-43eb-9d78-181348ae5823
+
+	measure 'Emissions per day' = DIVIDE([Emissions], [Days])
+		formatString: 0.0
+		displayFolder: Carbon
+		lineageTag: 0d9b7807-0f4f-41ca-a3eb-3de9e6206ce2
+
+	measure 'Kicker 1' = "ENERGY AND UTILITIES · " & FORMAT(CALCULATE(DISTINCTCOUNT(Daily[SiteKey]), DATESBETWEEN('Date'[Date], [YTD start], [Latest date])), "0") & " SITES · " & [CY text] & " TO " & UPPER(FORMAT([Latest date], "d mmmm", "en-US"))
+		displayFolder: Display
+		lineageTag: b85bcc47-ff3c-4286-ba0e-cd7fab1f2e25
+
+	measure 'Kicker 2' = "ENERGY AND UTILITIES · COST AND CARBON · " & [CY text] & " TO " & UPPER(FORMAT([Latest date], "d mmmm", "en-US"))
+		displayFolder: Display
+		lineageTag: 51bb6cef-07f0-4ac5-8165-10fe87b8a13b
+
+	measure 'Headline 1' = FORMAT([Energy YTD] / 1000, "0.0", "en-US") & " GWh used this year, " & FORMAT((ABS([Energy YTD] / [Forecast YTD] - 1)) * 100, "0.0", "en-US") & "%" & IF([Energy YTD] < [Forecast YTD], " under", " over") & " forecast"
+		displayFolder: Display
+		lineageTag: dac6be69-eaaa-4b15-8065-dc76d8043d8b
+
+	measure 'Headline 1b' = " and " & FORMAT((ABS([Energy YTD] / [Energy PY YTD] - 1)) * 100, "0.0", "en-US") & "%" & IF([Energy YTD] < [Energy PY YTD], " below", " above") & " last year."
+		displayFolder: Display
+		lineageTag: a93d59b3-f448-47ed-bc00-bf370274b62d
+
+	measure 'Headline 2' = "€" & FORMAT(CALCULATE([Cost], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / 1000000, "0.00", "en-US") & "M spent at €" & FORMAT(CALCULATE([Cost per MWh], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])), "0", "en-US") & " a MWh; " & FORMAT(CALCULATE([Emissions], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])), "#,0", "en-US") & " t CO₂e"
+		displayFolder: Display
+		lineageTag: 84978e54-e851-4ce2-8436-42ade4444a7a
+
+	measure 'Headline 2b' = ", " & FORMAT((ABS(CALCULATE([Emissions], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Emissions], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1)) * 100, "0.0", "en-US") & "%" & IF(CALCULATE([Emissions], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) < CALCULATE([Emissions], DATESBETWEEN('Date'[Date], [PY start], [PY end])), " less", " more") & " than last year."
+		displayFolder: Display
+		lineageTag: 0a456162-6897-4c93-a12c-f9080ea21cd3
+
+	measure 'N elec' = FORMAT(CALCULATE([Electricity], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / 1000, "0.0", "en-US")
+		displayFolder: Display
+		lineageTag: 9c84b12e-179a-48f6-8984-b77857b98d46
+
+	measure 'N gas' = FORMAT(CALCULATE([Gas], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / 1000, "0.0", "en-US")
+		displayFolder: Display
+		lineageTag: 07ee5655-777e-455f-b116-fe39c7214cab
+
+	measure 'N dd' = FORMAT(CALCULATE([Degree days], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])), "#,0", "en-US")
+		displayFolder: Display
+		lineageTag: 6e226424-dfcb-4f59-ad21-a7f9879db15a
+
+	measure 'N cost' = "€" & FORMAT(CALCULATE([Cost], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / 1000000, "0.00", "en-US") & "M"
+		displayFolder: Display
+		lineageTag: 6f0fcd5c-65b2-4aba-9d56-02c17b3f3fae
+
+	measure 'N elec price' = "€" & FORMAT(CALCULATE([Electricity cost per MWh], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])), "0", "en-US")
+		displayFolder: Display
+		lineageTag: d83af9b4-d7b7-4070-a5fa-65fbcf8af0b8
+
+	measure 'N gas price' = "€" & FORMAT(CALCULATE([Gas cost per MWh], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])), "0", "en-US")
+		displayFolder: Display
+		lineageTag: 96958941-1ef6-41df-a928-9d65627186f1
+
+	measure 'N co2' = FORMAT(CALCULATE([Emissions], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])), "#,0", "en-US")
+		displayFolder: Display
+		lineageTag: 4700e1e7-c3f2-462c-b58a-b6742fda98e7
+
+	measure 'N int' = FORMAT(CALCULATE([Carbon intensity], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])), "0", "en-US")
+		displayFolder: Display
+		lineageTag: 594ed382-08ca-4e8f-b70b-53f33d9f940f
+
+	measure 'Peak top' = MAXX(ALL(Site[Site]), [Peak share])
+		formatString: 0.0%
+		displayFolder: Demand
+		lineageTag: b5e7a1ac-554d-4bdc-8365-ed4259d66396
+
+	measure 'Peak top colour' = IF([Peak top] >= [Peak alert], "#D2483F", "#1D4E89")
+		displayFolder: Demand
+		lineageTag: 80c52476-28c2-4fe2-9da6-495f55e99592
+
+	measure 'Peak top site flag' = IF(SELECTEDVALUE(Site[Site]) = MAXX(TOPN(1, ALL(Site[Site]), [Peak share], DESC), Site[Site]), 1)
+		formatString: 0
+		displayFolder: Demand
+		lineageTag: 061f5abb-e17b-471f-9dcf-dda9e6a2865b
+
+	measure 'Bullet scale' = MAX(1, MAX([Peak top], [Peak alert]))
+		formatString: 0.0%
+		displayFolder: Demand
+		lineageTag: 67564067-fb51-45ba-b177-81478546a5a6
+
+	measure 'N peak' = FORMAT([Peak top] * 100, "0", "en-US")
+		displayFolder: Display
+		lineageTag: 1b76a38c-5922-4c90-9997-61caa80a4673
+
+	measure 'Peak top text' = VAR t = TOPN(1, ALL(Site[Site]), [Peak share], DESC) RETURN MAXX(t, Site[Site]) & " · alert at " & FORMAT([Peak alert] * 100, "0", "en-US") & "%"
+		displayFolder: Display
+		lineageTag: a5fd8095-173b-462f-ba80-6f5ca895b5c6
+
+	measure 'R dd ctx' = FORMAT((CALCULATE([Degree days], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Degree days], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100, "+0;−0", "en-US") & "% vs " & [PY text] & ", " & IF(CALCULATE([Degree days], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) < CALCULATE([Degree days], DATESBETWEEN('Date'[Date], [PY start], [PY end])), "milder", "colder")
+		displayFolder: Display
+		lineageTag: 5b855037-2b45-4a01-8fef-bff52bbe66b8
+
+	measure 'Elec yoy good' = VAR d = (CALCULATE([Electricity], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Electricity], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "0.0;0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: c47c2ed4-074b-47a7-8bf2-b9954d6c2d73
+
+	measure 'Elec yoy bad' = VAR d = (CALCULATE([Electricity], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Electricity], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "0.0;0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 74072581-a9c7-4b22-8f52-a7a13df1318e
+
+	measure 'Elec yoy flat' = VAR d = (CALCULATE([Electricity], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Electricity], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: a66bbe74-9229-4a76-bc72-9a4029c71cd4
+
+	measure 'Gas yoy good' = VAR d = (CALCULATE([Gas], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Gas], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "0.0;0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: f467ef0b-2ed0-44af-ab25-dc34a9893665
+
+	measure 'Gas yoy bad' = VAR d = (CALCULATE([Gas], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Gas], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "0.0;0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: c58950b2-c4fb-4f22-b15f-660a11903c88
+
+	measure 'Gas yoy flat' = VAR d = (CALCULATE([Gas], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Gas], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 00430c27-d29a-4acd-b192-2c2bd1055038
+
+	measure 'Cost yoy good' = VAR d = (CALCULATE([Cost], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Cost], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "0.0;0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 3b6533c1-5070-4abb-9c1c-35b869b5e775
+
+	measure 'Cost yoy bad' = VAR d = (CALCULATE([Cost], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Cost], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "0.0;0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 5f7b2c7c-1e04-4e7d-8596-5131c83ccb58
+
+	measure 'Cost yoy flat' = VAR d = (CALCULATE([Cost], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Cost], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 1a37eeff-8d8d-4633-bd45-9e6667d33491
+
+	measure 'Elec price yoy good' = VAR d = (CALCULATE([Electricity cost per MWh], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Electricity cost per MWh], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "0.0;0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 3b98525a-ed62-4c61-9317-b4beba2bc9b2
+
+	measure 'Elec price yoy bad' = VAR d = (CALCULATE([Electricity cost per MWh], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Electricity cost per MWh], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "0.0;0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 79ccfc09-d620-490a-a6d9-ef7f472d7ed8
+
+	measure 'Elec price yoy flat' = VAR d = (CALCULATE([Electricity cost per MWh], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Electricity cost per MWh], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: f9b81ff7-5c46-4fd6-a467-4fa4bdaa33c2
+
+	measure 'Gas price yoy good' = VAR d = (CALCULATE([Gas cost per MWh], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Gas cost per MWh], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "0.0;0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 9213b845-6b27-420b-b059-59bdb2719291
+
+	measure 'Gas price yoy bad' = VAR d = (CALCULATE([Gas cost per MWh], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Gas cost per MWh], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "0.0;0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: e13d85d2-44f5-4dae-8c9b-842fc1f33310
+
+	measure 'Gas price yoy flat' = VAR d = (CALCULATE([Gas cost per MWh], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Gas cost per MWh], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 1a4d6453-d110-4c84-a088-97a934463eff
+
+	measure 'Co2 yoy good' = VAR d = (CALCULATE([Emissions], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Emissions], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "0.0;0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: a171d17a-8938-4fd4-afed-28ce7ec26674
+
+	measure 'Co2 yoy bad' = VAR d = (CALCULATE([Emissions], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Emissions], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "0.0;0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: c1bd34b9-223e-4a3d-9de0-459b6b73efcd
+
+	measure 'Co2 yoy flat' = VAR d = (CALCULATE([Emissions], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Emissions], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: d0853c10-5b44-48e2-bc02-b30862592073
+
+	measure 'Int yoy good' = VAR d = (CALCULATE([Carbon intensity], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Carbon intensity], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "0.0;0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 24d4685f-a720-461e-b1ae-d965deccdb39
+
+	measure 'Int yoy bad' = VAR d = (CALCULATE([Carbon intensity], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Carbon intensity], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "0.0;0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: e114c0be-dffc-47d0-adc8-38ad0c6b297b
+
+	measure 'Int yoy flat' = VAR d = (CALCULATE([Carbon intensity], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])) / CALCULATE([Carbon intensity], DATESBETWEEN('Date'[Date], [PY start], [PY end])) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 32ba241c-c2a1-45aa-aeda-b543836669ee
+
+	measure 'Peak subtitle' = VAR k = COUNTROWS(FILTER(ALL(Site[Site]), [Peak share] >= [Peak alert])) + 0 RETURN "Highest daily peak in " & [CY text] & " against the contracted capacity · " & k & IF(k = 1, " site", " sites") & " at " & FORMAT([Peak alert] * 100, "0", "en-US") & "%" & " or more"
+		displayFolder: Display
+		lineageTag: 72796803-3552-41c1-a984-cbf7fccc7551
+
+	measure 'Scatter subtitle' = "Each dot a day of " & [CY text] & ", all sites · gas rises by " & FORMAT(DIVIDE(CALCULATE([Gas], DATESBETWEEN('Date'[Date], [YTD start], [Latest date])), CALCULATE([Degree days], DATESBETWEEN('Date'[Date], [YTD start], [Latest date]))), "0.0", "en-US") & " MWh per degree day"
+		displayFolder: Display
+		lineageTag: b96d1cc1-4cf2-40a9-af7d-31d8c9334ab3
+
+	measure 'Month subtitle' = "All sites · forecast at normal weather, before the savings plan · " & [PY text] & " for the same months"
+		displayFolder: Display
+		lineageTag: 04d39f0c-7820-4a4e-9550-abf94fb45033
+
+	measure 'Sites title' = "Use by site, MWh, " & [CY text] & " to date"
+		displayFolder: Display
+		lineageTag: 759504f0-c208-44d2-8dfb-b6605f713f64
+
+	measure 'Sites subtitle' = MAXX(TOPN(1, ALL(Site[Site]), [Energy YTD], DESC), Site[Site]) & " uses " & FORMAT(DIVIDE(MAXX(ALL(Site[Site]), [Energy YTD]), MINX(ALL(Site[Site]), [Energy YTD])), "0", "en-US") & " times as much as " & MAXX(TOPN(1, ALL(Site[Site]), [Energy YTD], ASC), Site[Site])
+		displayFolder: Display
+		lineageTag: a89e82c5-151f-43f0-b59d-6c76d15a305b
+
+	measure 'Price subtitle' = "€ a MWh, by month, " & FORMAT([First date], "mmmm yyyy", "en-US") & " to " & FORMAT([Latest date], "mmmm yyyy", "en-US")
+		displayFolder: Display
+		lineageTag: 90b2a609-a9f3-4eb3-927a-ef00457ac3ea
+
+	measure 'Co2 subtitle' = VAR t = TOPN(1, CALCULATETABLE(VALUES('Date'[MonthStart]), DATESBETWEEN('Date'[Date], [YTD start], [Latest date])), [Emissions], DESC) VAR mo = MAXX(t, 'Date'[MonthStart]) VAR v = CALCULATE([Emissions], 'Date'[MonthStart] = mo) RETURN [CY text] & " to date, by fuel · highest month: " & FORMAT(mo, "mmmm", "en-US") & " (" & FORMAT(v, "#,0", "en-US") & " t)"
+		displayFolder: Display
+		lineageTag: f0da92fe-997e-405a-a7e4-cc2fc3b78a70
+
+	measure Footer = "Synthetic sample data: invented sites and weather · year to date = 1 January to " & FORMAT([Latest date], "d mmmm", "en-US") & ", compared with the same days of " & [PY text] & " · trend lines: " & FORMAT([First date], "mmmm yyyy", "en-US") & " to " & FORMAT([Latest date], "mmmm yyyy", "en-US") & " · forecast: use expected at normal weather · degree days base 15.5 °C"
+		displayFolder: Display
+		lineageTag: 16619ce8-6949-40ca-8992-8c14cf469a56
+
+	column SiteKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 1eff191a-dbe3-48e9-b2fc-a8b5b894de98
+		summarizeBy: sum
+		sourceColumn: SiteKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Site
+		dataType: string
+		lineageTag: c407dbfb-822b-4d76-a1d8-968e31ce951e
+		summarizeBy: none
+		sourceColumn: Site
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Site type'
+		dataType: string
+		lineageTag: 0d73a798-21d5-4465-9174-0e09d5260cee
+		summarizeBy: none
+		sourceColumn: Site type
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Floor area m2'
+		dataType: int64
+		formatString: 0
+		lineageTag: c5523456-a138-4a53-b7e8-2f143a193c19
+		summarizeBy: none
+		sourceColumn: Floor area m2
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Contracted kW'
+		dataType: int64
+		formatString: 0
+		lineageTag: a0fadc27-75f9-4f53-a62f-4be3899021d9
+		summarizeBy: none
+		sourceColumn: Contracted kW
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Site = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("dZCxbsIwEEB/xfLMEDuJm87t0KFqq4LEEGU4HEMsBV90cZD4ey4xSIDElPekl/PZdS2VXMkvB63A/d5bx/Z7A1WUWcbfUmeyWdVSM/8gxU60bsDItgVyHU7jXGudLbWuUp0zr3F6UasqzdYm1QXzN+yEheMwjUmQICKdWd6rJTbXRUrmf39yNPrWiaGHMI//I2wnGz0GllylbdR8zPyPYfnw8Sx2BMF29/csdErzVL4xf0IE0UHfPzGvu6TmOrVi2RD44MNBWBciPbygUbdcNs0F", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [SiteKey = _t, Site = _t, #"Site type" = _t, #"Floor area m2" = _t, #"Contracted kW" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"SiteKey", Int64.Type}, {"Site", type text}, {"Site type", type text}, {"Floor area m2", Int64.Type}, {"Contracted kW", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

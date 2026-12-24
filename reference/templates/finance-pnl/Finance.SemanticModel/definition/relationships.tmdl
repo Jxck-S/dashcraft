@@ -1,0 +1,24 @@
+relationship dac2841e-818b-4117-a2ef-769051458c18
+	fromColumn: Actuals.Date
+	toColumn: Date.Date
+
+relationship be8a35ac-420a-4fc1-8214-f4e10cb8d3ec
+	fromColumn: Actuals.AccountKey
+	toColumn: Account.AccountKey
+
+relationship cd4fd568-1600-4c40-92ff-890b6f171311
+	fromColumn: Actuals.DeptKey
+	toColumn: Department.DeptKey
+
+relationship 20dc3288-9aa4-4cf0-9c1b-545147e0f551
+	fromColumn: Budget.Date
+	toColumn: Date.Date
+
+relationship d15cb328-0a6b-4346-9de3-a9d181a7ec10
+	fromColumn: Budget.AccountKey
+	toColumn: Account.AccountKey
+
+relationship 538d36e8-ab16-4025-bed2-5e93e1a8a9a3
+	fromColumn: Budget.DeptKey
+	toColumn: Department.DeptKey
+

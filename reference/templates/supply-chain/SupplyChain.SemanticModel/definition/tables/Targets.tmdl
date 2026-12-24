@@ -1,0 +1,269 @@
+table Targets
+	lineageTag: 75fe59be-537f-41ce-b3f4-4b30f154c943
+
+	measure 'OTIF target v' = MAX(Targets[OTIF target])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: d1d59e62-17b8-4a22-a6e1-b24622ca1aea
+
+	measure 'OTIF watch v' = MAX(Targets[OTIF watch])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: 6312a0be-73bc-4c9f-8046-af6def8d362e
+
+	measure 'Fill target v' = MAX(Targets[Fill target])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: dad5e5dc-f842-458f-a293-0785a02772d6
+
+	measure 'Fill watch v' = MAX(Targets[Fill watch])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: c724292d-a820-4f42-bf15-acb3c598a95d
+
+	measure 'Cover min v' = MAX(Targets[Cover min])
+		formatString: 0
+		displayFolder: Targets
+		lineageTag: 31e8ef1c-2aa2-4ebb-a8a4-f7d85366e794
+
+	measure 'Cover max v' = MAX(Targets[Cover max])
+		formatString: 0
+		displayFolder: Targets
+		lineageTag: c99f4588-510d-4feb-9fa6-d7a292feb2f7
+
+	measure 'Cover watch min v' = MAX(Targets[Cover watch min])
+		formatString: 0
+		displayFolder: Targets
+		lineageTag: 1f036477-31d7-4eb8-afa0-8ea09ca3e17a
+
+	measure 'Cover watch max v' = MAX(Targets[Cover watch max])
+		formatString: 0
+		displayFolder: Targets
+		lineageTag: 97417d4b-33ca-4961-906a-ee4e968c0697
+
+	measure 'Stock-out rise watch v' = MAX(Targets[Stock-out rise watch])
+		formatString: 0
+		displayFolder: Targets
+		lineageTag: 3894f817-8da4-4bce-8558-60e8aa350ee4
+
+	measure 'On-time target v' = MAX(Targets[On-time target])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: 43efe988-9e4a-4288-a6aa-c21cad0405cf
+
+	measure 'On-time watch v' = MAX(Targets[On-time watch])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: 9c953505-98bc-4a3d-af45-90761d490c82
+
+	measure 'Score reliable v' = MAX(Targets[Score reliable])
+		formatString: 0
+		displayFolder: Targets
+		lineageTag: ab7cd108-9f44-467b-8785-9f4e5d103cf0
+
+	measure 'Score watch v' = MAX(Targets[Score watch])
+		formatString: 0
+		displayFolder: Targets
+		lineageTag: 9f6729c9-be84-410a-95bc-6bdfeeaa5c63
+
+	measure 'On-time alert v' = MAX(Targets[On-time alert])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: 5608d4f7-3ced-4ff2-a79e-e1629f2bb26d
+
+	measure 'Late lines alert v' = MAX(Targets[Late lines alert])
+		formatString: 0
+		displayFolder: Targets
+		lineageTag: 28af0ac4-4535-4613-9b5e-785a77ff9851
+
+	measure 'Defects alert v' = MAX(Targets[Defects alert])
+		formatString: #,0
+		displayFolder: Targets
+		lineageTag: 9584d492-546e-495e-bfcb-fa08116bdfce
+
+	measure 'Days late alert v' = MAX(Targets[Days late alert])
+		formatString: 0
+		displayFolder: Targets
+		lineageTag: 88776af9-37c0-4a33-901e-d23d4bf1dcc9
+
+	column 'OTIF target'
+		dataType: double
+		lineageTag: b3bd8029-67c9-4e0c-9138-8ed7d3265467
+		summarizeBy: none
+		sourceColumn: OTIF target
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'OTIF watch'
+		dataType: double
+		lineageTag: f0ab3bdc-97c8-412d-a832-cad475cf2328
+		summarizeBy: none
+		sourceColumn: OTIF watch
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Fill target'
+		dataType: double
+		lineageTag: d65ff4eb-fd09-46d1-b171-f45e984663be
+		summarizeBy: none
+		sourceColumn: Fill target
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Fill watch'
+		dataType: double
+		lineageTag: a61b9d0e-2039-4942-a5aa-6efd37ad3b5e
+		summarizeBy: none
+		sourceColumn: Fill watch
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Cover min'
+		dataType: double
+		lineageTag: a0278284-215d-45a6-bf08-6797cf937326
+		summarizeBy: none
+		sourceColumn: Cover min
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Cover max'
+		dataType: double
+		lineageTag: c6dcab69-e802-475e-a3df-0ee55eedc7bf
+		summarizeBy: none
+		sourceColumn: Cover max
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Cover watch min'
+		dataType: double
+		lineageTag: 911663c2-78fd-41c2-8776-58cfa899101e
+		summarizeBy: none
+		sourceColumn: Cover watch min
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Cover watch max'
+		dataType: double
+		lineageTag: a901d73c-4f13-4b58-8196-3ccc8f2240bf
+		summarizeBy: none
+		sourceColumn: Cover watch max
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Stock-out rise watch'
+		dataType: double
+		lineageTag: 46e66866-810b-4a2c-a074-9445670e0d0d
+		summarizeBy: none
+		sourceColumn: Stock-out rise watch
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'On-time target'
+		dataType: double
+		lineageTag: cb78a1cd-8b0b-410c-b55c-bd9a51fa2ae6
+		summarizeBy: none
+		sourceColumn: On-time target
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'On-time watch'
+		dataType: double
+		lineageTag: 792fb64b-089a-4a15-8a9e-43cb9e20a35d
+		summarizeBy: none
+		sourceColumn: On-time watch
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Score reliable'
+		dataType: double
+		lineageTag: 9fa47523-c2a4-418d-a226-5632ac9ceb65
+		summarizeBy: none
+		sourceColumn: Score reliable
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Score watch'
+		dataType: double
+		lineageTag: 9cb11edf-d2ee-439d-b4a4-eda79fa237a7
+		summarizeBy: none
+		sourceColumn: Score watch
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'On-time alert'
+		dataType: double
+		lineageTag: 37c173b5-6420-45bb-96b4-24229490249f
+		summarizeBy: none
+		sourceColumn: On-time alert
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Late lines alert'
+		dataType: double
+		lineageTag: ded42996-1ea2-453c-a183-10e331efdd30
+		summarizeBy: none
+		sourceColumn: Late lines alert
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Defects alert'
+		dataType: double
+		lineageTag: 5ad162be-487a-42e9-8796-2de98f9a6be7
+		summarizeBy: none
+		sourceColumn: Defects alert
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Days late alert'
+		dataType: double
+		lineageTag: 5b6788d3-a2aa-4cbe-9092-ffe996f661c4
+		summarizeBy: none
+		sourceColumn: Days late alert
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Targets = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("NYzJDQAgCAR74W0M3lgLof82ZCF+mA0Dq0pc76ICjIQktqPBDEbCmOsn9z0guBbsT7ZEhuvM8TjJ7AE=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [#"OTIF target" = _t, #"OTIF watch" = _t, #"Fill target" = _t, #"Fill watch" = _t, #"Cover min" = _t, #"Cover max" = _t, #"Cover watch min" = _t, #"Cover watch max" = _t, #"Stock-out rise watch" = _t, #"On-time target" = _t, #"On-time watch" = _t, #"Score reliable" = _t, #"Score watch" = _t, #"On-time alert" = _t, #"Late lines alert" = _t, #"Defects alert" = _t, #"Days late alert" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"OTIF target", type number}, {"OTIF watch", type number}, {"Fill target", type number}, {"Fill watch", type number}, {"Cover min", type number}, {"Cover max", type number}, {"Cover watch min", type number}, {"Cover watch max", type number}, {"Stock-out rise watch", type number}, {"On-time target", type number}, {"On-time watch", type number}, {"Score reliable", type number}, {"Score watch", type number}, {"On-time alert", type number}, {"Late lines alert", type number}, {"Defects alert", type number}, {"Days late alert", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

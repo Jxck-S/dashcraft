@@ -1,0 +1,64 @@
+table 'Lead cohort'
+	lineageTag: f78963e1-24ad-415d-9413-2cd4333ea546
+
+	column 'Cohort quarter'
+		dataType: string
+		lineageTag: ef3b79f5-9479-428a-a3de-34503734516e
+		summarizeBy: none
+		sourceColumn: Cohort quarter
+		sortByColumn: 'Cohort quarter no'
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Cohort quarter no'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: deb99dc2-f383-4a35-b772-3d9f84d93092
+		summarizeBy: none
+		sourceColumn: Cohort quarter no
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Months since lead'
+		dataType: int64
+		formatString: 0
+		lineageTag: 549f8a35-c790-4fbb-a82a-a322f3cd436b
+		summarizeBy: none
+		sourceColumn: Months since lead
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Cohort leads'
+		dataType: double
+		isHidden
+		lineageTag: b2a93f15-5cf4-45e9-94da-3ce07e77d741
+		summarizeBy: none
+		sourceColumn: Cohort leads
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Customers to date'
+		dataType: double
+		isHidden
+		lineageTag: 45686c09-a99c-4bb4-a4fd-58f099be2e3e
+		summarizeBy: none
+		sourceColumn: Customers to date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition 'Lead cohort' = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("ddNBjsMgDAXQq1RdV4hvg4FjdF31/teYJJORf6L5iyQsnsB8O5/P06r1x9ufr2O1f+v2tMC+BIo/v6//FFK5lyGUpeq1TKE8VZg8saUaXppQPdWsxYQKUibrGqRmWULNVMtl9YtUl3WBwl8qVFD2S9cFCh+1XnrUTtfOfvdxLBGX3VghVYcwlma0S6qsPNVCUXs1qqri0m5mnRhqCcGCmOkoBjMXaDJasrJFzCGPBMfvajOAVeSUxeONXxc4exnAnorRXN8UUkXPC9yUpVpLnuiptrdkjZiNTOPGOjEf2c4bC2LNcmZvbBDrqrLJaOSfuTE7mf0lGwfzmlN7U0g1vXShLBWsyc2cWBuSNWLbBaZgndjAHu33Bw==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [#"Cohort quarter" = _t, #"Cohort quarter no" = _t, #"Months since lead" = _t, #"Cohort leads" = _t, #"Customers to date" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Cohort quarter", type text}, {"Cohort quarter no", Int64.Type}, {"Months since lead", Int64.Type}, {"Cohort leads", type number}, {"Customers to date", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

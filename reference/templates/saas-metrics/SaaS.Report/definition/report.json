@@ -1,0 +1,74 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/report/3.3.0/schema.json",
+  "themeCollection": {
+    "baseTheme": {
+      "name": "Fluent2-CY26SU11",
+      "reportVersionAtImport": {
+        "visual": "2.15.0",
+        "report": "3.4.0",
+        "page": "2.3.1"
+      },
+      "type": "SharedResources"
+    },
+    "customTheme": {
+      "name": "Nocturne4203216617239242.json",
+      "reportVersionAtImport": {
+        "visual": "2.12.0",
+        "report": "3.3.0",
+        "page": "2.1.0"
+      },
+      "type": "RegisteredResources"
+    }
+  },
+  "resourcePackages": [
+    {
+      "name": "RegisteredResources",
+      "type": "RegisteredResources",
+      "items": [
+        {
+          "name": "Nocturne4203216617239242.json",
+          "path": "Nocturne4203216617239242.json",
+          "type": "CustomTheme"
+        },
+        {
+          "name": "image0132722453368732.svg",
+          "path": "image0132722453368732.svg",
+          "type": "Image"
+        },
+        {
+          "name": "image7376757199686587.svg",
+          "path": "image7376757199686587.svg",
+          "type": "Image"
+        },
+        {
+          "name": "Revenue8229358292027986.svg",
+          "path": "Revenue8229358292027986.svg",
+          "type": "Image"
+        },
+        {
+          "name": "Cohorts2069870073135706.svg",
+          "path": "Cohorts2069870073135706.svg",
+          "type": "Image"
+        },
+        {
+          "name": "Revenue6384464775284912.svg",
+          "path": "Revenue6384464775284912.svg",
+          "type": "Image"
+        },
+        {
+          "name": "Cohorts1287299163940056.svg",
+          "path": "Cohorts1287299163940056.svg",
+          "type": "Image"
+        }
+      ]
+    }
+  ],
+  "settings": {
+    "useStylableVisualContainerHeader": true,
+    "exportDataMode": "AllowSummarized",
+    "defaultDrillFilterOtherVisuals": true,
+    "allowChangeFilterTypes": true,
+    "useEnhancedTooltips": true,
+    "useDefaultAggregateDisplayName": true
+  }
+}

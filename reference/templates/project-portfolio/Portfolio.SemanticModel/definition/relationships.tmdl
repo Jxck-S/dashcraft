@@ -1,0 +1,32 @@
+relationship 582683f9-7d12-4ff7-9868-b5b7a0b15d25
+	fromColumn: Project.ProgrammeKey
+	toColumn: Programme.ProgrammeKey
+
+relationship 9c3b8a7f-5a08-4d42-adbe-c9b2895f4485
+	fromColumn: Project.StatusKey
+	toColumn: Status.StatusKey
+
+relationship 0114222e-2c8d-4bff-952f-81e320e11f3d
+	fromColumn: Cost.ProjectKey
+	toColumn: Project.ProjectKey
+
+relationship 6a778f39-ed60-4b16-ac86-b79ab30d3c3b
+	fromColumn: Cost.Month
+	toColumn: Date.Date
+
+relationship 4e1888f6-f5f5-4f25-8b59-9252cc844703
+	fromColumn: Milestone.ProjectKey
+	toColumn: Project.ProjectKey
+
+relationship 1b2be501-8f45-4aa5-92fc-d0218f14e7d0
+	fromColumn: Risk.ProjectKey
+	toColumn: Project.ProjectKey
+
+relationship 20fd4587-82f1-4434-a321-6b60eefd13d0
+	fromColumn: Risk.Likelihood
+	toColumn: Likelihood.LikelihoodKey
+
+relationship b5f2dacb-6a42-433d-8ba8-92d56531bb08
+	fromColumn: Risk.Impact
+	toColumn: Impact.ImpactKey
+

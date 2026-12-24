@@ -1,0 +1,96 @@
+table 'Bed day'
+	lineageTag: 4ac9dcde-bbaa-435b-a036-b31851994814
+
+	measure 'Occupancy ceiling' = MAX(Targets[Occupancy ceiling])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: 114981f0-f9e7-4206-9fb6-d4956ccb5e76
+
+	measure 'Wards text' = VAR e = CALCULATE(MAX('Bed day'[Date]), ALL('Bed day')) VAR w = CALCULATE(DISTINCTCOUNT('Bed day'[WardKey]), ALL('Bed day'), 'Bed day'[Date] = e) VAR b = SUMX(ALL(Ward), CALCULATE(MAX('Bed day'[Beds open]), ALL('Date'), 'Bed day'[Date] = e)) RETURN FORMAT(w, "0", "en-US") & " wards and " & FORMAT(b, "#,0", "en-US") & " beds · " & [Period text]
+		displayFolder: Display
+		lineageTag: 3191f782-5574-4fb9-8e9d-031d759460c6
+
+	measure Occupancy = DIVIDE(SUM('Bed day'[Beds occupied]), SUM('Bed day'[Beds open]))
+		formatString: 0.0%
+		displayFolder: Beds
+		lineageTag: fd4a4371-4fc8-40ad-9fe7-fa9ff272e82e
+
+	measure 'Occupancy colour' = IF([Occupancy] > [Occupancy ceiling], "#B4540A", "#2B6A94")
+		displayFolder: Display
+		lineageTag: f3b8ab6e-c124-4dff-a7ea-3a31f096c4ae
+
+	measure 'Occupancy var good' = VAR d = ([Occupancy] - [Occupancy ceiling]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: dead88c7-6135-422e-af84-9de6b7574c64
+
+	measure 'Occupancy var bad' = VAR d = ([Occupancy] - [Occupancy ceiling]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 6f302c62-3915-494e-b563-f33236452713
+
+	measure 'Occupancy var flat' = VAR d = ([Occupancy] - [Occupancy ceiling]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 3fe6d06e-4c8d-489e-8aef-75ecd78d8aa1
+
+	measure 'Occupancy vs text' = " vs " & FORMAT([Occupancy ceiling], "0%", "en-US") & " ceiling"
+		displayFolder: Display
+		lineageTag: 747b62b8-34ae-43ad-ae88-a322640f14be
+
+	measure 'Days over text' = VAR n = COUNTROWS(FILTER(VALUES('Date'[Date]), [Occupancy] > [Occupancy ceiling])) RETURN "Dashed: the " & FORMAT([Occupancy ceiling], "0%", "en-US") & " ceiling · above it " & n & " of " & COUNTROWS(VALUES('Date'[Date])) & " nights"
+		displayFolder: Display
+		lineageTag: f5fa2d7d-7cf6-440f-9ea2-ac8f3054dc15
+
+	measure 'Wards over text' = VAR n = COUNTROWS(FILTER(VALUES(Ward[Ward]), [Occupancy] > [Occupancy ceiling])) RETURN "At midnight · dashed: " & FORMAT([Occupancy ceiling], "0%", "en-US") & " · " & n & IF(n = 1, " ward above it", " wards above it")
+		displayFolder: Display
+		lineageTag: 1fa7e6db-033b-45e9-94e6-15df4a709508
+
+	column Date
+		dataType: dateTime
+		isHidden
+		formatString: Long Date
+		lineageTag: 51c09ff4-7289-4b7d-89d8-9f6e3a060c23
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column WardKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: bda88eda-f691-4415-b919-008c07cc363f
+		summarizeBy: sum
+		sourceColumn: WardKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Beds open'
+		dataType: int64
+		formatString: 0
+		lineageTag: 7551c1f2-044e-4bae-a14d-826bbdd98ce7
+		summarizeBy: sum
+		sourceColumn: Beds open
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Beds occupied'
+		dataType: int64
+		formatString: 0
+		lineageTag: 8c6c1cb7-f168-48f7-9603-76d2004d499c
+		summarizeBy: sum
+		sourceColumn: Beds occupied
+
+		annotation SummarizationSetBy = Automatic
+
+	partition 'Bed day' = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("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", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Date = _t, WardKey = _t, #"Beds open" = _t, #"Beds occupied" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Date", type date}, {"WardKey", Int64.Type}, {"Beds open", Int64.Type}, {"Beds occupied", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+
