@@ -34,6 +34,15 @@ Any other function name fails with `DaxError::UnsupportedFunction` (shown as
 | `ISNUMBER` | supported | |
 | `ISTEXT` | supported | |
 | `ISNONTEXT` | supported | |
+| `ISNUMERIC` | supported | Same as `ISNUMBER`: whole, decimal and fixed decimal numbers. |
+| `ISSTRING` | supported | Same as `ISTEXT`. |
+| `ISBOOLEAN` | supported | Same as `ISLOGICAL`. |
+| `ISINT64` | supported | Whole numbers only; BLANK is FALSE, as for every type test. |
+| `ISINTEGER` | supported | Same as `ISINT64`. |
+| `ISDOUBLE` | supported | Decimal (floating-point) numbers only. |
+| `ISDECIMAL` | supported | Fixed decimal (currency) numbers only. |
+| `ISCURRENCY` | supported | Same as `ISDECIMAL`. |
+| `ISDATETIME` | supported | |
 | `ISLOGICAL` | supported | |
 | `ISEVEN` | supported | |
 | `ISODD` | supported | |
@@ -180,12 +189,75 @@ Rates must be greater than -1. Tiny rates use stable logarithms and
 exponentials; `PMT` and `PV` discount positive-rate cash flows to avoid
 intermediate growth overflow, and `NPER` preserves small positive growth ratios.
 
+From `IPMT` on, a `NaN` or infinite number argument (`0/0`, `1/0`) is an
+error, as in Power BI Desktop, except where Desktop returns a limit: `SLN`
+with an infinite life is 0, `RRI` with an infinite `nper` or `pv` is 0 or
+−1, `XNPV` with an infinite rate keeps the first flow and with a `NaN` rate
+returns `NaN`. Desktop also returns values for some infinite arguments of
+the security functions (`ACCRINT`, `DISC`, `TBILLPRICE` …) and of
+`AMORLINC`/`AMORDEGRC`, and for a non-finite `DB` salvage; those are
+errors here. Loops over periods are bounded and cancellable.
+
 | Function | Status | Notes |
 |---|---|---|
 | `PMT` | supported | Periodic loan payment: `PMT(rate, nper, pv[, fv][, type])`. |
 | `PV` | supported | Present value of an annuity: `PV(rate, nper, pmt[, fv][, type])`. |
 | `FV` | supported | Future value of an annuity: `FV(rate, nper, pmt[, pv][, type])`. |
 | `NPER` | supported | Number of payment periods: `NPER(rate, pmt, pv[, fv][, type])`. |
+| `RATE` | supported | Newton iteration from `guess` (default 0.1), at most 20 steps to a change below 1e-7, as Excel documents; an error when it does not converge. |
+| `IPMT` | supported | Interest part of payment `per` (1 to `nper`); with `type` 1 the first payment has no interest. |
+| `PPMT` | supported | `PMT − IPMT`. |
+| `ISPMT` | supported | Equal principal repayments; `per` counts from 0. |
+| `CUMIPMT` | supported | Sum of `IPMT` over `startPeriod`–`endPeriod` (rounded; 1 ≤ start ≤ end ≤ `nper`; `rate`, `nper` and `pv` positive; at most a million periods, counted exactly past 2^53). |
+| `CUMPRINC` | supported | As `CUMIPMT`, for the principal. |
+| `EFFECT` | supported | `npery` is rounded half away from zero (as in Power BI Desktop) and must then be at least 1; `(1 + rate/npery)^npery − 1` by binary exponentiation, which reproduces Desktop's last bits. |
+| `NOMINAL` | supported | `npery` as in `EFFECT`; `npery·((1 + rate)^(1/npery) − 1)`. |
+| `RRI` | supported | `pv` and `fv` of opposite signs are an error. |
+| `PDURATION` | supported | All arguments positive. |
+| `SLN` | supported | |
+| `SYD` | supported | |
+| `DB` | supported | Rate rounded to three decimals; `month` (default 12) prorates the first year and the extra period `life + 1`. |
+| `DDB` | supported | `factor` defaults to 2; `period` rounded half away from zero, then 1 to `life`; never depreciates below `salvage`. |
+| `VDB` | supported | Fractional periods prorated; switches to straight line when larger unless `noSwitch` is TRUE. |
+| `AMORLINC` | supported | French accounting (prorated first period, `basis` 0–4 except 2). |
+| `AMORDEGRC` | supported | Coefficient 1.5, 2 or 2.5 for lives of 3–4, 5–6 or more years; each period rounded to whole units. |
+| `DOLLARDE` | supported | `fraction` truncated; must be at least 1. |
+| `DOLLARFR` | supported | As `DOLLARDE`. |
+| `XNPV` | supported | Iterates the table: `values` and `dates` evaluated per row; days counted from the earliest date. |
+| `XIRR` | supported | Power BI Desktop's search, reproduced black-box to within a few ulps: a sign walk on `1 + rate` from `1 + guess` (default 0.1), doubling the step until the sign changes, then halving it, stopping at a relative bracket width below 1e-8 with the sum below 1e-8 of the earliest flow; so, as in Desktop, the result is within about 1e-8 of the root and its last digits depend on `guess`. `alternateResult` (else an error) when there is no positive and negative flow or no convergence. |
+| `COUPDAYBS` | supported | Coupon dates step back from `maturity` by 12/`frequency` months, month ends kept. |
+| `COUPDAYS` | supported | Basis 0 and 4: 360/`frequency`; basis 3: 365/`frequency`; else the actual days. |
+| `COUPDAYSNC` | supported | |
+| `COUPNCD` | supported | |
+| `COUPNUM` | supported | |
+| `COUPPCD` | supported | |
+| `ACCRINT` | supported | `calcMethod` TRUE (default) accrues from `issue`, FALSE from the coupon date before `settlement`. |
+| `ACCRINTM` | supported | |
+| `DISC` | supported | |
+| `INTRATE` | supported | |
+| `PRICEDISC` | supported | |
+| `RECEIVED` | supported | |
+| `YIELDDISC` | supported | |
+| `PRICEMAT` | supported | |
+| `YIELDMAT` | supported | |
+| `TBILLEQ` | supported | `maturity` at most one year after `settlement`; the bond-equivalent formula for terms over 182 days. |
+| `TBILLPRICE` | supported | As `TBILLEQ`. |
+| `TBILLYIELD` | supported | As `TBILLEQ`. |
+| `PRICE` | supported | |
+| `YIELD` | supported | Closed form for one remaining coupon, else a bracketing search to the price. |
+| `DURATION` | supported | Macaulay duration in years. |
+| `MDURATION` | supported | `DURATION / (1 + yld / frequency)`. |
+| `ODDFPRICE` | supported | Short and long odd first periods (quasi-coupon periods for a long one). |
+| `ODDFYIELD` | supported | Bracketing search to the `ODDFPRICE` price. |
+| `ODDLPRICE` | supported | Short and long odd last periods. |
+| `ODDLYIELD` | supported | Bracketing search to the `ODDLPRICE` price. |
+
+The security functions follow the Microsoft documentation of each function:
+dates are truncated to whole days and must be in order
+(`issue < settlement < maturity` where they apply), `frequency` must be 1, 2
+or 4, `basis` 0 (US 30/360, the default), 1 (actual/actual), 2
+(actual/360), 3 (actual/365) or 4 (European 30/360); other values are
+errors.
 
 ## Text
 
@@ -294,6 +366,22 @@ table, as in Power BI. Periods are whole days; fiscal years via
 | `CLOSINGBALANCEQUARTER` | supported | |
 | `CLOSINGBALANCEYEAR` | supported | |
 
+The week functions take a calendar, not a date column: they are
+[calendar-based time intelligence](https://learn.microsoft.com/en-us/power-bi/transform-model/desktop-time-intelligence#calendar-based-time-intelligence),
+which DashCraft does not evaluate yet. A calendar reference raises a typed
+`Unsupported` error; any other argument is an argument error, as in Desktop.
+
+| Function | Status | Notes |
+|---|---|---|
+| `DATESWTD` | partial | Parsed and checked; a calendar argument returns `Unsupported`. |
+| `TOTALWTD` | partial | As `DATESWTD`. |
+| `STARTOFWEEK` | partial | As `DATESWTD`. |
+| `ENDOFWEEK` | partial | As `DATESWTD`. |
+| `PREVIOUSWEEK` | partial | As `DATESWTD`. |
+| `NEXTWEEK` | partial | As `DATESWTD`. |
+| `OPENINGBALANCEWEEK` | partial | As `DATESWTD`. |
+| `CLOSINGBALANCEWEEK` | partial | As `DATESWTD`. |
+
 ## Aggregation and iterators
 
 | Function | Status | Notes |
@@ -341,6 +429,7 @@ table, as in Power BI. Periods are whole days; fiscal years via
 | `HASONEVALUE` | supported | |
 | `SELECTEDVALUE` | supported | |
 | `ISINSCOPE` | supported | Group-by columns of the current level (`SUMMARIZECOLUMNS`, `EvalContext::with_group_by`/`with_data_point`). |
+| `ISSUBTOTAL` | supported | In a `SUMMARIZE` expression only, on one of its group-by columns (elsewhere an error): TRUE on the `ROLLUP` subtotal rows of the column, FALSE on detail rows. |
 | `ISEMPTY` | supported | |
 | `RELATED` | partial | Uses the model's active relationships (ignores `USERELATIONSHIP`). |
 | `RELATEDTABLE` | supported | |
@@ -350,16 +439,20 @@ table, as in Power BI. Periods are whole days; fiscal years via
 | `TREATAS` | supported | |
 | `USERELATIONSHIP` | supported | `CALCULATE`/`CALCULATETABLE` modifier; the other active relationship between the two tables is deactivated. |
 | `CROSSFILTER` | supported | `None`, `OneWay`, `Both`, `OneWay_LeftFiltersRight`, `OneWay_RightFiltersLeft`; a one-way direction from the many side to the one side of a many-to-one relationship is an error, as in Desktop. |
+| `ALLCROSSFILTERED` | supported | `CALCULATE`/`CALCULATETABLE` modifier only (elsewhere an error, as in Desktop): clears the filters on the table's expanded table and on every table whose filters reach it through relationships. |
 
 ## Table manipulation
 
 | Function | Status | Notes |
 |---|---|---|
-| `SUMMARIZE` | partial | No `ROLLUP`. |
-| `SUMMARIZECOLUMNS` | partial | Group-by columns, `ROLLUPADDISSUBTOTAL` (subtotal flag columns follow the group-by columns), `ROLLUPGROUP`, filter tables, `IGNORE`. No `NONVISUAL`, no group-level filters in `ROLLUPADDISSUBTOTAL`. |
+| `SUMMARIZE` | partial | With one `ROLLUP` (of columns or `ROLLUPGROUP`s): after the detail rows, a subtotal level per rolled-up group, the rolled-up columns BLANK; the expressions of a subtotal row see the rows of every group it merges, and its rolled-up columns filter nothing on context transition. `ROLLUP` with expressions over a table expression (no stored table) and several `ROLLUP` arguments are `Unsupported`; the row order of the subtotal levels is not Desktop's. Desktop prunes the group-by columns that no result column needs (no measure or other expression column), so its `COUNTROWS` of such a `SUMMARIZE` counts one row per grouping set although `EVALUATE` returns every row; DashCraft always counts the rows. |
+| `ROLLUP` | supported | Only as a group-by argument of `SUMMARIZE` (elsewhere an error). |
+| `SUMMARIZECOLUMNS` | partial | Group-by columns, `ROLLUPADDISSUBTOTAL` (subtotal flag columns follow the group-by columns), `ROLLUPGROUP`, filter tables, `NONVISUAL`, `IGNORE`. No group-level filters in `ROLLUPADDISSUBTOTAL`. |
 | `ROLLUPADDISSUBTOTAL` | partial | Inside `SUMMARIZECOLUMNS` only. |
-| `ROLLUPGROUP` | partial | Inside `SUMMARIZECOLUMNS`/`ROLLUPADDISSUBTOTAL` only. |
+| `ROLLUPGROUP` | partial | Inside `SUMMARIZECOLUMNS`/`ROLLUPADDISSUBTOTAL` and `SUMMARIZE`'s `ROLLUP` only. |
 | `IGNORE` | supported | Only as a whole `SUMMARIZECOLUMNS` expression (elsewhere an error, as in Desktop); when every expression is ignored, all combinations are kept. |
+| `NONVISUAL` | supported | Only as a `SUMMARIZECOLUMNS` filter argument (elsewhere an error), and only on its group-by columns (else Desktop's error "NONVISUAL function cannot be applied on non group-by columns."; a whole-table filter never qualifies): the filter applies to the rows, but `ALLSELECTED` in the expressions ignores it. |
+| `DETAILROWS` | supported | Evaluates the measure's `detailRowsDefinition` (else its table's `defaultDetailRowsDefinition`) after context transition; without one, the measure table's rows in the current filter context. |
 | `GROUPBY` | supported | Group-by columns of the table or of related one-side tables. |
 | `CURRENTGROUP` | supported | |
 | `SELECTCOLUMNS` | supported | |
@@ -423,12 +516,17 @@ values of the `ORDERBY`/`PARTITIONBY` columns (one table) are used.
 ## Not supported yet (selection)
 
 Commonly seen functions that still return `UnsupportedFunction`:
-`NONVISUAL`, `SUBSTITUTEWITHINDEX`, `SAMPLE`, `ALLCROSSFILTERED`,
-`ROLLUP`/`ROLLUPISSUBTOTAL` (in `SUMMARIZE`), `LINEST`/`LINESTX`,
-`TOCSV`/`TOJSON`, `COLUMNSTATISTICS`, other financial functions (`XIRR`,
-`XNPV`, …), `EXPAND`/`COLLAPSE`/visual-calculation-only functions
-(`RUNNINGSUM`, `MOVINGAVERAGE`, `PREVIOUS`, `NEXT`, `FIRST`, `LAST`),
-`INFO.*` DMV functions.
+`SUBSTITUTEWITHINDEX`, `SAMPLE`, `ADDMISSINGITEMS`/`ROLLUPISSUBTOTAL`,
+`LINEST`/`LINESTX`,
+`TOCSV`/`TOJSON`, `TABLEOF`, `COLUMNSTATISTICS`,
+`APPROXIMATEDISTINCTCOUNT` (DirectQuery only), `EXTERNALMEASURE`
+(composite models), `NATURALJOINUSAGE`, `SAMPLECARTESIANPOINTSBYCOVER`,
+`TEXTCONTAINS`/`TEXTSIMILARITY`, `INFO.*` and `INFO.VIEW.*` DMV functions,
+and the visual-calculation functions (`RUNNINGSUM`, `MOVINGAVERAGE`,
+`PREVIOUS`, `NEXT`, `FIRST`, `LAST`, `RANGE`, `ISATLEVEL`, `COLLAPSE`,
+`COLLAPSEALL`, `EXPAND`, `EXPANDALL`): they need a visual matrix, which
+the evaluator does not model. They parse; the language service knows them
+only as unknown functions.
 
 ## Numeric conventions
 

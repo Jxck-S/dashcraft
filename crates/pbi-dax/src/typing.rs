@@ -694,8 +694,21 @@ impl<'m> Checker<'m> {
             if matches!(e.unparen().kind, ExprKind::String(_)) {
                 break;
             }
-            let col = self.with_frame(s, Rc::clone(&base), |c, s| c.column_of(e, s))?;
-            out.push(col);
+            // `SUMMARIZE(…, ROLLUP(col | ROLLUPGROUP(col, …), …), …)`.
+            let cols: Vec<&Expr> = match e.unparen().as_call() {
+                Some(("ROLLUP", inner)) if !group_by => inner
+                    .iter()
+                    .flat_map(|x| match x.unparen().as_call() {
+                        Some(("ROLLUPGROUP", g)) => g.iter().collect(),
+                        _ => vec![x],
+                    })
+                    .collect(),
+                _ => vec![e],
+            };
+            for e in cols {
+                let col = self.with_frame(s, Rc::clone(&base), |c, s| c.column_of(e, s))?;
+                out.push(col);
+            }
             i += 1;
         }
         let saved = s.group.take();

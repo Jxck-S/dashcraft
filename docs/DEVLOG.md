@@ -7,6 +7,12 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-23
 
+### BIcraft port, wave 7 (DAX): 69 functions
+
+- **What**: `pbi-dax` gains 69 functions (299 → 368 registered; 337 supported, 31 partial): 47 Excel financial and securities functions (depreciation, cash flows with `XIRR`/`XNPV`, `IPMT`/`PPMT`/`CUMIPMT`, coupons, bonds, Treasury bills, `EFFECT`/`NOMINAL`), 9 `IS*` type tests, `ALLCROSSFILTERED` (a `CALCULATE` modifier), `NONVISUAL` (a `SUMMARIZECOLUMNS` filter that `ALLSELECTED` ignores), `DETAILROWS` (the measure's detail rows definition), `ROLLUP`/`ISSUBTOTAL` in `SUMMARIZE`, and the eight week time-intelligence functions (parsed and checked; a calendar argument is `Unsupported`). Written from Microsoft's documentation; BIcraft (`688fe94`) only lists most of them, so no code is copied and no notice is added. FUNCTIONS.md, the language-service catalog and `gen_corpus.py` cover each one.
+- **Why**: ROADMAP BIcraft port, item 7; GAPS §13.2.
+- **Numbers**: ground truth `dax-functions` 574 → 717 cases, 717 of 717 equal to Power BI Desktop 2.161 with no ledger entry (`XIRR` reproduces Desktop's bracketing search to a few ulps, `EFFECT`/`NOMINAL` round `npery` half away from zero, `DDB` rounds its period, `NONVISUAL` on a non-group-by column is Desktop's error; NaN and infinite arguments are refused as Desktop refuses them, checked with about 630 probes); the long-running loops (`CUMIPMT`, `CUMPRINC`, `VDB`, `AMORDEGRC`) are bounded and cancellable; `dax-arity` 929 → 1,171 probes, all equal; pbi-dax 222 tests. Open: visual calculations, `INFO.VIEW.*`, calendar-based time intelligence.
+
 ### BIcraft port, wave 7 (M): 102 library functions
 
 - **What**:

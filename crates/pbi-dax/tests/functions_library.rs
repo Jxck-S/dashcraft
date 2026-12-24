@@ -341,6 +341,66 @@ fn invalid_arguments_are_errors_naming_the_function() {
         ("GCD(1, 2, 3)", "GCD"),
         ("ISAFTER(1)", "ISAFTER"),
         ("ISAFTER(1, 2, ASC, 3)", "ISAFTER"),
+        ("PRICE(1, 2, 3)", "PRICE"),
+        ("ISNUMERIC()", "ISNUMERIC"),
+        ("XIRR(T, T[N])", "XIRR"),
+        // Financial arguments outside their domain (Excel's #NUM! and
+        // #DIV/0! cases).
+        ("RATE(0, -200, 8000)", "RATE"),
+        ("IPMT(0.01, 13, 12, 100)", "IPMT"),
+        ("PPMT(0.01, 0, 12, 100)", "PPMT"),
+        ("ISPMT(0.1, 1, 0, 100)", "ISPMT"),
+        ("CUMIPMT(0.01, 12, 100, 0, 1, 0)", "CUMIPMT"),
+        ("CUMPRINC(0.01, 12, 100, 1, 13, 0)", "CUMPRINC"),
+        ("CUMPRINC(0.01, 12, 100, 1, 2, 2)", "CUMPRINC"),
+        ("SLN(30000, 7500, 0)", "SLN"),
+        ("SYD(30000, 7500, 10, 11)", "SYD"),
+        ("DB(1000000, 100000, 6, 8, 7)", "DB"),
+        ("DB(1000000, 100000, 6, 1, 13)", "DB"),
+        ("DDB(2400, 300, 10, 11)", "DDB"),
+        ("VDB(2400, 300, 10, 5, 4)", "VDB"),
+        ("EFFECT(0.05, 0.4)", "EFFECT"),
+        ("NOMINAL(-0.1, 4)", "NOMINAL"),
+        ("RRI(0, 1, 2)", "RRI"),
+        ("PDURATION(0, 1, 2)", "PDURATION"),
+        ("DOLLARDE(1.02, -1)", "DOLLARDE"),
+        ("DOLLARFR(1.125, 0)", "DOLLARFR"),
+        (
+            "COUPNUM(DATE(2011, 1, 25), DATE(2011, 11, 15), 3)",
+            "COUPNUM",
+        ),
+        (
+            "COUPDAYS(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 5)",
+            "COUPDAYS",
+        ),
+        (
+            "PRICE(DATE(2017, 11, 15), DATE(2008, 2, 15), 0.0575, 0.065, 100, 2)",
+            "PRICE",
+        ),
+        (
+            "YIELD(DATE(2008, 2, 15), DATE(2016, 11, 15), 0.0575, 0, 100, 2)",
+            "YIELD",
+        ),
+        (
+            "ACCRINT(DATE(2008, 5, 1), DATE(2008, 8, 31), DATE(2007, 3, 1), 0.1, 1000, 2)",
+            "ACCRINT",
+        ),
+        (
+            "TBILLPRICE(DATE(2008, 3, 31), DATE(2009, 6, 1), 0.09)",
+            "TBILLPRICE",
+        ),
+        (
+            "AMORLINC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 1, 0.15, 2)",
+            "AMORLINC",
+        ),
+        (
+            "AMORDEGRC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 1, 0.6)",
+            "AMORDEGRC",
+        ),
+        (
+            "XNPV({(DATE(2014, 1, 1), -1)}, [Value2], [Value1], -1)",
+            "XNPV",
+        ),
     ];
     for (src, function) in cases {
         assert_eq!(argument_error(&f, src), function, "{src}");
@@ -591,6 +651,119 @@ fn financial_discounting_avoids_intermediate_growth_overflow() {
     }
 }
 
+/// Non-finite arguments (`0/0`, `±1/0`) of the financial functions are
+/// errors where Power BI Desktop 2.161 raises one, and huge or NaN period
+/// counts can no longer keep `CUMIPMT`, `CUMPRINC`, `VDB` or `AMORDEGRC`
+/// looping (the expected values are Desktop's).
+#[test]
+fn financial_functions_reject_non_finite_arguments_and_stay_bounded() {
+    let f = fx();
+    for (src, want) in [
+        // Past 2^53 a period + 1.0 no longer moves; Desktop counts exactly.
+        (
+            "CUMIPMT(0.01, 1e16, 100, 1e16, 1e16, 0)",
+            -0.009900990099009688,
+        ),
+        (
+            "CUMIPMT(0.01, 1e16, 100, 1e16 - 3, 1e16, 0)",
+            -0.1465687606748789,
+        ),
+        (
+            "CUMIPMT(0.01, 1e16, 100, 9007199254740993, 9007199254740994, 0)",
+            -3.0,
+        ),
+        (
+            "CUMPRINC(0.01, 1e16, 100, 1e16, 1e16, 0)",
+            -0.9900990099009903,
+        ),
+        // The limits Desktop returns for an infinite argument.
+        ("SLN(30000, 7500, 1/0)", 0.0),
+        ("RRI(1/0, 10000, 11000)", 0.0),
+        ("RRI(96, 1/0, 11000)", -1.0),
+        ("RRI(96, -5, 0)", -1.0),
+        // DDB rounds its period half away from zero.
+        ("DDB(2400, 300, 10, 0.5)", 480.0),
+        ("DDB(2400, 300, 10, 1.4)", 480.0),
+        ("DDB(2400, 300, 10, 1.5)", 384.0),
+        ("DDB(2400, 300, 10, 2.5)", 307.20000000000005),
+        ("DDB(2400, 300, 10, 9.5)", 22.12254720000027),
+        ("DDB(2400, 300, 10, 10.4)", 22.12254720000027),
+        ("DDB(2400, 300, 10.5, 10.4)", 58.32563693109921),
+    ] {
+        let got = f.number(src);
+        assert!(
+            (got - want).abs() <= 1e-12 * want.abs().max(1.0),
+            "{src}: {got} != {want}"
+        );
+    }
+    let flows = "{(DATE(2014, 1, 1), -10000), (DATE(2014, 3, 1), 2750), \
+                 (DATE(2014, 10, 30), 4250), (DATE(2015, 2, 15), 3250), (DATE(2015, 4, 1), 2750)}";
+    let nan = format!("XNPV({flows}, [Value2], [Value1], 0/0)");
+    assert!(f.number(&nan).is_nan(), "{nan}");
+    let inf = format!("XNPV({flows}, [Value2], [Value1], 1/0)");
+    assert_eq!(f.number(&inf), -10000.0, "{inf}");
+
+    for (src, name) in [
+        // The code-review reproductions: an endless loop and NaN accepted.
+        (
+            "AMORDEGRC(1e15, DATE(2008, 8, 19), DATE(2008, 12, 31), 0, 0/0, 1e-10, 1)",
+            "AMORDEGRC",
+        ),
+        ("VDB(2400, 300, 10, 0/0, 1)", "VDB"),
+        ("CUMIPMT(0.01, 10, 100, 0/0, 2, 0)", "CUMIPMT"),
+        (
+            "AMORLINC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 0/0, 0.15, 1)",
+            "AMORLINC",
+        ),
+        // Errors in Desktop too.
+        ("ISPMT(0.1 / 12, 1, 1/0, 8000000)", "ISPMT"),
+        ("ISPMT(0.1 / 12, 1, -1/0, 8000000)", "ISPMT"),
+        ("IPMT(0.1, 0/0, 3, 8000)", "IPMT"),
+        ("PPMT(0.1, 1, 2, 2000, 0/0)", "PPMT"),
+        ("CUMPRINC(0.09 / 12, 360, 125000, 13, 0/0, 1)", "CUMPRINC"),
+        ("SYD(30000, 7500, 10, 0/0)", "SYD"),
+        ("DB(1000000, 300000, 6, 0/0, 7)", "DB"),
+        ("DDB(0/0, 300, 10, 2, 2)", "DDB"),
+        ("DDB(2400, 1/0, 10, 2, 2)", "DDB"),
+        ("DDB(2400, 300, 10, 2, 0/0)", "DDB"),
+        ("DDB(2400, 300, 10, 0.4)", "DDB"),
+        ("DDB(2400, 300, 10.5, 10.6)", "DDB"),
+        ("VDB(2400, 1/0, 10, 1, 3, 1.5)", "VDB"),
+        ("VDB(2400, 300, 10, 1, 3, 1/0)", "VDB"),
+        ("EFFECT(0.0525, 1/0)", "EFFECT"),
+        ("NOMINAL(0/0, 4)", "NOMINAL"),
+        ("RRI(96, -1/0, 11000)", "RRI"),
+        ("RRI(96, -5, 10)", "RRI"),
+        ("PDURATION(1/0, 2000, 2200)", "PDURATION"),
+        (
+            "RECEIVED(DATE(2008, 2, 15), DATE(2008, 5, 15), 1000000, 1/0, 2)",
+            "RECEIVED",
+        ),
+        (
+            "PRICE(DATE(2008, 2, 15), DATE(2017, 11, 15), 0.0575, 1/0, 100, 2, 0)",
+            "PRICE",
+        ),
+        (
+            "ODDFPRICE(DATE(2008, 11, 11), DATE(2021, 3, 1), DATE(2008, 10, 15), DATE(2009, 3, 1), 0.0785, 1/0, 100, 2, 1)",
+            "ODDFPRICE",
+        ),
+        (
+            "AMORLINC(0/0, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 1, 0.15, 1)",
+            "AMORLINC",
+        ),
+        (
+            "AMORLINC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 1/0, 0.15, 1)",
+            "AMORLINC",
+        ),
+        (
+            "AMORDEGRC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 0/0, 1, 0.15, 1)",
+            "AMORDEGRC",
+        ),
+    ] {
+        assert_eq!(argument_error(&f, src), name, "{src}");
+    }
+}
+
 /// Every function added by the library wave (and the date functions whose
 /// semantics changed).
 const NEW_FUNCTIONS: &[&str] = &[
@@ -770,4 +943,110 @@ fn new_functions_never_panic_on_any_argument_shape() {
         let _ = f.eval(&src);
     }
     assert!(ok > 2_000, "only {ok} successful evaluations");
+}
+
+/// The financial and data type functions of the BIcraft-parity wave.
+const PARITY_FUNCTIONS: &[&str] = &[
+    "RATE",
+    "IPMT",
+    "PPMT",
+    "ISPMT",
+    "CUMIPMT",
+    "CUMPRINC",
+    "SLN",
+    "SYD",
+    "DB",
+    "DDB",
+    "VDB",
+    "EFFECT",
+    "NOMINAL",
+    "RRI",
+    "PDURATION",
+    "DOLLARDE",
+    "DOLLARFR",
+    "COUPDAYBS",
+    "COUPDAYS",
+    "COUPDAYSNC",
+    "COUPNCD",
+    "COUPNUM",
+    "COUPPCD",
+    "ACCRINT",
+    "ACCRINTM",
+    "DISC",
+    "INTRATE",
+    "PRICEDISC",
+    "RECEIVED",
+    "YIELDDISC",
+    "PRICEMAT",
+    "YIELDMAT",
+    "TBILLEQ",
+    "TBILLPRICE",
+    "TBILLYIELD",
+    "PRICE",
+    "YIELD",
+    "DURATION",
+    "MDURATION",
+    "ODDFPRICE",
+    "ODDFYIELD",
+    "ODDLPRICE",
+    "ODDLYIELD",
+    "AMORLINC",
+    "AMORDEGRC",
+    "XNPV",
+    "XIRR",
+    "ISNUMERIC",
+    "ISSTRING",
+    "ISBOOLEAN",
+    "ISINT64",
+    "ISINTEGER",
+    "ISDOUBLE",
+    "ISCURRENCY",
+    "ISDECIMAL",
+    "ISDATETIME",
+];
+
+#[test]
+fn parity_functions_never_panic_on_any_argument_shape() {
+    let f = fx();
+    let mut rng = Lcg(0xF1A7);
+    let mut ok = 0usize;
+    for name in PARITY_FUNCTIONS {
+        for _ in 0..150 {
+            // The security functions take up to nine arguments; half the
+            // calls favour dates and small numbers.
+            let count = rng.next(11);
+            let pool: &[&str] = if rng.next(2) == 0 {
+                &[
+                    "DATE(2008, 2, 15)",
+                    "DATE(2017, 11, 15)",
+                    "DATE(2024, 2, 29)",
+                    "0.05",
+                    "0.5",
+                    "1",
+                    "2",
+                    "4",
+                    "100",
+                    "-1",
+                    "0",
+                    "BLANK()",
+                ]
+            } else {
+                ARGS
+            };
+            let args: Vec<&str> = (0..count).map(|_| pool[rng.next(pool.len())]).collect();
+            let src = format!("{name}({})", args.join(", "));
+            // Errors are fine; panics and non-finite numbers are not.
+            if let Ok(v) = f.eval(&src) {
+                ok += 1;
+                if let Value::Double(x) = v {
+                    assert!(x.is_finite(), "{src} returned {x}");
+                }
+            }
+        }
+        let src = format!(
+            "SUMX(T, IFERROR({name}(T[N], T[N], T[N]), 0) + IFERROR({name}(T[Day], T[Day] + 400, 0.05, 0.05, 100, 2), 0))"
+        );
+        let _ = f.eval(&src);
+    }
+    assert!(ok > 100, "only {ok} successful evaluations");
 }

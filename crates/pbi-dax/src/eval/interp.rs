@@ -781,6 +781,9 @@ impl<'a> Interp<'a> {
             return;
         }
         for (i, col) in t.columns.iter().enumerate() {
+            if frame.rolled.as_ref().is_some_and(|r| r.contains(&i)) {
+                continue;
+            }
             if let Some(lin) = &col.lineage
                 && self
                     .snapshot

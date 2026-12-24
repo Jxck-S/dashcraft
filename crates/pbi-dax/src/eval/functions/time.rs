@@ -82,6 +82,15 @@ pub(super) const BUILTINS: &[Builtin] = &[
     scalar_fn("CLOSINGBALANCEMONTH", closingbalancemonth),
     scalar_fn("CLOSINGBALANCEQUARTER", closingbalancequarter),
     scalar_fn("CLOSINGBALANCEYEAR", closingbalanceyear),
+    // week time intelligence (calendar-based only)
+    table_fn("DATESWTD", dateswtd),
+    scalar_fn("TOTALWTD", totalwtd),
+    table_fn("STARTOFWEEK", startofweek),
+    table_fn("ENDOFWEEK", endofweek),
+    table_fn("PREVIOUSWEEK", previousweek),
+    table_fn("NEXTWEEK", nextweek),
+    scalar_fn("OPENINGBALANCEWEEK", openingbalanceweek),
+    scalar_fn("CLOSINGBALANCEWEEK", closingbalanceweek),
 ];
 
 /// Upper bound on the rows of `CALENDAR`/`CALENDARAUTO`.
@@ -99,7 +108,7 @@ fn is_leap(y: i64) -> bool {
     (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
 }
 
-fn days_in_month(y: i64, m: u32) -> u32 {
+pub(super) fn days_in_month(y: i64, m: u32) -> u32 {
     match m {
         2 if is_leap(y) => 29,
         2 => 28,
@@ -110,17 +119,17 @@ fn days_in_month(y: i64, m: u32) -> u32 {
 
 /// Day number of `y`-`m`-`d`; `m` may be out of 1..=12 (normalised) and
 /// `d` is clamped to the month's length.
-fn day_number(y: i64, m: i64, d: u32) -> Option<i64> {
+pub(super) fn day_number(y: i64, m: i64, d: u32) -> Option<i64> {
     let months = y.checked_mul(12)?.checked_add(m - 1)?;
     let (y, m) = (months.div_euclid(12), (months.rem_euclid(12) + 1) as u32);
     days_from_civil(y, m, d.clamp(1, days_in_month(y, m)))
 }
 
-fn ymd(day: i64) -> (i64, u32, u32) {
+pub(super) fn ymd(day: i64) -> (i64, u32, u32) {
     civil_from_days(day)
 }
 
-fn add_months(day: i64, n: i64) -> Option<i64> {
+pub(super) fn add_months(day: i64, n: i64) -> Option<i64> {
     let (y, m, d) = ymd(day);
     day_number(y, i64::from(m).checked_add(n)?, d)
 }
@@ -168,11 +177,11 @@ fn dow(day: i64) -> i64 {
     (day + 4).rem_euclid(7)
 }
 
-fn day_of(us: i64) -> i64 {
+pub(super) fn day_of(us: i64) -> i64 {
     us.div_euclid(MICROS_PER_DAY)
 }
 
-fn date_value(day: i64) -> Value {
+pub(super) fn date_value(day: i64) -> Value {
     day.checked_mul(MICROS_PER_DAY)
         .map_or(Value::Blank, Value::DateTime)
 }
@@ -559,13 +568,13 @@ fn quarter(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
 }
 
 /// Day number of a date argument; BLANK is the zero date.
-fn day_arg(i: &Interp<'_>, env: &Env, f: &str, args: &[Expr], n: usize) -> Result<i64> {
+pub(super) fn day_arg(i: &Interp<'_>, env: &Env, f: &str, args: &[Expr], n: usize) -> Result<i64> {
     Ok(datetime_arg(i, env, f, args, n)?.map_or_else(zero_day, day_of))
 }
 
 /// 30/360 day count: US (NASD) rules as Excel's `YEARFRAC` basis 0
 /// applies them, or European (basis 4).
-fn days_360(start: i64, end: i64, european: bool) -> i64 {
+pub(super) fn days_360(start: i64, end: i64, european: bool) -> i64 {
     let (y1, m1, d1) = ymd(start);
     let (y2, m2, d2) = ymd(end);
     let (mut d1, mut d2) = (i64::from(d1), i64::from(d2));
@@ -635,16 +644,21 @@ fn yearfrac(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
             "the basis must be 0, 1, 2, 3 or 4",
         ));
     }
+    ok(Value::Double(year_frac(a, b, basis as i64)))
+}
+
+/// Year fraction between two day numbers (either order) for a day-count
+/// basis 0–4, as `YEARFRAC` computes it.
+pub(super) fn year_frac(a: i64, b: i64, basis: i64) -> f64 {
     let (start, end) = if a <= b { (a, b) } else { (b, a) };
     let days = (end - start) as f64;
-    let frac = match basis as i64 {
+    match basis {
         1 => actual_actual(start, end),
         2 => days / 360.0,
         3 => days / 365.0,
         4 => days_360(start, end, true) as f64 / 360.0,
         _ => days_360(start, end, false) as f64 / 360.0,
-    };
-    ok(Value::Double(frac))
+    }
 }
 
 /// Weekend days (index: Sunday = 0) of a `NETWORKDAYS` weekend argument:
@@ -1423,6 +1437,83 @@ fn closingbalanceyear(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         Grain::Year(CALENDAR_YEAR),
         true,
     )
+}
+
+// ---- week time intelligence ------------------------------------------------
+
+/// The week functions take a calendar (a `calendar` object of a table, for
+/// calendar-based time intelligence) where the other time-intelligence
+/// functions take a date column. A calendar reference is not supported
+/// yet (the model keeps calendars as unknown properties); any other
+/// argument is an error, as in DAX.
+fn week(i: &Interp<'_>, f: &str, args: &[Expr], calendar: usize, max: usize) -> R {
+    arity(f, args, calendar + 1, max)?;
+    if let ExprKind::TableRef { name } = &arg(f, args, calendar)?.kind
+        && calendar_names(i.model).any(|c| c.eq_ignore_ascii_case(name))
+    {
+        return Err(DaxError::Unsupported {
+            feature: format!("{f} over calendar '{name}' (calendar-based time intelligence)"),
+        });
+    }
+    Err(DaxError::argument(
+        f,
+        "week functions only work with calendar-based time intelligence: the argument must be a calendar",
+    ))
+}
+
+/// Names of the calendars defined on the model's tables (TMDL `calendar`
+/// objects, TMSL `calendars`).
+fn calendar_names(model: &pbi_model::Model) -> impl Iterator<Item = String> + '_ {
+    model
+        .tables
+        .iter()
+        .flat_map(|t| t.extra.iter())
+        .filter(|(k, _)| k.eq_ignore_ascii_case("calendar") || k.eq_ignore_ascii_case("calendars"))
+        .flat_map(|(_, v)| match v.to_json() {
+            serde_json::Value::Array(items) => items,
+            other => vec![other],
+        })
+        .filter_map(|v| v.get("name").and_then(|n| n.as_str()).map(str::to_owned))
+}
+
+/// `DATESWTD(calendar)`: week-to-date dates.
+fn dateswtd(i: &Interp<'_>, _env: &Env, args: &[Expr]) -> R {
+    week(i, "DATESWTD", args, 0, 1)
+}
+
+/// `TOTALWTD(expression, calendar[, filter])`: week-to-date total.
+fn totalwtd(i: &Interp<'_>, _env: &Env, args: &[Expr]) -> R {
+    week(i, "TOTALWTD", args, 1, 3)
+}
+
+/// `STARTOFWEEK(calendar)`: first date of the week.
+fn startofweek(i: &Interp<'_>, _env: &Env, args: &[Expr]) -> R {
+    week(i, "STARTOFWEEK", args, 0, 1)
+}
+
+/// `ENDOFWEEK(calendar)`: last date of the week.
+fn endofweek(i: &Interp<'_>, _env: &Env, args: &[Expr]) -> R {
+    week(i, "ENDOFWEEK", args, 0, 1)
+}
+
+/// `PREVIOUSWEEK(calendar)`: dates of the previous week.
+fn previousweek(i: &Interp<'_>, _env: &Env, args: &[Expr]) -> R {
+    week(i, "PREVIOUSWEEK", args, 0, 1)
+}
+
+/// `NEXTWEEK(calendar)`: dates of the next week.
+fn nextweek(i: &Interp<'_>, _env: &Env, args: &[Expr]) -> R {
+    week(i, "NEXTWEEK", args, 0, 1)
+}
+
+/// `OPENINGBALANCEWEEK(expression, calendar[, filter])`.
+fn openingbalanceweek(i: &Interp<'_>, _env: &Env, args: &[Expr]) -> R {
+    week(i, "OPENINGBALANCEWEEK", args, 1, 3)
+}
+
+/// `CLOSINGBALANCEWEEK(expression, calendar[, filter])`.
+fn closingbalanceweek(i: &Interp<'_>, _env: &Env, args: &[Expr]) -> R {
+    week(i, "CLOSINGBALANCEWEEK", args, 1, 3)
 }
 
 #[cfg(test)]

@@ -5,8 +5,8 @@
 //! 1. every filter argument is evaluated in the *original* context (filter
 //!    and row context);
 //! 2. context transition turns the row context into filters;
-//! 3. modifiers (`ALL`, `REMOVEFILTERS`, `ALLEXCEPT`, `ALLNOBLANKROW`)
-//!    remove filters;
+//! 3. modifiers (`ALL`, `REMOVEFILTERS`, `ALLEXCEPT`, `ALLNOBLANKROW`,
+//!    `ALLCROSSFILTERED`) remove filters;
 //! 4. the new filters replace existing filters on the same columns
 //!    (`KEEPFILTERS` intersects instead) and are intersected with each other.
 //!
@@ -59,6 +59,9 @@ pub(crate) enum Modifier {
     Table(String),
     /// `ALL(T[c], …)`.
     Columns(Vec<(String, String)>),
+    /// `ALLCROSSFILTERED(T)`: the expanded table and every table whose
+    /// filters reach `T` (cross-filtering included).
+    CrossFiltered(String),
     /// `ALLEXCEPT(T, T[c], …)`.
     AllExcept {
         table: String,
@@ -182,6 +185,10 @@ impl Interp<'_> {
                         out.modifiers.push(self.all_except_modifier(env, fargs)?);
                         continue;
                     }
+                    "ALLCROSSFILTERED" => {
+                        out.modifiers.push(self.cross_filtered_modifier(fargs)?);
+                        continue;
+                    }
                     "KEEPFILTERS" => {
                         let [inner] = fargs else {
                             return Err(DaxError::argument(
@@ -237,6 +244,16 @@ impl Interp<'_> {
                     }
                 }
                 Modifier::AllExcept { table, keep } => f = self.all_except(&f, &table, &keep),
+                Modifier::CrossFiltered(t) => {
+                    let reaching: Vec<String> = graph
+                        .tree(&t)
+                        .map(|tree| tree.nodes.iter().map(|n| n.table.clone()).collect())
+                        .unwrap_or_default();
+                    f.remove_expanded_table(graph, &t);
+                    for table in reaching {
+                        f.remove_table(&table);
+                    }
+                }
                 Modifier::AllSelected { target, shadow } => {
                     apply_allselected(&mut f, &target, &shadow, graph);
                 }
@@ -462,6 +479,29 @@ impl Interp<'_> {
             out.push(Modifier::Columns(cols));
         }
         Ok(out)
+    }
+
+    /// `ALLCROSSFILTERED(T)`.
+    fn cross_filtered_modifier(&self, args: &[Expr]) -> Result<Modifier> {
+        let [table] = args else {
+            return Err(DaxError::argument(
+                "ALLCROSSFILTERED",
+                "expects exactly one table reference",
+            ));
+        };
+        match &table.unparen().kind {
+            ExprKind::TableRef { name } | ExprKind::Keyword(name) => Ok(Modifier::CrossFiltered(
+                self.snapshot
+                    .table(name)
+                    .map_err(|_| DaxError::UnknownTable { name: name.clone() })?
+                    .name()
+                    .to_owned(),
+            )),
+            _ => Err(DaxError::argument(
+                "ALLCROSSFILTERED",
+                "the argument must be a table reference",
+            )),
+        }
     }
 
     fn all_except_modifier(&self, env: &Env, args: &[Expr]) -> Result<Modifier> {

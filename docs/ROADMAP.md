@@ -209,7 +209,7 @@ attribution from the first copied commit.
   - [ ] 4. Report templates (`template.list`, `template.apply`).
   - [ ] 5. Best Practice Analyzer rules in the linter.
   - [ ] 6. Missing visuals: decomposition tree, key influencers, Gantt and BIcraft's own visuals as built-ins. Done (6a): the decomposition tree, the Gantt and a key influencers frame; open (6b): BIcraft's own 14 visuals.
-  - [ ] 7. DAX and M function gaps. Done (M): 102 M library functions (493 of Desktop's 941), checked against Desktop 2.161. Open: DAX.
+  - [x] 7. DAX and M function gaps. Done (M): 102 M library functions (493 of Desktop's 941), checked against Desktop 2.161. Done (DAX): 69 functions (299 → 368: Excel financial and securities functions, `IS*` tests, `ALLCROSSFILTERED`, `NONVISUAL`, `DETAILROWS`, `ROLLUP`/`ISSUBTOTAL`), 717 of 717 `dax-functions` cases equal to Desktop 2.161. Left: visual calculations, `INFO.VIEW.*`, calendar-based time intelligence (week functions).
   - [ ] 8. Engine scale, only with a measured gain.
 - [ ] Phase 3: connectors (`pbi-net`, `pbi-auth`, `pbi-connect` and families), opt-in and user-initiated.
 - [ ] Phase 4: `dashcraft-server` (sign-in, access levels, embedding, Docker/Helm) and `pbi-cloud` (Fabric, Power BI service, OneLake, Microsoft Graph).
@@ -220,7 +220,7 @@ The items below predate the plan; each is annotated with the plan step that now 
 
 - [ ] `m4-windows-groundtruth` (→ M31.1, ground-truth sessions GT-1 to GT-6): ground-truth sessions on a Windows machine with Power BI Desktop (**unblocked** 2026-11-05: Desktop 2.159; [ADR-0011](adr/0011-desktop-ground-truth.md), [reference/groundtruth](../reference/groundtruth/README.md)). Black-box only: no decompiling or debugging of Desktop binaries; screenshots and icons are never committed.
   - UI Automation dump of the ribbon tabs, groups, buttons, tooltips and positions, to check the Desktop-style shell (→ GT-1, M24.1).
-  - [x] DAX differential testing: curated and generated queries over the example model, the `functions.rs` cases and three MIT samples, compared between DashCraft and Desktop's local Analysis Services instance: 2,259 cases, 1 ledger entry (→ M13.5, GT-2). Still manual: the queries Desktop's visuals send (Performance analyzer export).
+  - [x] DAX differential testing: curated and generated queries over the example model, the `functions.rs` cases and three MIT samples, compared between DashCraft and Desktop's local Analysis Services instance: 2,408 cases, 1 ledger entry (→ M13.5, GT-2). Still manual: the queries Desktop's visuals send (Performance analyzer export).
   - More golden images: Desktop-rendered pages of the example's reports and of the visual types that only have synthetic tests (→ GT-3, M31.3; manual export steps in the ground-truth README).
   - More Desktop-saved fixtures (synthetic content only): a PBIR-Legacy PBIP, a real `.pbi/cache.abf`, a Power Pivot workbook, a DAX Studio VPAX, a Report Builder RDL (→ GT-4, M26.5, M31.4).
   - Desktop-canonical TMDL and PBIR output to validate the writers byte for byte (→ M26.1, GT-4).

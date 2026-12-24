@@ -158,7 +158,7 @@ const SALES: &str = r##"{
   "measures": [
     {"name": "Total", "expression": "SUM(Sales[Amount])", "formatString": "\\$#,0.00"},
     {"name": "Rows", "expression": "COUNTROWS(Sales)", "formatString": "#,0"},
-    {"name": "Ranked", "expression": "XNPV(0.1, Sales, Sales[Amount], Sales[Id])"},
+    {"name": "Ranked", "expression": "APPROXIMATEDISTINCTCOUNT(Sales[Amount])"},
     {"name": "Broken", "expression": "1 +"}
   ]
 }"##;
@@ -693,7 +693,7 @@ async fn unsupported_m_and_dax_are_reported_not_fatal() {
     assert_eq!(get("Rows").display(), "3");
     let ranked = get("Ranked");
     assert!(ranked.unsupported && ranked.value.is_none());
-    assert_eq!(ranked.dax, "XNPV(0.1, Sales, Sales[Amount], Sales[Id])");
+    assert_eq!(ranked.dax, "APPROXIMATEDISTINCTCOUNT(Sales[Amount])");
     assert!(ranked.display().starts_with("⚠ "), "{}", ranked.display());
     let broken = get("Broken");
     assert!(broken.is_error() && !broken.unsupported);
