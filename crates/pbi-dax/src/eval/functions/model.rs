@@ -1,15 +1,15 @@
 //! Calculation-group functions (`SELECTEDMEASURE`, `SELECTEDMEASURENAME`,
 //! `SELECTEDMEASUREFORMATSTRING`, `ISSELECTEDMEASURE`), the effective
-//! user (`USERPRINCIPALNAME`, `USERNAME`, `USEROBJECTID`, `CUSTOMDATA`) and
-//! object names (`NAMEOF`).
+//! user (`USERPRINCIPALNAME`, `USERNAME`, `USEROBJECTID`, `CUSTOMDATA`),
+//! object names (`NAMEOF`) and detail rows (`DETAILROWS`).
 
 use std::sync::Arc;
 
 use pbi_engine::{UserIdentity, Value};
 use pbi_model::names::{name_key, names_eq};
 
-use super::{Builtin, arg, arity, opt_arg, scalar_fn};
-use crate::eval::context::Env;
+use super::{Builtin, arg, arity, opt_arg, scalar_fn, table_fn};
+use crate::eval::context::{Env, VarScope};
 use crate::eval::error::{DaxError, Result};
 use crate::eval::interp::{Interp, MeasureRef, Val, snippet};
 use crate::eval::table::VirtualTable;
@@ -25,6 +25,7 @@ pub(super) const BUILTINS: &[Builtin] = &[
     scalar_fn("USEROBJECTID", userobjectid),
     scalar_fn("CUSTOMDATA", customdata),
     scalar_fn("NAMEOF", nameof),
+    table_fn("DETAILROWS", detailrows),
 ];
 
 type R = Result<Val>;
@@ -249,4 +250,72 @@ fn nameof_component(e: &Expr) -> Result<String> {
             "Valid arguments for component are TABLE, COLUMN, MEASURE, CALENDAR, FULL, SELF, and PARENT.",
         ))
     }
+}
+
+/// `DETAILROWS([Measure])`: the measure's detail rows expression
+/// (`detailRowsDefinition`, else its table's `defaultDetailRowsDefinition`)
+/// evaluated in the current filter context after context transition; the
+/// visible rows of the measure's table when it has none.
+fn detailrows(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
+    arity("DETAILROWS", args, 1, 1)?;
+    let ExprKind::ColumnRef { table, column } = &arg("DETAILROWS", args, 0)?.unparen().kind else {
+        return Err(DaxError::argument(
+            "DETAILROWS",
+            "the argument must be a measure reference",
+        ));
+    };
+    let m = i
+        .find_measure(table.as_deref(), column)?
+        .ok_or_else(|| DaxError::UnknownMeasure {
+            name: column.clone(),
+        })?;
+    let denv = Env {
+        vars: VarScope::new(),
+        home: Some(Arc::from(m.table.as_str())),
+        ..env.with_filter(i.transition(env)?)
+    };
+    let definition = if m.query {
+        None
+    } else {
+        i.model.table(&m.table).and_then(|t| {
+            t.measure(&m.name)
+                .and_then(|measure| measure.extra.get("detailRowsDefinition"))
+                .or_else(|| t.extra.get("defaultDetailRowsDefinition"))
+                .and_then(definition_text)
+        })
+    };
+    let Some(source) = definition else {
+        return Ok(Val::Table(i.table_ref(&denv, &m.table)?));
+    };
+    let key = format!("detail-rows|{}|{}", name_key(&m.table), name_key(&m.name));
+    let label = format!("the detail rows expression of measure [{}]", m.name);
+    let expr = i.cached_expr(&key, &source, &label)?;
+    Ok(Val::Table(i.table(&denv, &expr)?))
+}
+
+/// The DAX of a detail rows definition: TMDL `= expression` (or a child
+/// object with an expression), or TMSL `{"expression": …}` (a string or
+/// an array of lines).
+fn definition_text(value: &pbi_model::PropValue) -> Option<String> {
+    use pbi_model::PropValue;
+    let json_text = |v: &serde_json::Value| match v {
+        serde_json::Value::String(s) => Some(s.clone()),
+        serde_json::Value::Array(lines) => lines
+            .iter()
+            .map(|l| l.as_str())
+            .collect::<Option<Vec<_>>>()
+            .map(|l| l.join("\n")),
+        _ => None,
+    };
+    let text = match value {
+        PropValue::Expression(e) | PropValue::Text(e) => Some(e.clone()),
+        PropValue::Json(serde_json::Value::Object(map)) => {
+            map.get("expression").and_then(json_text)
+        }
+        PropValue::Json(other) => json_text(other),
+        PropValue::Object(o) => o.expression.clone(),
+        PropValue::List(items) => items.first().and_then(definition_text),
+        PropValue::Bool(_) => None,
+    };
+    text.filter(|t| !t.trim().is_empty())
 }

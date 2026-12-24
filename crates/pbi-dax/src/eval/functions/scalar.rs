@@ -30,6 +30,15 @@ pub(super) const BUILTINS: &[Builtin] = &[
     scalar_fn("ISTEXT", istext),
     scalar_fn("ISLOGICAL", islogical),
     scalar_fn("ISNONTEXT", isnontext),
+    scalar_fn("ISNUMERIC", isnumeric),
+    scalar_fn("ISSTRING", isstring),
+    scalar_fn("ISBOOLEAN", isboolean),
+    scalar_fn("ISINT64", isint64),
+    scalar_fn("ISINTEGER", isinteger),
+    scalar_fn("ISDOUBLE", isdouble),
+    scalar_fn("ISCURRENCY", iscurrency),
+    scalar_fn("ISDECIMAL", isdecimal),
+    scalar_fn("ISDATETIME", isdatetime),
     scalar_fn("ISEVEN", iseven),
     scalar_fn("ISODD", isodd),
     scalar_fn("CONVERT", convert),
@@ -240,6 +249,66 @@ fn isnontext(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         sarg(i, env, "ISNONTEXT", args, 0)?,
         Value::String(_)
     )))
+}
+
+/// `F(value)`: whether the value has the tested data type (BLANK has none).
+fn type_test(i: &Interp<'_>, env: &Env, f: &str, args: &[Expr], test: fn(&Value) -> bool) -> R {
+    arity(f, args, 1, 1)?;
+    ok(Value::Boolean(test(&sarg(i, env, f, args, 0)?)))
+}
+
+/// `ISNUMERIC`: alias of `ISNUMBER`.
+fn isnumeric(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
+    type_test(i, env, "ISNUMERIC", args, Value::is_numeric)
+}
+
+/// `ISSTRING`: alias of `ISTEXT`.
+fn isstring(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
+    type_test(i, env, "ISSTRING", args, |v| matches!(v, Value::String(_)))
+}
+
+/// `ISBOOLEAN`: alias of `ISLOGICAL`.
+fn isboolean(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
+    type_test(i, env, "ISBOOLEAN", args, |v| {
+        matches!(v, Value::Boolean(_))
+    })
+}
+
+/// `ISINT64` (alias `ISINTEGER`): whether the value is a whole number.
+fn isint64(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
+    type_test(i, env, "ISINT64", args, |v| matches!(v, Value::Integer(_)))
+}
+
+fn isinteger(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
+    type_test(i, env, "ISINTEGER", args, |v| {
+        matches!(v, Value::Integer(_))
+    })
+}
+
+/// `ISDOUBLE`: whether the value is a decimal (floating-point) number.
+fn isdouble(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
+    type_test(i, env, "ISDOUBLE", args, |v| matches!(v, Value::Double(_)))
+}
+
+/// `ISCURRENCY` (alias `ISDECIMAL`): whether the value is a fixed decimal
+/// number (currency).
+fn iscurrency(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
+    type_test(i, env, "ISCURRENCY", args, |v| {
+        matches!(v, Value::Decimal(_))
+    })
+}
+
+fn isdecimal(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
+    type_test(i, env, "ISDECIMAL", args, |v| {
+        matches!(v, Value::Decimal(_))
+    })
+}
+
+/// `ISDATETIME`: whether the value is a date/time.
+fn isdatetime(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
+    type_test(i, env, "ISDATETIME", args, |v| {
+        matches!(v, Value::DateTime(_))
+    })
 }
 
 /// Integer part (truncated) of a numeric argument for `ISEVEN`/`ISODD`.

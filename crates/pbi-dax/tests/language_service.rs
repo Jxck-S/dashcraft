@@ -596,7 +596,7 @@ fn completion_matches_functions_names_and_keywords() {
             "CONCATENATEX"
         ]
     );
-    let col = comp("Amo¦").items.into_iter().next().unwrap();
+    let col = comp("Amou¦").items.into_iter().next().unwrap();
     assert_eq!(
         (col.label.as_str(), col.detail.as_str()),
         ("Sales[Amount]", "column (double)")

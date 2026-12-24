@@ -270,6 +270,168 @@
       "query": "EVALUATE ROW(\"v\", ISNONTEXT(1, 1))"
     },
     {
+      "id": "ISNUMERIC/0",
+      "function": "ISNUMERIC",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", ISNUMERIC())"
+    },
+    {
+      "id": "ISNUMERIC/1",
+      "function": "ISNUMERIC",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", ISNUMERIC(1))"
+    },
+    {
+      "id": "ISNUMERIC/2",
+      "function": "ISNUMERIC",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", ISNUMERIC(1, 1))"
+    },
+    {
+      "id": "ISSTRING/0",
+      "function": "ISSTRING",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", ISSTRING())"
+    },
+    {
+      "id": "ISSTRING/1",
+      "function": "ISSTRING",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", ISSTRING(1))"
+    },
+    {
+      "id": "ISSTRING/2",
+      "function": "ISSTRING",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", ISSTRING(1, 1))"
+    },
+    {
+      "id": "ISBOOLEAN/0",
+      "function": "ISBOOLEAN",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", ISBOOLEAN())"
+    },
+    {
+      "id": "ISBOOLEAN/1",
+      "function": "ISBOOLEAN",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", ISBOOLEAN(1))"
+    },
+    {
+      "id": "ISBOOLEAN/2",
+      "function": "ISBOOLEAN",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", ISBOOLEAN(1, 1))"
+    },
+    {
+      "id": "ISINT64/0",
+      "function": "ISINT64",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", ISINT64())"
+    },
+    {
+      "id": "ISINT64/1",
+      "function": "ISINT64",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", ISINT64(1))"
+    },
+    {
+      "id": "ISINT64/2",
+      "function": "ISINT64",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", ISINT64(1, 1))"
+    },
+    {
+      "id": "ISINTEGER/0",
+      "function": "ISINTEGER",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", ISINTEGER())"
+    },
+    {
+      "id": "ISINTEGER/1",
+      "function": "ISINTEGER",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", ISINTEGER(1))"
+    },
+    {
+      "id": "ISINTEGER/2",
+      "function": "ISINTEGER",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", ISINTEGER(1, 1))"
+    },
+    {
+      "id": "ISDOUBLE/0",
+      "function": "ISDOUBLE",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", ISDOUBLE())"
+    },
+    {
+      "id": "ISDOUBLE/1",
+      "function": "ISDOUBLE",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", ISDOUBLE(1))"
+    },
+    {
+      "id": "ISDOUBLE/2",
+      "function": "ISDOUBLE",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", ISDOUBLE(1, 1))"
+    },
+    {
+      "id": "ISDECIMAL/0",
+      "function": "ISDECIMAL",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", ISDECIMAL())"
+    },
+    {
+      "id": "ISDECIMAL/1",
+      "function": "ISDECIMAL",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", ISDECIMAL(1))"
+    },
+    {
+      "id": "ISDECIMAL/2",
+      "function": "ISDECIMAL",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", ISDECIMAL(1, 1))"
+    },
+    {
+      "id": "ISCURRENCY/0",
+      "function": "ISCURRENCY",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", ISCURRENCY())"
+    },
+    {
+      "id": "ISCURRENCY/1",
+      "function": "ISCURRENCY",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", ISCURRENCY(1))"
+    },
+    {
+      "id": "ISCURRENCY/2",
+      "function": "ISCURRENCY",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", ISCURRENCY(1, 1))"
+    },
+    {
+      "id": "ISDATETIME/0",
+      "function": "ISDATETIME",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", ISDATETIME())"
+    },
+    {
+      "id": "ISDATETIME/1",
+      "function": "ISDATETIME",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", ISDATETIME(1))"
+    },
+    {
+      "id": "ISDATETIME/2",
+      "function": "ISDATETIME",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", ISDATETIME(1, 1))"
+    },
+    {
       "id": "ISLOGICAL/0",
       "function": "ISLOGICAL",
       "args": 0,
@@ -2334,6 +2496,1044 @@
       "query": "EVALUATE ROW(\"v\", NPER(1, 1, 1, 1, 1, 1))"
     },
     {
+      "id": "RATE/2",
+      "function": "RATE",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", RATE(1, 1))"
+    },
+    {
+      "id": "RATE/3",
+      "function": "RATE",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", RATE(1, 1, 1))"
+    },
+    {
+      "id": "RATE/6",
+      "function": "RATE",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", RATE(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "RATE/7",
+      "function": "RATE",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", RATE(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "IPMT/3",
+      "function": "IPMT",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", IPMT(1, 1, 1))"
+    },
+    {
+      "id": "IPMT/4",
+      "function": "IPMT",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", IPMT(1, 1, 1, 1))"
+    },
+    {
+      "id": "IPMT/6",
+      "function": "IPMT",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", IPMT(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "IPMT/7",
+      "function": "IPMT",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", IPMT(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "PPMT/3",
+      "function": "PPMT",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", PPMT(1, 1, 1))"
+    },
+    {
+      "id": "PPMT/4",
+      "function": "PPMT",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", PPMT(1, 1, 1, 1))"
+    },
+    {
+      "id": "PPMT/6",
+      "function": "PPMT",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", PPMT(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "PPMT/7",
+      "function": "PPMT",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", PPMT(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ISPMT/3",
+      "function": "ISPMT",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", ISPMT(1, 1, 1))"
+    },
+    {
+      "id": "ISPMT/4",
+      "function": "ISPMT",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", ISPMT(1, 1, 1, 1))"
+    },
+    {
+      "id": "ISPMT/5",
+      "function": "ISPMT",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", ISPMT(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "CUMIPMT/5",
+      "function": "CUMIPMT",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", CUMIPMT(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "CUMIPMT/6",
+      "function": "CUMIPMT",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", CUMIPMT(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "CUMIPMT/7",
+      "function": "CUMIPMT",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", CUMIPMT(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "CUMPRINC/5",
+      "function": "CUMPRINC",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", CUMPRINC(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "CUMPRINC/6",
+      "function": "CUMPRINC",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", CUMPRINC(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "CUMPRINC/7",
+      "function": "CUMPRINC",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", CUMPRINC(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "EFFECT/1",
+      "function": "EFFECT",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", EFFECT(1))"
+    },
+    {
+      "id": "EFFECT/2",
+      "function": "EFFECT",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", EFFECT(1, 1))"
+    },
+    {
+      "id": "EFFECT/3",
+      "function": "EFFECT",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", EFFECT(1, 1, 1))"
+    },
+    {
+      "id": "NOMINAL/1",
+      "function": "NOMINAL",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", NOMINAL(1))"
+    },
+    {
+      "id": "NOMINAL/2",
+      "function": "NOMINAL",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", NOMINAL(1, 1))"
+    },
+    {
+      "id": "NOMINAL/3",
+      "function": "NOMINAL",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", NOMINAL(1, 1, 1))"
+    },
+    {
+      "id": "RRI/2",
+      "function": "RRI",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", RRI(1, 1))"
+    },
+    {
+      "id": "RRI/3",
+      "function": "RRI",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", RRI(1, 1, 1))"
+    },
+    {
+      "id": "RRI/4",
+      "function": "RRI",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", RRI(1, 1, 1, 1))"
+    },
+    {
+      "id": "PDURATION/2",
+      "function": "PDURATION",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", PDURATION(1, 1))"
+    },
+    {
+      "id": "PDURATION/3",
+      "function": "PDURATION",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", PDURATION(1, 1, 1))"
+    },
+    {
+      "id": "PDURATION/4",
+      "function": "PDURATION",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", PDURATION(1, 1, 1, 1))"
+    },
+    {
+      "id": "SLN/2",
+      "function": "SLN",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", SLN(1, 1))"
+    },
+    {
+      "id": "SLN/3",
+      "function": "SLN",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", SLN(1, 1, 1))"
+    },
+    {
+      "id": "SLN/4",
+      "function": "SLN",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", SLN(1, 1, 1, 1))"
+    },
+    {
+      "id": "SYD/3",
+      "function": "SYD",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", SYD(1, 1, 1))"
+    },
+    {
+      "id": "SYD/4",
+      "function": "SYD",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", SYD(1, 1, 1, 1))"
+    },
+    {
+      "id": "SYD/5",
+      "function": "SYD",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", SYD(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "DB/3",
+      "function": "DB",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", DB(1, 1, 1))"
+    },
+    {
+      "id": "DB/4",
+      "function": "DB",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", DB(1, 1, 1, 1))"
+    },
+    {
+      "id": "DB/5",
+      "function": "DB",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", DB(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "DB/6",
+      "function": "DB",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", DB(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "DDB/3",
+      "function": "DDB",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", DDB(1, 1, 1))"
+    },
+    {
+      "id": "DDB/4",
+      "function": "DDB",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", DDB(1, 1, 1, 1))"
+    },
+    {
+      "id": "DDB/5",
+      "function": "DDB",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", DDB(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "DDB/6",
+      "function": "DDB",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", DDB(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "VDB/4",
+      "function": "VDB",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", VDB(1, 1, 1, 1))"
+    },
+    {
+      "id": "VDB/5",
+      "function": "VDB",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", VDB(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "VDB/7",
+      "function": "VDB",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", VDB(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "VDB/8",
+      "function": "VDB",
+      "args": 8,
+      "query": "EVALUATE ROW(\"v\", VDB(1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "AMORLINC/5",
+      "function": "AMORLINC",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", AMORLINC(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "AMORLINC/6",
+      "function": "AMORLINC",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", AMORLINC(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "AMORLINC/7",
+      "function": "AMORLINC",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", AMORLINC(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "AMORLINC/8",
+      "function": "AMORLINC",
+      "args": 8,
+      "query": "EVALUATE ROW(\"v\", AMORLINC(1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "AMORDEGRC/5",
+      "function": "AMORDEGRC",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", AMORDEGRC(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "AMORDEGRC/6",
+      "function": "AMORDEGRC",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", AMORDEGRC(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "AMORDEGRC/7",
+      "function": "AMORDEGRC",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", AMORDEGRC(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "AMORDEGRC/8",
+      "function": "AMORDEGRC",
+      "args": 8,
+      "query": "EVALUATE ROW(\"v\", AMORDEGRC(1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "DOLLARDE/1",
+      "function": "DOLLARDE",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", DOLLARDE(1))"
+    },
+    {
+      "id": "DOLLARDE/2",
+      "function": "DOLLARDE",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", DOLLARDE(1, 1))"
+    },
+    {
+      "id": "DOLLARDE/3",
+      "function": "DOLLARDE",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", DOLLARDE(1, 1, 1))"
+    },
+    {
+      "id": "DOLLARFR/1",
+      "function": "DOLLARFR",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", DOLLARFR(1))"
+    },
+    {
+      "id": "DOLLARFR/2",
+      "function": "DOLLARFR",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", DOLLARFR(1, 1))"
+    },
+    {
+      "id": "DOLLARFR/3",
+      "function": "DOLLARFR",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", DOLLARFR(1, 1, 1))"
+    },
+    {
+      "id": "XNPV/3",
+      "function": "XNPV",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", XNPV(Sales, 1, 'Date'[Date]))"
+    },
+    {
+      "id": "XNPV/4",
+      "function": "XNPV",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", XNPV(Sales, 1, 'Date'[Date], 1))"
+    },
+    {
+      "id": "XNPV/5",
+      "function": "XNPV",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", XNPV(Sales, 1, 'Date'[Date], 1, 1))"
+    },
+    {
+      "id": "XIRR/2",
+      "function": "XIRR",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", XIRR(Sales, 1))"
+    },
+    {
+      "id": "XIRR/3",
+      "function": "XIRR",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", XIRR(Sales, 1, 'Date'[Date]))"
+    },
+    {
+      "id": "XIRR/5",
+      "function": "XIRR",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", XIRR(Sales, 1, 'Date'[Date], 1, 1))"
+    },
+    {
+      "id": "XIRR/6",
+      "function": "XIRR",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", XIRR(Sales, 1, 'Date'[Date], 1, 1, 1))"
+    },
+    {
+      "id": "COUPDAYBS/2",
+      "function": "COUPDAYBS",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", COUPDAYBS(1, 1))"
+    },
+    {
+      "id": "COUPDAYBS/3",
+      "function": "COUPDAYBS",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", COUPDAYBS(1, 1, 1))"
+    },
+    {
+      "id": "COUPDAYBS/4",
+      "function": "COUPDAYBS",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", COUPDAYBS(1, 1, 1, 1))"
+    },
+    {
+      "id": "COUPDAYBS/5",
+      "function": "COUPDAYBS",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", COUPDAYBS(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "COUPDAYS/2",
+      "function": "COUPDAYS",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", COUPDAYS(1, 1))"
+    },
+    {
+      "id": "COUPDAYS/3",
+      "function": "COUPDAYS",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", COUPDAYS(1, 1, 1))"
+    },
+    {
+      "id": "COUPDAYS/4",
+      "function": "COUPDAYS",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", COUPDAYS(1, 1, 1, 1))"
+    },
+    {
+      "id": "COUPDAYS/5",
+      "function": "COUPDAYS",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", COUPDAYS(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "COUPDAYSNC/2",
+      "function": "COUPDAYSNC",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", COUPDAYSNC(1, 1))"
+    },
+    {
+      "id": "COUPDAYSNC/3",
+      "function": "COUPDAYSNC",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", COUPDAYSNC(1, 1, 1))"
+    },
+    {
+      "id": "COUPDAYSNC/4",
+      "function": "COUPDAYSNC",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", COUPDAYSNC(1, 1, 1, 1))"
+    },
+    {
+      "id": "COUPDAYSNC/5",
+      "function": "COUPDAYSNC",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", COUPDAYSNC(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "COUPNCD/2",
+      "function": "COUPNCD",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", COUPNCD(1, 1))"
+    },
+    {
+      "id": "COUPNCD/3",
+      "function": "COUPNCD",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", COUPNCD(1, 1, 1))"
+    },
+    {
+      "id": "COUPNCD/4",
+      "function": "COUPNCD",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", COUPNCD(1, 1, 1, 1))"
+    },
+    {
+      "id": "COUPNCD/5",
+      "function": "COUPNCD",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", COUPNCD(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "COUPNUM/2",
+      "function": "COUPNUM",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", COUPNUM(1, 1))"
+    },
+    {
+      "id": "COUPNUM/3",
+      "function": "COUPNUM",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", COUPNUM(1, 1, 1))"
+    },
+    {
+      "id": "COUPNUM/4",
+      "function": "COUPNUM",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", COUPNUM(1, 1, 1, 1))"
+    },
+    {
+      "id": "COUPNUM/5",
+      "function": "COUPNUM",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", COUPNUM(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "COUPPCD/2",
+      "function": "COUPPCD",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", COUPPCD(1, 1))"
+    },
+    {
+      "id": "COUPPCD/3",
+      "function": "COUPPCD",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", COUPPCD(1, 1, 1))"
+    },
+    {
+      "id": "COUPPCD/4",
+      "function": "COUPPCD",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", COUPPCD(1, 1, 1, 1))"
+    },
+    {
+      "id": "COUPPCD/5",
+      "function": "COUPPCD",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", COUPPCD(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ACCRINT/5",
+      "function": "ACCRINT",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", ACCRINT(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ACCRINT/6",
+      "function": "ACCRINT",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", ACCRINT(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ACCRINT/8",
+      "function": "ACCRINT",
+      "args": 8,
+      "query": "EVALUATE ROW(\"v\", ACCRINT(1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ACCRINT/9",
+      "function": "ACCRINT",
+      "args": 9,
+      "query": "EVALUATE ROW(\"v\", ACCRINT(1, 1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ACCRINTM/3",
+      "function": "ACCRINTM",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", ACCRINTM(1, 1, 1))"
+    },
+    {
+      "id": "ACCRINTM/4",
+      "function": "ACCRINTM",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", ACCRINTM(1, 1, 1, 1))"
+    },
+    {
+      "id": "ACCRINTM/5",
+      "function": "ACCRINTM",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", ACCRINTM(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ACCRINTM/6",
+      "function": "ACCRINTM",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", ACCRINTM(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "DISC/3",
+      "function": "DISC",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", DISC(1, 1, 1))"
+    },
+    {
+      "id": "DISC/4",
+      "function": "DISC",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", DISC(1, 1, 1, 1))"
+    },
+    {
+      "id": "DISC/5",
+      "function": "DISC",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", DISC(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "DISC/6",
+      "function": "DISC",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", DISC(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "INTRATE/3",
+      "function": "INTRATE",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", INTRATE(1, 1, 1))"
+    },
+    {
+      "id": "INTRATE/4",
+      "function": "INTRATE",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", INTRATE(1, 1, 1, 1))"
+    },
+    {
+      "id": "INTRATE/5",
+      "function": "INTRATE",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", INTRATE(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "INTRATE/6",
+      "function": "INTRATE",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", INTRATE(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "PRICEDISC/3",
+      "function": "PRICEDISC",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", PRICEDISC(1, 1, 1))"
+    },
+    {
+      "id": "PRICEDISC/4",
+      "function": "PRICEDISC",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", PRICEDISC(1, 1, 1, 1))"
+    },
+    {
+      "id": "PRICEDISC/5",
+      "function": "PRICEDISC",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", PRICEDISC(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "PRICEDISC/6",
+      "function": "PRICEDISC",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", PRICEDISC(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "RECEIVED/3",
+      "function": "RECEIVED",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", RECEIVED(1, 1, 1))"
+    },
+    {
+      "id": "RECEIVED/4",
+      "function": "RECEIVED",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", RECEIVED(1, 1, 1, 1))"
+    },
+    {
+      "id": "RECEIVED/5",
+      "function": "RECEIVED",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", RECEIVED(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "RECEIVED/6",
+      "function": "RECEIVED",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", RECEIVED(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "YIELDDISC/3",
+      "function": "YIELDDISC",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", YIELDDISC(1, 1, 1))"
+    },
+    {
+      "id": "YIELDDISC/4",
+      "function": "YIELDDISC",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", YIELDDISC(1, 1, 1, 1))"
+    },
+    {
+      "id": "YIELDDISC/5",
+      "function": "YIELDDISC",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", YIELDDISC(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "YIELDDISC/6",
+      "function": "YIELDDISC",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", YIELDDISC(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "PRICEMAT/4",
+      "function": "PRICEMAT",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", PRICEMAT(1, 1, 1, 1))"
+    },
+    {
+      "id": "PRICEMAT/5",
+      "function": "PRICEMAT",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", PRICEMAT(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "PRICEMAT/6",
+      "function": "PRICEMAT",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", PRICEMAT(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "PRICEMAT/7",
+      "function": "PRICEMAT",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", PRICEMAT(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "YIELDMAT/4",
+      "function": "YIELDMAT",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", YIELDMAT(1, 1, 1, 1))"
+    },
+    {
+      "id": "YIELDMAT/5",
+      "function": "YIELDMAT",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", YIELDMAT(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "YIELDMAT/6",
+      "function": "YIELDMAT",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", YIELDMAT(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "YIELDMAT/7",
+      "function": "YIELDMAT",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", YIELDMAT(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "TBILLEQ/2",
+      "function": "TBILLEQ",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", TBILLEQ(1, 1))"
+    },
+    {
+      "id": "TBILLEQ/3",
+      "function": "TBILLEQ",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", TBILLEQ(1, 1, 1))"
+    },
+    {
+      "id": "TBILLEQ/4",
+      "function": "TBILLEQ",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", TBILLEQ(1, 1, 1, 1))"
+    },
+    {
+      "id": "TBILLPRICE/2",
+      "function": "TBILLPRICE",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", TBILLPRICE(1, 1))"
+    },
+    {
+      "id": "TBILLPRICE/3",
+      "function": "TBILLPRICE",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", TBILLPRICE(1, 1, 1))"
+    },
+    {
+      "id": "TBILLPRICE/4",
+      "function": "TBILLPRICE",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", TBILLPRICE(1, 1, 1, 1))"
+    },
+    {
+      "id": "TBILLYIELD/2",
+      "function": "TBILLYIELD",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", TBILLYIELD(1, 1))"
+    },
+    {
+      "id": "TBILLYIELD/3",
+      "function": "TBILLYIELD",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", TBILLYIELD(1, 1, 1))"
+    },
+    {
+      "id": "TBILLYIELD/4",
+      "function": "TBILLYIELD",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", TBILLYIELD(1, 1, 1, 1))"
+    },
+    {
+      "id": "PRICE/5",
+      "function": "PRICE",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", PRICE(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "PRICE/6",
+      "function": "PRICE",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", PRICE(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "PRICE/7",
+      "function": "PRICE",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", PRICE(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "PRICE/8",
+      "function": "PRICE",
+      "args": 8,
+      "query": "EVALUATE ROW(\"v\", PRICE(1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "YIELD/5",
+      "function": "YIELD",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", YIELD(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "YIELD/6",
+      "function": "YIELD",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", YIELD(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "YIELD/7",
+      "function": "YIELD",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", YIELD(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "YIELD/8",
+      "function": "YIELD",
+      "args": 8,
+      "query": "EVALUATE ROW(\"v\", YIELD(1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "DURATION/4",
+      "function": "DURATION",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", DURATION(1, 1, 1, 1))"
+    },
+    {
+      "id": "DURATION/5",
+      "function": "DURATION",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", DURATION(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "DURATION/6",
+      "function": "DURATION",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", DURATION(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "DURATION/7",
+      "function": "DURATION",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", DURATION(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "MDURATION/4",
+      "function": "MDURATION",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", MDURATION(1, 1, 1, 1))"
+    },
+    {
+      "id": "MDURATION/5",
+      "function": "MDURATION",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", MDURATION(1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "MDURATION/6",
+      "function": "MDURATION",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", MDURATION(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "MDURATION/7",
+      "function": "MDURATION",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", MDURATION(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDFPRICE/7",
+      "function": "ODDFPRICE",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", ODDFPRICE(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDFPRICE/8",
+      "function": "ODDFPRICE",
+      "args": 8,
+      "query": "EVALUATE ROW(\"v\", ODDFPRICE(1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDFPRICE/9",
+      "function": "ODDFPRICE",
+      "args": 9,
+      "query": "EVALUATE ROW(\"v\", ODDFPRICE(1, 1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDFPRICE/10",
+      "function": "ODDFPRICE",
+      "args": 10,
+      "query": "EVALUATE ROW(\"v\", ODDFPRICE(1, 1, 1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDFYIELD/7",
+      "function": "ODDFYIELD",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", ODDFYIELD(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDFYIELD/8",
+      "function": "ODDFYIELD",
+      "args": 8,
+      "query": "EVALUATE ROW(\"v\", ODDFYIELD(1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDFYIELD/9",
+      "function": "ODDFYIELD",
+      "args": 9,
+      "query": "EVALUATE ROW(\"v\", ODDFYIELD(1, 1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDFYIELD/10",
+      "function": "ODDFYIELD",
+      "args": 10,
+      "query": "EVALUATE ROW(\"v\", ODDFYIELD(1, 1, 1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDLPRICE/6",
+      "function": "ODDLPRICE",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", ODDLPRICE(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDLPRICE/7",
+      "function": "ODDLPRICE",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", ODDLPRICE(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDLPRICE/8",
+      "function": "ODDLPRICE",
+      "args": 8,
+      "query": "EVALUATE ROW(\"v\", ODDLPRICE(1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDLPRICE/9",
+      "function": "ODDLPRICE",
+      "args": 9,
+      "query": "EVALUATE ROW(\"v\", ODDLPRICE(1, 1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDLYIELD/6",
+      "function": "ODDLYIELD",
+      "args": 6,
+      "query": "EVALUATE ROW(\"v\", ODDLYIELD(1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDLYIELD/7",
+      "function": "ODDLYIELD",
+      "args": 7,
+      "query": "EVALUATE ROW(\"v\", ODDLYIELD(1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDLYIELD/8",
+      "function": "ODDLYIELD",
+      "args": 8,
+      "query": "EVALUATE ROW(\"v\", ODDLYIELD(1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
+      "id": "ODDLYIELD/9",
+      "function": "ODDLYIELD",
+      "args": 9,
+      "query": "EVALUATE ROW(\"v\", ODDLYIELD(1, 1, 1, 1, 1, 1, 1, 1, 1))"
+    },
+    {
       "id": "UPPER/0",
       "function": "UPPER",
       "args": 0,
@@ -3954,6 +5154,168 @@
       "query": "EVALUATE ROW(\"v\", CLOSINGBALANCEYEAR(1, 'Date'[Date], TRUE(), \"12-31\", \"12-31\"))"
     },
     {
+      "id": "DATESWTD/0",
+      "function": "DATESWTD",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(DATESWTD()))"
+    },
+    {
+      "id": "DATESWTD/1",
+      "function": "DATESWTD",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(DATESWTD(1)))"
+    },
+    {
+      "id": "DATESWTD/2",
+      "function": "DATESWTD",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(DATESWTD(1, 1)))"
+    },
+    {
+      "id": "TOTALWTD/1",
+      "function": "TOTALWTD",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", TOTALWTD(1))"
+    },
+    {
+      "id": "TOTALWTD/2",
+      "function": "TOTALWTD",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", TOTALWTD(1, 1))"
+    },
+    {
+      "id": "TOTALWTD/3",
+      "function": "TOTALWTD",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", TOTALWTD(1, 1, TRUE()))"
+    },
+    {
+      "id": "TOTALWTD/4",
+      "function": "TOTALWTD",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", TOTALWTD(1, 1, TRUE(), TRUE()))"
+    },
+    {
+      "id": "STARTOFWEEK/0",
+      "function": "STARTOFWEEK",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(STARTOFWEEK()))"
+    },
+    {
+      "id": "STARTOFWEEK/1",
+      "function": "STARTOFWEEK",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(STARTOFWEEK(1)))"
+    },
+    {
+      "id": "STARTOFWEEK/2",
+      "function": "STARTOFWEEK",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(STARTOFWEEK(1, 1)))"
+    },
+    {
+      "id": "ENDOFWEEK/0",
+      "function": "ENDOFWEEK",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(ENDOFWEEK()))"
+    },
+    {
+      "id": "ENDOFWEEK/1",
+      "function": "ENDOFWEEK",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(ENDOFWEEK(1)))"
+    },
+    {
+      "id": "ENDOFWEEK/2",
+      "function": "ENDOFWEEK",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(ENDOFWEEK(1, 1)))"
+    },
+    {
+      "id": "PREVIOUSWEEK/0",
+      "function": "PREVIOUSWEEK",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(PREVIOUSWEEK()))"
+    },
+    {
+      "id": "PREVIOUSWEEK/1",
+      "function": "PREVIOUSWEEK",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(PREVIOUSWEEK(1)))"
+    },
+    {
+      "id": "PREVIOUSWEEK/2",
+      "function": "PREVIOUSWEEK",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(PREVIOUSWEEK(1, 1)))"
+    },
+    {
+      "id": "NEXTWEEK/0",
+      "function": "NEXTWEEK",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(NEXTWEEK()))"
+    },
+    {
+      "id": "NEXTWEEK/1",
+      "function": "NEXTWEEK",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(NEXTWEEK(1)))"
+    },
+    {
+      "id": "NEXTWEEK/2",
+      "function": "NEXTWEEK",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(NEXTWEEK(1, 1)))"
+    },
+    {
+      "id": "OPENINGBALANCEWEEK/1",
+      "function": "OPENINGBALANCEWEEK",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", OPENINGBALANCEWEEK(1))"
+    },
+    {
+      "id": "OPENINGBALANCEWEEK/2",
+      "function": "OPENINGBALANCEWEEK",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", OPENINGBALANCEWEEK(1, 1))"
+    },
+    {
+      "id": "OPENINGBALANCEWEEK/3",
+      "function": "OPENINGBALANCEWEEK",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", OPENINGBALANCEWEEK(1, 1, TRUE()))"
+    },
+    {
+      "id": "OPENINGBALANCEWEEK/4",
+      "function": "OPENINGBALANCEWEEK",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", OPENINGBALANCEWEEK(1, 1, TRUE(), TRUE()))"
+    },
+    {
+      "id": "CLOSINGBALANCEWEEK/1",
+      "function": "CLOSINGBALANCEWEEK",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", CLOSINGBALANCEWEEK(1))"
+    },
+    {
+      "id": "CLOSINGBALANCEWEEK/2",
+      "function": "CLOSINGBALANCEWEEK",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", CLOSINGBALANCEWEEK(1, 1))"
+    },
+    {
+      "id": "CLOSINGBALANCEWEEK/3",
+      "function": "CLOSINGBALANCEWEEK",
+      "args": 3,
+      "query": "EVALUATE ROW(\"v\", CLOSINGBALANCEWEEK(1, 1, TRUE()))"
+    },
+    {
+      "id": "CLOSINGBALANCEWEEK/4",
+      "function": "CLOSINGBALANCEWEEK",
+      "args": 4,
+      "query": "EVALUATE ROW(\"v\", CLOSINGBALANCEWEEK(1, 1, TRUE(), TRUE()))"
+    },
+    {
       "id": "SUM/0",
       "function": "SUM",
       "args": 0,
@@ -4650,6 +6012,24 @@
       "query": "EVALUATE ROW(\"v\", ISINSCOPE(Sales[Qty], Sales[Qty]))"
     },
     {
+      "id": "ISSUBTOTAL/0",
+      "function": "ISSUBTOTAL",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", ISSUBTOTAL())"
+    },
+    {
+      "id": "ISSUBTOTAL/1",
+      "function": "ISSUBTOTAL",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", ISSUBTOTAL(Sales[Qty]))"
+    },
+    {
+      "id": "ISSUBTOTAL/2",
+      "function": "ISSUBTOTAL",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", ISSUBTOTAL(Sales[Qty], Sales[Qty]))"
+    },
+    {
       "id": "ISEMPTY/0",
       "function": "ISEMPTY",
       "args": 0,
@@ -4818,6 +6198,24 @@
       "query": "EVALUATE ROW(\"v\", CROSSFILTER(Sales[Qty], Sales[Qty], 1, 1))"
     },
     {
+      "id": "ALLCROSSFILTERED/0",
+      "function": "ALLCROSSFILTERED",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", ALLCROSSFILTERED())"
+    },
+    {
+      "id": "ALLCROSSFILTERED/1",
+      "function": "ALLCROSSFILTERED",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", ALLCROSSFILTERED(Sales))"
+    },
+    {
+      "id": "ALLCROSSFILTERED/2",
+      "function": "ALLCROSSFILTERED",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", ALLCROSSFILTERED(Sales, Sales))"
+    },
+    {
       "id": "SUMMARIZE/1",
       "function": "SUMMARIZE",
       "args": 1,
@@ -4834,6 +6232,24 @@
       "function": "SUMMARIZE",
       "args": 6,
       "query": "EVALUATE ROW(\"v\", COUNTROWS(SUMMARIZE(Sales, Sales[Qty], Sales[Qty], \"a\", 1, 1)))"
+    },
+    {
+      "id": "ROLLUP/0",
+      "function": "ROLLUP",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", ROLLUP())"
+    },
+    {
+      "id": "ROLLUP/1",
+      "function": "ROLLUP",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", ROLLUP(Sales[Qty]))"
+    },
+    {
+      "id": "ROLLUP/5",
+      "function": "ROLLUP",
+      "args": 5,
+      "query": "EVALUATE ROW(\"v\", ROLLUP(Sales[Qty], Sales[Qty], Sales[Qty], Sales[Qty], Sales[Qty]))"
     },
     {
       "id": "SUMMARIZECOLUMNS/0",
@@ -4906,6 +6322,42 @@
       "function": "IGNORE",
       "args": 2,
       "query": "EVALUATE ROW(\"v\", IGNORE(1, 1))"
+    },
+    {
+      "id": "NONVISUAL/0",
+      "function": "NONVISUAL",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(NONVISUAL()))"
+    },
+    {
+      "id": "NONVISUAL/1",
+      "function": "NONVISUAL",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(NONVISUAL(Sales)))"
+    },
+    {
+      "id": "NONVISUAL/2",
+      "function": "NONVISUAL",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(NONVISUAL(Sales, Sales)))"
+    },
+    {
+      "id": "DETAILROWS/0",
+      "function": "DETAILROWS",
+      "args": 0,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(DETAILROWS()))"
+    },
+    {
+      "id": "DETAILROWS/1",
+      "function": "DETAILROWS",
+      "args": 1,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(DETAILROWS([Total Qty])))"
+    },
+    {
+      "id": "DETAILROWS/2",
+      "function": "DETAILROWS",
+      "args": 2,
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(DETAILROWS([Total Qty], [Total Qty])))"
     },
     {
       "id": "GROUPBY/1",

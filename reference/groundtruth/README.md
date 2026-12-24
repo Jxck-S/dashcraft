@@ -40,9 +40,9 @@ ready-to-edit ledger entries to `target/tmp/groundtruth/<suite>.proposed.json`.
 | `acme-visuals` | Acme | 9 | `SUMMARIZECOLUMNS` queries shaped like the report's visuals |
 | `format` | Acme | 747 | `FORMAT` with every format string of the model and the standard and custom formats |
 | `format-cultures` | Acme | 168 | `FORMAT` with a `locale` argument in eight cultures other than `en-US` ([ADR-0017](../../docs/adr/0017-cultures-and-regional-settings.md)); not recorded yet, so its comparison prints `SKIP` |
-| `dax-functions` | dax-lab | 574 | The cases of `crates/pbi-dax/tests/functions.rs` |
+| `dax-functions` | dax-lab | 717 | The cases of `crates/pbi-dax/tests/functions.rs` |
 | `dax-lab-tables` | dax-lab | 5 | The dax-lab tables |
-| `dax-arity` | dax-lab | 929 | Every function of the DAX catalog (`crates/pbi-dax/src/service/catalog.txt`) with too few, the fewest, the most and too many arguments; no values, only whether Desktop accepts the call. Checked in `pbi-dax` (`catalog_argument_counts_match_power_bi_desktop`), not by `groundtruth.rs` |
+| `dax-arity` | dax-lab | 1,171 | Every function of the DAX catalog (`crates/pbi-dax/src/service/catalog.txt`) with too few, the fewest, the most and too many arguments; no values, only whether Desktop accepts the call. Checked in `pbi-dax` (`catalog_argument_counts_match_power_bi_desktop`), not by `groundtruth.rs` |
 | `samples-*` | Microsoft samples | 286 | Metadata, row counts, column aggregates, small tables and every measure of three MIT PBIX samples (VertiPaq decoding against Desktop) |
 | `m-functions` | any | 330 | M expressions: literals, operators, `try` and errors, name binding (`names/*`: unknown names wherever they are, exclusive scoping, `@` recursion, cycles, case) and argument counts (`arity/*`), and every family of DashCraft's M library (text, numbers and their formats, rounding, dates and times, lists, records, tables, splitters, CSV, binary, binary formats, types, XML, URIs, Well-Known Text). Compared by `crates/pbi-m/tests/groundtruth.rs` |
 | `m-library` | any | 1 | Desktop's whole M standard library: every dotted name of `#shared` with its kind, parameters, return type, type or constant value (`scripts/groundtruth/m-library.m`). Generates `crates/pbi-m/src/service/library.txt` and is checked by `crates/pbi-m/tests/library.rs` |

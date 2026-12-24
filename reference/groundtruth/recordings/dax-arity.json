@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "suite": "dax-arity",
-  "desktop": { "version": "2.159.1231.0", "engine": "17.0.93.23", "culture": "en-US" },
-  "recordedOn": "2026-11-07",
+  "desktop": { "version": "2.161.851.0", "engine": "17.0.103.16", "culture": "en-US" },
+  "recordedOn": "2026-12-23",
   "cases": [
     {
       "id": "IF/1",
@@ -236,6 +236,150 @@
       "id": "ISNONTEXT/2",
       "query": "EVALUATE ROW(\"v\", ISNONTEXT(1, 1))",
       "error": "Query (1, 32) Too many arguments were passed to the ISNONTEXT function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "ISNUMERIC/0",
+      "query": "EVALUATE ROW(\"v\", ISNUMERIC())",
+      "error": "Query (1, 19) Too few arguments were passed to the ISNUMERIC function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "ISNUMERIC/1",
+      "query": "EVALUATE ROW(\"v\", ISNUMERIC(1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "ISNUMERIC/2",
+      "query": "EVALUATE ROW(\"v\", ISNUMERIC(1, 1))",
+      "error": "Query (1, 32) Too many arguments were passed to the ISNUMERIC function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "ISSTRING/0",
+      "query": "EVALUATE ROW(\"v\", ISSTRING())",
+      "error": "Query (1, 19) Too few arguments were passed to the ISSTRING function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "ISSTRING/1",
+      "query": "EVALUATE ROW(\"v\", ISSTRING(1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "ISSTRING/2",
+      "query": "EVALUATE ROW(\"v\", ISSTRING(1, 1))",
+      "error": "Query (1, 31) Too many arguments were passed to the ISSTRING function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "ISBOOLEAN/0",
+      "query": "EVALUATE ROW(\"v\", ISBOOLEAN())",
+      "error": "Query (1, 19) Too few arguments were passed to the ISBOOLEAN function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "ISBOOLEAN/1",
+      "query": "EVALUATE ROW(\"v\", ISBOOLEAN(1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "ISBOOLEAN/2",
+      "query": "EVALUATE ROW(\"v\", ISBOOLEAN(1, 1))",
+      "error": "Query (1, 32) Too many arguments were passed to the ISBOOLEAN function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "ISINT64/0",
+      "query": "EVALUATE ROW(\"v\", ISINT64())",
+      "error": "Query (1, 19) Too few arguments were passed to the ISINT64 function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "ISINT64/1",
+      "query": "EVALUATE ROW(\"v\", ISINT64(1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "ISINT64/2",
+      "query": "EVALUATE ROW(\"v\", ISINT64(1, 1))",
+      "error": "Query (1, 30) Too many arguments were passed to the ISINT64 function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "ISINTEGER/0",
+      "query": "EVALUATE ROW(\"v\", ISINTEGER())",
+      "error": "Query (1, 19) Too few arguments were passed to the ISINTEGER function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "ISINTEGER/1",
+      "query": "EVALUATE ROW(\"v\", ISINTEGER(1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "ISINTEGER/2",
+      "query": "EVALUATE ROW(\"v\", ISINTEGER(1, 1))",
+      "error": "Query (1, 32) Too many arguments were passed to the ISINTEGER function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "ISDOUBLE/0",
+      "query": "EVALUATE ROW(\"v\", ISDOUBLE())",
+      "error": "Query (1, 19) Too few arguments were passed to the ISDOUBLE function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "ISDOUBLE/1",
+      "query": "EVALUATE ROW(\"v\", ISDOUBLE(1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "ISDOUBLE/2",
+      "query": "EVALUATE ROW(\"v\", ISDOUBLE(1, 1))",
+      "error": "Query (1, 31) Too many arguments were passed to the ISDOUBLE function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "ISDECIMAL/0",
+      "query": "EVALUATE ROW(\"v\", ISDECIMAL())",
+      "error": "Query (1, 19) Too few arguments were passed to the ISDECIMAL function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "ISDECIMAL/1",
+      "query": "EVALUATE ROW(\"v\", ISDECIMAL(1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "ISDECIMAL/2",
+      "query": "EVALUATE ROW(\"v\", ISDECIMAL(1, 1))",
+      "error": "Query (1, 32) Too many arguments were passed to the ISDECIMAL function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "ISCURRENCY/0",
+      "query": "EVALUATE ROW(\"v\", ISCURRENCY())",
+      "error": "Query (1, 19) Too few arguments were passed to the ISCURRENCY function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "ISCURRENCY/1",
+      "query": "EVALUATE ROW(\"v\", ISCURRENCY(1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "ISCURRENCY/2",
+      "query": "EVALUATE ROW(\"v\", ISCURRENCY(1, 1))",
+      "error": "Query (1, 33) Too many arguments were passed to the ISCURRENCY function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "ISDATETIME/0",
+      "query": "EVALUATE ROW(\"v\", ISDATETIME())",
+      "error": "Query (1, 19) Too few arguments were passed to the ISDATETIME function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "ISDATETIME/1",
+      "query": "EVALUATE ROW(\"v\", ISDATETIME(1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "ISDATETIME/2",
+      "query": "EVALUATE ROW(\"v\", ISDATETIME(1, 1))",
+      "error": "Query (1, 33) Too many arguments were passed to the ISDATETIME function. The maximum argument count for the function is 1."
     },
     {
       "id": "ISLOGICAL/0",
@@ -2067,6 +2211,896 @@
       "error": "Query (1, 39) Too many arguments were passed to the NPER function. The maximum argument count for the function is 5."
     },
     {
+      "id": "RATE/2",
+      "query": "EVALUATE ROW(\"v\", RATE(1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the RATE function. The minimum argument count for the function is 3."
+    },
+    {
+      "id": "RATE/3",
+      "query": "EVALUATE ROW(\"v\", RATE(1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'RATE' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "RATE/6",
+      "query": "EVALUATE ROW(\"v\", RATE(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'RATE' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "RATE/7",
+      "query": "EVALUATE ROW(\"v\", RATE(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 42) Too many arguments were passed to the RATE function. The maximum argument count for the function is 6."
+    },
+    {
+      "id": "IPMT/3",
+      "query": "EVALUATE ROW(\"v\", IPMT(1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the IPMT function. The minimum argument count for the function is 4."
+    },
+    {
+      "id": "IPMT/4",
+      "query": "EVALUATE ROW(\"v\", IPMT(1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "IPMT/6",
+      "query": "EVALUATE ROW(\"v\", IPMT(1, 1, 1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "IPMT/7",
+      "query": "EVALUATE ROW(\"v\", IPMT(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 42) Too many arguments were passed to the IPMT function. The maximum argument count for the function is 6."
+    },
+    {
+      "id": "PPMT/3",
+      "query": "EVALUATE ROW(\"v\", PPMT(1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the PPMT function. The minimum argument count for the function is 4."
+    },
+    {
+      "id": "PPMT/4",
+      "query": "EVALUATE ROW(\"v\", PPMT(1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "PPMT/6",
+      "query": "EVALUATE ROW(\"v\", PPMT(1, 1, 1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "PPMT/7",
+      "query": "EVALUATE ROW(\"v\", PPMT(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 42) Too many arguments were passed to the PPMT function. The maximum argument count for the function is 6."
+    },
+    {
+      "id": "ISPMT/3",
+      "query": "EVALUATE ROW(\"v\", ISPMT(1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the ISPMT function. The minimum argument count for the function is 4."
+    },
+    {
+      "id": "ISPMT/4",
+      "query": "EVALUATE ROW(\"v\", ISPMT(1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "ISPMT/5",
+      "query": "EVALUATE ROW(\"v\", ISPMT(1, 1, 1, 1, 1))",
+      "error": "Query (1, 37) Too many arguments were passed to the ISPMT function. The maximum argument count for the function is 4."
+    },
+    {
+      "id": "CUMIPMT/5",
+      "query": "EVALUATE ROW(\"v\", CUMIPMT(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the CUMIPMT function. The minimum argument count for the function is 6."
+    },
+    {
+      "id": "CUMIPMT/6",
+      "query": "EVALUATE ROW(\"v\", CUMIPMT(1, 1, 1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "CUMIPMT/7",
+      "query": "EVALUATE ROW(\"v\", CUMIPMT(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 45) Too many arguments were passed to the CUMIPMT function. The maximum argument count for the function is 6."
+    },
+    {
+      "id": "CUMPRINC/5",
+      "query": "EVALUATE ROW(\"v\", CUMPRINC(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the CUMPRINC function. The minimum argument count for the function is 6."
+    },
+    {
+      "id": "CUMPRINC/6",
+      "query": "EVALUATE ROW(\"v\", CUMPRINC(1, 1, 1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "CUMPRINC/7",
+      "query": "EVALUATE ROW(\"v\", CUMPRINC(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 46) Too many arguments were passed to the CUMPRINC function. The maximum argument count for the function is 6."
+    },
+    {
+      "id": "EFFECT/1",
+      "query": "EVALUATE ROW(\"v\", EFFECT(1))",
+      "error": "Query (1, 19) Too few arguments were passed to the EFFECT function. The minimum argument count for the function is 2."
+    },
+    {
+      "id": "EFFECT/2",
+      "query": "EVALUATE ROW(\"v\", EFFECT(1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "EFFECT/3",
+      "query": "EVALUATE ROW(\"v\", EFFECT(1, 1, 1))",
+      "error": "Query (1, 32) Too many arguments were passed to the EFFECT function. The maximum argument count for the function is 2."
+    },
+    {
+      "id": "NOMINAL/1",
+      "query": "EVALUATE ROW(\"v\", NOMINAL(1))",
+      "error": "Query (1, 19) Too few arguments were passed to the NOMINAL function. The minimum argument count for the function is 2."
+    },
+    {
+      "id": "NOMINAL/2",
+      "query": "EVALUATE ROW(\"v\", NOMINAL(1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "NOMINAL/3",
+      "query": "EVALUATE ROW(\"v\", NOMINAL(1, 1, 1))",
+      "error": "Query (1, 33) Too many arguments were passed to the NOMINAL function. The maximum argument count for the function is 2."
+    },
+    {
+      "id": "RRI/2",
+      "query": "EVALUATE ROW(\"v\", RRI(1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the RRI function. The minimum argument count for the function is 3."
+    },
+    {
+      "id": "RRI/3",
+      "query": "EVALUATE ROW(\"v\", RRI(1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "RRI/4",
+      "query": "EVALUATE ROW(\"v\", RRI(1, 1, 1, 1))",
+      "error": "Query (1, 32) Too many arguments were passed to the RRI function. The maximum argument count for the function is 3."
+    },
+    {
+      "id": "PDURATION/2",
+      "query": "EVALUATE ROW(\"v\", PDURATION(1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the PDURATION function. The minimum argument count for the function is 3."
+    },
+    {
+      "id": "PDURATION/3",
+      "query": "EVALUATE ROW(\"v\", PDURATION(1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "PDURATION/4",
+      "query": "EVALUATE ROW(\"v\", PDURATION(1, 1, 1, 1))",
+      "error": "Query (1, 38) Too many arguments were passed to the PDURATION function. The maximum argument count for the function is 3."
+    },
+    {
+      "id": "SLN/2",
+      "query": "EVALUATE ROW(\"v\", SLN(1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the SLN function. The minimum argument count for the function is 3."
+    },
+    {
+      "id": "SLN/3",
+      "query": "EVALUATE ROW(\"v\", SLN(1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "SLN/4",
+      "query": "EVALUATE ROW(\"v\", SLN(1, 1, 1, 1))",
+      "error": "Query (1, 32) Too many arguments were passed to the SLN function. The maximum argument count for the function is 3."
+    },
+    {
+      "id": "SYD/3",
+      "query": "EVALUATE ROW(\"v\", SYD(1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the SYD function. The minimum argument count for the function is 4."
+    },
+    {
+      "id": "SYD/4",
+      "query": "EVALUATE ROW(\"v\", SYD(1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "SYD/5",
+      "query": "EVALUATE ROW(\"v\", SYD(1, 1, 1, 1, 1))",
+      "error": "Query (1, 35) Too many arguments were passed to the SYD function. The maximum argument count for the function is 4."
+    },
+    {
+      "id": "DB/3",
+      "query": "EVALUATE ROW(\"v\", DB(1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the DB function. The minimum argument count for the function is 4."
+    },
+    {
+      "id": "DB/4",
+      "query": "EVALUATE ROW(\"v\", DB(1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "DB/5",
+      "query": "EVALUATE ROW(\"v\", DB(1, 1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "DB/6",
+      "query": "EVALUATE ROW(\"v\", DB(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 37) Too many arguments were passed to the DB function. The maximum argument count for the function is 5."
+    },
+    {
+      "id": "DDB/3",
+      "query": "EVALUATE ROW(\"v\", DDB(1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the DDB function. The minimum argument count for the function is 4."
+    },
+    {
+      "id": "DDB/4",
+      "query": "EVALUATE ROW(\"v\", DDB(1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "DDB/5",
+      "query": "EVALUATE ROW(\"v\", DDB(1, 1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "DDB/6",
+      "query": "EVALUATE ROW(\"v\", DDB(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 38) Too many arguments were passed to the DDB function. The maximum argument count for the function is 5."
+    },
+    {
+      "id": "VDB/4",
+      "query": "EVALUATE ROW(\"v\", VDB(1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the VDB function. The minimum argument count for the function is 5."
+    },
+    {
+      "id": "VDB/5",
+      "query": "EVALUATE ROW(\"v\", VDB(1, 1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "VDB/7",
+      "query": "EVALUATE ROW(\"v\", VDB(1, 1, 1, 1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "VDB/8",
+      "query": "EVALUATE ROW(\"v\", VDB(1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 44) Too many arguments were passed to the VDB function. The maximum argument count for the function is 7."
+    },
+    {
+      "id": "AMORLINC/5",
+      "query": "EVALUATE ROW(\"v\", AMORLINC(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the AMORLINC function. The minimum argument count for the function is 6."
+    },
+    {
+      "id": "AMORLINC/6",
+      "query": "EVALUATE ROW(\"v\", AMORLINC(1, 1, 1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "AMORLINC/7",
+      "query": "EVALUATE ROW(\"v\", AMORLINC(1, 1, 1, 1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "AMORLINC/8",
+      "query": "EVALUATE ROW(\"v\", AMORLINC(1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 49) Too many arguments were passed to the AMORLINC function. The maximum argument count for the function is 7."
+    },
+    {
+      "id": "AMORDEGRC/5",
+      "query": "EVALUATE ROW(\"v\", AMORDEGRC(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the AMORDEGRC function. The minimum argument count for the function is 6."
+    },
+    {
+      "id": "AMORDEGRC/6",
+      "query": "EVALUATE ROW(\"v\", AMORDEGRC(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'AMORDEGRC' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "AMORDEGRC/7",
+      "query": "EVALUATE ROW(\"v\", AMORDEGRC(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'AMORDEGRC' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "AMORDEGRC/8",
+      "query": "EVALUATE ROW(\"v\", AMORDEGRC(1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 50) Too many arguments were passed to the AMORDEGRC function. The maximum argument count for the function is 7."
+    },
+    {
+      "id": "DOLLARDE/1",
+      "query": "EVALUATE ROW(\"v\", DOLLARDE(1))",
+      "error": "Query (1, 19) Too few arguments were passed to the DOLLARDE function. The minimum argument count for the function is 2."
+    },
+    {
+      "id": "DOLLARDE/2",
+      "query": "EVALUATE ROW(\"v\", DOLLARDE(1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "DOLLARDE/3",
+      "query": "EVALUATE ROW(\"v\", DOLLARDE(1, 1, 1))",
+      "error": "Query (1, 34) Too many arguments were passed to the DOLLARDE function. The maximum argument count for the function is 2."
+    },
+    {
+      "id": "DOLLARFR/1",
+      "query": "EVALUATE ROW(\"v\", DOLLARFR(1))",
+      "error": "Query (1, 19) Too few arguments were passed to the DOLLARFR function. The minimum argument count for the function is 2."
+    },
+    {
+      "id": "DOLLARFR/2",
+      "query": "EVALUATE ROW(\"v\", DOLLARFR(1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "DOLLARFR/3",
+      "query": "EVALUATE ROW(\"v\", DOLLARFR(1, 1, 1))",
+      "error": "Query (1, 34) Too many arguments were passed to the DOLLARFR function. The maximum argument count for the function is 2."
+    },
+    {
+      "id": "XNPV/3",
+      "query": "EVALUATE ROW(\"v\", XNPV(Sales, 1, 'Date'[Date]))",
+      "error": "Query (1, 19) Too few arguments were passed to the XNPV function. The minimum argument count for the function is 4."
+    },
+    {
+      "id": "XNPV/4",
+      "query": "EVALUATE ROW(\"v\", XNPV(Sales, 1, 'Date'[Date], 1))",
+      "error": "Query (1, 34) A single value for column 'Date' in table 'Date' cannot be determined. This can happen when a measure or function formula refers to a column that contains many values without specifying an aggregation such as min, max, count, or sum to get a single result."
+    },
+    {
+      "id": "XNPV/5",
+      "query": "EVALUATE ROW(\"v\", XNPV(Sales, 1, 'Date'[Date], 1, 1))",
+      "error": "Query (1, 51) Too many arguments were passed to the XNPV function. The maximum argument count for the function is 4."
+    },
+    {
+      "id": "XIRR/2",
+      "query": "EVALUATE ROW(\"v\", XIRR(Sales, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the XIRR function. The minimum argument count for the function is 3."
+    },
+    {
+      "id": "XIRR/3",
+      "query": "EVALUATE ROW(\"v\", XIRR(Sales, 1, 'Date'[Date]))",
+      "error": "Query (1, 34) A single value for column 'Date' in table 'Date' cannot be determined. This can happen when a measure or function formula refers to a column that contains many values without specifying an aggregation such as min, max, count, or sum to get a single result."
+    },
+    {
+      "id": "XIRR/5",
+      "query": "EVALUATE ROW(\"v\", XIRR(Sales, 1, 'Date'[Date], 1, 1))",
+      "error": "Query (1, 34) A single value for column 'Date' in table 'Date' cannot be determined. This can happen when a measure or function formula refers to a column that contains many values without specifying an aggregation such as min, max, count, or sum to get a single result."
+    },
+    {
+      "id": "XIRR/6",
+      "query": "EVALUATE ROW(\"v\", XIRR(Sales, 1, 'Date'[Date], 1, 1, 1))",
+      "error": "Query (1, 54) Too many arguments were passed to the XIRR function. The maximum argument count for the function is 5."
+    },
+    {
+      "id": "COUPDAYBS/2",
+      "query": "EVALUATE ROW(\"v\", COUPDAYBS(1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the COUPDAYBS function. The minimum argument count for the function is 3."
+    },
+    {
+      "id": "COUPDAYBS/3",
+      "query": "EVALUATE ROW(\"v\", COUPDAYBS(1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'COUPDAYBS' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "COUPDAYBS/4",
+      "query": "EVALUATE ROW(\"v\", COUPDAYBS(1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'COUPDAYBS' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "COUPDAYBS/5",
+      "query": "EVALUATE ROW(\"v\", COUPDAYBS(1, 1, 1, 1, 1))",
+      "error": "Query (1, 41) Too many arguments were passed to the COUPDAYBS function. The maximum argument count for the function is 4."
+    },
+    {
+      "id": "COUPDAYS/2",
+      "query": "EVALUATE ROW(\"v\", COUPDAYS(1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the COUPDAYS function. The minimum argument count for the function is 3."
+    },
+    {
+      "id": "COUPDAYS/3",
+      "query": "EVALUATE ROW(\"v\", COUPDAYS(1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'COUPDAYS' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "COUPDAYS/4",
+      "query": "EVALUATE ROW(\"v\", COUPDAYS(1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'COUPDAYS' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "COUPDAYS/5",
+      "query": "EVALUATE ROW(\"v\", COUPDAYS(1, 1, 1, 1, 1))",
+      "error": "Query (1, 40) Too many arguments were passed to the COUPDAYS function. The maximum argument count for the function is 4."
+    },
+    {
+      "id": "COUPDAYSNC/2",
+      "query": "EVALUATE ROW(\"v\", COUPDAYSNC(1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the COUPDAYSNC function. The minimum argument count for the function is 3."
+    },
+    {
+      "id": "COUPDAYSNC/3",
+      "query": "EVALUATE ROW(\"v\", COUPDAYSNC(1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'COUPDAYSNC' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "COUPDAYSNC/4",
+      "query": "EVALUATE ROW(\"v\", COUPDAYSNC(1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'COUPDAYSNC' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "COUPDAYSNC/5",
+      "query": "EVALUATE ROW(\"v\", COUPDAYSNC(1, 1, 1, 1, 1))",
+      "error": "Query (1, 42) Too many arguments were passed to the COUPDAYSNC function. The maximum argument count for the function is 4."
+    },
+    {
+      "id": "COUPNCD/2",
+      "query": "EVALUATE ROW(\"v\", COUPNCD(1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the COUPNCD function. The minimum argument count for the function is 3."
+    },
+    {
+      "id": "COUPNCD/3",
+      "query": "EVALUATE ROW(\"v\", COUPNCD(1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'COUPNCD' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "COUPNCD/4",
+      "query": "EVALUATE ROW(\"v\", COUPNCD(1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'COUPNCD' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "COUPNCD/5",
+      "query": "EVALUATE ROW(\"v\", COUPNCD(1, 1, 1, 1, 1))",
+      "error": "Query (1, 39) Too many arguments were passed to the COUPNCD function. The maximum argument count for the function is 4."
+    },
+    {
+      "id": "COUPNUM/2",
+      "query": "EVALUATE ROW(\"v\", COUPNUM(1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the COUPNUM function. The minimum argument count for the function is 3."
+    },
+    {
+      "id": "COUPNUM/3",
+      "query": "EVALUATE ROW(\"v\", COUPNUM(1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'COUPNUM' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "COUPNUM/4",
+      "query": "EVALUATE ROW(\"v\", COUPNUM(1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'COUPNUM' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "COUPNUM/5",
+      "query": "EVALUATE ROW(\"v\", COUPNUM(1, 1, 1, 1, 1))",
+      "error": "Query (1, 39) Too many arguments were passed to the COUPNUM function. The maximum argument count for the function is 4."
+    },
+    {
+      "id": "COUPPCD/2",
+      "query": "EVALUATE ROW(\"v\", COUPPCD(1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the COUPPCD function. The minimum argument count for the function is 3."
+    },
+    {
+      "id": "COUPPCD/3",
+      "query": "EVALUATE ROW(\"v\", COUPPCD(1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'COUPPCD' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "COUPPCD/4",
+      "query": "EVALUATE ROW(\"v\", COUPPCD(1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'COUPPCD' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "COUPPCD/5",
+      "query": "EVALUATE ROW(\"v\", COUPPCD(1, 1, 1, 1, 1))",
+      "error": "Query (1, 39) Too many arguments were passed to the COUPPCD function. The maximum argument count for the function is 4."
+    },
+    {
+      "id": "ACCRINT/5",
+      "query": "EVALUATE ROW(\"v\", ACCRINT(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the ACCRINT function. The minimum argument count for the function is 6."
+    },
+    {
+      "id": "ACCRINT/6",
+      "query": "EVALUATE ROW(\"v\", ACCRINT(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'ACCRINT' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "ACCRINT/8",
+      "query": "EVALUATE ROW(\"v\", ACCRINT(1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'ACCRINT' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "ACCRINT/9",
+      "query": "EVALUATE ROW(\"v\", ACCRINT(1, 1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 51) Too many arguments were passed to the ACCRINT function. The maximum argument count for the function is 8."
+    },
+    {
+      "id": "ACCRINTM/3",
+      "query": "EVALUATE ROW(\"v\", ACCRINTM(1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the ACCRINTM function. The minimum argument count for the function is 4."
+    },
+    {
+      "id": "ACCRINTM/4",
+      "query": "EVALUATE ROW(\"v\", ACCRINTM(1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "ACCRINTM/5",
+      "query": "EVALUATE ROW(\"v\", ACCRINTM(1, 1, 1, 1, 1))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "ACCRINTM/6",
+      "query": "EVALUATE ROW(\"v\", ACCRINTM(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 43) Too many arguments were passed to the ACCRINTM function. The maximum argument count for the function is 5."
+    },
+    {
+      "id": "DISC/3",
+      "query": "EVALUATE ROW(\"v\", DISC(1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the DISC function. The minimum argument count for the function is 4."
+    },
+    {
+      "id": "DISC/4",
+      "query": "EVALUATE ROW(\"v\", DISC(1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'DISC' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "DISC/5",
+      "query": "EVALUATE ROW(\"v\", DISC(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'DISC' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "DISC/6",
+      "query": "EVALUATE ROW(\"v\", DISC(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 39) Too many arguments were passed to the DISC function. The maximum argument count for the function is 5."
+    },
+    {
+      "id": "INTRATE/3",
+      "query": "EVALUATE ROW(\"v\", INTRATE(1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the INTRATE function. The minimum argument count for the function is 4."
+    },
+    {
+      "id": "INTRATE/4",
+      "query": "EVALUATE ROW(\"v\", INTRATE(1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'INTRATE' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "INTRATE/5",
+      "query": "EVALUATE ROW(\"v\", INTRATE(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'INTRATE' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "INTRATE/6",
+      "query": "EVALUATE ROW(\"v\", INTRATE(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 42) Too many arguments were passed to the INTRATE function. The maximum argument count for the function is 5."
+    },
+    {
+      "id": "PRICEDISC/3",
+      "query": "EVALUATE ROW(\"v\", PRICEDISC(1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the PRICEDISC function. The minimum argument count for the function is 4."
+    },
+    {
+      "id": "PRICEDISC/4",
+      "query": "EVALUATE ROW(\"v\", PRICEDISC(1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'PRICEDISC' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "PRICEDISC/5",
+      "query": "EVALUATE ROW(\"v\", PRICEDISC(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'PRICEDISC' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "PRICEDISC/6",
+      "query": "EVALUATE ROW(\"v\", PRICEDISC(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 44) Too many arguments were passed to the PRICEDISC function. The maximum argument count for the function is 5."
+    },
+    {
+      "id": "RECEIVED/3",
+      "query": "EVALUATE ROW(\"v\", RECEIVED(1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the RECEIVED function. The minimum argument count for the function is 4."
+    },
+    {
+      "id": "RECEIVED/4",
+      "query": "EVALUATE ROW(\"v\", RECEIVED(1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'RECEIVED' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "RECEIVED/5",
+      "query": "EVALUATE ROW(\"v\", RECEIVED(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'RECEIVED' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "RECEIVED/6",
+      "query": "EVALUATE ROW(\"v\", RECEIVED(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 43) Too many arguments were passed to the RECEIVED function. The maximum argument count for the function is 5."
+    },
+    {
+      "id": "YIELDDISC/3",
+      "query": "EVALUATE ROW(\"v\", YIELDDISC(1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the YIELDDISC function. The minimum argument count for the function is 4."
+    },
+    {
+      "id": "YIELDDISC/4",
+      "query": "EVALUATE ROW(\"v\", YIELDDISC(1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'YIELDDISC' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "YIELDDISC/5",
+      "query": "EVALUATE ROW(\"v\", YIELDDISC(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'YIELDDISC' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "YIELDDISC/6",
+      "query": "EVALUATE ROW(\"v\", YIELDDISC(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 44) Too many arguments were passed to the YIELDDISC function. The maximum argument count for the function is 5."
+    },
+    {
+      "id": "PRICEMAT/4",
+      "query": "EVALUATE ROW(\"v\", PRICEMAT(1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the PRICEMAT function. The minimum argument count for the function is 5."
+    },
+    {
+      "id": "PRICEMAT/5",
+      "query": "EVALUATE ROW(\"v\", PRICEMAT(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'PRICEMAT' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "PRICEMAT/6",
+      "query": "EVALUATE ROW(\"v\", PRICEMAT(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'PRICEMAT' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "PRICEMAT/7",
+      "query": "EVALUATE ROW(\"v\", PRICEMAT(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 46) Too many arguments were passed to the PRICEMAT function. The maximum argument count for the function is 6."
+    },
+    {
+      "id": "YIELDMAT/4",
+      "query": "EVALUATE ROW(\"v\", YIELDMAT(1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the YIELDMAT function. The minimum argument count for the function is 5."
+    },
+    {
+      "id": "YIELDMAT/5",
+      "query": "EVALUATE ROW(\"v\", YIELDMAT(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'YIELDMAT' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "YIELDMAT/6",
+      "query": "EVALUATE ROW(\"v\", YIELDMAT(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'YIELDMAT' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "YIELDMAT/7",
+      "query": "EVALUATE ROW(\"v\", YIELDMAT(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 46) Too many arguments were passed to the YIELDMAT function. The maximum argument count for the function is 6."
+    },
+    {
+      "id": "TBILLEQ/2",
+      "query": "EVALUATE ROW(\"v\", TBILLEQ(1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the TBILLEQ function. The minimum argument count for the function is 3."
+    },
+    {
+      "id": "TBILLEQ/3",
+      "query": "EVALUATE ROW(\"v\", TBILLEQ(1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'TBILLEQ' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "TBILLEQ/4",
+      "query": "EVALUATE ROW(\"v\", TBILLEQ(1, 1, 1, 1))",
+      "error": "Query (1, 36) Too many arguments were passed to the TBILLEQ function. The maximum argument count for the function is 3."
+    },
+    {
+      "id": "TBILLPRICE/2",
+      "query": "EVALUATE ROW(\"v\", TBILLPRICE(1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the TBILLPRICE function. The minimum argument count for the function is 3."
+    },
+    {
+      "id": "TBILLPRICE/3",
+      "query": "EVALUATE ROW(\"v\", TBILLPRICE(1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'TBILLPRICE' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "TBILLPRICE/4",
+      "query": "EVALUATE ROW(\"v\", TBILLPRICE(1, 1, 1, 1))",
+      "error": "Query (1, 39) Too many arguments were passed to the TBILLPRICE function. The maximum argument count for the function is 3."
+    },
+    {
+      "id": "TBILLYIELD/2",
+      "query": "EVALUATE ROW(\"v\", TBILLYIELD(1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the TBILLYIELD function. The minimum argument count for the function is 3."
+    },
+    {
+      "id": "TBILLYIELD/3",
+      "query": "EVALUATE ROW(\"v\", TBILLYIELD(1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'TBILLYIELD' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "TBILLYIELD/4",
+      "query": "EVALUATE ROW(\"v\", TBILLYIELD(1, 1, 1, 1))",
+      "error": "Query (1, 39) Too many arguments were passed to the TBILLYIELD function. The maximum argument count for the function is 3."
+    },
+    {
+      "id": "PRICE/5",
+      "query": "EVALUATE ROW(\"v\", PRICE(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the PRICE function. The minimum argument count for the function is 6."
+    },
+    {
+      "id": "PRICE/6",
+      "query": "EVALUATE ROW(\"v\", PRICE(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'PRICE' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "PRICE/7",
+      "query": "EVALUATE ROW(\"v\", PRICE(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'PRICE' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "PRICE/8",
+      "query": "EVALUATE ROW(\"v\", PRICE(1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 46) Too many arguments were passed to the PRICE function. The maximum argument count for the function is 7."
+    },
+    {
+      "id": "YIELD/5",
+      "query": "EVALUATE ROW(\"v\", YIELD(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the YIELD function. The minimum argument count for the function is 6."
+    },
+    {
+      "id": "YIELD/6",
+      "query": "EVALUATE ROW(\"v\", YIELD(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'YIELD' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "YIELD/7",
+      "query": "EVALUATE ROW(\"v\", YIELD(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'YIELD' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "YIELD/8",
+      "query": "EVALUATE ROW(\"v\", YIELD(1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 46) Too many arguments were passed to the YIELD function. The maximum argument count for the function is 7."
+    },
+    {
+      "id": "DURATION/4",
+      "query": "EVALUATE ROW(\"v\", DURATION(1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the DURATION function. The minimum argument count for the function is 5."
+    },
+    {
+      "id": "DURATION/5",
+      "query": "EVALUATE ROW(\"v\", DURATION(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'DURATION' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "DURATION/6",
+      "query": "EVALUATE ROW(\"v\", DURATION(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'DURATION' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "DURATION/7",
+      "query": "EVALUATE ROW(\"v\", DURATION(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 46) Too many arguments were passed to the DURATION function. The maximum argument count for the function is 6."
+    },
+    {
+      "id": "MDURATION/4",
+      "query": "EVALUATE ROW(\"v\", MDURATION(1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the MDURATION function. The minimum argument count for the function is 5."
+    },
+    {
+      "id": "MDURATION/5",
+      "query": "EVALUATE ROW(\"v\", MDURATION(1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'MDURATION' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "MDURATION/6",
+      "query": "EVALUATE ROW(\"v\", MDURATION(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'MDURATION' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "MDURATION/7",
+      "query": "EVALUATE ROW(\"v\", MDURATION(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 47) Too many arguments were passed to the MDURATION function. The maximum argument count for the function is 6."
+    },
+    {
+      "id": "ODDFPRICE/7",
+      "query": "EVALUATE ROW(\"v\", ODDFPRICE(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the ODDFPRICE function. The minimum argument count for the function is 8."
+    },
+    {
+      "id": "ODDFPRICE/8",
+      "query": "EVALUATE ROW(\"v\", ODDFPRICE(1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'ODDFPRICE' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "ODDFPRICE/9",
+      "query": "EVALUATE ROW(\"v\", ODDFPRICE(1, 1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'ODDFPRICE' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "ODDFPRICE/10",
+      "query": "EVALUATE ROW(\"v\", ODDFPRICE(1, 1, 1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 56) Too many arguments were passed to the ODDFPRICE function. The maximum argument count for the function is 9."
+    },
+    {
+      "id": "ODDFYIELD/7",
+      "query": "EVALUATE ROW(\"v\", ODDFYIELD(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the ODDFYIELD function. The minimum argument count for the function is 8."
+    },
+    {
+      "id": "ODDFYIELD/8",
+      "query": "EVALUATE ROW(\"v\", ODDFYIELD(1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'ODDFYIELD' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "ODDFYIELD/9",
+      "query": "EVALUATE ROW(\"v\", ODDFYIELD(1, 1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'ODDFYIELD' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "ODDFYIELD/10",
+      "query": "EVALUATE ROW(\"v\", ODDFYIELD(1, 1, 1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 56) Too many arguments were passed to the ODDFYIELD function. The maximum argument count for the function is 9."
+    },
+    {
+      "id": "ODDLPRICE/6",
+      "query": "EVALUATE ROW(\"v\", ODDLPRICE(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the ODDLPRICE function. The minimum argument count for the function is 7."
+    },
+    {
+      "id": "ODDLPRICE/7",
+      "query": "EVALUATE ROW(\"v\", ODDLPRICE(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'ODDLPRICE' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "ODDLPRICE/8",
+      "query": "EVALUATE ROW(\"v\", ODDLPRICE(1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'ODDLPRICE' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "ODDLPRICE/9",
+      "query": "EVALUATE ROW(\"v\", ODDLPRICE(1, 1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 53) Too many arguments were passed to the ODDLPRICE function. The maximum argument count for the function is 8."
+    },
+    {
+      "id": "ODDLYIELD/6",
+      "query": "EVALUATE ROW(\"v\", ODDLYIELD(1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) Too few arguments were passed to the ODDLYIELD function. The minimum argument count for the function is 7."
+    },
+    {
+      "id": "ODDLYIELD/7",
+      "query": "EVALUATE ROW(\"v\", ODDLYIELD(1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'ODDLYIELD' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "ODDLYIELD/8",
+      "query": "EVALUATE ROW(\"v\", ODDLYIELD(1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 19) An argument of function 'ODDLYIELD' has the wrong data type or the result is too large or too small."
+    },
+    {
+      "id": "ODDLYIELD/9",
+      "query": "EVALUATE ROW(\"v\", ODDLYIELD(1, 1, 1, 1, 1, 1, 1, 1, 1))",
+      "error": "Query (1, 53) Too many arguments were passed to the ODDLYIELD function. The maximum argument count for the function is 8."
+    },
+    {
       "id": "UPPER/0",
       "query": "EVALUATE ROW(\"v\", UPPER())",
       "error": "Query (1, 19) Too few arguments were passed to the UPPER function. The minimum argument count for the function is 1."
@@ -3514,6 +4548,141 @@
       "error": "Query (1, 72) Too many arguments were passed to the CLOSINGBALANCEYEAR function. The maximum argument count for the function is 4."
     },
     {
+      "id": "DATESWTD/0",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(DATESWTD()))",
+      "error": "Query (1, 29) Too few arguments were passed to the DATESWTD function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "DATESWTD/1",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(DATESWTD(1)))",
+      "error": "Query (1, 38) DATESWTD's parameter 1 must be a calendar reference."
+    },
+    {
+      "id": "DATESWTD/2",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(DATESWTD(1, 1)))",
+      "error": "Query (1, 41) Too many arguments were passed to the DATESWTD function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "TOTALWTD/1",
+      "query": "EVALUATE ROW(\"v\", TOTALWTD(1))",
+      "error": "Query (1, 19) Too few arguments were passed to the TOTALWTD function. The minimum argument count for the function is 2."
+    },
+    {
+      "id": "TOTALWTD/2",
+      "query": "EVALUATE ROW(\"v\", TOTALWTD(1, 1))",
+      "error": "Query (1, 31) TOTALWTD's parameter 2 must be a calendar reference."
+    },
+    {
+      "id": "TOTALWTD/3",
+      "query": "EVALUATE ROW(\"v\", TOTALWTD(1, 1, TRUE()))",
+      "error": "Query (1, 31) TOTALWTD's parameter 2 must be a calendar reference."
+    },
+    {
+      "id": "TOTALWTD/4",
+      "query": "EVALUATE ROW(\"v\", TOTALWTD(1, 1, TRUE(), TRUE()))",
+      "error": "Query (1, 42) Too many arguments were passed to the TOTALWTD function. The maximum argument count for the function is 3."
+    },
+    {
+      "id": "STARTOFWEEK/0",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(STARTOFWEEK()))",
+      "error": "Query (1, 29) Too few arguments were passed to the STARTOFWEEK function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "STARTOFWEEK/1",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(STARTOFWEEK(1)))",
+      "error": "Query (1, 41) STARTOFWEEK's parameter 1 must be a calendar reference."
+    },
+    {
+      "id": "STARTOFWEEK/2",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(STARTOFWEEK(1, 1)))",
+      "error": "Query (1, 44) Too many arguments were passed to the STARTOFWEEK function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "ENDOFWEEK/0",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(ENDOFWEEK()))",
+      "error": "Query (1, 29) Too few arguments were passed to the ENDOFWEEK function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "ENDOFWEEK/1",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(ENDOFWEEK(1)))",
+      "error": "Query (1, 39) ENDOFWEEK's parameter 1 must be a calendar reference."
+    },
+    {
+      "id": "ENDOFWEEK/2",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(ENDOFWEEK(1, 1)))",
+      "error": "Query (1, 42) Too many arguments were passed to the ENDOFWEEK function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "PREVIOUSWEEK/0",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(PREVIOUSWEEK()))",
+      "error": "Query (1, 29) Too few arguments were passed to the PREVIOUSWEEK function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "PREVIOUSWEEK/1",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(PREVIOUSWEEK(1)))",
+      "error": "Query (1, 42) PREVIOUSWEEK's parameter 1 must be a calendar reference."
+    },
+    {
+      "id": "PREVIOUSWEEK/2",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(PREVIOUSWEEK(1, 1)))",
+      "error": "Query (1, 45) Too many arguments were passed to the PREVIOUSWEEK function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "NEXTWEEK/0",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(NEXTWEEK()))",
+      "error": "Query (1, 29) Too few arguments were passed to the NEXTWEEK function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "NEXTWEEK/1",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(NEXTWEEK(1)))",
+      "error": "Query (1, 38) NEXTWEEK's parameter 1 must be a calendar reference."
+    },
+    {
+      "id": "NEXTWEEK/2",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(NEXTWEEK(1, 1)))",
+      "error": "Query (1, 41) Too many arguments were passed to the NEXTWEEK function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "OPENINGBALANCEWEEK/1",
+      "query": "EVALUATE ROW(\"v\", OPENINGBALANCEWEEK(1))",
+      "error": "Query (1, 19) Too few arguments were passed to the OPENINGBALANCEWEEK function. The minimum argument count for the function is 2."
+    },
+    {
+      "id": "OPENINGBALANCEWEEK/2",
+      "query": "EVALUATE ROW(\"v\", OPENINGBALANCEWEEK(1, 1))",
+      "error": "Query (1, 19) The last argument must be one of these keywords: DAY, MONTH, QUARTER, or YEAR."
+    },
+    {
+      "id": "OPENINGBALANCEWEEK/3",
+      "query": "EVALUATE ROW(\"v\", OPENINGBALANCEWEEK(1, 1, TRUE()))",
+      "error": "Query (1, 19) The last argument must be one of these keywords: DAY, MONTH, QUARTER, or YEAR."
+    },
+    {
+      "id": "OPENINGBALANCEWEEK/4",
+      "query": "EVALUATE ROW(\"v\", OPENINGBALANCEWEEK(1, 1, TRUE(), TRUE()))",
+      "error": "Query (1, 52) Too many arguments were passed to the OPENINGBALANCEWEEK function. The maximum argument count for the function is 3."
+    },
+    {
+      "id": "CLOSINGBALANCEWEEK/1",
+      "query": "EVALUATE ROW(\"v\", CLOSINGBALANCEWEEK(1))",
+      "error": "Query (1, 19) Too few arguments were passed to the CLOSINGBALANCEWEEK function. The minimum argument count for the function is 2."
+    },
+    {
+      "id": "CLOSINGBALANCEWEEK/2",
+      "query": "EVALUATE ROW(\"v\", CLOSINGBALANCEWEEK(1, 1))",
+      "error": "Query (1, 19) The last argument must be one of these keywords: DAY, MONTH, QUARTER, or YEAR."
+    },
+    {
+      "id": "CLOSINGBALANCEWEEK/3",
+      "query": "EVALUATE ROW(\"v\", CLOSINGBALANCEWEEK(1, 1, TRUE()))",
+      "error": "Query (1, 19) The last argument must be one of these keywords: DAY, MONTH, QUARTER, or YEAR."
+    },
+    {
+      "id": "CLOSINGBALANCEWEEK/4",
+      "query": "EVALUATE ROW(\"v\", CLOSINGBALANCEWEEK(1, 1, TRUE(), TRUE()))",
+      "error": "Query (1, 52) Too many arguments were passed to the CLOSINGBALANCEWEEK function. The maximum argument count for the function is 3."
+    },
+    {
       "id": "SUM/0",
       "query": "EVALUATE ROW(\"v\", SUM())",
       "error": "Query (1, 19) Too few arguments were passed to the SUM function. The minimum argument count for the function is 1."
@@ -4129,6 +5298,21 @@
       "error": "Query (1, 41) Too many arguments were passed to the ISINSCOPE function. The maximum argument count for the function is 1."
     },
     {
+      "id": "ISSUBTOTAL/0",
+      "query": "EVALUATE ROW(\"v\", ISSUBTOTAL())",
+      "error": "Query (1, 19) Too few arguments were passed to the ISSUBTOTAL function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "ISSUBTOTAL/1",
+      "query": "EVALUATE ROW(\"v\", ISSUBTOTAL(Sales[Qty]))",
+      "error": "Query (1, 30) A single value for column 'Qty' in table 'Sales' cannot be determined. This can happen when a measure or function formula refers to a column that contains many values without specifying an aggregation such as min, max, count, or sum to get a single result."
+    },
+    {
+      "id": "ISSUBTOTAL/2",
+      "query": "EVALUATE ROW(\"v\", ISSUBTOTAL(Sales[Qty], Sales[Qty]))",
+      "error": "Query (1, 42) Too many arguments were passed to the ISSUBTOTAL function. The maximum argument count for the function is 1."
+    },
+    {
       "id": "ISEMPTY/0",
       "query": "EVALUATE ROW(\"v\", ISEMPTY())",
       "error": "Query (1, 19) Too few arguments were passed to the ISEMPTY function. The minimum argument count for the function is 1."
@@ -4272,6 +5456,21 @@
       "error": "Query (1, 58) Too many arguments were passed to the CROSSFILTER function. The maximum argument count for the function is 3."
     },
     {
+      "id": "ALLCROSSFILTERED/0",
+      "query": "EVALUATE ROW(\"v\", ALLCROSSFILTERED())",
+      "error": "Query (1, 19) Too few arguments were passed to the ALLCROSSFILTERED function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "ALLCROSSFILTERED/1",
+      "query": "EVALUATE ROW(\"v\", ALLCROSSFILTERED(Sales))",
+      "error": "Query (1, 19) The expression refers to multiple columns. Multiple columns cannot be converted to a scalar value."
+    },
+    {
+      "id": "ALLCROSSFILTERED/2",
+      "query": "EVALUATE ROW(\"v\", ALLCROSSFILTERED(Sales, Sales))",
+      "error": "Query (1, 43) Too many arguments were passed to the ALLCROSSFILTERED function. The maximum argument count for the function is 1."
+    },
+    {
       "id": "SUMMARIZE/1",
       "query": "EVALUATE ROW(\"v\", COUNTROWS(SUMMARIZE(Sales)))",
       "error": "Query (1, 29) Too few arguments were passed to the SUMMARIZE function. The minimum argument count for the function is 2."
@@ -4286,6 +5485,21 @@
       "id": "SUMMARIZE/6",
       "query": "EVALUATE ROW(\"v\", COUNTROWS(SUMMARIZE(Sales, Sales[Qty], Sales[Qty], \"a\", 1, 1)))",
       "error": "Query (1, 78) Function SUMMARIZE expects a column name as argument number 6."
+    },
+    {
+      "id": "ROLLUP/0",
+      "query": "EVALUATE ROW(\"v\", ROLLUP())",
+      "error": "Query (1, 19) Too few arguments were passed to the ROLLUP function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "ROLLUP/1",
+      "query": "EVALUATE ROW(\"v\", ROLLUP(Sales[Qty]))",
+      "error": "Query (1, 19) ROLLUP function can only be used on groupBy_ColumnName parameters of the SUMMARIZE function."
+    },
+    {
+      "id": "ROLLUP/5",
+      "query": "EVALUATE ROW(\"v\", ROLLUP(Sales[Qty], Sales[Qty], Sales[Qty], Sales[Qty], Sales[Qty]))",
+      "error": "Query (1, 19) ROLLUP function can only be used on groupBy_ColumnName parameters of the SUMMARIZE function."
     },
     {
       "id": "SUMMARIZECOLUMNS/0",
@@ -4347,6 +5561,37 @@
       "id": "IGNORE/2",
       "query": "EVALUATE ROW(\"v\", IGNORE(1, 1))",
       "error": "Query (1, 29) Too many arguments were passed to the IGNORE function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "NONVISUAL/0",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(NONVISUAL()))",
+      "error": "Query (1, 29) Too few arguments were passed to the NONVISUAL function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "NONVISUAL/1",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(NONVISUAL(Sales)))",
+      "error": "Query (1, 29) 'NONVISUAL' function can only be used as a value filter of SUMMARIZECOLUMNS."
+    },
+    {
+      "id": "NONVISUAL/2",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(NONVISUAL(Sales, Sales)))",
+      "error": "Query (1, 46) Too many arguments were passed to the NONVISUAL function. The maximum argument count for the function is 1."
+    },
+    {
+      "id": "DETAILROWS/0",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(DETAILROWS()))",
+      "error": "Query (1, 29) Too few arguments were passed to the DETAILROWS function. The minimum argument count for the function is 1."
+    },
+    {
+      "id": "DETAILROWS/1",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(DETAILROWS([Total Qty])))",
+      "columns": ["[v]"],
+      "rowCount": 1
+    },
+    {
+      "id": "DETAILROWS/2",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(DETAILROWS([Total Qty], [Total Qty])))",
+      "error": "Query (1, 53) Too many arguments were passed to the DETAILROWS function. The maximum argument count for the function is 1."
     },
     {
       "id": "GROUPBY/1",

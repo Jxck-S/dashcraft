@@ -28,6 +28,15 @@ ISERROR(value) -> boolean | TRUE when evaluating the value raises an error.
 ISNUMBER(value) -> boolean | TRUE when the value is a number.
 ISTEXT(value) -> boolean | TRUE when the value is text.
 ISNONTEXT(value) -> boolean | TRUE when the value is not text (BLANK counts as non-text).
+ISNUMERIC(value) -> boolean | TRUE when the value is a number (same as ISNUMBER).
+ISSTRING(value) -> boolean | TRUE when the value is text (same as ISTEXT).
+ISBOOLEAN(value) -> boolean | TRUE when the value is TRUE or FALSE (same as ISLOGICAL).
+ISINT64(value) -> boolean | TRUE when the value is a whole number.
+ISINTEGER(value) -> boolean | TRUE when the value is a whole number (same as ISINT64).
+ISDOUBLE(value) -> boolean | TRUE when the value is a decimal (floating-point) number.
+ISDECIMAL(value) -> boolean | TRUE when the value is a fixed decimal (currency) number.
+ISCURRENCY(value) -> boolean | TRUE when the value is a fixed decimal (currency) number (same as ISDECIMAL).
+ISDATETIME(value) -> boolean | TRUE when the value is a date or time.
 ISLOGICAL(value) -> boolean | TRUE when the value is TRUE or FALSE.
 ISEVEN(number) -> boolean | TRUE when the integer part of the number is even.
 ISODD(number) -> boolean | TRUE when the integer part of the number is odd.
@@ -145,6 +154,53 @@ PMT(rate, nper, pv, [fv], [type]) -> number | The periodic payment of a loan wit
 PV(rate, nper, pmt, [fv], [type]) -> number | The present value of a series of equal payments.
 FV(rate, nper, pmt, [pv], [type]) -> number | The future value of an investment with equal payments.
 NPER(rate, pmt, pv, [fv], [type]) -> number | How many periods equal payments need to reach a value.
+RATE(nper, pmt, pv, [fv], [type], [guess]) -> number | The interest rate per period of an annuity, found by iteration.
+IPMT(rate, per, nper, pv, [fv], [type]) -> number | The interest part of one payment of a loan with a constant rate.
+PPMT(rate, per, nper, pv, [fv], [type]) -> number | The principal part of one payment of a loan with a constant rate.
+ISPMT(rate, per, nper, pv) -> number | The interest of one period of a loan repaid in equal principal parts.
+CUMIPMT(rate, nper, pv, startPeriod, endPeriod, type) -> number | The interest paid on a loan from one period to another.
+CUMPRINC(rate, nper, pv, startPeriod, endPeriod, type) -> number | The principal paid on a loan from one period to another.
+EFFECT(nominalRate, npery) -> number | The effective annual rate of a nominal rate compounded npery times a year.
+NOMINAL(effectRate, npery) -> number | The nominal annual rate of an effective rate compounded npery times a year.
+RRI(nper, pv, fv) -> number | The equivalent interest rate per period for an investment's growth.
+PDURATION(rate, pv, fv) -> number | The number of periods an investment needs to reach a value.
+SLN(cost, salvage, life) -> number | Straight-line depreciation of an asset for one period.
+SYD(cost, salvage, life, per) -> number | Sum-of-years' digits depreciation of an asset for one period.
+DB(cost, salvage, life, period, [month]) -> number | Fixed-declining-balance depreciation of an asset for one period.
+DDB(cost, salvage, life, period, [factor]) -> number | Double-declining-balance (or another factor) depreciation for one period.
+VDB(cost, salvage, life, startPeriod, endPeriod, [factor], [noSwitch]) -> number | Declining-balance depreciation between two periods, switching to straight line.
+AMORLINC(cost, datePurchased, firstPeriod, salvage, period, rate, [basis]) -> number | French straight-line depreciation for one accounting period.
+AMORDEGRC(cost, datePurchased, firstPeriod, salvage, period, rate, [basis]) -> number | French declining-balance depreciation for one accounting period.
+DOLLARDE(fractionalDollar, fraction) -> number | Converts a price written as a fraction into a decimal number.
+DOLLARFR(decimalDollar, fraction) -> number | Converts a decimal price into one written as a fraction.
+XNPV(table, values, dates, rate) -> number | The present value of cash flows at irregular dates.
+XIRR(table, values, dates, [guess], [alternateResult]) -> number | The internal rate of return of cash flows at irregular dates.
+COUPDAYBS(settlement, maturity, frequency, [basis]) -> number | Days from the start of the coupon period to the settlement date.
+COUPDAYS(settlement, maturity, frequency, [basis]) -> number | Days in the coupon period that contains the settlement date.
+COUPDAYSNC(settlement, maturity, frequency, [basis]) -> number | Days from the settlement date to the next coupon date.
+COUPNCD(settlement, maturity, frequency, [basis]) -> datetime | The next coupon date after the settlement date.
+COUPNUM(settlement, maturity, frequency, [basis]) -> number | The number of coupons payable between settlement and maturity.
+COUPPCD(settlement, maturity, frequency, [basis]) -> datetime | The last coupon date on or before the settlement date.
+ACCRINT(issue, firstInterest, settlement, rate, par, frequency, [basis], [calcMethod]) -> number | Accrued interest of a security that pays periodic interest.
+ACCRINTM(issue, maturity, rate, par, [basis]) -> number | Accrued interest of a security that pays interest at maturity.
+DISC(settlement, maturity, pr, redemption, [basis]) -> number | The discount rate of a security.
+INTRATE(settlement, maturity, investment, redemption, [basis]) -> number | The interest rate of a fully invested security.
+PRICEDISC(settlement, maturity, discount, redemption, [basis]) -> number | The price per 100 face value of a discounted security.
+RECEIVED(settlement, maturity, investment, discount, [basis]) -> number | The amount received at maturity for a fully invested security.
+YIELDDISC(settlement, maturity, pr, redemption, [basis]) -> number | The annual yield of a discounted security.
+PRICEMAT(settlement, maturity, issue, rate, yld, [basis]) -> number | The price per 100 face value of a security that pays interest at maturity.
+YIELDMAT(settlement, maturity, issue, rate, pr, [basis]) -> number | The annual yield of a security that pays interest at maturity.
+TBILLEQ(settlement, maturity, discount) -> number | The bond-equivalent yield of a Treasury bill.
+TBILLPRICE(settlement, maturity, discount) -> number | The price per 100 face value of a Treasury bill.
+TBILLYIELD(settlement, maturity, pr) -> number | The yield of a Treasury bill.
+PRICE(settlement, maturity, rate, yld, redemption, frequency, [basis]) -> number | The price per 100 face value of a security that pays periodic interest.
+YIELD(settlement, maturity, rate, pr, redemption, frequency, [basis]) -> number | The yield of a security that pays periodic interest.
+DURATION(settlement, maturity, coupon, yld, frequency, [basis]) -> number | The Macaulay duration of a security that pays periodic interest, in years.
+MDURATION(settlement, maturity, coupon, yld, frequency, [basis]) -> number | The modified Macaulay duration of a security that pays periodic interest.
+ODDFPRICE(settlement, maturity, issue, firstCoupon, rate, yld, redemption, frequency, [basis]) -> number | The price per 100 face value of a security with an odd first period.
+ODDFYIELD(settlement, maturity, issue, firstCoupon, rate, pr, redemption, frequency, [basis]) -> number | The yield of a security with an odd first period.
+ODDLPRICE(settlement, maturity, lastInterest, rate, yld, redemption, frequency, [basis]) -> number | The price per 100 face value of a security with an odd last period.
+ODDLYIELD(settlement, maturity, lastInterest, rate, pr, redemption, frequency, [basis]) -> number | The yield of a security with an odd last period.
 
 ## Text
 UPPER(text) -> text | The text in capitals.
@@ -234,6 +290,15 @@ OPENINGBALANCEYEAR(expression, dates, [filter], [yearEndDate]) -> any | The expr
 CLOSINGBALANCEMONTH(expression, dates, [filter]) -> any | The expression on the last date of the month.
 CLOSINGBALANCEQUARTER(expression, dates, [filter]) -> any | The expression on the last date of the quarter.
 CLOSINGBALANCEYEAR(expression, dates, [filter], [yearEndDate]) -> any | The expression on the last date of the year.
+# The week functions take a calendar (calendar-based time intelligence) only.
+DATESWTD(calendar) -> table | Dates from the start of the week up to the latest date in context, by a calendar.
+TOTALWTD(expression, calendar, [filter]) -> any | The expression over the week to date, by a calendar.
+STARTOFWEEK(calendar) -> table | The first date of the week in context, by a calendar.
+ENDOFWEEK(calendar) -> table | The last date of the week in context, by a calendar.
+PREVIOUSWEEK(calendar) -> table | Every date of the week before the first date in context, by a calendar.
+NEXTWEEK(calendar) -> table | Every date of the week after the last date in context, by a calendar.
+OPENINGBALANCEWEEK(expression, calendar, [filter]) -> any | The expression at the end of the previous week, by a calendar.
+CLOSINGBALANCEWEEK(expression, calendar, [filter]) -> any | The expression on the last date of the week, by a calendar.
 
 ## Aggregation and iterators
 SUM(column) -> number | Adds up the numbers in a column.
@@ -276,6 +341,7 @@ HASONEFILTER(column) -> boolean | TRUE when exactly one value is directly filter
 HASONEVALUE(column) -> boolean | TRUE when the filter context leaves exactly one value of a column.
 SELECTEDVALUE(column, [alternateResult]) -> any | The column's value when only one is left in context, else the alternate result.
 ISINSCOPE(column) -> boolean | TRUE when the column is a grouping level at the current position of a visual.
+ISSUBTOTAL(column) -> boolean | In an expression of SUMMARIZE, TRUE on the ROLLUP subtotal rows of the column.
 ISEMPTY(table) -> boolean | TRUE when the table has no rows.
 RELATED(column) -> any | The value of a related column on the one side of a relationship, in row context.
 RELATEDTABLE(table) -> table | The rows of a related table that match the current row.
@@ -285,13 +351,17 @@ LOOKUPVALUE(resultColumn, searchColumn, searchValue, [searchColumn, searchValue]
 TREATAS(tableExpression, column, [column]...) -> table | Applies a table's values as filters on unrelated columns.
 USERELATIONSHIP(column1, column2) -> any | Activates an inactive relationship for one CALCULATE.
 CROSSFILTER(column1, column2, direction) -> any | Changes a relationship's filter direction (BOTH, ONEWAY, NONE, …) for one CALCULATE.
+ALLCROSSFILTERED(table) -> any | Removes every filter that reaches a table, directly or through relationships (a CALCULATE modifier).
 
 ## Table manipulation
 SUMMARIZE(table, groupByColumn, [groupByColumn]..., [name, expression]...) -> table | Groups a table by columns, optionally adding named expressions.
+ROLLUP(groupByColumn, [groupByColumn]...) -> any | Adds subtotal rows for the columns to SUMMARIZE (rolled-up columns blank).
 SUMMARIZECOLUMNS([groupByColumn]..., [filterTable]..., [name, expression]...) {1..*} -> table | Groups by columns from any tables under filters, keeping only rows with a non-blank expression.
 ROLLUPADDISSUBTOTAL(groupByColumn, isSubtotalName, [filter], [groupByColumn, isSubtotalName, filter]...) -> any | Adds subtotal rows to SUMMARIZECOLUMNS, with a flag column per level.
-ROLLUPGROUP(groupByColumn, [groupByColumn]...) -> any | Groups columns into one subtotal level of ROLLUPADDISSUBTOTAL.
+ROLLUPGROUP(groupByColumn, [groupByColumn]...) -> any | Groups columns into one subtotal level of ROLLUPADDISSUBTOTAL or ROLLUP.
 IGNORE(expression) -> any | Leaves an expression out of the non-blank test of SUMMARIZECOLUMNS.
+NONVISUAL(filterTable) -> table | Marks a SUMMARIZECOLUMNS filter as non-visual: it filters the rows but not the totals ALLSELECTED sees.
+DETAILROWS(measure) -> table | The rows of a measure's detail rows expression (else of its table) in the current context.
 GROUPBY(table, [groupByColumn]..., [name, expression]...) {2..*} -> table | Groups a table; the expressions iterate each group through CURRENTGROUP.
 CURRENTGROUP() -> table | The rows of the current group, inside GROUPBY.
 SELECTCOLUMNS(table, [name], expression, [[name], expression]...) -> table | A table with one row per input row and only the listed columns.

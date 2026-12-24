@@ -22,12 +22,33 @@ pub struct RowFrame {
     /// intersects the row with the existing filters instead of replacing
     /// them.
     pub(crate) keep: bool,
+    /// A `SUMMARIZE` group row: the positions of the columns its `ROLLUP`
+    /// subtotal rolls up (empty on a detail row). They are BLANK, filter
+    /// nothing on context transition and make `ISSUBTOTAL` TRUE.
+    pub(crate) rolled: Option<Arc<[usize]>>,
 }
 
 impl RowFrame {
     pub(crate) fn new(table: Arc<VirtualTable>, pos: RowPos) -> Self {
         let keep = table.keep_filters;
-        Self { table, pos, keep }
+        Self {
+            table,
+            pos,
+            keep,
+            rolled: None,
+        }
+    }
+
+    /// A row of the groups of `SUMMARIZE`, with its rolled-up columns.
+    pub(crate) fn summarize_group(
+        table: Arc<VirtualTable>,
+        pos: RowPos,
+        rolled: Arc<[usize]>,
+    ) -> Self {
+        Self {
+            rolled: Some(rolled),
+            ..Self::new(table, pos)
+        }
     }
 
     /// The table being iterated.
