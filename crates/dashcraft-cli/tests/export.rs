@@ -619,6 +619,82 @@ fn refresh_and_measures_match_the_expected_values() {
     );
 }
 
+/// `convert --to pbix` of the PBIP builds a PBIX with the model and the data
+/// the blob map loads; the PBIX then refreshes from its own data (no blob
+/// map) with the expected row counts and measures.
+#[test]
+fn convert_to_pbix_writes_the_model_and_its_data() {
+    let Some(exp) = have_data() else {
+        return;
+    };
+    let tmp = TmpDir::new("convert-full");
+    let out = tmp.file("Acme Outfitters - Stores.pbix");
+    let o = dashcraft(&[
+        "convert",
+        PBIP,
+        "--to",
+        "pbix",
+        "--blob-map",
+        BLOB_MAP,
+        "--report",
+        "Acme Outfitters - Stores",
+        "--out",
+        &out,
+    ]);
+    assert_exit(&o, 0);
+    let tables = exp.row_counts().len();
+    assert!(
+        stderr(&o).contains(&format!("(the data of {tables} tables encoded)")),
+        "{}",
+        stderr(&o)
+    );
+
+    let o = dashcraft(&["refresh", &out, "--json"]);
+    assert_exit(&o, 0);
+    let refreshed = json(&o);
+    assert_eq!(refreshed["ok"], true, "{refreshed}");
+    for (table, want) in exp.row_counts() {
+        let rows = refreshed["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == table)
+            .unwrap_or_else(|| panic!("no table {table}"))["rows"]
+            .as_u64();
+        assert_eq!(rows, Some(want), "{table}");
+    }
+    let o = dashcraft(&["measures", &out, "--json"]);
+    assert_exit(&o, 0);
+    let values = json(&o);
+    for (name, _, formatted) in exp.measures() {
+        assert_eq!(measure(&values, name)["formatted"], formatted, "{name}");
+    }
+    let o = dashcraft(&["measures", &out, "--report", "Stores"]);
+    assert_exit(&o, 0);
+    assert!(
+        stdout(&o).contains("Filter: Stores[Channel] IN (\"Retail\", \"Outlet\")"),
+        "{}",
+        stdout(&o)
+    );
+
+    let o = dashcraft(&[
+        "convert",
+        PBIP,
+        "--to",
+        "pbit",
+        "--blob-map",
+        BLOB_MAP,
+        "--out",
+        &tmp.file("Acme.pbit"),
+    ]);
+    assert_exit(&o, 1);
+    assert!(
+        stderr(&o).contains("only apply to --to pbix"),
+        "{}",
+        stderr(&o)
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Table export
 // ---------------------------------------------------------------------------

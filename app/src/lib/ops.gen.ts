@@ -1435,6 +1435,11 @@ export interface ConvertPbixOut {
   report: string
   /** Reports left out (a PBIX holds one). */
   omittedReports: string[]
+  /**
+   * Tables whose loaded data was encoded into the `DataModel` (`full`:
+   * every table; `repack`: tables new or changed since opening).
+   */
+  dataTables?: string[]
   bytes: number
 }
 
@@ -1443,7 +1448,7 @@ export interface ConvertPbixParams {
   docId: string
   /** Output `.pbix` file. */
   outPath: string
-  /** `repack` (default; the document must be a PBIX) or `thin`. */
+  /** `repack` (default; the document must be a PBIX), `full` or `thin`. */
   mode?: PbixModeParam
   /**
    * Thin mode: the workspace connection (`powerbi://…`, as Power BI
@@ -5884,7 +5889,7 @@ export interface PathParams {
 }
 
 /** How `convert.pbix` gets its model. */
-export type PbixModeParam = 'repack' | 'thin'
+export type PbixModeParam = 'repack' | 'thin' | 'full'
 
 export interface PeoplePreviewOut {
   /** Table name (model spelling). */
@@ -8995,7 +9000,7 @@ export interface OpsCommands {
   'convert.pbip': { params: ConvertPbipParams; output: ConvertPbipOut }
   /** Writes a PBIT template (model schema and one report, no data), unsaved edits included. */
   'convert.pbit': { params: ConvertPbitParams; output: ConvertPbitOut }
-  /** Writes a PBIX: an opened PBIX repacked around its unchanged DataModel (report edits included, model edits refused), or a thin report connected to a published semantic model. */
+  /** Writes a PBIX: an opened PBIX repacked with its edits, a PBIX built from scratch with the model and its loaded data (mode full), or a thin report on a published model. */
   'convert.pbix': { params: ConvertPbixParams; output: ConvertPbixOut }
   /** Parses one people-picker cell (a Python-style list of dicts) into `First Last` names (the "Parse people field" transform). */
   'text.parsePeople': { params: ParsePeopleParams; output: ParsePeopleOut }
@@ -9605,7 +9610,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     convertPbip: (params: ConvertPbipParams, options?: O) => run('convert.pbip', params, options),
     /** Writes a PBIT template (model schema and one report, no data), unsaved edits included. */
     convertPbit: (params: ConvertPbitParams, options?: O) => run('convert.pbit', params, options),
-    /** Writes a PBIX: an opened PBIX repacked around its unchanged DataModel (report edits included, model edits refused), or a thin report connected to a published semantic model. */
+    /** Writes a PBIX: an opened PBIX repacked with its edits, a PBIX built from scratch with the model and its loaded data (mode full), or a thin report on a published model. */
     convertPbix: (params: ConvertPbixParams, options?: O) => run('convert.pbix', params, options),
     /** Parses one people-picker cell (a Python-style list of dicts) into `First Last` names (the "Parse people field" transform). */
     textParsePeople: (params: ParsePeopleParams, options?: O) => run('text.parsePeople', params, options),

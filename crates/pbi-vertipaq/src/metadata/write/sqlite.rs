@@ -80,6 +80,50 @@ pub(crate) fn write_structural_sqlitedb_renamed_at(
     })
 }
 
+/// Sets the M query (`Partition.QueryDefinition`) of every partition of the named tables
+/// (`queries`: table name, query), nothing else. Tables are matched by name, exactly first,
+/// then ASCII case-insensitively; an unknown name is refused. The commit markers move forward
+/// to `modified_time`.
+pub(crate) fn set_partition_queries_at(
+    original: &[u8],
+    queries: &[(String, String)],
+    modified_time: i64,
+) -> Result<Vec<u8>, Error> {
+    let base = super::tables_from_sqlitedb(original)?;
+    let mut edited = base.clone();
+    let user_tables: Vec<(String, i64)> = base
+        .rows("Table")
+        .iter()
+        .filter(|r| Row(r).int("SystemFlags").unwrap_or(0) & 1 == 0)
+        .filter_map(|r| Some((Row(r).raw_text("Name")?.to_owned(), Row(r).int("ID")?)))
+        .collect();
+    for (table, query) in queries {
+        let id = user_tables
+            .iter()
+            .find(|(n, _)| n == table)
+            .or_else(|| {
+                user_tables
+                    .iter()
+                    .find(|(n, _)| n.eq_ignore_ascii_case(table))
+            })
+            .map(|(_, id)| *id)
+            .ok_or_else(|| Error::Invalid(format!("table '{table}' is not in the model")))?;
+        let Some(rows) = edited.rows_mut("Partition") else {
+            return Err(Error::Invalid("the metadata has no Partition table".into()));
+        };
+        for r in rows
+            .iter_mut()
+            .filter(|r| Row(r).int("TableID") == Some(id))
+        {
+            let key = column_key(r, "QueryDefinition")
+                .unwrap_or("QueryDefinition")
+                .to_owned();
+            r.insert(key, MetaValue::Text(query.clone()));
+        }
+    }
+    rewrite(original, &base, edited, modified_time, false)
+}
+
 /// Names of the tables of `edited` whose rows differ from `base`.
 pub(super) fn changed_tables<'a>(
     edited: &'a MetadataTables,

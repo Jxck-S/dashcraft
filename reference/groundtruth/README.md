@@ -252,6 +252,34 @@ When the Store edition asks to sign in ("Enter your email address"), close the d
 these checks needs an account. A thin PBIX (`--thin-connection`, `--thin-model`) is not checked:
 it needs a model published in the Power BI service.
 
+**PBIX with data (`convert.pbix` mode `full`, wave 2b).** DashCraft's M engine has no
+`Folder.Contents`, so copy `target/groundtruth/acme-desktop/` to `target/groundtruth/s27/acme-src/`
+and, in the copy's `AcmeOutfitters.SemanticModel/definition/expressions.tmdl`, replace the body of
+`expression AcmeBlobs` (the `Folder.Contents(DataFolder)` mapping) with
+`AzureStorage.Blobs(StorageContainerUrl)`, keeping its `queryGroup` and annotation; nothing else
+changes. Then build the PBIX, which loads the data through the blob map (no network):
+
+```powershell
+target/debug/dashcraft convert target/groundtruth/s27/acme-src/AcmeOutfitters.pbip --to pbix `
+  --out target/groundtruth/s27/AcmeFull.pbix --blob-map reference/examples/acme-outfitters/blob-map.json
+```
+
+Open `AcmeFull.pbix` in Desktop (pass `-Port` to the recorder when another Desktop window is open;
+`Get-GtInstances` in `GroundTruth.psm1` lists them) and record the four Acme corpora **without**
+`-Refresh` (the file cannot refresh offline, and the point is the data DashCraft wrote) into
+`target/groundtruth/s27/recordings`, then compare as above. Results with Desktop 2.161: the file
+opens without a repair or error; all 649 cases are equivalent under the comparison rules
+(acme-metadata 5 of 5 identical; acme-tables 6 of 11 identical, 5 differ in row order only;
+acme-measures 309 of 601 identical, 273 differ in the last digit of a float and 19 in group order
+only; acme-calcgroup-rls 20 of 32 identical, 12 differ in the last digit of a float, and its 3 error
+cases fail as in the committed recordings). The row-order and last-digit differences come from
+Desktop reordering a segment's rows for compression, while DashCraft stores them in source order.
+A scratch corpus of 190 `ORDER BY` queries over the model's text and number columns, recorded on
+Desktop's own load of `acme-desktop` and on `AcmeFull.pbix`, is identical on 188 cases (the other
+2 differ in the last digit of a sum) once text sorts in Desktop's observed word-sort order
+(`crates/pbi-vertipaq/src/vertipaq/system/word_sort.rs`); case-insensitive ordinal order put
+`Customers[Email]` in a different order.
+
 **Saved edits (`doc.save`).** Copy `target/groundtruth/acme-desktop/` to
 `target/groundtruth/s10/acme-save/` and run a batch on the copy with `dashcraft run --batch`:
 `doc.open` (`autoRefresh` false), rename `Orders[Line Amount]` to `Line Total`, update

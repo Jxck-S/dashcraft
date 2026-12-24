@@ -10,6 +10,8 @@
 //!   level 1100/1103, Power Pivot) → model and storage map (`.tbl.xml`).
 //! * [`vertipaq`]: column data (`.idfmeta`, `.idf`, `.dictionary`) → Arrow arrays and
 //!   record batches.
+//! * [`datamodel`]: a semantic model and its data written as a PBIX `DataModel` (built from
+//!   scratch, or an existing one edited).
 //!
 //! Typical use for a PBIX `DataModel` entry:
 //!
@@ -42,6 +44,7 @@
 //! ```
 
 pub mod abf;
+pub mod datamodel;
 pub mod metadata;
 pub mod vertipaq;
 pub mod xpress8;
@@ -60,13 +63,17 @@ pub use abf::{
     AbfArchive, AbfError, AbfFile, AbfWriteError, AbfWriter, FileRef, NewBackup, fuzz_abf,
     new_backup, open_pbix_datamodel,
 };
+pub use datamodel::{
+    ColumnValues, DataModelEditor, DataModelError, NewColumnValues, StructuralData, TableValues,
+    build_data_model, build_data_model_at, fuzz_datamodel_edit,
+};
 pub use metadata::write::fuzz_metadata_write;
 pub use metadata::{
     LoadedModel, MetadataDb, MetadataError, MetadataFormat, ModelOptions, StorageMap, load_model,
 };
 pub use vertipaq::{
-    DecodeLimits, DecodedColumn, DecodedTables, InvalidIdPolicy, PbixData, VertipaqError,
-    decode_all, decode_all_with_diagnostics, decode_column, decode_column_storage,
+    CellValue, DecodeLimits, DecodedColumn, DecodedTables, InvalidIdPolicy, PbixData,
+    VertipaqError, decode_all, decode_all_with_diagnostics, decode_column, decode_column_storage,
     decode_column_with_diagnostics, decode_table, decode_table_with_diagnostics, fuzz_vertipaq,
     open_pbix_data,
 };

@@ -18,7 +18,26 @@ use crate::metadata::write::apply::{Cell, Editor};
 use crate::metadata::write::codes;
 use crate::metadata::write::input::{MetaValue, MetadataTables, Row};
 use crate::metadata::write::spec::{self, Back, Child, Kind, Link, Order, Prop, Shape, Times, Ty};
+use crate::metadata::write::tmsl::expression_text;
 use crate::metadata::write::{Error, UnsupportedChange};
+
+/// `item` with its own text properties that TMSL gives as an array of lines joined with `\n`,
+/// as they read back from the rows.
+fn joined_lines(kind: &Kind, item: &Value) -> Value {
+    let mut item = item.clone();
+    if let Some(o) = item.as_object_mut() {
+        for prop in kind.props {
+            if matches!(prop.ty, Ty::Text | Ty::Expr)
+                && let Some(v) = o.get_mut(prop.key)
+                && v.is_array()
+                && let Some(text) = expression_text(v)
+            {
+                *v = Value::String(text);
+            }
+        }
+    }
+    item
+}
 
 type Obj = Map<String, Value>;
 
@@ -923,6 +942,9 @@ impl<'w, 'a> Writer<'w, 'a> {
             Shape::Array | Shape::ScalarArray => {
                 let items: Vec<Value> = match new {
                     None => Vec::new(),
+                    Some(Value::Array(a)) if child.shape == Shape::Array => {
+                        a.iter().map(|i| joined_lines(kind, i)).collect()
+                    }
                     Some(Value::Array(a)) => a.clone(),
                     Some(_) => {
                         self.refuse(&object, "not an array");
@@ -994,6 +1016,14 @@ impl<'w, 'a> Writer<'w, 'a> {
             }
             Shape::Object | Shape::Scalar => {
                 let scalar = child.shape == Shape::Scalar;
+                let joined;
+                let new = match new {
+                    Some(n) if !scalar => {
+                        joined = joined_lines(kind, n);
+                        Some(&joined)
+                    }
+                    other => other,
+                };
                 let old = rows.first().copied();
                 match (old, new) {
                     (Some((p, r)), Some(n)) => {
@@ -1163,6 +1193,9 @@ impl<'w, 'a> Writer<'w, 'a> {
             match v {
                 None | Some(Value::Null) => Ok(None),
                 Some(Value::String(s)) => Ok(Some(s.clone())),
+                Some(lines @ Value::Array(_)) => expression_text(lines)
+                    .map(Some)
+                    .ok_or_else(|| "not a string".into()),
                 Some(_) => Err("not a string".into()),
             }
         };

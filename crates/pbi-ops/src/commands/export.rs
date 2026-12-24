@@ -3,12 +3,15 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use pbi_core::{OpenedDocument, PbixMode, pbip_files, pbit_bytes, pbix_bytes};
+use pbi_core::{
+    CoreError, ModelData, OpenedDocument, PbixMode, TableValues, pbip_files, pbit_bytes,
+    pbix_bytes_with_data, pbix_tables_needing_data,
+};
 use pbi_model::{Model, names_eq};
 use pbi_render::query::VisualTable;
 use pbi_session::{
     CsvExportOptions, MarkdownOptions, ModelDocOptions, ParquetCompression, ParquetExportOptions,
-    TableStatus, model_doc, model_to_markdown, value_to_json,
+    RefreshReport, TableStatus, model_doc, model_to_markdown, value_to_json,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -728,6 +731,34 @@ fn front_report(
     Ok((names, index))
 }
 
+/// Why a PBIX with data cannot be written: the tables whose data is not
+/// loaded, with the first refresh failure among them.
+fn unloaded_message(unloaded: &[&String], refreshed: Option<&RefreshReport>) -> String {
+    let names = unloaded
+        .iter()
+        .map(|n| format!("'{n}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let failure = unloaded.iter().find_map(|name| {
+        match refreshed.and_then(|r| r.table(name)).map(|t| &t.status) {
+            Some(TableStatus::Error { message, hint, .. }) => Some(match hint {
+                Some(hint) => format!(" ('{name}': {message}; {hint})"),
+                None => format!(" ('{name}': {message})"),
+            }),
+            _ => None,
+        }
+    });
+    let what = if unloaded.len() == 1 {
+        "table"
+    } else {
+        "tables"
+    };
+    format!(
+        "the data of {what} {names} is not loaded{}; load it with data.refresh before writing a PBIX with data",
+        failure.unwrap_or_default()
+    )
+}
+
 /// `convert.pbix`.
 #[derive(Debug)]
 pub struct ConvertPbix;
@@ -737,13 +768,18 @@ pub struct ConvertPbix;
 #[serde(rename_all = "camelCase")]
 pub enum PbixModeParam {
     /// Repack an opened PBIX: the report as it is now, the original
-    /// `DataModel` (or live connection) and other parts unchanged. Refused
-    /// after model edits.
+    /// `DataModel` (or live connection) and other parts. Model edits are
+    /// written into the `DataModel`; new or changed tables and columns take
+    /// the data loaded in the session (loaded first when it is not).
     #[default]
     Repack,
     /// A thin report connected to a published semantic model
     /// (`connection` and `model`); no model or data in the file.
     Thin,
+    /// A PBIX with the semantic model and its loaded data, built from
+    /// scratch (any document with a local model: PBIP, PBIT, PBIX, …). The
+    /// data is loaded (refreshed) first when it is not.
+    Full,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -753,7 +789,7 @@ pub struct ConvertPbixParams {
     pub doc_id: String,
     /// Output `.pbix` file.
     pub out_path: PathBuf,
-    /// `repack` (default; the document must be a PBIX) or `thin`.
+    /// `repack` (default; the document must be a PBIX), `full` or `thin`.
     #[serde(default)]
     pub mode: PbixModeParam,
     /// Thin mode: the workspace connection (`powerbi://…`, as Power BI
@@ -781,6 +817,10 @@ pub struct ConvertPbixOut {
     pub report: String,
     /// Reports left out (a PBIX holds one).
     pub omitted_reports: Vec<String>,
+    /// Tables whose loaded data was encoded into the `DataModel` (`full`:
+    /// every table; `repack`: tables new or changed since opening).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub data_tables: Vec<String>,
     pub bytes: u64,
 }
 
@@ -792,7 +832,7 @@ impl Command for ConvertPbix {
         CommandMeta {
             id: "convert.pbix",
             title: "Export a PBIX",
-            summary: "Writes a PBIX: an opened PBIX repacked around its unchanged DataModel (report edits included, model edits refused), or a thin report connected to a published semantic model.",
+            summary: "Writes a PBIX: an opened PBIX repacked with its edits, a PBIX built from scratch with the model and its loaded data (mode full), or a thin report on a published model.",
             category: Category::Convert,
             long_running: true,
             writes_files: true,
@@ -800,6 +840,10 @@ impl Command for ConvertPbix {
                 (
                     "Repack a PBIX after report edits",
                     r#"{"docId": "d1", "outPath": "target/tmp/edited.pbix", "overwrite": true}"#,
+                ),
+                (
+                    "A PBIX with data from a PBIP",
+                    r#"{"docId": "d1", "outPath": "target/tmp/acme.pbix", "mode": "full", "overwrite": true}"#,
                 ),
                 (
                     "Thin report",
@@ -811,10 +855,11 @@ impl Command for ConvertPbix {
         }
     }
 
-    async fn run(ws: &Workspace, p: Self::Params, _ctx: &Ctx) -> Result<Self::Output, OpError> {
+    async fn run(ws: &Workspace, p: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
         let mode = match (p.mode, p.connection, p.model) {
             (PbixModeParam::Repack, None, None) => PbixMode::Repack,
-            (PbixModeParam::Repack, ..) => {
+            (PbixModeParam::Full, None, None) => PbixMode::Full,
+            (PbixModeParam::Repack | PbixModeParam::Full, ..) => {
                 return Err(OpError::invalid_params(
                     "`connection` and `model` apply only to mode `thin`",
                 ));
@@ -832,10 +877,64 @@ impl Command for ConvertPbix {
         let entry = doc(ws, &p.doc_id)?;
         let mut opened = entry.session().edited_opened()?;
         let (names, index) = front_report(&mut opened, p.report.as_deref())?;
+        if mode == PbixMode::Full && opened.document.model.is_none() {
+            return Err(OpError::unsupported(
+                "mode `full` needs a document with a local semantic model (a live-connected report has none; write it with mode `repack` or `thin`)",
+            ));
+        }
+        let (opened, mode, needed) = tokio::task::spawn_blocking(move || {
+            let needed = pbix_tables_needing_data(&opened, &mode)?;
+            Ok::<_, OpError>((opened, mode, needed))
+        })
+        .await??;
+        let mut batches = Vec::with_capacity(needed.len());
+        if !needed.is_empty() {
+            let refreshed = entry.ensure_loaded(ctx).await?;
+            let session = entry.session();
+            if session.view_as().is_some() {
+                return Err(OpError::unsupported(
+                    "\"View as\" is active: a PBIX holds every row, so stop it first (security.viewAs with no roles)",
+                ));
+            }
+            let tables = session.tables();
+            let unloaded: Vec<&String> = needed
+                .iter()
+                .filter(|name| {
+                    !tables
+                        .iter()
+                        .find(|t| names_eq(&t.name, name))
+                        .is_some_and(|t| t.loaded)
+                })
+                .collect();
+            if !unloaded.is_empty() {
+                return Err(OpError::unsupported(unloaded_message(
+                    &unloaded,
+                    refreshed.as_ref(),
+                )));
+            }
+            for name in &needed {
+                batches.push((name.clone(), session.table_batch(name)?));
+            }
+        }
         let overwrite = p.overwrite;
         let shown = out.path().to_string_lossy().into_owned();
+        let data_tables = needed.clone();
         let bytes = tokio::task::spawn_blocking(move || {
-            let bytes = pbix_bytes(&opened, &mode)?;
+            let table = |name: &str| -> Result<TableValues, CoreError> {
+                let (name, batch) = batches
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .or_else(|| batches.iter().find(|(n, _)| names_eq(n, name)))
+                    .ok_or_else(|| CoreError::Save(format!("no loaded data for table '{name}'")))?;
+                TableValues::from_batch(name.clone(), batch)
+                    .map_err(|e| CoreError::Save(format!("table '{name}': {e}")))
+            };
+            let data = ModelData {
+                table: &table,
+                now: None,
+            };
+            let data = (!needed.is_empty()).then_some(&data);
+            let bytes = pbix_bytes_with_data(&opened, &mode, data)?;
             out.write_bytes(overwrite, &bytes)?;
             Ok::<_, OpError>(bytes.len() as u64)
         })
@@ -846,6 +945,7 @@ impl Command for ConvertPbix {
             mode: p.mode,
             omitted_reports: names.into_iter().filter(|n| *n != report).collect(),
             report,
+            data_tables,
             bytes,
         })
     }

@@ -752,6 +752,9 @@ header naming its source and commit; the MIT text is in §6.
     `crates/pbi-vertipaq/tests/data/metadata_engine/` ← `crates/metadata/tests/{engine,fixtures}/`
     (synthetic models; the `.sqlitedb` files were written by Microsoft's Analysis Services engine
     for those models, see the README there).
+  - `DataModel` builder and editor: `crates/pbi-vertipaq/src/datamodel/{mod,fresh,editor,diff,encoder,store}.rs`
+    ← `crates/pbix/src/{fresh,structural}.rs`; its tests `crates/pbi-vertipaq/src/datamodel/tests.rs`
+    ← `crates/pbix/tests/{fresh,structural_synthetic}.rs`.
 - Third-party code that BIcraft carries and that came with the port:
   - Microsoft XPress9 encoder (Extensible Storage Engine `dev/ese/src/_xpress9/` at
     `7030fe7407615160e54d152e4ef704eede2fdd7e`): MIT, "Copyright (c) Microsoft Corporation."

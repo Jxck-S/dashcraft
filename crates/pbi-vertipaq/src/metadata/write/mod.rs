@@ -50,17 +50,17 @@ mod apply;
 mod build;
 mod codes;
 mod db;
-mod fresh;
-mod input;
-mod locale;
-mod model;
+pub(crate) mod fresh;
+pub(crate) mod input;
+pub(crate) mod locale;
+pub(crate) mod model;
 mod nested;
 mod spec;
-mod sqlite;
-mod structural;
+pub(crate) mod sqlite;
+pub(crate) mod structural;
 #[cfg(test)]
 mod tests;
-mod tmsl;
+pub(crate) mod tmsl;
 
 use serde_json::Value;
 
@@ -236,12 +236,12 @@ pub fn structural_renamed_at(
 
 /// TOM's name of a model that does not spell one out (the name every engine-written database
 /// holds).
-const DEFAULT_MODEL_NAME: &str = "Model";
+pub(crate) const DEFAULT_MODEL_NAME: &str = "Model";
 
 /// The writer's model of a TMSL `model` (or database) object. A model without `name` (as
 /// `model.bim` files often hold) gets `default_name`: TOM's default for a fresh database, the
 /// base's name for an edit (see [`with_model_name`]).
-fn input_model(
+pub(crate) fn input_model(
     model: &Value,
     default_name: Option<&str>,
 ) -> Result<SemanticModel, MetadataWriteError> {

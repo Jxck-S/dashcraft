@@ -23,6 +23,7 @@ mod attribute;
 mod collation;
 mod relationship;
 mod user_hierarchy;
+mod word_sort;
 
 pub use attribute::{
     AttributeHierarchy, AttributeHierarchyOptions, build_attribute_hierarchy,

@@ -229,3 +229,10 @@ path = "fuzz_targets/metadata_write.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "datamodel_edit"
+path = "fuzz_targets/datamodel_edit.rs"
+test = false
+doc = false
+bench = false

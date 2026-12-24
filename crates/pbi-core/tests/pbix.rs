@@ -10,10 +10,11 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use pbi_core::{
-    CoreError, OpenOptions, OpenedDocument, PbixMode, diff_documents, edited_document, open_bytes,
-    open_path, pbit_bytes, pbix_bytes,
+    CoreError, ModelData, OpenOptions, OpenedDocument, PbixMode, TableValues, diff_documents,
+    edited_document, open_bytes, open_path, pbit_bytes, pbix_bytes, pbix_bytes_with_data,
+    pbix_tables_needing_data,
 };
-use pbi_model::{DatasetReference, Document, ModelStatus, SourceFormat};
+use pbi_model::{DatasetReference, Document, ModelStatus, PartitionSource, SourceFormat};
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 
@@ -68,7 +69,25 @@ fn assert_same_model(a: &Document, b: &Document) {
         ..Document::default()
     };
     let diff = diff_documents(&only_model(a), &only_model(b));
-    assert!(diff.is_empty(), "{diff:?}");
+    let changes: Vec<String> = diff
+        .objects
+        .iter()
+        .map(|o| {
+            let props: Vec<String> = o
+                .properties
+                .iter()
+                .map(|p| {
+                    let short = |v: &Option<Value>| {
+                        let s = v.as_ref().map(Value::to_string).unwrap_or_default();
+                        s.chars().take(300).collect::<String>()
+                    };
+                    format!("{}: {} -> {}", p.name, short(&p.before), short(&p.after))
+                })
+                .collect();
+            format!("{:?} {} {:?} {props:?}", o.kind, o.path, o.change)
+        })
+        .collect();
+    assert!(diff.is_empty(), "{changes:#?}");
 }
 
 fn normalized<T: serde::Serialize>(value: &T) -> Value {
@@ -245,6 +264,11 @@ fn report_edits_repack_around_the_unchanged_data_model() {
     visual.position.x += 25.0;
     let (visual_name, x) = (visual.name.clone(), visual.position.x);
     let edited = edited_document(&opened, &current).unwrap();
+    assert!(
+        pbix_tables_needing_data(&edited, &PbixMode::Repack)
+            .unwrap()
+            .is_empty()
+    );
     let bytes = pbix_bytes(&edited, &PbixMode::Repack).unwrap();
     assert_clean(&bytes);
 
@@ -265,19 +289,220 @@ fn report_edits_repack_around_the_unchanged_data_model() {
 }
 
 #[test]
-fn model_edits_refuse_a_repack() {
+fn metadata_edits_repack_with_the_stored_data() {
     let Some(opened) = sample("Revenue Opportunities.pbix") else {
         return;
     };
     let mut current = opened.document.clone();
     let model = current.model.as_mut().unwrap();
     model.tables[0].description = Some("Edited after opening".into());
+    let measure = model
+        .tables
+        .iter_mut()
+        .flat_map(|t| t.measures.iter_mut())
+        .next()
+        .unwrap();
+    measure.format_string = Some("#,0.00".into());
+    let measure_name = measure.name.clone();
     let edited = edited_document(&opened, &current).unwrap();
+    assert!(
+        pbix_tables_needing_data(&edited, &PbixMode::Repack)
+            .unwrap()
+            .is_empty()
+    );
+    let bytes = pbix_bytes(&edited, &PbixMode::Repack).unwrap();
+    assert_clean(&bytes);
+
+    let reopened =
+        open_bytes("Revenue Opportunities.pbix", bytes, &OpenOptions::default()).unwrap();
+    assert_same_model(&reopened.document, &edited.document);
+    let model = reopened.document.model.as_ref().unwrap();
+    assert_eq!(
+        model.tables[0].description.as_deref(),
+        Some("Edited after opening")
+    );
+    let measure = model
+        .tables
+        .iter()
+        .flat_map(|t| &t.measures)
+        .find(|m| m.name == measure_name)
+        .unwrap();
+    assert_eq!(measure.format_string.as_deref(), Some("#,0.00"));
+    // The stored data is carried over.
+    assert_eq!(table_rows(&reopened), table_rows(&opened));
+    // A thin PBIX does not carry the model, so it is written as before.
+    pbix_bytes(&edited, &thin_mode()).unwrap();
+}
+
+/// The `DataModel` part of a PBIX document.
+fn data_model_part(doc: &OpenedDocument) -> Vec<u8> {
+    doc.container.read("DataModel").unwrap()
+}
+
+/// Every table's data in the `DataModel` of a PBIX document.
+fn decoded(doc: &OpenedDocument) -> pbi_vertipaq::PbixData {
+    let part = data_model_part(doc);
+    pbi_vertipaq::open_pbix_data(&part, &pbi_vertipaq::DecodeLimits::default()).unwrap()
+}
+
+/// Rows per table in the `DataModel` of a PBIX document.
+fn table_rows(doc: &OpenedDocument) -> BTreeMap<String, usize> {
+    decoded(doc)
+        .1
+        .into_iter()
+        .map(|(name, batch)| (name, batch.num_rows()))
+        .collect()
+}
+
+/// The data of `doc` as [`TableValues`] by table.
+fn values_of(doc: &OpenedDocument) -> BTreeMap<String, TableValues> {
+    decoded(doc)
+        .1
+        .into_iter()
+        .map(|(name, batch)| {
+            let values = TableValues::from_batch(name.clone(), &batch).unwrap();
+            (name, values)
+        })
+        .collect()
+}
+
+#[test]
+fn structural_edits_repack_with_the_data_supplied() {
+    let Some(opened) = sample("Revenue Opportunities.pbix") else {
+        return;
+    };
+    let values = values_of(&opened);
+    let mut current = opened.document.clone();
+    let model = current.model.as_mut().unwrap();
+    let related = |name: &str| {
+        model
+            .relationships
+            .iter()
+            .any(|r| r.from.table == name || r.to.table == name)
+    };
+    // A table without relationships is removed: the stored data of the others is enough.
+    let removed = model
+        .tables
+        .iter()
+        .position(|t| !related(&t.name) && values.contains_key(&t.name))
+        .unwrap();
+    let removed_name = model.tables.remove(removed).name;
+    // A table whose query changed gets new data.
+    let requeried = model
+        .tables
+        .iter_mut()
+        .find(|t| {
+            t.partitions
+                .iter()
+                .any(|p| matches!(p.source, PartitionSource::M { .. }))
+        })
+        .unwrap();
+    for p in &mut requeried.partitions {
+        if let PartitionSource::M { expression } = &mut p.source {
+            expression.push_str("\n// edited");
+        }
+    }
+    let requeried_name = requeried.name.clone();
+    let edited = edited_document(&opened, &current).unwrap();
+
+    assert_eq!(
+        pbix_tables_needing_data(&edited, &PbixMode::Repack).unwrap(),
+        vec![requeried_name.clone()]
+    );
+    // Without data the edit is refused, with the changes listed.
     let err = pbix_bytes(&edited, &PbixMode::Repack).unwrap_err();
     assert!(
-        matches!(&err, CoreError::Save(m) if m.contains("model was edited") && m.contains("DataModel writer")),
+        matches!(&err, CoreError::Save(m) if m.contains("edited structurally") && m.contains(&requeried_name)),
         "{err}"
     );
-    // A thin PBIX does not carry the model, so it is still written.
-    pbix_bytes(&edited, &thin_mode()).unwrap();
+
+    let table = |name: &str| -> Result<TableValues, CoreError> {
+        values
+            .get(name)
+            .cloned()
+            .ok_or_else(|| CoreError::Save(format!("no data for {name}")))
+    };
+    let data = ModelData {
+        table: &table,
+        now: Some(133_000_000_000_000_000),
+    };
+    let bytes = pbix_bytes_with_data(&edited, &PbixMode::Repack, Some(&data)).unwrap();
+    assert_clean(&bytes);
+    let reopened =
+        open_bytes("Revenue Opportunities.pbix", bytes, &OpenOptions::default()).unwrap();
+    assert_same_model(&reopened.document, &edited.document);
+    let mut expected = table_rows(&opened);
+    expected.remove(&removed_name);
+    assert_eq!(table_rows(&reopened), expected);
+}
+#[test]
+fn sample_pbix_files_rebuild_from_scratch_with_their_data() {
+    for file in [
+        "Revenue Opportunities.pbix",
+        "Corporate Spend.pbix",
+        "Regional Sales Sample.pbix",
+    ] {
+        let Some(opened) = sample(file) else {
+            continue;
+        };
+        let values = values_of(&opened);
+        let table = |name: &str| -> Result<TableValues, CoreError> {
+            values
+                .get(name)
+                .cloned()
+                .ok_or_else(|| CoreError::Save(format!("no data for {name}")))
+        };
+        let data = ModelData {
+            table: &table,
+            now: Some(133_000_000_000_000_000),
+        };
+        let bytes = pbix_bytes_with_data(&opened, &PbixMode::Full, Some(&data))
+            .unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert_clean(&bytes);
+        // A fixed clock gives the same DataModel.
+        let again = pbix_bytes_with_data(&opened, &PbixMode::Full, Some(&data)).unwrap();
+        assert_eq!(
+            entry_map(&bytes)["DataModel"],
+            entry_map(&again)["DataModel"]
+        );
+
+        let reopened = open_bytes(file, bytes, &OpenOptions::default()).unwrap();
+        assert_same_model(&reopened.document, &opened.document);
+        let before = decoded(&opened).1;
+        let after: BTreeMap<_, _> = decoded(&reopened).1.into_iter().collect();
+        for (name, batch) in &before {
+            let back = after
+                .get(name)
+                .unwrap_or_else(|| panic!("{file}: {name} missing"));
+            assert_eq!(back.num_rows(), batch.num_rows(), "{file}: {name}");
+            for field in batch.schema().fields() {
+                let a = batch.column_by_name(field.name()).unwrap();
+                let b = back
+                    .column_by_name(field.name())
+                    .unwrap_or_else(|| panic!("{file}: {name}[{}] missing", field.name()));
+                assert_eq!(a.as_ref(), b.as_ref(), "{file}: {name}[{}]", field.name());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_full_pbix_needs_data_and_a_model() {
+    let err = pbix_bytes(&acme(), &PbixMode::Full).unwrap_err();
+    assert!(
+        matches!(&err, CoreError::Save(m) if m.contains("needs the model's data")),
+        "{err}"
+    );
+    let failing = |name: &str| -> Result<TableValues, CoreError> {
+        Err(CoreError::Save(format!("'{name}' is not loaded")))
+    };
+    let data = ModelData {
+        table: &failing,
+        now: None,
+    };
+    let err = pbix_bytes_with_data(&acme(), &PbixMode::Full, Some(&data)).unwrap_err();
+    assert!(
+        matches!(&err, CoreError::Save(m) if m.contains("is not loaded")),
+        "{err}"
+    );
 }

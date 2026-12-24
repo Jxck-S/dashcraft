@@ -31,7 +31,7 @@
 //! `vertipaq_decoder.py` and `.ksy` specs (#3, #7, MIT/CC0; structural port), and
 //! xmhuffman (#11, MIT; Huffman bit order and table construction).
 
-mod convert;
+pub(crate) mod convert;
 mod decode;
 pub mod dictionary;
 pub mod encode;

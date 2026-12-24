@@ -900,11 +900,13 @@ fn convert_to_pbix_repacks_a_pbix_and_writes_thin_reports() {
     );
     assert_eq!(v["reports"][0]["datasetReference"]["kind"], "byConnection");
 
-    // A repack needs a PBIX input.
+    // Other inputs get a PBIX built with their data, which the example
+    // loads only through its blob map (tests/export.rs).
     let repack = dir.path().join("Repack.pbix");
     let o = dashcraft(&["convert", PBIP, "--to", "pbix", "--out", path_arg(&repack)]);
     assert_exit(&o, 1);
-    assert!(stderr(&o).contains("only a PBIX"), "{}", stderr(&o));
+    assert!(stderr(&o).contains("is not loaded"), "{}", stderr(&o));
+    assert!(stderr(&o).contains("--blob-map FILE"), "{}", stderr(&o));
     assert!(!repack.exists());
 
     if optional_fixture(MS_PBIX).is_none() {

@@ -31,7 +31,7 @@ pub(crate) fn from_tmsl(doc: &Value) -> Result<SemanticModel, Error> {
     let mut m = Props::new(model);
     let mut out = SemanticModel {
         culture: m.string("culture"),
-        description: m.string("description"),
+        description: m.expression("description"),
         tables: m.collection("tables", |o| Some(table(o))),
         relationships: m.collection("relationships", |o| Some(relationship(o))),
         expressions: m.collection("expressions", |o| Some(named_expression(o))),
@@ -56,7 +56,7 @@ fn table(o: &Obj) -> Table {
     let mut p = Props::new(o);
     Table {
         name: p.name("name"),
-        description: p.string("description"),
+        description: p.expression("description"),
         lineage_tag: p.string("lineageTag"),
         is_hidden: p.flag("isHidden", false),
         columns: p.collection("columns", |o| Some(column(o))),
@@ -90,7 +90,7 @@ fn column(o: &Obj) -> Column {
         summarize_by: p.string("summarizeBy"),
         sort_by_column: p.string("sortByColumn"),
         data_category: p.string("dataCategory"),
-        description: p.string("description"),
+        description: p.expression("description"),
         lineage_tag: p.string("lineageTag"),
         is_hidden: p.flag("isHidden", false),
         annotations: p.annotations(),
@@ -105,7 +105,7 @@ fn measure(o: &Obj) -> Measure {
         expression: p.required_expression("expression"),
         format_string: p.string("formatString"),
         display_folder: p.string("displayFolder"),
-        description: p.string("description"),
+        description: p.expression("description"),
         lineage_tag: p.string("lineageTag"),
         is_hidden: p.flag("isHidden", false),
         annotations: p.annotations(),
@@ -163,7 +163,7 @@ fn named_expression(o: &Obj) -> NamedExpression {
         name: p.name("name"),
         kind: p.name("kind"),
         expression: p.required_expression("expression"),
-        description: p.string("description"),
+        description: p.expression("description"),
         lineage_tag: p.string("lineageTag"),
         annotations: p.annotations(),
         extra: p.extra(),
