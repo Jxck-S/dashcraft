@@ -15,6 +15,7 @@ pbi-model = { workspace = true }
 pbi-tmdl = { workspace = true }
 pbi-tmsl = { workspace = true }
 pbi-pbir = { workspace = true }
+pbi-pbix = { workspace = true }
 pbi-vertipaq = { workspace = true }
 pbi-dax = { workspace = true }
 pbi-m = { workspace = true }

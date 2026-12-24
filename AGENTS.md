@@ -55,7 +55,7 @@ reimplementation of Power BI Desktop ([ADR-0004](docs/adr/0004-desktop-ready-arc
 ## 2. Layer map and where things live
 
 Dependencies point **down** only. `cargo xtask layers` (`xtask/src/layers.rs`) enforces it in CI:
-no upward edge, no unlisted same-layer edge, every crate in a layer, `pbi-model` and `pbi-locale` free
+no upward edge, no unlisted same-layer edge, every crate in a layer, `pbi-model`, `pbi-locale` and `pbi-pbix` free
 of workspace dependencies, UI-toolkit crates (`tauri*`, `wry`, `tao`, `specta*`, `egui*`, …) only
 in `dashcraft-app`, HTTP/TLS and keychain crates (`ureq`, `rustls`, `keyring`, …) only in `pbi-ai`
 and the crates that depend on it (`dashcraft-cli`, `dashcraft-app`).
@@ -66,15 +66,15 @@ and the crates that depend on it (`dashcraft-cli`, `dashcraft-app`).
 | L5 operations | `pbi-ops` (command registry, MCP server; ADR-0007), `pbi-ai` (opt-in AI layer, `ai.*` commands; ADR-0008) | Every capability as a typed command; workspace of open documents; path policy; JSON-lines RPC; MCP |
 | L4 render | `pbi-render` | Theme, layout, text, semantic query → DataView, visuals → scene graph → SVG/PNG, golden-image comparison |
 | L3 session | `pbi-session` | Open → refresh (M / VertiPaq / `.pbi/cache.abf` → calculated columns → calculated tables → derived columns), CSV loading, query façade, exports. Breaks the dax ↔ engine cycle |
-| L2 DAX, readers | `pbi-dax`, `pbi-core` (allowed: `pbi-core` → `pbi-dax`) | DAX lexer, parser, evaluator (filter and row context, context transition, BLANK); content detection, safe containers (dir/ZIP caps, zip-slip guard), readers → `Document` (incl. VPAX, Power Pivot, RDL, mashups, extensions), PBIP/PBIT writers, linter |
+| L2 DAX, readers, package writer | `pbi-dax`, `pbi-core`, `pbi-pbix` (allowed: `pbi-core` → `pbi-dax`, `pbi-core` → `pbi-pbix`) | DAX lexer, parser, evaluator (filter and row context, context transition, BLANK); content detection, safe containers (dir/ZIP caps, zip-slip guard), readers → `Document` (incl. VPAX, Power Pivot, RDL, mashups, extensions), PBIP/PBIT/PBIX writers, linter; the PBIX and PBIT package writer and loader-rule checker (`pbi-pbix`) |
 | L1 formats, M, storage | `pbi-tmdl`, `pbi-tmsl`, `pbi-pbir`, `pbi-m`, `pbi-vertipaq`, `pbi-engine` | Lossless TMDL (lexer → CST → model, writer), TMSL (`model.bim`, PBIT `DataModelSchema` UTF-16LE), PBIR/PBIR-Legacy/PBIX `Layout` types, semantic-query expressions, themes; M lexer, parser, lazy evaluator (`BlobResolver`, `Clock` traits); XPress9, ABF, `metadata.sqlitedb`, VertiPaq IDF/dictionary/HIDX → Arrow; Arrow store, relationships, filter propagation, DataFusion, async + cancellation |
 | L0 model, locale | `pbi-model`, `pbi-locale` | TOM-like model, report AST, `ObjectId`s, `Document` + `Command`/undo; clean-room cultures, localized formatting, parsing, casing and collation |
 | tooling | `xtask` (`cargo xtask layers`, `cargo xtask perf`) | No crate may depend on it |
 
 Current edges: `cli → ops, ai, core, session, render, model`; `app → ops, ai, core, session, m,
 tmdl, model`; `ai → ops, session, dax, engine, model`; `ops → core, session, render, engine, locale, model`; `render → session, dax, engine, pbir, locale,
-model`; `session → core, m, dax, engine, vertipaq, model`; `core → tmdl, tmsl, pbir, vertipaq, dax,
-m, model`; `dax → engine, locale, model`; `engine, tmdl, tmsl, pbir, vertipaq → model`; `m → locale`; `model, locale → none`.
+model`; `session → core, m, dax, engine, vertipaq, model`; `core → tmdl, tmsl, pbir, pbix, vertipaq,
+dax, m, model`; `dax → engine, locale, model`; `engine, tmdl, tmsl, pbir, vertipaq → model`; `m → locale`; `model, locale, pbix → none`.
 Never add an upward or cyclic edge: put orchestration in `pbi-session` or `pbi-ops`. When an edge is
 intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` together.
 
@@ -83,7 +83,7 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
 | `crates/<crate>/` | Library crates above; `crates/pbi-dax/FUNCTIONS.md` (DAX coverage, checked by tests), `crates/pbi-core/src/lint/RULES.md` (23 lint rules), `crates/pbi-vertipaq/FORMAT-NOTES.md` and `REFERENCES.md` |
 | `app/` | Tauri 2 + Svelte 5 + TypeScript front end; [app/README.md](app/README.md), [app/docs/desktop-ui-reference.md](app/docs/desktop-ui-reference.md) (every Desktop element and what we do with it) |
 | `xtask/`, `perf/` | Repo automation; perf scenarios (`budgets.toml`), per-machine `baseline.json`, shared `harness.rs` |
-| `fuzz/` | Own Cargo workspace, 23 `cargo-fuzz` targets, seeds, dictionaries, `run.sh` |
+| `fuzz/` | Own Cargo workspace, 24 `cargo-fuzz` targets, seeds, dictionaries, `run.sh` |
 | `reference/` | Fixtures (`$DASHCRAFT_REFERENCE` overrides; §7): `examples/acme-outfitters/` (synthetic PBIP + CSV; its `blob-map.json` maps `AzureStorage.Blobs` URLs to the local CSVs), `samples/microsoft/` (MIT samples); `reference/README.md` says which test uses what |
 | `docs/` | `ARCHITECTURE`, `ROADMAP`, `GAPS`, `DEVLOG`, `CLI` (every flag and JSON schema), `COMMANDS` (generated), `USER-GUIDE`, `VISUALS` (per-visual support, render verification), `perf`, `ci` (CI, release, fuzzing), `packaging`, `MCP` (MCP server), `AI` (opt-in AI), `adr/`, `research/` (*Craft reviews) |
 | `FORMATS.md` | Format support matrix; update when a reader or data path changes |

@@ -4475,6 +4475,7 @@ dependencies = [
  "pbi-m",
  "pbi-model",
  "pbi-pbir",
+ "pbi-pbix",
  "pbi-tmdl",
  "pbi-tmsl",
  "pbi-vertipaq",
@@ -4596,6 +4597,15 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "walkdir 3.1.1",
+]
+
+[[package]]
+name = "pbi-pbix"
+version = "0.7.0"
+dependencies = [
+ "serde_json",
+ "thiserror 2.0.21",
+ "zip",
 ]
 
 [[package]]

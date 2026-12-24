@@ -23,6 +23,7 @@ pbi-locale = { path = "../crates/pbi-locale" }
 pbi-m = { path = "../crates/pbi-m" }
 pbi-model = { path = "../crates/pbi-model" }
 pbi-pbir = { path = "../crates/pbi-pbir" }
+pbi-pbix = { path = "../crates/pbi-pbix" }
 pbi-session = { path = "../crates/pbi-session" }
 pbi-tmdl = { path = "../crates/pbi-tmdl" }
 pbi-tmsl = { path = "../crates/pbi-tmsl" }
@@ -197,6 +198,13 @@ bench = false
 [[bin]]
 name = "linguistic"
 path = "fuzz_targets/linguistic.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pbix_check"
+path = "fuzz_targets/pbix_check.rs"
 test = false
 doc = false
 bench = false

@@ -239,6 +239,19 @@ difference. The first PBIT check found two writer bugs, now fixed and covered by
 corrupted or was created by an unrecognized version"), and hierarchy levels without `ordinal`
 ("invalid index '-1'").
 
+**PBIX and PBIT packages (`pbi-pbix`, wave 2a).** Write the PBIT as above (it now goes through
+`pbi-pbix`) and repack each committed Microsoft sample with
+`target/debug/dashcraft convert "reference/samples/microsoft/<file>.pbix" --to pbix --out "target/groundtruth/s12/<file>.pbix"`.
+Open each output in Desktop, record the four Acme corpora for the PBIT, and for each sample its
+`samples-*.json` corpus, into scratch folders (`-OutDir target/groundtruth/s12/pbit-rec` and
+`target/groundtruth/s12/recordings`), then compare as above. Results with Desktop 2.161: the PBIT
+is identical on 648 of 649 cases (the same `Targets[Month]` reset); the three repacked samples
+open without a repair or error and are identical on 268 of 268 non-volatile cases (Corporate
+Spend 79, Revenue Opportunities 97, Regional Sales 92); the 18 other cases depend on today's date.
+When the Store edition asks to sign in ("Enter your email address"), close the dialog: nothing in
+these checks needs an account. A thin PBIX (`--thin-connection`, `--thin-model`) is not checked:
+it needs a model published in the Power BI service.
+
 **Saved edits (`doc.save`).** Copy `target/groundtruth/acme-desktop/` to
 `target/groundtruth/s10/acme-save/` and run a batch on the copy with `dashcraft run --batch`:
 `doc.open` (`autoRefresh` false), rename `Orders[Line Amount]` to `Line Total`, update

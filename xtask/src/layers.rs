@@ -60,8 +60,8 @@ pub const LAYERS: &[Layer] = &[
     },
     Layer {
         level: 2,
-        name: "DAX, readers",
-        crates: &["pbi-dax", "pbi-core"],
+        name: "DAX, readers, package writer",
+        crates: &["pbi-dax", "pbi-core", "pbi-pbix"],
     },
     Layer {
         level: 3,
@@ -91,6 +91,11 @@ pub const INTRA_LAYER: &[Edge] = &[
         from: "pbi-core",
         to: "pbi-dax",
         why: "the linter and mashup readers parse DAX",
+    },
+    Edge {
+        from: "pbi-core",
+        to: "pbi-pbix",
+        why: "PBIT and PBIX exports assemble their packages with the package writer",
     },
     Edge {
         from: "pbi-ai",
@@ -125,8 +130,8 @@ pub const UI_TOOLKIT: &[&str] = &[
     "gtk",
 ];
 
-/// Crates without any workspace dependency (`L0` foundations).
-pub const ISOLATED: &[&str] = &["pbi-model", "pbi-locale"];
+/// Crates without any workspace dependency (the `L0` foundations and the `pbi-pbix` package codec).
+pub const ISOLATED: &[&str] = &["pbi-model", "pbi-locale", "pbi-pbix"];
 
 /// The only crates that may use an HTTP/TLS client or the OS keychain; crates that depend on
 /// them (the front ends that opt in) may too.

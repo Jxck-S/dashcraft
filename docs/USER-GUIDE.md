@@ -327,6 +327,7 @@ dashcraft export report.pbix --table Sales --format parquet --out sales.parquet 
 ```sh
 dashcraft convert report.pbix --to pbip --out report-project     # TMDL + PBIR: diffable text
 dashcraft convert project.pbip --to pbit --out template.pbit --report "Sales Report"
+dashcraft convert report.pbix --to pbix --out copy.pbix         # same data, report rewritten
 ```
 
 ### Example GitHub Actions job

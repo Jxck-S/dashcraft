@@ -149,7 +149,7 @@ BIcraft's crates at the baseline SHA, with what each becomes in DashCraft.
 | `pbir`, `report` | `pbi-pbir`, `pbi-model` report AST | Merge: missing visual types, properties and schema versions |
 | `pbip` | `pbi-core` (PBIP reader/writer) | Merge |
 | `pbix`, `opc`, `parts` | `pbi-core` containers and readers | Merge; keep our container caps and zip-slip guard |
-| `pbixwriter` | new `pbi-pbix` (L2, beside `pbi-core`) + encoders in `pbi-vertipaq` | **New**: PBIX writing (Save as PBIX, publish to the service). Round-trip tests: DashCraft writes → DashCraft reads → values equal; Desktop opens it (manual `service` check, then a ground-truth recording) |
+| `pbixwriter` | new `pbi-pbix` (L2, beside `pbi-core`) + encoders in `pbi-vertipaq` | **Partly ported** (wave 2a, 2026-12-23): the package writer and loader-rule checker (`pbi-pbix`, with `package.rs` from `opc`): PBIT, a PBIX repacked around its own `DataModel`, thin PBIX; `convert.pbix`. Desktop 2.161 opens the PBIT and the repacked samples and computes the same values (ground truth). Open (wave 2b): the ABF, VertiPaq and `metadata.sqlitedb` writers for a PBIX with new data; the thin PBIX's Desktop check needs a published model |
 | `xpress9` | `pbi-vertipaq` | **Ported** (wave 1, 2026-12-23): the encoder and `DataModel` writer (ADR-0031 lifts "no encoders"); our decoder kept. Byte-identical to Microsoft's C encoder on 30 vectors; re-encodes the committed samples to Desktop's bytes; fuzzed (`xpress9_encode`) |
 | `xpress8`, `powerpivot`, `data` | `pbi-vertipaq`, `pbi-core` | Mostly our own code; port back their fixes |
 | `abf`, `vertipaq`, `metadata` | `pbi-vertipaq` | Merge; add the writers that `pbixwriter` needs |

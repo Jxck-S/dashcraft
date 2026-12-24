@@ -15,8 +15,9 @@
 //!   into an [`OpenedDocument`]: a unified [`pbi_model::Document`] (model,
 //!   reports, diagnostics, source info) plus the container and the parsed
 //!   sources needed to load data or save later.
-//! - [`save`]: [`save_as_pbip`] (TMDL + PBIR project) and [`export_pbit`]
-//!   (template ZIP) for documents opened by the readers.
+//! - [`save`]: [`save_as_pbip`] (TMDL + PBIR project), [`export_pbit`]
+//!   (template ZIP) and [`export_pbix`] (thin or repacked PBIX) for
+//!   documents opened by the readers.
 //! - [`diff`]: the semantic diff of two documents ([`diff_documents`]):
 //!   objects added, removed and changed, matched by name.
 //! - [`merge`]: the three-way merge of one project file by object
@@ -86,7 +87,10 @@ pub use reader::{
     ExtraModel, FormatOutline, MetadataPart, ModelSource, OpenOptions, OpenedDocument,
     REMOTE_DESCRIPTION, ReportSource, codes, open_bytes, open_path,
 };
-pub use save::{SaveOptions, export_pbit, pbip_files, pbit_bytes, save_as_pbip};
+pub use save::{
+    PbixMode, SaveOptions, export_pbit, export_pbix, pbip_files, pbit_bytes, pbix_bytes,
+    save_as_pbip,
+};
 pub use save_in_place::{
     ChangeKind, FileChange, ProjectFingerprint, SaveAsOutcome, SaveOutcome, edited_document,
     save_as_project, save_in_place,

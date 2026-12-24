@@ -1,5 +1,5 @@
-//! Writers for opened documents: a PBIP project ([`save_as_pbip`]) and a
-//! PBIT template ([`export_pbit`]).
+//! Writers for opened documents: a PBIP project ([`save_as_pbip`]), a
+//! PBIT template ([`export_pbit`]) and a PBIX ([`export_pbix`]).
 //!
 //! # PBIP
 //!
@@ -27,23 +27,33 @@
 //!   written in Power BI Desktop's style when new (e.g. from a PBIX).
 //! - Data caches (`.pbi/cache.abf`) and local settings are not written.
 //!
-//! # PBIT
+//! # PBIT and PBIX
 //!
-//! A ZIP with `Version`, `[Content_Types].xml`, `DataModelSchema` (TMSL,
-//! UTF-16LE), the first report (`Report/definition/**` + `StaticResources`
-//! for PBIR, `Report/Layout` for legacy layouts), `DiagramLayout` (the
-//! source's, or the edited layouts as compact UTF-16LE JSON), `Settings`
-//! and `Metadata`.
+//! Single-file packages are assembled by [`pbi_pbix`] (part layout,
+//! encodings, `[Content_Types].xml`, `Version`, Desktop-accepted
+//! `Settings`/`Metadata` defaults; every package is checked against the
+//! loader rules before it is returned). They hold the first report: PBIR
+//! `Report/definition/**` + `StaticResources`, or a legacy `Report/Layout` +
+//! `StaticResources` and `CustomVisuals`; a package source's other report
+//! parts (`Report/LinguisticSchema`, …) are carried over.
+//!
+//! - **PBIT** ([`export_pbit`]): `DataModelSchema` (TMSL, UTF-16LE),
+//!   `DiagramLayout` (the source's while unchanged, else the edited layouts
+//!   as compact JSON), and a package source's `Version`, `Settings` and
+//!   `Metadata` when Desktop accepts them.
+//! - **PBIX** ([`export_pbix`], [`PbixMode`]): a thin report live-connected
+//!   to a model published in a Power BI workspace, or a PBIX repacked with
+//!   its original `DataModel` (bytes unchanged; refused after model edits,
+//!   since writing a `DataModel` is not supported yet) or `Connections`, and
+//!   its other parts. `SecurityBindings` is never written.
 
 use std::collections::HashSet;
 use std::fs;
-use std::io::{Cursor, Write};
 use std::path::{Component, Path};
 use std::sync::Arc;
 
-use pbi_model::{DatasetReference, DiagramLayout, Model, SourceFormat};
+use pbi_model::{DatasetReference, DiagramLayout, Document, Model, SourceFormat};
 use serde_json::{Value, json};
-use zip::write::SimpleFileOptions;
 
 use crate::container::Container;
 use crate::error::CoreError;
@@ -63,7 +73,6 @@ const DEFAULT_PBISM: &str = "{\n  \"version\": \"4.2\",\n  \"settings\": {}\n}";
 const PLATFORM_SCHEMA: &str = "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json";
 const PBIR_SCHEMA: &str = "https://developer.microsoft.com/json-schemas/fabric/item/report/definitionProperties/2.0.0/schema.json";
 const GITIGNORE: &str = "**/.pbi/localSettings.json\n**/.pbi/cache.abf\n";
-const DEFAULT_VERSION: &str = "1.32";
 
 /// Writes `doc` as a PBIP project into `out_dir` (created if missing).
 ///
@@ -300,60 +309,259 @@ pub fn pbit_bytes(doc: &OpenedDocument) -> Result<Vec<u8>, CoreError> {
         .report_sources
         .first()
         .ok_or_else(|| CoreError::Save("a PBIT needs a report".into()))?;
-    let package = matches!(
-        doc.document.source.format,
-        SourceFormat::Pbix | SourceFormat::Pbit
-    );
-    let original = |name: &str| {
-        if package {
-            doc.container.read(name).ok()
-        } else {
-            None
-        }
-    };
+    let originals = Originals::of(doc);
+    let report = package_report(doc, source, originals.package)?;
+    let schema = model_schema(doc, model);
+    let layout = diagram_layout_text(doc, originals.diagram_layout.as_deref())?;
+    let extras = originals.extras(layout.as_deref(), &report.carried);
+    pbi_pbix::write_pbit(&schema, report.parts(), &extras)
+        .and_then(|p| p.to_bytes())
+        .map_err(pbix_error)
+}
 
-    let mut parts: Vec<(String, Vec<u8>)> = Vec::new();
-    parts.push((
-        "Version".into(),
-        original("Version").unwrap_or_else(|| utf16le(DEFAULT_VERSION)),
-    ));
+/// What [`pbix_bytes`] writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PbixMode {
+    /// A thin report: the report only, live-connected to a semantic model
+    /// published in a Power BI workspace.
+    Thin {
+        /// The workspace connection (`powerbi://api.powerbi.com/v1.0/myorg/<workspace>`).
+        connection: String,
+        /// The published semantic model (name or id).
+        model: String,
+    },
+    /// The source PBIX repacked: the report as it is now, the original
+    /// `DataModel` (or the live connection of a thin PBIX) and the other
+    /// parts unchanged.
+    Repack,
+}
 
-    let mut format = match &doc.model_source {
-        Some(ModelSource::Tmsl { write_options, .. }) => write_options.format.clone(),
-        _ => pbi_tmsl::TmslFormat::data_model_schema(),
-    };
-    format.encoding = pbi_tmsl::TextEncoding::Utf16Le;
-    format.bom = false;
-    let schema = pbi_tmsl::write_bytes(
-        &with_level_ordinals(with_member_shape(
-            crate::reader::model_for_writing(model),
-            pbi_model::MemberShape::Tmsl,
-        )),
-        &pbi_tmsl::WriteOptions {
-            format,
-            ..pbi_tmsl::WriteOptions::default()
-        },
-    );
-    parts.push(("DataModelSchema".into(), schema));
-    let diagram = original("DiagramLayout");
-    match &doc.document.diagram_layout {
-        Some(layout)
-            if !diagram.as_ref().is_some_and(|bytes| {
-                DiagramLayout::parse(&crate::container::decode_text(bytes).text)
-                    .is_ok_and(|o| o == *layout)
-            }) =>
-        {
-            let json = serde_json::to_string(layout)
-                .map_err(|e| CoreError::Save(format!("diagram layout: {e}")))?;
-            parts.push(("DiagramLayout".into(), utf16le(&json)));
+/// Writes `doc` as a PBIX to `out_path` ([`pbix_bytes`]).
+///
+/// # Errors
+/// As [`pbix_bytes`], and [`CoreError::Io`] on write failures.
+pub fn export_pbix(
+    doc: &OpenedDocument,
+    mode: &PbixMode,
+    out_path: &Path,
+) -> Result<(), CoreError> {
+    let bytes = pbix_bytes(doc, mode)?;
+    fs::write(out_path, bytes).map_err(|e| CoreError::io(out_path, e))
+}
+
+/// The PBIX archive [`export_pbix`] writes: the first report, plus
+///
+/// - [`PbixMode::Thin`]: a live connection to the published model;
+/// - [`PbixMode::Repack`] (a PBIX source only): the source's `DataModel`
+///   bytes unchanged (or its `Connections` for a thin PBIX) and its other
+///   parts, except `SecurityBindings`.
+///
+/// # Errors
+/// [`CoreError::Save`] if the document has no report, the connection or
+/// model of a thin PBIX is unusable, the source of a repack is not a PBIX
+/// with a `DataModel` or a live connection, or the model was edited since
+/// the PBIX was opened (its `DataModel` would no longer match; writing one
+/// is not supported yet).
+pub fn pbix_bytes(doc: &OpenedDocument, mode: &PbixMode) -> Result<Vec<u8>, CoreError> {
+    let source = doc
+        .report_sources
+        .first()
+        .ok_or_else(|| CoreError::Save("a PBIX needs a report".into()))?;
+    let originals = Originals::of(doc);
+    let report = package_report(doc, source, originals.package)?;
+    let package = match mode {
+        PbixMode::Thin { connection, model } => {
+            let remote = pbi_pbix::RemoteModel {
+                connection: connection.clone(),
+                model: model.clone(),
+            };
+            let extras = pbi_pbix::Extras {
+                version: originals.version.as_deref(),
+                ..pbi_pbix::Extras::default()
+            };
+            pbi_pbix::write_thin_pbix(report.parts(), &remote, &extras)
         }
-        _ => {
-            if let Some(diagram) = diagram {
-                parts.push(("DiagramLayout".into(), diagram));
+        PbixMode::Repack => {
+            if doc.document.source.format != SourceFormat::Pbix {
+                return Err(CoreError::Save(
+                    "only a PBIX can be repacked (export a PBIT, or write a thin PBIX)".into(),
+                ));
             }
+            let container = &doc.container;
+            if container.is_file(pbi_pbix::part::DATA_MODEL) {
+                ensure_model_unedited(doc)?;
+                let data_model = container.read(pbi_pbix::part::DATA_MODEL)?;
+                let carried = carried_parts(doc, false, &report.carried)?;
+                let layout = diagram_layout_text(doc, originals.diagram_layout.as_deref())?;
+                let extras = originals.extras(layout.as_deref(), &carried);
+                pbi_pbix::write_pbix(data_model, report.parts(), &extras)
+            } else if container.is_file(pbi_pbix::part::CONNECTIONS) {
+                let connections = container.read(pbi_pbix::part::CONNECTIONS)?;
+                let carried = carried_parts(doc, true, &report.carried)?;
+                let extras = originals.extras(originals.diagram_layout.as_deref(), &carried);
+                pbi_pbix::write_live_pbix(report.parts(), &connections, &extras)
+            } else {
+                return Err(CoreError::Save(
+                    "the PBIX has neither a DataModel nor a live connection to repack (export a PBIT instead)"
+                        .into(),
+                ));
+            }
+        }
+    };
+    package.and_then(|p| p.to_bytes()).map_err(pbix_error)
+}
+
+fn pbix_error(e: pbi_pbix::PbixError) -> CoreError {
+    CoreError::Save(e.to_string())
+}
+
+/// Text parts of the source package (PBIX/PBIT sources only), decoded.
+struct Originals {
+    package: bool,
+    version: Option<String>,
+    settings: Option<String>,
+    metadata: Option<String>,
+    diagram_layout: Option<String>,
+}
+
+impl Originals {
+    fn of(doc: &OpenedDocument) -> Self {
+        let package = matches!(
+            doc.document.source.format,
+            SourceFormat::Pbix | SourceFormat::Pbit
+        );
+        let text = |name: &str| {
+            package
+                .then(|| doc.container.read(name).ok())
+                .flatten()
+                .map(|bytes| crate::container::decode_text(&bytes).text)
+        };
+        Self {
+            package,
+            version: text(pbi_pbix::part::VERSION),
+            settings: text(pbi_pbix::part::SETTINGS),
+            metadata: text(pbi_pbix::part::METADATA),
+            diagram_layout: text(pbi_pbix::part::DIAGRAM_LAYOUT),
         }
     }
 
+    fn extras<'a>(
+        &'a self,
+        diagram_layout: Option<&'a str>,
+        carried: &'a [(String, Vec<u8>)],
+    ) -> pbi_pbix::Extras<'a> {
+        pbi_pbix::Extras {
+            diagram_layout,
+            settings: self.settings.as_deref(),
+            metadata: self.metadata.as_deref(),
+            version: self.version.as_deref(),
+            carried,
+        }
+    }
+}
+
+/// `DataModelSchema` text: the model as TMSL in the source's layout (a
+/// `model.bim` or PBIT schema) or Desktop's. A model without a database
+/// name gets a stable GUID-shaped one, as Desktop always names it.
+fn model_schema(doc: &OpenedDocument, model: &Model) -> String {
+    let format = match &doc.model_source {
+        Some(ModelSource::Tmsl { write_options, .. }) => write_options.format.clone(),
+        _ => pbi_tmsl::TmslFormat::data_model_schema(),
+    };
+    let model = with_level_ordinals(with_member_shape(
+        crate::reader::model_for_writing(model),
+        pbi_model::MemberShape::Tmsl,
+    ));
+    let mut options = pbi_tmsl::WriteOptions {
+        format,
+        ..pbi_tmsl::WriteOptions::default()
+    };
+    let text = pbi_tmsl::write_text(&model, &options);
+    let named = pbi_tmsl::to_json(&model, &options)
+        .get("name")
+        .and_then(Value::as_str)
+        .is_some_and(|n| !n.trim().is_empty());
+    if named {
+        return text;
+    }
+    options.database_name = Some(pbi_pbix::stable_guid(&text));
+    pbi_tmsl::write_text(&model, &options)
+}
+
+/// The `DiagramLayout` text: the source's while it holds the document's
+/// layouts, the edited layouts as compact JSON, or none (the writer's
+/// default) when the document has none and the source's is not JSON.
+fn diagram_layout_text(
+    doc: &OpenedDocument,
+    original: Option<&str>,
+) -> Result<Option<String>, CoreError> {
+    match &doc.document.diagram_layout {
+        Some(layout) => match original {
+            Some(text) if DiagramLayout::parse(text).is_ok_and(|o| o == *layout) => {
+                Ok(Some(text.to_owned()))
+            }
+            _ => serde_json::to_string(layout)
+                .map(Some)
+                .map_err(|e| CoreError::Save(format!("diagram layout: {e}"))),
+        },
+        None => Ok(original
+            .filter(|t| serde_json::from_str::<Value>(t).is_ok_and(|v| v.is_object()))
+            .map(str::to_owned)),
+    }
+}
+
+/// The first report of a document, serialized for a package.
+struct PackageReport {
+    /// PBIR `definition/` documents and resources, or a legacy layout's
+    /// resources (`StaticResources/…`, `CustomVisuals/…`).
+    files: Vec<(String, Vec<u8>)>,
+    /// The legacy layout JSON.
+    legacy_layout: Option<String>,
+    /// Other files of a package's report folder (`Report/LinguisticSchema`,
+    /// `Report/MobileState`, …), as package parts.
+    carried: Vec<(String, Vec<u8>)>,
+}
+
+impl PackageReport {
+    fn parts(&self) -> pbi_pbix::ReportParts<'_> {
+        match &self.legacy_layout {
+            Some(layout) => pbi_pbix::ReportParts::Legacy {
+                layout,
+                resources: &self.files,
+            },
+            None => pbi_pbix::ReportParts::Pbir(&self.files),
+        }
+    }
+}
+
+/// A package part path from a container path: package entry names are
+/// percent-encoded part names.
+fn part_path(path: &str, package: bool) -> String {
+    if package {
+        pbi_pbix::decode_part_name(path).unwrap_or_else(|| path.to_owned())
+    } else {
+        path.to_owned()
+    }
+}
+
+fn is_report_resource(path: &str) -> bool {
+    path.starts_with("StaticResources/") || path.starts_with("CustomVisuals/")
+}
+
+/// Serializes the report of `source` for a package. Files a PBIP report
+/// folder has besides the definition and resources (`definition.pbir`,
+/// `.platform`, `.pbi/`) are left out; a package source's other report
+/// parts are carried over.
+fn package_report(
+    doc: &OpenedDocument,
+    source: &ReportSource,
+    package: bool,
+) -> Result<PackageReport, CoreError> {
+    let mut out = PackageReport {
+        files: Vec::new(),
+        legacy_layout: None,
+        carried: Vec::new(),
+    };
     match source {
         ReportSource::Pbir { report, .. } => {
             for (path, bytes) in pbi_pbir::write_pbir(report) {
@@ -362,52 +570,143 @@ pub fn pbit_bytes(doc: &OpenedDocument) -> Result<Vec<u8>, CoreError> {
                 {
                     continue;
                 }
-                parts.push((format!("Report/{path}"), bytes));
+                let path = part_path(&path, package);
+                if path.starts_with("definition/") {
+                    let bytes = match bytes.strip_prefix(b"\xEF\xBB\xBF") {
+                        Some(rest) => rest.to_vec(),
+                        None => bytes,
+                    };
+                    out.files.push((path, bytes));
+                } else if is_report_resource(&path) {
+                    out.files.push((path, bytes));
+                } else if package {
+                    out.carried.push((format!("Report/{path}"), bytes));
+                }
             }
         }
         ReportSource::Legacy {
             folder,
+            entry,
             report: legacy,
-            ..
         } => {
-            let layout = serde_json::to_string(&legacy.layout)
-                .map_err(|e| CoreError::Save(format!("report layout: {e}")))?;
-            parts.push(("Report/Layout".into(), utf16le(&layout)));
-            let mut files = Files::default();
-            copy_tree(
-                &mut files,
-                doc.container.as_ref(),
-                &join(folder, "StaticResources"),
-                "Report/StaticResources",
+            out.legacy_layout = Some(
+                serde_json::to_string(&legacy.layout)
+                    .map_err(|e| CoreError::Save(format!("report layout: {e}")))?,
             );
-            parts.extend(files.files);
+            let cut = if folder.is_empty() {
+                0
+            } else {
+                folder.len() + 1
+            };
+            for e in doc.container.list_prefix(folder) {
+                if e.is_dir || e.path == *entry {
+                    continue;
+                }
+                let Some(rel) = e.path.get(cut..) else {
+                    continue;
+                };
+                let rel = part_path(rel, package);
+                if !is_report_resource(&rel) && !package {
+                    continue;
+                }
+                let bytes = doc.container.read(&e.path)?;
+                if is_report_resource(&rel) {
+                    out.files.push((rel, bytes));
+                } else {
+                    out.carried.push((format!("Report/{rel}"), bytes));
+                }
+            }
         }
     }
+    Ok(out)
+}
 
-    parts.push((
-        "Settings".into(),
-        original("Settings").unwrap_or_else(|| {
-            // Desktop refuses a `QueriesSettings` without its own version string.
-            utf16le(r#"{"Version":4,"ReportSettings":{}}"#)
-        }),
-    ));
-    parts.push((
-        "Metadata".into(),
-        original("Metadata").unwrap_or_else(|| {
-            utf16le(r#"{"Version":5,"AutoCreatedRelationships":[],"FileDescription":""}"#)
-        }),
-    ));
-    parts.insert(1, ("[Content_Types].xml".into(), content_types(&parts)));
-
-    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    let zip_err = |e: zip::result::ZipError| CoreError::Save(format!("PBIT archive: {e}"));
-    for (name, bytes) in &parts {
-        zip.start_file(name.as_str(), options).map_err(zip_err)?;
-        zip.write_all(bytes)
-            .map_err(|e| CoreError::Save(format!("PBIT archive: {e}")))?;
+/// The parts of the source PBIX a repack carries over unchanged: all but
+/// those the writer generates, the report, `SecurityBindings` and package
+/// relationships (plus `Connections` for a live report, which the writer
+/// takes separately), followed by `report_parts`.
+fn carried_parts(
+    doc: &OpenedDocument,
+    live: bool,
+    report_parts: &[(String, Vec<u8>)],
+) -> Result<Vec<(String, Vec<u8>)>, CoreError> {
+    use pbi_pbix::part;
+    const SKIPPED: [&str; 10] = [
+        part::CONTENT_TYPES,
+        part::VERSION,
+        part::VERSION_TXT,
+        part::SECURITY_BINDINGS,
+        part::DATA_MODEL,
+        part::DATA_MODEL_SCHEMA,
+        part::DIAGRAM_LAYOUT,
+        part::SETTINGS,
+        part::METADATA,
+        part::CONNECTIONS,
+    ];
+    let starts_with = |path: &str, prefix: &str| {
+        path.get(..prefix.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+    };
+    let mut out = Vec::new();
+    for e in doc.container.entries() {
+        if e.is_dir {
+            continue;
+        }
+        let path = part_path(&e.path, true);
+        let skipped = SKIPPED
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case(&path) && (live || *s != part::CONNECTIONS));
+        if skipped
+            || starts_with(&path, part::REPORT_PREFIX)
+            || starts_with(&path, part::RELATIONSHIPS_PREFIX)
+        {
+            continue;
+        }
+        let bytes = doc.container.read(&e.path)?;
+        out.push((path, bytes));
     }
-    Ok(zip.finish().map_err(zip_err)?.into_inner())
+    out.extend(report_parts.iter().cloned());
+    Ok(out)
+}
+
+/// Refuses a repack whose model differs from the source's `DataModel`
+/// schema: the data would no longer match the model.
+fn ensure_model_unedited(doc: &OpenedDocument) -> Result<(), CoreError> {
+    let Some(current) = &doc.document.model else {
+        return Ok(());
+    };
+    let Some(ModelSource::Abf { archive, entry, .. }) = &doc.model_source else {
+        return Err(CoreError::Save(
+            "the model of this PBIX was not read from its DataModel, so the DataModel cannot be carried over"
+                .into(),
+        ));
+    };
+    let internal = current
+        .tables
+        .iter()
+        .any(|t| t.extra.contains_key("vertipaq.internalTable"));
+    let options = pbi_vertipaq::ModelOptions::default()
+        .with_system_tables(internal)
+        .with_origin_path(Some(entry.clone()));
+    let original = pbi_vertipaq::load_model(archive, &options)
+        .map_err(|e| CoreError::Save(format!("cannot re-read the DataModel schema: {e}")))?
+        .model;
+    let before = Document {
+        model: Some(original),
+        ..Document::default()
+    };
+    let after = Document {
+        model: Some(current.clone()),
+        ..Document::default()
+    };
+    if crate::diff::diff_documents(&before, &after).is_empty() {
+        Ok(())
+    } else {
+        Err(CoreError::Save(
+            "the model was edited since the PBIX was opened; writing a PBIX with data after model edits needs the DataModel writer, which is not supported yet (export a PBIT or save as PBIP instead)"
+                .into(),
+        ))
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -449,10 +748,6 @@ impl Files {
 
 fn pretty(value: &Value) -> Vec<u8> {
     serde_json::to_vec_pretty(value).unwrap_or_default()
-}
-
-fn utf16le(s: &str) -> Vec<u8> {
-    s.encode_utf16().flat_map(u16::to_le_bytes).collect()
 }
 
 /// A file-system-safe single path component.
@@ -782,26 +1077,4 @@ fn with_level_ordinals(mut model: Model) -> Model {
         }
     }
     model
-}
-
-/// `[Content_Types].xml` for the parts of a PBIT.
-fn content_types(parts: &[(String, Vec<u8>)]) -> Vec<u8> {
-    let mut xml = String::from(
-        "\u{feff}<?xml version=\"1.0\" encoding=\"utf-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"json\" ContentType=\"\" />",
-    );
-    for (name, _) in parts {
-        if name.to_ascii_lowercase().ends_with(".json") {
-            continue;
-        }
-        let escaped = name
-            .replace('&', "&amp;")
-            .replace('"', "&quot;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;");
-        xml.push_str(&format!(
-            "<Override PartName=\"/{escaped}\" ContentType=\"\" />"
-        ));
-    }
-    xml.push_str("</Types>");
-    xml.into_bytes()
 }

@@ -1,10 +1,14 @@
-//! The command registry behind `detect`, `inspect` and `lint`: these
-//! subcommands run `doc.detect`, `doc.open`, `doc.inspect` and `doc.lint`
-//! (ADR-0007) and only print the result, as the command's JSON or as text.
+//! The command registry behind `detect`, `inspect`, `lint` and
+//! `convert --to pbix`: these subcommands run `doc.detect`, `doc.open`,
+//! `doc.inspect`, `doc.lint` and `convert.pbix` (ADR-0007) and only print
+//! the result, as the command's JSON or as text.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow};
+use pbi_model::Document;
+use pbi_ops::commands::export::ConvertPbix;
 use pbi_ops::commands::inspect::DocInspect;
 use pbi_ops::commands::lint::DocLint;
 use pbi_ops::commands::workspace::{DocDetect, DocOpen, DocSummary};
@@ -26,14 +30,25 @@ pub struct Ops {
 
 impl Ops {
     pub fn new() -> anyhow::Result<Self> {
-        Ok(Self {
-            // Only the commands used: building the catalog's schemas costs
-            // more than the smaller inputs take to read.
-            registry: Registry::new()
+        // Only the commands used: building the catalog's schemas costs
+        // more than the smaller inputs take to read.
+        Self::with(
+            Registry::new()
                 .with::<DocDetect>()
                 .with::<DocOpen>()
                 .with::<DocInspect>()
                 .with::<DocLint>(),
+        )
+    }
+
+    /// `doc.open` and `convert.pbix`, for `dashcraft convert --to pbix`.
+    pub fn convert() -> anyhow::Result<Self> {
+        Self::with(Registry::new().with::<DocOpen>().with::<ConvertPbix>())
+    }
+
+    fn with(registry: Registry) -> anyhow::Result<Self> {
+        Ok(Self {
+            registry,
             ws: Workspace::new(),
             ctx: Ctx::new(CallerKind::Cli),
             // One thread: the commands run one at a time, and starting a
@@ -43,6 +58,12 @@ impl Ops {
                 .build()
                 .context("cannot start the async runtime")?,
         })
+    }
+
+    /// The document of an open `doc_id` (for its diagnostics).
+    pub fn document(&self, doc_id: &str) -> anyhow::Result<Arc<Document>> {
+        let entry = self.ws.get(doc_id).map_err(fatal)?;
+        Ok(entry.session().document())
     }
 
     /// Runs command `id`; its error becomes the fatal error message.

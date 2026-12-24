@@ -31,6 +31,7 @@ pbi-tmdl = { path = "crates/pbi-tmdl" }
 pbi-tmsl = { path = "crates/pbi-tmsl" }
 pbi-pbir = { path = "crates/pbi-pbir" }
 pbi-core = { path = "crates/pbi-core" }
+pbi-pbix = { path = "crates/pbi-pbix" }
 pbi-m = { path = "crates/pbi-m" }
 pbi-engine = { path = "crates/pbi-engine" }
 pbi-dax = { path = "crates/pbi-dax" }
