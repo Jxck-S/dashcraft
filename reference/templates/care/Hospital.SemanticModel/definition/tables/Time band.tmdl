@@ -1,0 +1,42 @@
+table 'Time band'
+	lineageTag: 08b8e0cb-d75a-4a84-b363-37e73db07795
+
+	column BandKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: ad3de014-5f83-49c6-a62d-a1405c24a732
+		summarizeBy: sum
+		sourceColumn: BandKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Time in department'
+		dataType: string
+		lineageTag: 1542a1bc-e3b9-4775-95c8-58446a53a9d1
+		summarizeBy: none
+		sourceColumn: Time in department
+		sortByColumn: BandKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Over 4 hours'
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: de0cd523-38e6-4936-bf36-b405c44b0df6
+		summarizeBy: none
+		sourceColumn: Over 4 hours
+
+		annotation SummarizationSetBy = Automatic
+
+	partition 'Time band' = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("Xci7DYAwDEXRVSK3pElsDAWbWCkoQBRUfHp2YEMm4QkkJFxd3WNGiSJ1IYUJHft5HahEo4xL13Fm54zLcHYuOIaL8xoncH18W/aXFaPg9s8NBhSqD8sN", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [BandKey = _t, #"Time in department" = _t, #"Over 4 hours" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"BandKey", Int64.Type}, {"Time in department", type text}, {"Over 4 hours", type logical}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

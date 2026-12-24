@@ -206,7 +206,7 @@ attribution from the first copied commit.
   - [x] 1. XPress9 encoder and `DataModel` writer in `pbi-vertipaq` (byte-identical to Microsoft's C encoder; Desktop's bytes on the committed samples).
   - [ ] 2. PBIX writer. Done (2a): new `pbi-pbix` (PBIT, a PBIX repacked around its own `DataModel`, thin PBIX; `convert.pbix`, `dashcraft convert --to pbix`). Open (2b): the ABF, VertiPaq and `metadata.sqlitedb` writers for a PBIX with new data.
   - [x] 3. Three-way merge (`merge.file`) and a git merge driver (`dashcraft merge-driver`).
-  - [ ] 4. Report templates (`template.list`, `template.apply`).
+  - [x] 4. Report templates: 13 PBIP projects on synthetic data (`template.list`, `template.apply`). The app's File › New gallery comes with the egui app (Phase 3).
   - [ ] 5. Best Practice Analyzer rules in the linter.
   - [ ] 6. Missing visuals: decomposition tree, key influencers, Gantt and BIcraft's own visuals as built-ins. Done (6a): the decomposition tree, the Gantt and a key influencers frame; open (6b): BIcraft's own 14 visuals.
   - [x] 7. DAX and M function gaps. Done (M): 102 M library functions (493 of Desktop's 941), checked against Desktop 2.161. Done (DAX): 69 functions (299 → 368: Excel financial and securities functions, `IS*` tests, `ALLCROSSFILTERED`, `NONVISUAL`, `DETAILROWS`, `ROLLUP`/`ISSUBTOTAL`), 717 of 717 `dax-functions` cases equal to Desktop 2.161. Left: visual calculations, `INFO.VIEW.*`, calendar-based time intelligence (week functions).

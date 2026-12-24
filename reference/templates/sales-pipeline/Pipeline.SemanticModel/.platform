@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "SemanticModel",
+    "displayName": "Pipeline"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "7bf4d1fa-ab5a-588a-9770-aec5aa4b59c8"
+  }
+}

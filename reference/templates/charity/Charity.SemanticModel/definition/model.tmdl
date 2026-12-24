@@ -1,0 +1,24 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-US
+	valueFilterBehavior: independent
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+annotation PBI_QueryOrder = ["Channel","Donor","Gift","Stage","Programme","Grant","Other income","Source","Date","Settings","Income source"]
+
+ref table Channel
+ref table Donor
+ref table Gift
+ref table Stage
+ref table Programme
+ref table Grant
+ref table 'Other income'
+ref table Source
+ref table Date
+ref table Settings
+ref table 'Income source'

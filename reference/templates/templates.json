@@ -1,0 +1,177 @@
+{
+  "source": {
+    "project": "BIcraft",
+    "commit": "688fe948a6b41111b88e6b553aa31bd065201773"
+  },
+  "templates": [
+    {
+      "id": "retail",
+      "category": "sales",
+      "categoryName": "Sales and marketing",
+      "name": "Retail executive",
+      "description": "Sales, margin and tickets by month, store and channel, against last year.",
+      "pages": [
+        "Overview",
+        "Stores"
+      ],
+      "asOf": "2026-11-30",
+      "pbip": "Retail.pbip"
+    },
+    {
+      "id": "sales-pipeline",
+      "category": "sales",
+      "categoryName": "Sales and marketing",
+      "name": "Sales pipeline",
+      "description": "Open pipeline by stage, coverage and attainment by rep, and the quarter's forecast.",
+      "pages": [
+        "Pipeline",
+        "Forecast"
+      ],
+      "asOf": "2026-11-30",
+      "pbip": "Pipeline.pbip"
+    },
+    {
+      "id": "marketing-campaigns",
+      "category": "sales",
+      "categoryName": "Sales and marketing",
+      "name": "Marketing campaigns",
+      "description": "Spend, leads, pipeline and revenue by campaign and channel, year on year.",
+      "pages": [
+        "Performance",
+        "Channel mix"
+      ],
+      "asOf": "2026-11-30",
+      "pbip": "Campaigns.pbip"
+    },
+    {
+      "id": "finance-pnl",
+      "category": "finance",
+      "categoryName": "Finance",
+      "name": "Finance P&L",
+      "description": "Profit and loss by account and department, with budget against actual to date.",
+      "pages": [
+        "Profit and loss",
+        "Budget vs actual"
+      ],
+      "asOf": "2026-11-30",
+      "pbip": "Finance.pbip"
+    },
+    {
+      "id": "saas-metrics",
+      "category": "finance",
+      "categoryName": "Finance",
+      "name": "SaaS metrics",
+      "description": "Recurring revenue, its movements and net retention by signup cohort.",
+      "pages": [
+        "Recurring revenue",
+        "Cohorts"
+      ],
+      "asOf": "2026-11-30",
+      "pbip": "SaaS.pbip"
+    },
+    {
+      "id": "supply-chain",
+      "category": "operations",
+      "categoryName": "Operations",
+      "name": "Supply chain",
+      "description": "Weekly on time in full, stock cover and stock-outs, and supplier delays and scores.",
+      "pages": [
+        "Operations",
+        "Suppliers"
+      ],
+      "asOf": "2026-11-30",
+      "pbip": "SupplyChain.pbip"
+    },
+    {
+      "id": "plant",
+      "category": "operations",
+      "categoryName": "Operations",
+      "name": "Plant performance",
+      "description": "Overall equipment effectiveness by line and shift, downtime causes, scrap and yield.",
+      "pages": [
+        "Line performance",
+        "Downtime and quality"
+      ],
+      "asOf": "2026-11-27",
+      "pbip": "Plant.pbip"
+    },
+    {
+      "id": "energy",
+      "category": "operations",
+      "categoryName": "Operations",
+      "name": "Energy and utilities",
+      "description": "Electricity and gas use by site against forecast and weather, peaks, cost and carbon.",
+      "pages": [
+        "Consumption",
+        "Cost and carbon"
+      ],
+      "asOf": "2026-11-30",
+      "pbip": "Energy.pbip"
+    },
+    {
+      "id": "project-portfolio",
+      "category": "operations",
+      "categoryName": "Operations",
+      "name": "Project portfolio",
+      "description": "Project schedule and milestones, budget against cost, performance indices and risks.",
+      "pages": [
+        "Schedule",
+        "Budget and risks"
+      ],
+      "asOf": "2026-11-30",
+      "pbip": "Portfolio.pbip"
+    },
+    {
+      "id": "support",
+      "category": "operations",
+      "categoryName": "Operations",
+      "name": "Customer support",
+      "description": "Service levels by priority and channel, the open queue and each agent's workload.",
+      "pages": [
+        "Service levels",
+        "Queue and team"
+      ],
+      "asOf": "2026-11-29",
+      "pbip": "Support.pbip"
+    },
+    {
+      "id": "people-analytics",
+      "category": "people",
+      "categoryName": "People",
+      "name": "People analytics",
+      "description": "Headcount, hires and leavers by team, attrition and why people leave.",
+      "pages": [
+        "Our people",
+        "Why people leave"
+      ],
+      "asOf": "2026-11-30",
+      "pbip": "People.pbip"
+    },
+    {
+      "id": "care",
+      "category": "public",
+      "categoryName": "Public and non-profit",
+      "name": "Hospital operations",
+      "description": "Emergency arrivals and waits against the four-hour standard, bed occupancy and discharges.",
+      "pages": [
+        "Emergency",
+        "Beds and flow"
+      ],
+      "asOf": "2026-11-30",
+      "pbip": "Hospital.pbip"
+    },
+    {
+      "id": "charity",
+      "category": "public",
+      "categoryName": "Public and non-profit",
+      "name": "Donations and grants",
+      "description": "Gifts and donors by channel, grants in the pipeline and income by fund.",
+      "pages": [
+        "Donations",
+        "Grants and funds"
+      ],
+      "asOf": "2026-11-30",
+      "pbip": "Charity.pbip"
+    }
+  ]
+}

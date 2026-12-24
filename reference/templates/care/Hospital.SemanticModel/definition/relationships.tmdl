@@ -1,0 +1,40 @@
+relationship 13165992-5125-4180-9ee5-b4ab9eb419f2
+	fromColumn: Visit.Date
+	toColumn: Date.Date
+
+relationship 88523ed6-6f83-4ce3-bde5-0b22144b6603
+	fromColumn: Visit.TriageKey
+	toColumn: Triage.TriageKey
+
+relationship 1f5fa8e1-db32-49f0-bc59-8062f7a10dd0
+	fromColumn: Visit.BandKey
+	toColumn: 'Time band'.BandKey
+
+relationship 884aacc7-3782-41c5-b101-840fd703fdb5
+	fromColumn: 'Bed day'.Date
+	toColumn: Date.Date
+
+relationship 1732c3dc-58b4-40bf-8db5-415dc5e32d40
+	fromColumn: 'Bed day'.WardKey
+	toColumn: Ward.WardKey
+
+relationship 303f9e7a-f10c-4c17-9586-2d913dfa296b
+	fromColumn: Discharge.Date
+	toColumn: Date.Date
+
+relationship c4faea53-939c-43ca-aff9-5681d3cc680b
+	fromColumn: Discharge.WardKey
+	toColumn: Ward.WardKey
+
+relationship 8f9712d4-a22b-4402-a1ad-df43fc94132c
+	fromColumn: Visit.SlotKey
+	toColumn: Slot.SlotKey
+
+relationship ea5c8dc8-8caf-4210-a7ad-9ef64453bfff
+	fromColumn: Visit.'Arrival hour'
+	toColumn: Hour.Hour
+
+relationship ec6be00f-82b7-405b-97ff-8f5f9b1ddddb
+	fromColumn: Discharge.'Discharge hour'
+	toColumn: Hour.Hour
+

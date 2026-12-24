@@ -1,0 +1,41 @@
+table Triage
+	lineageTag: 81297bf8-4b8d-4deb-8ec5-80686a281f42
+
+	column TriageKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 74144c49-35e8-40bc-9026-920773fcd08d
+		summarizeBy: sum
+		sourceColumn: TriageKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Triage category'
+		dataType: string
+		lineageTag: 5619d606-7ee0-4d51-bdd9-f4316c905541
+		summarizeBy: none
+		sourceColumn: Triage category
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Target minutes'
+		dataType: int64
+		formatString: 0
+		lineageTag: 76948b35-22bc-488f-9ce4-858846357295
+		summarizeBy: none
+		sourceColumn: Target minutes
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Triage = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("PYw7CoAwEESvsmytYH7ewcZGtAkpAlnEIhFCLLy9G4N2b+YNYy0K7FDAFCOFwxfiZNB1FiWThI3yDVfeKZW6a0oxKli/dhzeVjNqWIpPwedQ17IJUz9hPlP/H0nNyj0=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [TriageKey = _t, #"Triage category" = _t, #"Target minutes" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"TriageKey", Int64.Type}, {"Triage category", type text}, {"Target minutes", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,59 @@
+table Rep
+	lineageTag: aacede9c-bafa-4579-af6b-93bc0e7c01b7
+
+	column RepKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 922b25e4-71a6-4083-aa31-da65ef1f09bf
+		summarizeBy: none
+		sourceColumn: RepKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Rep
+		dataType: string
+		lineageTag: 63ef644c-5526-456a-924f-ac9526586f50
+		summarizeBy: none
+		sourceColumn: Rep
+
+		annotation SummarizationSetBy = Automatic
+
+	column Team
+		dataType: string
+		lineageTag: 3b0ec9b1-e0af-4f9f-96b8-39e91dbee90c
+		summarizeBy: none
+		sourceColumn: Team
+		sortByColumn: 'Team order'
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Team order'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 0feec2b4-6391-4182-9c38-dc87c9355aa3
+		summarizeBy: none
+		sourceColumn: Team order
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Rep and team'
+		dataType: string
+		lineageTag: f5066b79-76e2-475e-9cdc-777338156558
+		summarizeBy: none
+		sourceColumn: Rep and team
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Rep = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("bZBNisJAEEavUvTaGUad3+VkHP8DoqKL4KLQRhtjRzrxTnoC93oxq8TEauhNSL/3PUg6SVRd1dTvzjiEwSu9/ttCu70zuaaDdHA5A0m1qCWqQTzCvDDawjBYPa3smmT+Nml2PcE4mFVSVu8kWmiNTmESrCopqw9eptoizDiKzeplh26rCzo0hOOG5L35JN5GZ1YQBZvSyeaLeMfpAqEbbEonm2/i3cM6g1EweShZ/BDu2esxhxYnkziiZ1NAHjPlcf2NRD+zmMPcX5fQW/MVDujPLEz9dQm9NX/g8LBEiP3xg1XbxQ0=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [RepKey = _t, Rep = _t, Team = _t, #"Team order" = _t, #"Rep and team" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"RepKey", Int64.Type}, {"Rep", type text}, {"Team", type text}, {"Team order", Int64.Type}, {"Rep and team", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

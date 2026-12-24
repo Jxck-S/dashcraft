@@ -1,0 +1,3 @@
+database 'SaaS metrics'
+	compatibilityLevel: 1606
+

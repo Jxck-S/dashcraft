@@ -1,0 +1,70 @@
+table Reason
+	lineageTag: 4ec05f64-ba5c-4340-99f5-cda20e27d43b
+
+	column ReasonKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: a7b46efa-71ae-4ab8-83a1-15e402aa1370
+		summarizeBy: none
+		sourceColumn: ReasonKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Reason
+		dataType: string
+		lineageTag: 2ded5703-3606-4a73-a2e4-a3422b41d26a
+		summarizeBy: none
+		sourceColumn: Reason
+
+		annotation SummarizationSetBy = Automatic
+
+	column Voluntary
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 69791845-150a-4d19-87e5-0af936fca636
+		summarizeBy: none
+		sourceColumn: Voluntary
+
+		annotation SummarizationSetBy = Automatic
+
+	column Group
+		dataType: string
+		lineageTag: b52a022a-14fe-4c8a-a139-66c7fedec27e
+		summarizeBy: none
+		sourceColumn: Group
+		sortByColumn: 'Group order'
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Group order'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: dfb611d3-c240-4b6b-bd44-ea92ef7249d4
+		summarizeBy: none
+		sourceColumn: Group order
+
+		annotation SummarizationSetBy = Automatic
+
+	column Phrase
+		dataType: string
+		isHidden
+		lineageTag: dacf8179-7f24-4728-81a6-0203675b2dbe
+		summarizeBy: none
+		sourceColumn: Phrase
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Reason = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("hY8/T8NADMW/ipU5A/9BrAwsICEWhiiDlTjJics5ck5EfPva1/TaqlW72c/v92xXVXFblMUbCpFAL7zEQXvT3lMDGFqY8H8VmyNjXVbFnapfeX4Wssqs91p/YsBeE4Q8RsdhHty02nYjgxeWX8/YqmwL4kBHBCzOtsC4RVL6g/p+9tiVxNwa+qjCN3lu0oISOhyd313/4ToC+qMQZ+3sB8lWYFnNeh7OelzKe0p50QmNil3IyRajns1EEXp+hYmkY9H3GlL1Jk+0sD8Px4a+HKDCXvd4N7qAkdpzOJ6Y6noD", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [ReasonKey = _t, Reason = _t, Voluntary = _t, Group = _t, #"Group order" = _t, Phrase = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"ReasonKey", Int64.Type}, {"Reason", type text}, {"Voluntary", Int64.Type}, {"Group", type text}, {"Group order", Int64.Type}, {"Phrase", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

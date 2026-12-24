@@ -1,0 +1,32 @@
+table Cause
+	lineageTag: 0b98aa61-f5a4-49bd-bdf9-5a18f8ecc2e9
+
+	column CauseKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 5a288bb1-a775-4b49-83a9-e68b134c82db
+		summarizeBy: sum
+		sourceColumn: CauseKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Cause
+		dataType: string
+		lineageTag: e30733be-5ec3-46f0-badc-6cbedc701679
+		summarizeBy: none
+		sourceColumn: Cause
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Cause = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("Hc27DsIwDEDRX4k8d+E9AzNiZIg6WKrzgOJIjqG/X9frucONEXYwwL0gZ2p/EhiHCHujmxB+prawy8HkgUpScQ69NFHM5OVo5Tq9f12/xOp0Mnph1co5pCahK6bk5by9ZkK25HAxeGrZvuMK", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [CauseKey = _t, Cause = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"CauseKey", Int64.Type}, {"Cause", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

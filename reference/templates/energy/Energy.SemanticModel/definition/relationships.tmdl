@@ -1,0 +1,12 @@
+relationship f3731168-d34c-46c5-a164-430707380129
+	fromColumn: Daily.Date
+	toColumn: Date.Date
+
+relationship 5c30b650-f310-4bc2-b723-b56efcfa46b3
+	fromColumn: Weather.Date
+	toColumn: Date.Date
+
+relationship 5427058f-1d32-419e-9739-67a4b7582bec
+	fromColumn: Daily.SiteKey
+	toColumn: Site.SiteKey
+

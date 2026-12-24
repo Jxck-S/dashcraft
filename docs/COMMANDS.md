@@ -100,6 +100,8 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`doc.recovery.list`](#docrecoverylist) | The recovery journals of unsaved edits left by documents that were not saved or closed (e.g. after a crash). |  |
 | [`doc.recovery.restore`](#docrecoveryrestore) | Reopens the document of a recovery journal and replays its unsaved edits; the result is unsaved until doc.save. |  |
 | [`doc.recovery.discard`](#docrecoverydiscard) | Deletes a recovery journal and the unsaved edits it holds. | W |
+| [`template.list`](#templatelist) | Lists the built-in report templates (ready-made PBIP projects on synthetic data) with their category, description and pages. | A |
+| [`template.apply`](#templateapply) | Writes a built-in report template as a PBIP project (TMDL model with synthetic data, PBIR report, theme) into a folder, and optionally opens it. | A W |
 | [`doc.inspect`](#docinspect) | The full model, reports and reader diagnostics: the `dashcraft inspect --json` schema (schemaVersion 1). | A |
 | [`model.tables`](#modeltables) | Every model table with its columns, measure names, partitions, hierarchies and loaded row count. | A |
 | [`model.measures`](#modelmeasures) | Every measure with its table, DAX, format string, description and display folder. | A |
@@ -702,6 +704,61 @@ Result:
 Examples:
 
 - Discard a journal: `{"recoveryId":"4f1c2a9e0b7d3e65-4242-1762898400000-0"}`
+
+### `template.list`
+
+**List report templates.** Lists the built-in report templates (ready-made PBIP projects on synthetic data) with their category, description and pages.
+
+_agent-safe; since 0.8.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `category` (optional) | string \| null | Only this category (`sales`, `finance`, `operations`, `people`, `public`; case-insensitive). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `source` | TemplateSource | Where the templates come from. |
+| `templates` | TemplateInfo[] | Templates in gallery order. |
+
+Examples:
+
+- Every template: `{}`
+- One category: `{"category":"finance"}`
+
+### `template.apply`
+
+**New report from a template.** Writes a built-in report template as a PBIP project (TMDL model with synthetic data, PBIR report, theme) into a folder, and optionally opens it.
+
+_agent-safe, writes files; since 0.8.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | string | The template id from `template.list` (case-insensitive). |
+| `outDir` | string | Output folder (created if missing; must be empty unless `overwrite`). |
+| `overwrite` (optional) | boolean | Write into a non-empty folder (files with the same paths are replaced). |
+| `open` (optional) | boolean | Open the written project (as `doc.open` with its defaults) and return its summary in `document`. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | string | The template written. |
+| `outDir` | string | The output folder. |
+| `pbip` | string | The project's `.pbip` file, relative to `outDir`. |
+| `files` | string[] | Files written, relative to `outDir`. |
+| `bytes` | integer | Bytes written. |
+| `document`? | DocSummary \| null | The opened document, with `open`. |
+
+Examples:
+
+- To a new folder: `{"id":"retail","outDir":"target/tmp/retail"}`
+- Write and open: `{"id":"finance-pnl","outDir":"target/tmp/finance","open":true}`
 
 ## Inspect
 

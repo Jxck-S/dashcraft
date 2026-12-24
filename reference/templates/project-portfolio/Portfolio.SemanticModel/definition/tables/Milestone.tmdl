@@ -1,0 +1,73 @@
+table Milestone
+	lineageTag: 5ae0e8b8-4d06-45d1-8d9f-f6b996c23963
+
+	column MilestoneKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 44ef33da-4b6d-4837-8ab1-060a90433bb8
+		summarizeBy: sum
+		sourceColumn: MilestoneKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column ProjectKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 21a0dd32-e4de-4a13-b6d8-45ef942f5fc3
+		summarizeBy: sum
+		sourceColumn: ProjectKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Milestone
+		dataType: string
+		lineageTag: c20137bf-111f-4293-a792-6c6e71b20af4
+		summarizeBy: none
+		sourceColumn: Milestone
+
+		annotation SummarizationSetBy = Automatic
+
+	column Due
+		dataType: dateTime
+		formatString: d MMM
+		lineageTag: 7f142ffa-03ec-4277-a15d-ec8617cdd9ee
+		summarizeBy: none
+		sourceColumn: Due
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Forecast
+		dataType: dateTime
+		formatString: d MMM
+		lineageTag: 05ae7ba5-2087-4cb8-aa94-4f30a2f26ae1
+		summarizeBy: none
+		sourceColumn: Forecast
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Done
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 17011b7d-7711-4ef6-95b7-9b16cda23de3
+		summarizeBy: none
+		sourceColumn: Done
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Milestone = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("lZZBbtwwDEWvEsw6BkRSlux9gR6g3QVZDFo3CBA0QZz2/LUkyqI4ptEsEuBj5o34/WmKDw8XgMv9Jf19+/H6ttxdn96X5ecm0WEYHA0wavHx/me5PN5vKDL6ZVmfn37fpX+CDQM4LRpLzH5f1o/17u26rgKdB0QtGuoZ/fo6vDz/XeoXAQeYtPh1fVkLhglBy6gfyudVRHliKcY0GsvXi5i2gjuWmD0yCiCOTSVjX7JntnMaB4cDhl1QEQ2j9JN04rRFOpYj92oJGbWcOjSdEjFrReqk7f5Yz6iOFPZHm13D3Bn1yai3jG7eSIv9RI+MHhvdvJEWjSVmjUjdpEVDPaM60c3orEUzOiajo2X09EUbkVHLKIEWjSVmD43idpgWomTP7Gnvou7dkAoItlPRf0E924CM/lekEDqWmD106gaIMtJuOATPqD2OcqR5djajMRmNltEo525Uczcio4dGU7WkRWOJ2VujuUpyWoiSPbM6Ui8xr7EpOZ1spyKWWMbhXu2EjB5HOssO5JAaS8xag9dLp9CX7Jk9fU1vnM7pV2bL6SSupyr2amdk9DjT7VzSorHE7GGmtA/eJkTJnlntNOzXRBMNA5fXBmd7bckkr12qkF/iDJsdPAuBc09TpY0eBjlfHKrCfaW1Y9pHYc42P2MBlkUJTtIN5niBsirBiWMXtRA0VdoaxJMWsnBf6c9dOpDfRTBXplkOY77exW6IFbY62o1yVAZ1NlXcCBlBBucU7St9G7K4fW7bOncAWLtTSmaSXdq3dV6ewNyeNpfddFUXJuT9Cciy7PezS3sqy3mFAjp8k8Wx8eZJ5yUKvG2ZnBZiFccKH1guLkkLeTZV3BpdpIWkfaW15XHASQsGH/8B", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [MilestoneKey = _t, ProjectKey = _t, Milestone = _t, Due = _t, Forecast = _t, Done = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"MilestoneKey", Int64.Type}, {"ProjectKey", Int64.Type}, {"Milestone", type text}, {"Due", type date}, {"Forecast", type date}, {"Done", type logical}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

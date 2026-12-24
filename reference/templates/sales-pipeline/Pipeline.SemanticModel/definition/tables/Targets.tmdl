@@ -1,0 +1,65 @@
+table Targets
+	isHidden
+	lineageTag: b324efc0-0885-4711-990b-ea6d4cb5d318
+
+	column 'Coverage target'
+		dataType: double
+		lineageTag: 5f12cdf4-3215-4742-b67a-860b48ce0b5d
+		summarizeBy: sum
+		sourceColumn: Coverage target
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Attainment goal'
+		dataType: double
+		lineageTag: d2c25b3a-5da9-483b-92e8-108a616a6bab
+		summarizeBy: sum
+		sourceColumn: Attainment goal
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Attainment floor'
+		dataType: double
+		lineageTag: fe180f2e-e49e-4dc4-bcd0-ee75db424591
+		summarizeBy: sum
+		sourceColumn: Attainment floor
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Idle days limit'
+		dataType: double
+		lineageTag: 101091e0-d041-4292-adde-83814d698109
+		summarizeBy: sum
+		sourceColumn: Idle days limit
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Stage days limit'
+		dataType: double
+		lineageTag: 78bb0009-6cc4-4695-be1c-2c6abd514a0c
+		summarizeBy: sum
+		sourceColumn: Stage days limit
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Targets = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45WMlbSUTIEYgM9UyBpBGKamCrFxgIA", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [#"Coverage target" = _t, #"Attainment goal" = _t, #"Attainment floor" = _t, #"Idle days limit" = _t, #"Stage days limit" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Coverage target", type number}, {"Attainment goal", type number}, {"Attainment floor", type number}, {"Idle days limit", type number}, {"Stage days limit", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

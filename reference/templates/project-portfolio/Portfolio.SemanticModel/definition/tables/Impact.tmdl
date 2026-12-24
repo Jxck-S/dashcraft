@@ -1,0 +1,33 @@
+table Impact
+	lineageTag: 7e1a5761-92c1-4b6e-9cfa-466e0e94e110
+
+	column ImpactKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 968aee4a-9b33-4831-af33-9f9fb9d64c98
+		summarizeBy: none
+		sourceColumn: ImpactKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Impact
+		dataType: string
+		lineageTag: 6b88524f-f961-4610-85b6-90ad81a305f6
+		summarizeBy: none
+		sourceColumn: Impact
+		sortByColumn: ImpactKey
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Impact = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("Lcm7CoAwDEbhV5HMXby9hU6CS+gg9B8ySCGtgm9vSDt+5zDTSIE2uaUiUQxMk3nPCXpVeJgtHFDJT3Ev7hfa9mo8od9Qeos/", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [ImpactKey = _t, Impact = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"ImpactKey", Int64.Type}, {"Impact", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

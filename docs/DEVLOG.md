@@ -7,6 +7,16 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-23
 
+### BIcraft port, wave 4: report templates
+
+- **What**:
+  - `reference/templates/`: BIcraft's 13 templates as PBIP projects (1,041 files, 3.9 MB embedded), replayed with BIcraft's CLI and post-processed by `scripts/templates/port_bicraft.py`: English only, BIcraft's names removed, its own visuals replaced by built-in ones (heatmaps → matrices with a colour scale, bullet and dumbbell charts → clustered bar charts), deterministic `.platform` ids; a manifest, row and measure counts decoded from the entered data independently of DashCraft, and thumbnails rendered by DashCraft.
+  - Registry commands `template.list` and `template.apply` (agent-safe; 187 commands; every written project gets fresh `.platform` logical ids); `pbi-ops/build.rs` embeds the projects, so nothing is read from the repository at run time; it skips Desktop's `.pbi/` caches and fails the build on any file type a template does not use.
+  - Ported from BIcraft `assets/templates/`, `crates/templates/src/lib.rs` and `crates/engine/src/template.rs` at `688fe94` (MIT); provenance header; `THIRD_PARTY_NOTICES.md` §4.
+- **Why**: ADR-0031 Phase 2 wave 4; GAPS §13.
+- **Numbers**: 16 tests in `crates/pbi-ops/tests/templates.rs` through `Registry::execute` (each template written byte for byte, opened without errors, refreshed to the expected rows, every measure evaluated, every page rendered; overwrite and path policy); GAPS §13 templates row ❌ 0 → 🟡 3.
+- **Open**: the app's File › New gallery; shifting the data to the last complete month; DashCraft's renderer leaves text boxes with dynamic values blank and draws no reference lines, so the KPI tiles are empty in its renders; the bundled fonts lack ▲ ▼ ■ ━ ╍.
+
 ### BIcraft port, wave 7 (DAX): 69 functions
 
 - **What**: `pbi-dax` gains 69 functions (299 → 368 registered; 337 supported, 31 partial): 47 Excel financial and securities functions (depreciation, cash flows with `XIRR`/`XNPV`, `IPMT`/`PPMT`/`CUMIPMT`, coupons, bonds, Treasury bills, `EFFECT`/`NOMINAL`), 9 `IS*` type tests, `ALLCROSSFILTERED` (a `CALCULATE` modifier), `NONVISUAL` (a `SUMMARIZECOLUMNS` filter that `ALLSELECTED` ignores), `DETAILROWS` (the measure's detail rows definition), `ROLLUP`/`ISSUBTOTAL` in `SUMMARIZE`, and the eight week time-intelligence functions (parsed and checked; a calendar argument is `Unsupported`). Written from Microsoft's documentation; BIcraft (`688fe94`) only lists most of them, so no code is copied and no notice is added. FUNCTIONS.md, the language-service catalog and `gen_corpus.py` cover each one.

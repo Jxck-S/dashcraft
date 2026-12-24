@@ -1,0 +1,55 @@
+table Targets
+	isHidden
+	lineageTag: a7d966f5-d411-4ec3-b18e-413980c83e02
+
+	column 'Four-hour standard'
+		dataType: double
+		lineageTag: 00ad784b-b917-4b40-a21f-77f6b34db627
+		summarizeBy: sum
+		sourceColumn: Four-hour standard
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Left unseen limit'
+		dataType: double
+		lineageTag: 8b0ea726-8c33-4bfd-9c29-f5eb32b2a9a6
+		summarizeBy: sum
+		sourceColumn: Left unseen limit
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Occupancy ceiling'
+		dataType: double
+		lineageTag: 3bd0324a-aee8-42b1-a28c-054415ccf472
+		summarizeBy: sum
+		sourceColumn: Occupancy ceiling
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Before noon target'
+		dataType: double
+		lineageTag: 4f81e98d-3923-47a0-8144-215a7754bb23
+		summarizeBy: sum
+		sourceColumn: Before noon target
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Targets = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45WMtAzN1PSAVIGpmDK0ghMGRsrxcYCAA==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [#"Four-hour standard" = _t, #"Left unseen limit" = _t, #"Occupancy ceiling" = _t, #"Before noon target" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Four-hour standard", type number}, {"Left unseen limit", type number}, {"Occupancy ceiling", type number}, {"Before noon target", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

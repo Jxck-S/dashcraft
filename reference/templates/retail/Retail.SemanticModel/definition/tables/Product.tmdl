@@ -1,0 +1,59 @@
+table Product
+	lineageTag: 44232d0f-a5aa-4695-ba3f-b72df6d9476b
+
+	column ProductKey
+		dataType: int64
+		formatString: 0
+		lineageTag: cb2cb8ed-2950-4309-956a-873e76f487f5
+		summarizeBy: sum
+		sourceColumn: ProductKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Product
+		dataType: string
+		lineageTag: d453fe06-ab69-4920-b8fa-f9a08fd6f32d
+		summarizeBy: none
+		sourceColumn: Product
+
+		annotation SummarizationSetBy = Automatic
+
+	column Category
+		dataType: string
+		lineageTag: a79d74b2-ce00-45bb-ab8b-a179de89de77
+		summarizeBy: none
+		sourceColumn: Category
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Unit price'
+		dataType: double
+		lineageTag: 22b443ba-fce0-41e2-9bfb-53b512f95b91
+		summarizeBy: sum
+		sourceColumn: Unit price
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Unit cost'
+		dataType: double
+		lineageTag: 21e67775-f968-4f9b-a459-4f0f59aa6e01
+		summarizeBy: sum
+		sourceColumn: Unit cost
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Product = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("VZLNbsIwDIBfpep5spI0TdIrO2wSHBBImybEIUBoK0KL+nPh6Rc73WhPxvSra3/24ZDy9C3d2PsjhM/27kLgGkQRogEl0uPbIRUheR/7qm6bGVWAzjAKUIYwzHZj+UJyBZkJMRPAYiUZsi/buxnDgeG/GQdOSB6SfeX89cUoDhm2mTHQ8VMqZFvbJL0bwq91PZwrh70piUQgJbBIanze1FeXnHx7vi1oEVqnESQYSTS+u3bD4N0CLHQsqxiInED0s/KuubhuQXIhQRJqICOSM+zV22Yg9MN2FyJzA0xFOUJHktPIvUs65/ycDQLIkYYikriRTTs25bKmAYMlc2DRJcfpftrSJneLovaPtsOoTRxcCuBRE8f6q/rmEl+X1ZzlDAxOq8DEHXLc0LcN4ySndlL1BxfoBxuQ00jYzs6eb25eUhgQMp5OEXVyXNN2fD4n8Zc+noTR03qmcoZchlNMTs52L1SgGbrcbLJOCxprf6mb8v9MiOVMAonB80yPx18=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [ProductKey = _t, Product = _t, Category = _t, #"Unit price" = _t, #"Unit cost" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"ProductKey", Int64.Type}, {"Product", type text}, {"Category", type text}, {"Unit price", type number}, {"Unit cost", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

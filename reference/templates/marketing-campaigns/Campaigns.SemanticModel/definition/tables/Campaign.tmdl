@@ -1,0 +1,42 @@
+table Campaign
+	lineageTag: ee36b41b-80ff-4a53-a4a9-b00b804952de
+
+	column CampaignKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 7940d6d2-b7f5-4e45-a0c4-f9d50984ad6f
+		summarizeBy: none
+		sourceColumn: CampaignKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Campaign
+		dataType: string
+		lineageTag: d8af208b-8af8-4971-87dd-dddc8725c091
+		summarizeBy: none
+		sourceColumn: Campaign
+
+		annotation SummarizationSetBy = Automatic
+
+	column ChannelKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: d26f82d2-9fb7-4808-b983-97ce44db2a18
+		summarizeBy: none
+		sourceColumn: ChannelKey
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Campaign = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("XZDLboNADEV/ZcQ6SAl5tF027aKbSpVaqYsoi0nikFHAprYniL+vh0QgseLCPWM8Z7fLFtks27LHk1PgWuxtne1nu6yw9OYVSuJuUi0t/XDwlZNQYh6bSb9KR6Mo1cDOHjbgFk5Aidj0xNrSLxwCenYNU00aCId2Y+k7KOS3IMGOOwb1XIIGLAfoydInoV6qziG0UoHaFvZx2dfPw44YWSODE/iLgEcYkJf0m4ZtqItimx4Jz8APZNUji7nF16ixRsfkT3KhdiyTui/Pinb4wOCvZy8qY58Ubm3epfZ8tUs0xOqKeZHut7gjSeUHtbmSK6M5si05gIxAcrmNEhBEcrMByZc0cHzIKO5YEvoepKl8N7FlwP4f", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [CampaignKey = _t, Campaign = _t, ChannelKey = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"CampaignKey", Int64.Type}, {"Campaign", type text}, {"ChannelKey", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

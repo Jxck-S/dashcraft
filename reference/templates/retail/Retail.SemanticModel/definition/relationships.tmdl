@@ -1,0 +1,16 @@
+relationship 3a5c6cd4-ec51-4b93-bcff-9a1003a5adea
+	fromColumn: Sales.StoreKey
+	toColumn: Store.StoreKey
+
+relationship d301bc7a-bffa-40f3-8ce3-8f207676c14d
+	fromColumn: Sales.ProductKey
+	toColumn: Product.ProductKey
+
+relationship ae414d22-9202-49a0-97f0-5d4b48635b81
+	fromColumn: Sales.ChannelKey
+	toColumn: Channel.ChannelKey
+
+relationship c8dcebf3-f225-4f97-b338-48b516fc1100
+	fromColumn: Sales.Date
+	toColumn: Date.Date
+
