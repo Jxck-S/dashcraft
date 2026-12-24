@@ -732,6 +732,8 @@ header naming its source and commit; the MIT text is in §6.
     and `crates/templates/src/lib.rs`. BIcraft's `SOURCE.txt` of each template says its data,
     model, theme, backgrounds and icons are BIcraft's own work; the thumbnails are rendered by
     DashCraft.
+  - Parallel scans: `crates/pbi-engine/src/scan.rs` ← `crates/scan/src/{lib,pool}.rs` (morsels, worker
+    count and row-ordered results; scoped standard threads instead of BIcraft's pool).
 - Third-party code that BIcraft carries and that came with the port:
   - Microsoft XPress9 encoder (Extensible Storage Engine `dev/ese/src/_xpress9/` at
     `7030fe7407615160e54d152e4ef704eede2fdd7e`): MIT, "Copyright (c) Microsoft Corporation."

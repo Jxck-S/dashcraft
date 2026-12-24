@@ -7,6 +7,16 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-23
 
+### BIcraft port, wave 8: engine scale
+
+- **What**:
+  - `pbi-engine` gains `scan`: morsel-driven parallel scans (morsels of 65,536 rows, 262,144 selected rows or more on scoped threads, worker count by the rows selected and the state size, so a sparse scan of a large table stays serial (a code-review finding: starting threads costs about 0.3 ms), results in row order, a panicking worker falls back to the serial path; `DASHCRAFT_SCAN_THREADS` caps the threads). Per-key counts (`storage.rs`) and column-filter masks (`filter.rs`) use it; `RowSet` gains range iteration and word-wise building.
+  - `pbi-dax` gains a typed `SUMX`/`AVERAGEX` kernel over morsels (`eval/fast.rs`), falling back to the general path on text, Boolean results, integer overflow or a worker panic and checking cancellation per morsel; the aggregate accumulator moves to `eval/ops.rs`, whose arithmetic rules are now one generic set for the per-row path and the kernel.
+  - Ported from BIcraft `crates/scan/src/{lib,pool}.rs` at `688fe94` (MIT; provenance header, `THIRD_PARTY_NOTICES.md` §4); the kernels on top are DashCraft's own.
+- **Why**: ADR-0031 Phase 2 wave 8; GAPS §13.2 and §8 (P18 was a known miss in `docs/perf.md`).
+- **Numbers** (Windows x86-64 desktop, 12 cores, `cargo xtask perf` medians): P18 417 → 44–48 ms (`SUMX` 394 → 33 ms; target 200, maximum lowered 1000 → 400), P04 42 → 9 ms, P02 258–278 ms (one process per sample), P23 1.6–2.1 ms and P25 204–208 ms unchanged; Desktop ground truth unchanged; tests: 8 scan and 2 `RowSet` tests in `pbi-engine`, 13 in `pbi-dax` (typed against general path, sums with the same bits on 1, 2, 3 and 8 threads, cancellation); GAPS §8 P18 🟡 3 → ✅ 5, §13.2 engine scale 🟡 2 → 🟡 3.
+- **Open**: BIcraft's compressed (bit-packed) columns, disk-spilled aggregations and process-wide memory limit are not ported (no measured gain on the current scenarios; P18's remaining time is mostly setup); `CALCULATE` with a dimension filter is about 0.8 ms slower over 10M rows (2.4 → 3.2 ms); a `SUMX` of decimals over more than 65,536 rows can differ from the serial sum in the last bits; P18 is not in the baseline yet.
+
 ### BIcraft port, wave 5: Best Practice Analyzer
 
 - **What**:

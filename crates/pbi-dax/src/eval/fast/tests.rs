@@ -613,6 +613,18 @@ const ITERATORS: &[&str] = &[
     "SUMX('fact', 'FACT'[n] * fact[x])",
     "AVERAGEX(Dim2, Dim2[K2] / 0)",
     "SUMX(Fact, Fact[X] + Fact[X] + Fact[X])",
+    "SUMX(Fact, Fact[B])",
+    "SUMX(Fact, +Fact[B])",
+    "SUMX(Fact, Fact[D])",
+    "SUMX(Fact, Fact[Dt])",
+    "SUMX(Fact, -Fact[Dt])",
+    "SUMX(Fact, Fact[Dt] + Fact[Dt])",
+    "SUMX(Fact, Fact[D] * Fact[X])",
+    "SUMX(Fact, Fact[N] / Fact[D])",
+    "SUMX(Fact, Fact[D] * 7e33)",
+    "AVERAGEX(Fact, Fact[D] * 7e33)",
+    "AVERAGEX(Fact, Fact[X] ^ Fact[N])",
+    "SUMX(Fact, Fact[N] * 9223372036854775807 + Fact[N] * 9223372036854775807)",
 ];
 
 #[test]
@@ -643,4 +655,162 @@ fn columnar_iterators_match_the_general_path() {
         hits * 2 > queries,
         "fast iterators ran {hits} times for {queries} queries"
     );
+}
+
+// ---- typed SUMX/AVERAGEX scan over several morsels ------------------------------
+
+fn large_q(r: usize) -> Option<i64> {
+    (!r.is_multiple_of(97)).then_some((r * 31 % 100) as i64 + 1)
+}
+
+fn large_p(r: usize) -> Option<f64> {
+    (r % 89 != 5).then(|| ((r * 7919) % 100_003) as f64 * 0.013 + 1e-7 * (r % 13) as f64)
+}
+
+fn large_c(r: usize) -> Option<i128> {
+    (r % 101 != 3).then_some((r % 1000) as i128 * 125 - 50_000)
+}
+
+/// A `Sales` table of `rows` rows: `Q` 1..=100, `P` doubles, `C` currency,
+/// each with BLANKs.
+fn large_fixture(rows: usize) -> Fixture {
+    let model = Model {
+        tables: vec![table(
+            "Sales",
+            &[
+                ("Q", DataType::Int64),
+                ("P", DataType::Double),
+                ("C", DataType::Decimal),
+            ],
+            &[],
+        )],
+        ..Model::default()
+    };
+    let sales = batch(vec![
+        (
+            "Q",
+            Arc::new(Int64Array::from((0..rows).map(large_q).collect::<Vec<_>>())) as ArrayRef,
+        ),
+        (
+            "P",
+            Arc::new(Float64Array::from(
+                (0..rows).map(large_p).collect::<Vec<_>>(),
+            )),
+        ),
+        (
+            "C",
+            Arc::new(
+                Decimal128Array::from((0..rows).map(large_c).collect::<Vec<_>>())
+                    .with_precision_and_scale(19, 4)
+                    .unwrap(),
+            ),
+        ),
+    ]);
+    let mut engine = Engine::new(&model);
+    engine.load_tables([("Sales".to_owned(), sales)]).unwrap();
+    Fixture {
+        snapshot: engine.snapshot(),
+        model,
+    }
+}
+
+/// `src` with the fast paths, its scans on at most `threads` threads.
+fn eval_on_threads(fx: &Fixture, src: &str, threads: usize) -> pbi_engine::Value {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(64 * 1024 * 1024)
+            .spawn_scoped(scope, || {
+                pbi_engine::scan::set_threads(Some(threads));
+                let opts = EvalOptions::default();
+                let interp = Interp::with_options(&fx.snapshot, &fx.model, &opts);
+                match interp.eval(&opts.env(), &parse(src).unwrap()).unwrap() {
+                    Val::Scalar(v) => v,
+                    Val::Table(_) => panic!("{src} is a table"),
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    })
+}
+
+#[test]
+fn typed_sums_are_exact_and_the_same_bits_on_any_number_of_threads() {
+    use pbi_engine::Value;
+
+    let rows = 9 * pbi_engine::scan::MORSEL + 77;
+    let fx = large_fixture(rows);
+    let int_sum: i64 = (0..rows).filter_map(large_q).map(|q| q * 3).sum();
+    let dec_sum: i128 = (0..rows)
+        .filter_map(|r| Some(large_c(r)? * i128::from(large_q(r)?)))
+        .sum();
+    let naive: f64 = (0..rows)
+        .filter_map(|r| Some(large_q(r)? as f64 * large_p(r)?))
+        .fold(0.0, |a, v| a + v);
+    for threads in [1, 2, 8] {
+        assert_eq!(
+            eval_on_threads(&fx, "SUMX(Sales, Sales[Q] * 3)", threads),
+            Value::Integer(int_sum)
+        );
+        assert_eq!(
+            eval_on_threads(&fx, "SUMX(Sales, Sales[C] * Sales[Q])", threads),
+            Value::Decimal(dec_sum)
+        );
+        // An empty filter: no value, BLANK.
+        assert_eq!(
+            eval_on_threads(
+                &fx,
+                "CALCULATE(SUMX(Sales, Sales[Q] * Sales[P]), Sales[Q] > 1000)",
+                threads
+            ),
+            Value::Blank
+        );
+    }
+    for src in [
+        "SUMX(Sales, Sales[Q] * Sales[P])",
+        "AVERAGEX(Sales, Sales[P] - Sales[C])",
+        "SUMX(FILTER(Sales, Sales[Q] > 50), Sales[P] / Sales[Q])",
+        "CALCULATE(SUMX(Sales, -Sales[P]), Sales[Q] < 20)",
+    ] {
+        let Value::Double(one) = eval_on_threads(&fx, src, 1) else {
+            panic!("{src} is not a real");
+        };
+        for threads in [2, 8, 8] {
+            let Value::Double(many) = eval_on_threads(&fx, src, threads) else {
+                panic!("{src} is not a real");
+            };
+            assert_eq!(many.to_bits(), one.to_bits(), "{src} on {threads} threads");
+        }
+    }
+    let Value::Double(sumx) = eval_on_threads(&fx, "SUMX(Sales, Sales[Q] * Sales[P])", 8) else {
+        panic!("SUMX is not a real");
+    };
+    assert!(
+        (sumx - naive).abs() <= naive.abs() * 1e-12,
+        "{sumx} vs {naive}"
+    );
+}
+
+#[test]
+fn typed_scan_stops_on_cancel() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::Columnar;
+    use crate::eval::Cancel;
+    use crate::eval::error::DaxError;
+
+    let fx = large_fixture(3 * pbi_engine::scan::MORSEL + 5);
+    let flag = Arc::new(AtomicBool::new(false));
+    let opts = EvalOptions {
+        cancel: Some(Cancel::Flag(flag.clone())),
+        ..EvalOptions::default()
+    };
+    let interp = Interp::with_options(&fx.snapshot, &fx.model, &opts);
+    let env = opts.env();
+    let table = interp.iter_table(&env, &parse("Sales").unwrap()).unwrap();
+    let sum = Columnar::compile(&interp, &table, &parse("Sales[Q] * Sales[P]").unwrap()).unwrap();
+    let totals = sum.sum_numbers(&interp).unwrap().unwrap();
+    assert!(matches!(totals.sum(), pbi_engine::Value::Double(_)));
+    flag.store(true, Ordering::Relaxed);
+    assert!(matches!(sum.sum_numbers(&interp), Err(DaxError::Cancelled)));
 }

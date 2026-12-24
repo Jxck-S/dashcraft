@@ -33,8 +33,8 @@ use super::error::{DaxError, Result, dax_type_name};
 use crate::syntax::BinaryOp;
 
 /// Numeric view of an arithmetic operand.
-#[derive(Debug, Clone, Copy)]
-enum Num {
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Num {
     Int(i64),
     Dec(i128),
     Real(f64),
@@ -42,7 +42,7 @@ enum Num {
 }
 
 impl Num {
-    fn f64(self) -> f64 {
+    pub(crate) fn f64(self) -> f64 {
         match self {
             Num::Int(i) => i as f64,
             Num::Dec(d) => d as f64 / DECIMAL_FACTOR as f64,
@@ -132,6 +132,19 @@ fn num(v: &Value) -> Result<Option<Num>> {
     }))
 }
 
+/// [`num`] of a value that needs no text parsing (`None` for text).
+pub(crate) fn plain_num(v: &Value) -> Option<Option<Num>> {
+    Some(Some(match v {
+        Value::Blank => return Some(None),
+        Value::Boolean(b) => Num::Int(i64::from(*b)),
+        Value::Integer(i) => Num::Int(*i),
+        Value::Double(d) => Num::Real(*d),
+        Value::Decimal(d) => Num::Dec(*d),
+        Value::DateTime(us) => Num::Date(*us),
+        Value::String(_) => return None,
+    }))
+}
+
 /// A numeric value (BLANK stays BLANK; text parsed; booleans 0/1). Dates are
 /// kept as dates.
 pub(crate) fn to_numeric(v: &Value) -> Result<Value> {
@@ -172,24 +185,88 @@ fn zero_like(n: Num) -> Num {
     }
 }
 
-fn date_plus_days(us: i64, days: f64) -> Value {
+/// What an arithmetic operator produces: a [`Value`] (the general path) or a
+/// typed number, `None` for BLANK (the typed `SUMX`/`AVERAGEX` scan of
+/// [`super::fast`]). One set of DAX rules serves both, monomorphized so that
+/// neither path pays for converting the other's result.
+trait NumOut {
+    fn of(n: Num) -> Self;
+    fn blank() -> Self;
+}
+
+impl NumOut for Value {
+    #[inline]
+    fn of(n: Num) -> Self {
+        from_num(n)
+    }
+
+    #[inline]
+    fn blank() -> Self {
+        Value::Blank
+    }
+}
+
+impl NumOut for Option<Num> {
+    #[inline]
+    fn of(n: Num) -> Self {
+        Some(n)
+    }
+
+    #[inline]
+    fn blank() -> Self {
+        None
+    }
+}
+
+fn real<O: NumOut>(r: f64) -> O {
+    O::of(Num::Real(r))
+}
+
+/// [`date_from_serial`] as an operator result.
+fn date_of<O: NumOut>(serial: f64) -> O {
+    match Value::from_oadate(serial) {
+        Some(Value::DateTime(us)) => O::of(Num::Date(us)),
+        _ => O::blank(),
+    }
+}
+
+/// `q` as a fixed decimal, or as a real when it does not fit.
+fn dec_or_real<O: NumOut>(q: f64) -> O {
+    match Value::decimal_from_f64(q) {
+        Some(Value::Decimal(d)) => O::of(Num::Dec(d)),
+        _ => real(q),
+    }
+}
+
+fn date_plus_days<O: NumOut>(us: i64, days: f64) -> O {
     let delta = (days * MICROS_PER_DAY as f64).round();
     if !delta.is_finite() || delta.abs() >= 9.0e18 {
-        return Value::Double(serial_of_micros(us) + days);
+        return real(serial_of_micros(us) + days);
     }
     match us.checked_add(delta as i64) {
-        Some(v) => Value::DateTime(v),
-        None => Value::Double(serial_of_micros(us) + days),
+        Some(v) => O::of(Num::Date(v)),
+        None => real(serial_of_micros(us) + days),
     }
 }
 
 /// `+`, `-`, `*`, `/`, `^` with DAX BLANK and type rules.
 pub(crate) fn arith(op: BinaryOp, lhs: &Value, rhs: &Value) -> Result<Value> {
-    let (l, r) = (num(lhs)?, num(rhs)?);
+    arith_of(op, num(lhs)?, num(rhs)?)
+}
+
+/// [`arith`] on typed operands (`None`: BLANK).
+pub(crate) fn arith_num(op: BinaryOp, l: Option<Num>, r: Option<Num>) -> Result<Option<Num>> {
+    arith_of(op, l, r)
+}
+
+// Inlined so `arith` compiles like the per-row `Value` code it replaced:
+// without it, calculated columns (perf P25) run ~7% slower.
+#[inline(always)]
+fn arith_of<O: NumOut>(op: BinaryOp, l: Option<Num>, r: Option<Num>) -> Result<O> {
     match op {
         BinaryOp::Add | BinaryOp::Sub => {
             let (l, r) = match (l, r) {
-                (None, None) => return Ok(Value::Blank),
+                (None, None) => return Ok(O::blank()),
                 (Some(l), None) => (l, zero_like(l)),
                 (None, Some(r)) => (zero_like(r), r),
                 (Some(l), Some(r)) => (l, r),
@@ -198,20 +275,20 @@ pub(crate) fn arith(op: BinaryOp, lhs: &Value, rhs: &Value) -> Result<Value> {
         }
         BinaryOp::Mul => match (l, r) {
             (Some(l), Some(r)) => Ok(mul(l, r)),
-            _ => Ok(Value::Blank),
+            _ => Ok(O::blank()),
         },
         BinaryOp::Div => match (l, r) {
-            (None, _) => Ok(Value::Blank),
-            (Some(l), None) => Ok(Value::Double(l.f64() / 0.0)),
+            (None, _) => Ok(O::blank()),
+            (Some(l), None) => Ok(real(l.f64() / 0.0)),
             (Some(l), Some(r)) => Ok(div(l, r)),
         },
         BinaryOp::Pow => {
             let base = l.map_or(0.0, Num::f64);
             let exp = r.map_or(0.0, Num::f64);
             if l.is_none() && r.is_none() {
-                return Ok(Value::Blank);
+                return Ok(O::blank());
             }
-            Ok(Value::Double(base.powf(exp)))
+            Ok(real(base.powf(exp)))
         }
         _ => Err(DaxError::evaluation(format!(
             "operator {} is not arithmetic",
@@ -220,19 +297,19 @@ pub(crate) fn arith(op: BinaryOp, lhs: &Value, rhs: &Value) -> Result<Value> {
     }
 }
 
-fn add_sub(add: bool, l: Num, r: Num) -> Value {
+fn add_sub<O: NumOut>(add: bool, l: Num, r: Num) -> O {
     let sign = if add { 1.0 } else { -1.0 };
     match (l, r) {
         (Num::Date(a), Num::Date(b)) => {
             let serial = serial_of_micros(a) + sign * serial_of_micros(b);
-            date_from_serial(serial)
+            date_of(serial)
         }
         (Num::Date(a), other) => date_plus_days(a, sign * other.f64()),
         (other, Num::Date(b)) => {
             if add {
                 date_plus_days(b, other.f64())
             } else {
-                Value::Double(other.f64() - serial_of_micros(b))
+                real(other.f64() - serial_of_micros(b))
             }
         }
         (Num::Int(a), Num::Int(b)) => {
@@ -241,9 +318,9 @@ fn add_sub(add: bool, l: Num, r: Num) -> Value {
             } else {
                 a.checked_sub(b)
             };
-            res.map_or_else(|| Value::Double(a as f64 + sign * b as f64), Value::Integer)
+            res.map_or_else(|| real(a as f64 + sign * b as f64), |i| O::of(Num::Int(i)))
         }
-        (Num::Real(_), _) | (_, Num::Real(_)) => Value::Double(l.f64() + sign * r.f64()),
+        (Num::Real(_), _) | (_, Num::Real(_)) => real(l.f64() + sign * r.f64()),
         _ => match (l.dec(), r.dec()) {
             (Some(a), Some(b)) => {
                 let res = if add {
@@ -251,54 +328,60 @@ fn add_sub(add: bool, l: Num, r: Num) -> Value {
                 } else {
                     a.checked_sub(b)
                 };
-                res.map_or_else(|| Value::Double(l.f64() + sign * r.f64()), Value::Decimal)
+                res.map_or_else(|| real(l.f64() + sign * r.f64()), |d| O::of(Num::Dec(d)))
             }
-            _ => Value::Double(l.f64() + sign * r.f64()),
+            _ => real(l.f64() + sign * r.f64()),
         },
     }
 }
 
-fn mul(l: Num, r: Num) -> Value {
+fn mul<O: NumOut>(l: Num, r: Num) -> O {
     match (l, r) {
         (Num::Int(a), Num::Int(b)) => a
             .checked_mul(b)
-            .map_or_else(|| Value::Double(a as f64 * b as f64), Value::Integer),
+            .map_or_else(|| real(a as f64 * b as f64), |i| O::of(Num::Int(i))),
         (Num::Int(i), Num::Dec(d)) | (Num::Dec(d), Num::Int(i)) => d
             .checked_mul(i128::from(i))
-            .map_or_else(|| Value::Double(l.f64() * r.f64()), Value::Decimal),
-        (Num::Dec(_), Num::Real(_)) | (Num::Real(_), Num::Dec(_)) => {
-            Value::decimal_from_f64(l.f64() * r.f64()).unwrap_or(Value::Double(l.f64() * r.f64()))
-        }
-        _ => Value::Double(l.f64() * r.f64()),
+            .map_or_else(|| real(l.f64() * r.f64()), |d| O::of(Num::Dec(d))),
+        (Num::Dec(_), Num::Real(_)) | (Num::Real(_), Num::Dec(_)) => dec_or_real(l.f64() * r.f64()),
+        _ => real(l.f64() * r.f64()),
     }
 }
 
-fn div(l: Num, r: Num) -> Value {
+fn div<O: NumOut>(l: Num, r: Num) -> O {
     if r.is_zero() {
-        return Value::Double(l.f64() / 0.0);
+        return real(l.f64() / 0.0);
     }
     match (l, r) {
         (Num::Dec(_), Num::Int(_) | Num::Real(_)) | (Num::Int(_), Num::Dec(_)) => {
-            let q = l.f64() / r.f64();
-            Value::decimal_from_f64(q).unwrap_or(Value::Double(q))
+            dec_or_real(l.f64() / r.f64())
         }
-        _ => Value::Double(l.f64() / r.f64()),
+        _ => real(l.f64() / r.f64()),
     }
 }
 
 /// Unary minus (BLANK stays BLANK).
 pub(crate) fn negate(v: &Value) -> Result<Value> {
-    Ok(match num(v)? {
-        None => Value::Blank,
+    Ok(negate_of(num(v)?))
+}
+
+/// [`negate`] of a typed operand (`None`: BLANK).
+pub(crate) fn negate_num(n: Option<Num>) -> Option<Num> {
+    negate_of(n)
+}
+
+fn negate_of<O: NumOut>(n: Option<Num>) -> O {
+    match n {
+        None => O::blank(),
         Some(Num::Int(i)) => i
             .checked_neg()
-            .map_or(Value::Double(-(i as f64)), Value::Integer),
+            .map_or(real(-(i as f64)), |i| O::of(Num::Int(i))),
         Some(Num::Dec(d)) => d
             .checked_neg()
-            .map_or(Value::Double(-(d as f64)), Value::Decimal),
-        Some(Num::Real(r)) => Value::Double(-r),
-        Some(Num::Date(us)) => date_from_serial(-serial_of_micros(us)),
-    })
+            .map_or(real(-(d as f64)), |d| O::of(Num::Dec(d))),
+        Some(Num::Real(r)) => real(-r),
+        Some(Num::Date(us)) => date_of(-serial_of_micros(us)),
+    }
 }
 
 /// Comparison operators (`=`, `==`, `<>`, `<`, `>`, `<=`, `>=`).
@@ -572,6 +655,126 @@ pub(crate) fn wrong_type(function: &str, v: &Value) -> DaxError {
     )
 }
 
+/// Numeric accumulator of `SUMX`/`AVERAGEX` with DAX result typing.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct NumAcc {
+    int: i128,
+    dec: i128,
+    real: f64,
+    has_dec: bool,
+    has_real: bool,
+    count: u64,
+}
+
+impl NumAcc {
+    /// Adds a row's value: BLANK is skipped, text and booleans are an error
+    /// of `function`.
+    pub(crate) fn add(&mut self, function: &str, v: &Value) -> Result<()> {
+        match v {
+            Value::Blank => return Ok(()),
+            Value::Integer(x) => self.int = self.int.saturating_add(i128::from(*x)),
+            Value::Decimal(d) => {
+                self.has_dec = true;
+                self.dec = self.dec.saturating_add(*d);
+            }
+            Value::Double(d) => {
+                self.has_real = true;
+                self.real += d;
+            }
+            Value::DateTime(us) => {
+                self.has_real = true;
+                self.real += serial_of_micros(*us);
+            }
+            Value::Boolean(_) | Value::String(_) => return Err(wrong_type(function, v)),
+        }
+        self.count += 1;
+        Ok(())
+    }
+
+    /// [`NumAcc::add`] of the value `n` reads back as, without saturating:
+    /// `false` when a sum would overflow (nothing is added then).
+    #[must_use]
+    pub(crate) fn add_num(&mut self, n: Num) -> bool {
+        match n {
+            Num::Int(x) => match self.int.checked_add(i128::from(x)) {
+                Some(s) => self.int = s,
+                None => return false,
+            },
+            Num::Dec(d) => match self.dec.checked_add(d) {
+                Some(s) => {
+                    self.has_dec = true;
+                    self.dec = s;
+                }
+                None => return false,
+            },
+            Num::Real(r) => {
+                self.has_real = true;
+                self.real += r;
+            }
+            Num::Date(us) => {
+                self.has_real = true;
+                self.real += serial_of_micros(us);
+            }
+        }
+        self.count += 1;
+        true
+    }
+
+    /// Adds the totals of rows that come after this accumulator's: the
+    /// result equals adding them one by one when no sum overflows; `false`
+    /// (and `self` unchanged) when one would.
+    #[must_use]
+    pub(crate) fn merge(&mut self, later: &NumAcc) -> bool {
+        let (Some(int), Some(dec)) = (
+            self.int.checked_add(later.int),
+            self.dec.checked_add(later.dec),
+        ) else {
+            return false;
+        };
+        self.int = int;
+        self.dec = dec;
+        self.real += later.real;
+        self.has_dec |= later.has_dec;
+        self.has_real |= later.has_real;
+        self.count += later.count;
+        true
+    }
+
+    fn total_f64(&self) -> f64 {
+        self.real + self.int as f64 + self.dec as f64 / DECIMAL_FACTOR as f64
+    }
+
+    /// `SUMX`: BLANK without values; else a real if any value was real or a
+    /// date, a currency if any was, else an integer.
+    pub(crate) fn sum(&self) -> Value {
+        if self.count == 0 {
+            Value::Blank
+        } else if self.has_real {
+            Value::Double(self.total_f64())
+        } else if self.has_dec {
+            match self
+                .int
+                .checked_mul(DECIMAL_FACTOR)
+                .and_then(|x| x.checked_add(self.dec))
+            {
+                Some(d) => Value::Decimal(d),
+                None => Value::Double(self.total_f64()),
+            }
+        } else {
+            i64::try_from(self.int).map_or(Value::Double(self.int as f64), Value::Integer)
+        }
+    }
+
+    /// `AVERAGEX`: BLANK without values, else a real.
+    pub(crate) fn average(&self) -> Value {
+        if self.count == 0 {
+            Value::Blank
+        } else {
+            Value::Double(self.total_f64() / self.count as f64)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
@@ -675,5 +878,42 @@ mod tests {
         );
         assert_eq!(parse_datetime("1/2/2024"), Value::date(2024, 1, 2));
         assert_eq!(parse_datetime("nope"), None);
+    }
+
+    #[test]
+    fn num_acc_merges_partial_totals_and_refuses_to_saturate() {
+        let values = [
+            Value::Integer(5),
+            Value::Decimal(12_345),
+            Value::Blank,
+            Value::Integer(-2),
+            Value::Decimal(-5),
+        ];
+        let mut serial = NumAcc::default();
+        for v in &values {
+            serial.add("SUMX", v).unwrap();
+        }
+        let (mut first, mut second) = (NumAcc::default(), NumAcc::default());
+        for (i, v) in values.iter().enumerate() {
+            if let Some(n) = num(v).unwrap() {
+                let part = if i < 2 { &mut first } else { &mut second };
+                assert!(part.add_num(n));
+            }
+        }
+        assert!(first.merge(&second));
+        assert_eq!(first.sum(), serial.sum());
+        assert_eq!(
+            first.sum(),
+            Value::Decimal(5 * DECIMAL_FACTOR - 2 * DECIMAL_FACTOR + 12_340)
+        );
+        assert_eq!(first.average(), serial.average());
+
+        // Where `add` would saturate, the typed sums report it instead.
+        let mut big = NumAcc::default();
+        assert!(big.add_num(Num::Dec(i128::MAX)));
+        assert!(!big.add_num(Num::Dec(1)));
+        assert_eq!(big.sum(), Value::Decimal(i128::MAX));
+        assert!(!big.clone().merge(&big));
+        assert_eq!(NumAcc::default().sum(), Value::Blank);
     }
 }
