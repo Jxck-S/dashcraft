@@ -301,6 +301,131 @@ same and report every other inconsistency (`Xpress8Error`).
 log size. `ADDITIONAL_LOG`, `PARTITIONS`, `LOG` and the virtual directory are not
 compressed.
 
+### 4.5 Writer (`src/abf/writer.rs`, `src/abf/fresh.rs`)
+
+Ported from BIcraft (provenance headers in the files). The writer produces the
+uncompressed ABF stream. The XPress9 encoder and `DataModel` framing (`src/xpress9/`) turn
+that stream into a PBIX `DataModel`.
+
+**`AbfWriter`** (`AbfArchive::to_writer`, `AbfWriter::new`) re-packs a parsed backup.
+
+- `replace(path, bytes)` swaps a file's content. The path is resolved as `find` resolves
+  it, but a path that matches several files is `AmbiguousPath`.
+- `replace_metadata_sqlitedb(bytes)` replaces `metadata.sqlitedb`.
+- `remove(path)` drops a file. Removing an added file cancels the addition.
+- `add(path, bytes)` stores a new file. `path` is relative to the database folder.
+  - Refused (`Unsupported`): empty or absolute paths, `.`/`..` segments, `:` and control
+    characters.
+  - An existing path (ASCII case-insensitive) is `PathExists`.
+- `finish()` lays the stream out and parses it back (`verify`). Before it returns, it
+  checks the file count and that every added file reads back at its path with its size.
+
+The three XML documents are **patched, not re-serialized**:
+
+| Document | What changes |
+|---|---|
+| Header `BackupLog` (UTF-16LE at byte 72) | `m_cbOffsetHeader`, `DataSize` and `Files`. `m_cbOffsetData` is always 4096. |
+| Files-section `BackupLog` | `Size` of replaced files. Records of removed files are cut out; records of added files are inserted. |
+| `VirtualDirectory` | `Size` and `m_cbOffsetHeader` of every entry. Entries are cut out or inserted. |
+
+- Only an element whose value changes is rewritten. Every other byte (order, unknown
+  elements, server paths, timestamps, escaping) is kept, and an unchanged document is
+  copied verbatim.
+- A document is re-encoded in the encoding and BOM it was read in. If decoding and
+  re-encoding does not reproduce its bytes, the document is still copied when unchanged,
+  but patching it is `Unsupported`.
+
+Layout written (as Desktop's):
+
+1. The header page, copied when unchanged.
+2. The files back to back from offset 4096, in the original directory order, with no gaps.
+3. Zero padding to a page.
+4. The virtual directory. `DataSize` is its length, without padding.
+5. Zero padding to a page, which ends the stream.
+
+*(samples)* All three committed samples re-pack **byte-identically** with no edit, with each
+file replaced by its own bytes, and after a replace followed by replacing back. A
+non-canonical input (gaps, non-zero padding, a short last page) is normalized. Sizes and
+offsets use checked arithmetic (`Write` on overflow).
+
+**Added files.** An added file's directory entry, stream position and backup-log record go
+just before `metadata.sqlitedb`, in the order added. That is the order the engine lists a
+database's files, `metadata.sqlitedb` last before `LOG`. If there is no `metadata.sqlitedb`,
+they go before `LOG`, at the end of the last file group.
+
+- The backup-log path is the group's `PersistLocationPath` + `\` + the logical path, with `\`
+  separators.
+- The directory timestamps are copied from the `metadata.sqlitedb` entry. The backup-log
+  `LastWriteTime` is the largest one in the group.
+- **Storage names** are 20 upper-case hex digits. Digit 13 is `4` and digit 17 is `8`–`B`,
+  the shape of the first 80 bits of a version-4 GUID, as Desktop's are. They are derived from
+  the logical path (FNV-1a + SplitMix64), salted until unused (ASCII case-insensitive).
+
+Adding and removing are container operations only. The caller writes the matching
+`StorageFolder`/`StorageFile` rows of `metadata.sqlitedb` (§5).
+
+**Refused edits** (`Unsupported`):
+
+- replacing or removing `LOG`: the writer generates the backup log;
+- any edit of a backup with CRC end markers (`ErrorCode`): the marker format is unconfirmed;
+- any edit of a backup with per-file compression (`ApplyCompression`, §4.4): there is no
+  XPress8 encoder.
+
+An unedited CRC or `ApplyCompression` backup still copies through. Error messages never
+contain the absolute server paths of the log.
+
+**Timestamps are kept.** Replaced files keep their directory and backup-log times, and
+added files copy theirs, so the output depends only on the input and the edits. No clock is
+read. A restore does not check these times.
+
+**`new_backup(&NewBackup)`** writes the backup of a brand-new database, laid out as the
+engine writes the image of a database it has just created:
+
+1. The header page.
+2. `ADDITIONAL_LOG`: BOM + UTF-16LE `<Property><ProductName>Default</ProductName></Property>`.
+3. `PARTITIONS`: BOM + UTF-16LE `<Partitions/>`.
+4. `<id>.<version>.db.xml`, in file group `Class` 100002 (`PersistLocation` 0, the
+   database's `ObjectVersion` and `ObjectID`).
+5. Optionally `<id>.0.db\0.CryptKey.bin`, in the same group.
+6. `<id>.0.db\metadata.sqlitedb`, in file group `Class` 100069 (`ObjectVersion` and
+   `PersistLocation` −1, the zero GUID).
+7. `LOG`.
+8. The virtual directory, in UTF-8.
+
+- The files-section log says `BackupRestoreSyncVersion` 11.53, `IsTabular` true, no
+  compression, no encryption, and one `Language` (the LCID).
+- The header says `BackupRestoreSyncVersion` 140, `ErrorCode`, `EncryptionFlag` and
+  `ApplyCompression` false, and the caller's `ObjectID`.
+- Every time field is the caller's `file_time`.
+- Ids must be ASCII letters, digits, `-` and `_`. A server root containing control
+  characters is refused.
+- The result is checked by parsing it and reading `metadata.sqlitedb` back.
+- Column and system-table files are then added with `AbfWriter::add`.
+
+**`database_key(seed)`** writes `0.CryptKey.bin` (144 bytes, `DATABASE_KEY_LEN`), which
+Desktop requires on a new database:
+
+1. A 16-byte identifier, identical in every engine-written key.
+2. Eight `u32` fields: 4, 48, 80, 16, 1, 7, −1, 0.
+3. A CryptoAPI `SIMPLEBLOB` header: `CALG_3DES` session key, `CALG_RSA_KEYX` exchange
+   algorithm.
+4. The 64-byte PKCS #1 v1.5 block, little-endian, holding the key in the clear: the 24-byte
+   key with odd parity, a zero, non-zero padding, `02 00`.
+5. Four zero bytes and the identifier again.
+
+The key and the padding come from `seed`.
+
+**Deviations from Desktop** (by design; none affects a restore):
+
+- `DEFAULT_SERVER_ROOT` is `\\?\C:\DashCraft\Data`, not the author's workspace folder. The
+  engine restores into its own folder, and only paths relative to the database folder matter.
+- Storage names are hashed, not random.
+- Timestamps come from the input or from `file_time`, never from the clock.
+- The database key is derived from a seed rather than drawn at random.
+
+Whether Power BI Desktop opens a `DataModel` built from these pieces is checked by the
+integration stage (`pbi-pbix`, `convert.pbix`), not here.
+
 ## 5. `metadata.sqlitedb` (`src/metadata/`)
 
 SQLite 3 database (*(sample)* `DBPROPERTIES.SCHEMAVERSION` = 123, 70 tables). Opened
@@ -457,6 +582,166 @@ are not mapped.
 the 5 tables of the Supplier Quality sample for which pbixray ships reference CSVs
 (`Category`, `Defect Type`, `Material Type`, `Metrics` (6,145 rows), `Plant`) are
 identical row for row (as multisets; `Metrics` is in storage order).
+
+### 5.4 metadata.sqlitedb writer (`src/metadata/write/`)
+
+The inverse of §5.1/§5.2, ported from BIcraft (MIT OR Apache-2.0; provenance header on every
+file). The model input is the TMSL `model` object (what `model.bim` holds under `model`, or the
+whole database object), so the writer needs no `pbi-model` → TMSL step of its own; nested objects
+are read from their TMSL shape. The diff base is the base database mapped back to the same JSON
+(`read_tmsl`), and writing that back changes nothing (the original bytes are returned).
+
+| Entry point | Does |
+|---|---|
+| `fresh(_at)(model)` | a new database with the model-level part only (see "Fresh database") |
+| `fresh_with_data(_at)(model, data)` | `fresh`, then `structural` on the result: the fresh-PBIX path |
+| `apply(_at)(base, model)` | metadata-only edits (see "Writing") |
+| `structural(_at)`, `structural_renamed_at(base, renames, model, data)` | adds, removes and renames tables, columns and relationships, with storage rows and a `StoragePlan` of ABF files to add and remove (see "Structural writing") |
+| `read_tmsl`, `read_tables` | the diff base as TMSL JSON; every table as plain rows |
+
+The `_at` variants take the clock (FILETIME ticks) that goes into every time column and commit
+marker and seeds generated lineage tags, so their output is deterministic. A model without
+`name` gets `Model` (TOM's default) in a fresh database and keeps the base's name in an edit.
+
+#### Writing
+
+- **SQLite.** The base bytes are deserialized into an in-memory `rusqlite` connection with the
+  reader's hardening (§5: defensive, untrusted schema, no triggers or views, `cell_size_check`)
+  and the reader's caps (`MetadataDb::MAX_SIZE`, `MAX_CELLS` per table). Only the rows that
+  changed are written: gone rows are deleted, changed and new ones inserted or replaced by
+  rowid (`ID` is the `INTEGER PRIMARY KEY` of every TMSCHEMA table; `DBPROPERTIES` rows keep
+  their own rowids, matched by `NAME`). Every other row, the schema text and the pragmas stay
+  as they were; there is no `VACUUM`.
+  The result is serialized, read back and compared with the intended model; a mismatch is
+  `Invalid`.
+- **Matching.** Tables, roles and expressions by name; columns within their table; measures
+  model-wide (a measure found in another table is a move). ASCII case-insensitive.
+  Annotations by name, n-th occurrence to n-th occurrence.
+- **IDs** are global: new rows take the next IDs above `max(MAXID, every loaded ID)` and
+  `DBPROPERTIES.MAXID` follows. Duplicate IDs in the base, or running out, are `Invalid`.
+- **Times.** A changed row gets `ModifiedTime` = now; a new row or a structural change also
+  `StructureModifiedTime`. Only columns the row already has are written.
+- **Commit markers.** `LASTCOMMITTED` and `LASTMETADATACHANGEFORSYNCCOMMITTED` move forward to
+  the clock, never back, so no row is newer than the last commit; `LASTCUBEDATACHANGE` moves
+  too when a structural write adds data. `LASTCUBESCHEMACHANGE` and the `Model` row's times are
+  left alone.
+- **New rows** take the columns of the table's existing rows; unknown columns get the value
+  every existing row shares, else NULL. A changed measure expression or RLS filter resets
+  `State` to 1 and `ErrorMessage` to NULL.
+- **Removing** an object removes the rows keyed to it by (`ObjectType`, `ObjectID`):
+  `Annotation`, `ExtendedProperty`, `ChangedProperty`, `ObjectTranslation`,
+  `ExcludedArtifact`; a role also loses its permissions and members.
+- **Refusals.** Every difference the writer cannot write is collected and returned together as
+  `MetadataWriteError::UnsupportedChange` (`what`, `object`); nothing is written then.
+  `apply` refuses whatever needs new column data: tables, columns and relationships added,
+  removed or renamed, a column's `dataType`, `expression` or `sourceColumn`, partition changes,
+  the model's `culture`.
+
+#### Fresh database
+
+- Page size 4096, UTF-8, `auto_vacuum` 0, rollback journal (header bytes 18–19 = 1, no WAL),
+  `user_version` 0. `DBPROPERTIES` (`NAME` primary key) and then the 68 TMSCHEMA tables of
+  `SCHEMAVERSION` 123 (Desktop 2.158) are created in the engine's order with the engine's
+  `CREATE TABLE` text (`fresh.rs`, `SCHEMA`), so `sqlite_master` holds 69 tables plus the
+  `DBPROPERTIES` autoindex.
+- `DBPROPERTIES`: `MAXID`, `SCHEMAVERSION` and `LASTSCHEMAVERSION` 123,
+  `DATABASEBLOCKINGSTATE` 0, `RESTOREABFSOURCE` 0, `LASTCUBEDATACHANGE`,
+  `LASTCUBESCHEMACHANGE`, `DATASOURCEVERSION` (the model's `defaultPowerBIDataSourceVersion`
+  code), `LASTCOMMITTED`, `LASTMETADATACHANGEFORSYNCCOMMITTED`,
+  `LASTPBIPUBLICXMLACOMMITTEDTIME` 0, at the rowids the engine uses (they shift with
+  `DATASOURCEVERSION`).
+- Rows: the `Model` row (ID 1; every scalar property with TOM's default when absent:
+  `DataSourceDefaultMaxConnections` 10, `DisableAutoExists` and `MaxParallelismPerRefresh` −1,
+  `DataAccessOptions` as JSON indented by two spaces), the query groups and the shared
+  expressions, with their annotations. Everything else (tables, cultures, perspectives, roles,
+  model annotations that name tables) is added by the structural writer, so a model built from
+  scratch and an edited one share every row writer. Model properties that name objects which do
+  not exist yet (`defaultMeasure`, an expression's `parameterValuesColumn`) are refused.
+
+#### Nested objects
+
+Every object TMSL nests (hierarchies and levels, perspectives and their members, cultures with
+translations and linguistic metadata, calculation groups, items and expressions, KPIs, detail
+rows and format string definitions, refresh policies, variations, related column details,
+calendars, query groups, data sources, functions, annotations, extended and changed properties,
+role members and column permissions) is described once in `spec.rs`: its table, how its rows hang
+off the owner (a foreign key, an owner pointer, or `ObjectType`/`ObjectID`), which column holds
+which TMSL key with which conversion, and its children. `nested.rs` reads rows into JSON and
+writes JSON differences into row edits from that one description.
+
+- Items are matched by their key (`name`, `memberName`, `column`, …) or by position; a renamed
+  item is removed and added again. Unmatched old items go with their subtree and dependents.
+- Text is omitted when NULL or empty, flags and codes at their default; references are stored
+  as IDs and read back as names (of the owner's table, or `{table, column}` pairs).
+- Refused: an unmapped property, a wrong type, an unknown code, a reference to an object the
+  model does not have; adding or removing hierarchies, levels and calculation items, and
+  renaming or reordering them (their content is stored data: the `U$` tables and the
+  calculation group table's rows); adding a calculation group outside a structural add; adding
+  a data source (it needs an encrypted credential); changes under partitions.
+
+#### Structural writing
+
+`structural` runs two passes. Pass 1 diffs the model against the base by name, validates every
+structural difference (refusals are collected first), removes relationships, columns and tables,
+then adds tables, columns and relationships. Pass 2 is the metadata writer above on the result,
+so every other difference is written the same way as by `apply`. Self-checks: no reference that
+resolved in the base dangles, every removed file is gone from `StorageFile`, every added file
+has a row, and the database reads back as the written model.
+
+Storage rows follow the ownership graph of §5.2 in both directions (`Column.ColumnStorageID` and
+`ColumnStorage.ColumnID`, `StorageFile.OwnerID` and the owner's `StorageFileID`, …). A new table
+gets `TableStorage`, its `.tbl` folder, a partition with `PartitionStorage`,
+`SegmentMapStorage` and a `.prt` folder, a row-number column, and for every column
+`ColumnStorage`, `DictionaryStorage`, `ColumnPartitionStorage` and `SegmentStorage` per partition,
+an `AttributeHierarchy` with its storage, and an `H$` system table (a full table: `SystemFlags`
+1, `ModelID` 0, a `Type` 3 partition, `POS_TO_ID`/`ID_TO_POS` columns). A relationship gets
+`RelationshipStorage` and `RelationshipIndexStorage` with its `R$` table; a user hierarchy its
+`HierarchyStorage` and `U$` table. The data structs can also express the form the engine
+writes for a table without rows (no dictionary file, no `H$` table, `MaterializationType` 2);
+the encoder adapter picks it.
+
+Names (*(observed)*; IDs make them unique):
+
+| Item | Pattern |
+|---|---|
+| storage name of a user object | every character that is not a letter, digit or space becomes a space, then ` (<ID>)` |
+| system tables | `H$<table>$<column>`, `R$<from table>$<relationship>`, `U$<table>$<hierarchy>` (storage names) |
+| folders | `<table>.tbl`, system tables `<table>$(<table ID>).tbl`, partitions `<table folder>\<partition ID>.prt` |
+| files | `<v>.<table>.<column>.<k>.idf` and `.idfmeta` (partition folder, `k` the partition position, `v` 1 for user and 0 for system columns), `1.<table>.<column>.dictionary` and `1.H$<table>$<column>.hidx` (table folder) |
+
+The encoded content comes in plain structs (`EncodedData`: per table its partitions, row
+counts, segment map, per column the storage position, statistics, dictionary and file sizes,
+the attribute hierarchy and its `H$` table; per relationship the `R$` index; per user hierarchy
+its `U$` table), independent of the VertiPaq encoder's types. The `StoragePlan` lists the ABF
+logical paths to remove and the files to add (path and bytes), exactly what an ABF writer
+takes.
+
+- Removing an object deletes its whole storage subtree, system tables included, and its rows
+  keyed by `ObjectType`/`ObjectID`; its files go to `plan.remove`. A removed column renumbers
+  the remaining storage positions; a removed table takes its measures, hierarchies,
+  permissions, perspective members and calculation group.
+- `structural_renamed_at` first renames tables and columns in the base rows (names only;
+  storage names and files stay, so the plan is empty), then diffs.
+- Refused: removing the row-number column, a calculated-table column or a column or table that
+  something kept still uses; adding a table, column, hierarchy or relationship without encoded
+  data or with data that does not match (row counts, partitions, attribute hierarchy);
+  relationship cardinalities other than many-to-one, one-to-one and many-to-many; partition
+  sources other than `calculated`, `m`, `query` and `calculationGroup`; calculation items added,
+  removed or renamed (the caller replaces the table instead).
+
+*Verification:* the writer's tests (`src/metadata/write/tests/`) include fixtures that
+Analysis Services wrote (`tests/data/metadata_engine/`, see its README): for each request, the
+rows the writer produces equal the engine's. `tests/metadata_write.rs` writes a synthetic model
+(every column type, measures with a KPI and a dynamic format string, calculated column and
+table, relationship, hierarchy, perspective, culture, role with RLS, calculation group,
+annotations, a parameter expression) from scratch and reads it back with the reader of §5.1/§5.2,
+edits it, removes and renames objects, and checks refusals. A fuzz smoke test mutates the
+fixture images and the model rows.
+
+*Deviations from Desktop:* contents (rows, `CREATE` text, pragmas, `DBPROPERTIES`) match the
+engine's; the SQLite page layout, freelist and header counters do not (an edit keeps the base's
+pages and rowids and does not vacuum). Columns of new rows the writer has no value for are NULL.
+Whether Desktop opens the result is checked by the later `pbi-pbix` stage.
 
 ## 6. Notes for the VertiPaq column decoder (`m3-vertipaq`)
 
@@ -643,3 +928,172 @@ Not implemented: `XM123` (row-number column, never decoded), `XMREGeneral` and u
 compression classes (`Unsupported` error), real dictionaries with 4-byte elements,
 the `.hidx` hash index and `H$`
 sort-order tables (not needed for values), `DictionaryArray` output.
+
+### 7.8 Column encoder (`src/vertipaq/encode/`)
+
+Ported from BIcraft (provenance headers in the files). It is the inverse of §7.1–§7.4. The
+`.hidx` file and the `H$` tables now have writers (here and in §7.9), though the reader
+above still does not decode them.
+
+**Input.** `encode_column(values, logical, options)` takes one partition's rows in storage
+order:
+
+- the values are `CellValue`s, which `cells_from_arrow` builds from an Arrow array;
+- `logical` is the TOM data type: String, Int64, Double, Decimal, DateTime, Boolean or
+  Binary. `Variant`, `Automatic` and unknown types are refused.
+
+It returns an `EncodedColumn`: the `.idf` and `.idfmeta`, an optional `.dictionary` (hash
+encoding) and `.hidx` (value encoding), and `ColumnStats`. The stats carry what the
+`ColumnStorage`, `DictionaryStorage`, `SegmentMapStorage` and `AttributeHierarchyStorage`
+rows need.
+
+`encode_column_with_ids` also returns each row's data id, which the system tables (§7.9)
+consume. The caller chooses the file names and writes the metadata rows.
+
+`EncodeOptions::default()` reproduces what Desktop does by default:
+
+| Choice | Default (observed on engine-written files) |
+|---|---|
+| Encoding (`EncodingRequest::Auto`) | Value for Decimal, and for Int64 with ≤ 20 rows per distinct value, when the ids fit below 2^31; hash otherwise (Double, DateTime, String, Boolean, Binary included) |
+| Hash ids | First-occurrence order from 3 (2 = blank). `dictionary_seed` keeps an edited column's existing ids |
+| Value ids | `(id + BaseId) / Magnitude`. The smallest value gets id 3 |
+| `Magnitude` | Int64/Decimal: `10^-k` for the largest `k` dividing every value. Double (on request): `10^k` for the smallest `k` ≤ 15 that makes every value an exact integer |
+| Segments | 1,048,576 rows (`DEFAULT_SEGMENT_ROWS`; Analysis Services uses 2^23) |
+| Hybrid RLE | Runs of ≥ 64 equal ids become RLE entries; everything between is bit-packed |
+| Bit-packed sub-segment | Relative to the segment minimum, or to the null id 2 when the segment has blanks. Width = bits of the largest relative value. Room for one extra value |
+| RLE allocation | The next power of two above the used entries, at least 16 |
+| `bookmark_bits` | The smallest `b` with `2^b × (entries + 1) ≥ 10 × (records + 1)`, fitted on 401 engine-written segments; 1 on an empty segment |
+| `CS.base_id` | 1 (calculated-table columns; calculated columns had 0; meaning unknown) |
+| Long dictionaries | 4-byte elements when every value fits, else 8 |
+| String pages | Fewer than 2^19 UTF-16 units each, terminators included. Huffman-coded from 8,192 units, when the page has two distinct symbols |
+| `.hidx` | Written for value-encoded columns (Desktop does when the attribute hierarchy is materialized) |
+
+**Files.**
+
+- `.idfmeta`: written the way the reader parses it (§7.2). The `CSDOs` entries are written
+  as offset then words, the order seen in engine files. The reader's `SegmentDataObject`
+  calls the first field `size`.
+- `.dictionary`: hash headers `(algorithm, entry size, bin size, locals)`:
+
+  | Dictionary | Header |
+  |---|---|
+  | Long | `(−1, 8, 64, 6)` |
+  | Wide long, real | `(−1, 16, 64, 3)` |
+  | String | `(0, 8, 64, 6)` |
+
+  The bin count is −1. String pages have mask 1 when compressed.
+- Huffman: canonical, length-limited to 15 bits. A single character set is used when every
+  unit shares its high byte. The buffer keeps one spare 16-bit word, as Desktop's.
+- A hash column of only blanks has no `.dictionary`.
+- `.hidx` ([MS-XLDM] §2.3.3), one entry per distinct data id, blank included:
+  - hash = the id; key = its rank;
+  - bin = the top `log2(bins)` bits of `id × 0x12B9B6A5`;
+  - bins: the smallest power of two ≥ 16 with `entries ≤ 4.5 × bins`;
+  - six local entries per bin, then overflow;
+  - the statistics flag set, with zero statistics.
+- **RowNumber** (`encode_row_number`, `encode_row_number_from` for later partitions):
+  - one XM123 RLE entry `(0xFFFFFFFF, rows)` per segment, `bookmark_bits` 24;
+  - ids `3 + first_row …`, so row numbers continue across partitions;
+  - value encoding, `BaseId` −3, `Magnitude` 1.
+
+**Stats.**
+
+- `ColumnStorage.Statistics_DistinctStates` is the distinct count. For value encoding, the
+  blank counts when there is a `.hidx`; without one, it is the id range.
+- `Statistics_OriginalMinSegmentDataID` is 2, or `0x8000_0000` on hash columns of only
+  blanks.
+- `DictionaryStorage.Size` follows the engine's in-memory hash table:
+  - exact for 4-byte longs, and for strings without bin overflow;
+  - a lower bound for 8-byte keys, whose hash is unknown;
+  - observed constants for value encoding (144) and for hash columns of only blanks;
+  - `None` only on overflow.
+- `ColumnStats::rle_runs` and `others_rle_runs` are per partition. The engine sums them over
+  every partition.
+
+**Determinism and limits.**
+
+- The output depends only on the values and options.
+- Every size and id is checked: overflow, more than `max_rows` rows, or ids reaching
+  `u32::MAX` give a `VertipaqError`, never a panic.
+- Text containing U+0000 is refused, because uncompressed pages terminate strings with NUL.
+
+**Deviations and open points.**
+
+- Binary is stored as base64 text in a string dictionary, which is what the reader expects
+  (§7.5). The `Statistics_DBType` 128 that goes with it has not been seen in an
+  engine-written file.
+- DateTime values are OLE days in an `f64`. They are exact to the microsecond only up to
+  about 2079: the reader rounds `fraction × 86,400,000,000`.
+- A value-encoded Double whose `Magnitude` is below 1 can read back with a one-ulp error:
+  the reader divides by the magnitude.
+- The reader decodes `NoSplit` segments from `min_data_id` instead of the segment base
+  (§7.9).
+- The caller canonicalizes text before encoding (`system::TextStorage::canonicalize`), which
+  is what makes the engine store values that differ only by case as one.
+
+*(tests)* There are 49 unit tests: 26 in `src/vertipaq/encode/tests.rs` and 23 in the encoder's
+modules. The column tests encode, then decode with this crate's reader. They cover:
+
+- every logical type, blanks, and an all-blank column;
+- hash and value encoding, forced parameters, and seeded ids;
+- RLE and bit-packed segments, and multiple segments;
+- plain and Huffman string pages (single and multi character set), and page splits;
+- empty columns, RowNumber, `.hidx` layout, and dictionary sizes.
+
+`tests/abf_writer.rs` additionally decodes 5,000-row columns (three segments each) from a
+new `DataModel` after an XPress9 round trip.
+
+### 7.9 System tables (`src/vertipaq/system/`)
+
+Ported from BIcraft (provenance headers in the files). The builders return a
+`SystemTableData`: the stored columns plus `records_per_segment` (all records in one
+segment). `encode(i)` / `encode_system_column` writes the column's `.idf` and `.idfmeta`:
+
+- one plain `XMRENoSplit<width>` block per segment, never hybrid RLE;
+- sub-compression class 1;
+- statistics holding the blank id 2;
+- room for one extra value, as the engine allocates.
+
+Each table's observed `TableStorage.Settings`, `TableStorage.Version`, `SegmentMapStorage.Type`
+and per-column `ColumnStorage.Settings` are on `SystemTableKind` and `SystemColumn`.
+
+| Table | Columns (width, `ColumnStorage.Settings`) | Content |
+|---|---|---|
+| `H$<table>$<column>` (`build_attribute_hierarchy[_with]`) | `POS_TO_ID` (32, 7); `ID_TO_POS` (32, 5) for hash columns only | The data ids in sort order, and each id's position. Sorting is blank first, numbers by value, text by the collation, `false` < `true`, binary by its base64 text, with an optional sort-by column. `MaterializationType` is 0 with `ID_TO_POS`, 1 without (value columns, which get a `.hidx` instead) |
+| `R$<table>$<relationship>` (`build_relationship_index`) | `INDEX` (narrowest width that fits the to-table rows, 3) | For each data id of the from column, the to-table row with the same key, or −1. The value is stored +1. The table also reports unmatched keys (`RelationshipIndexStorage.Flags`) |
+| `U$<table>$<hierarchy>` (`build_user_hierarchy`) | `MULTI_LEVEL_ID` (32, 16), `PARENT_POS` (32, 8), `FIRST_CHILD_POS` (32, 9), `CHILD_COUNT` (32, 17); `BinaryCharacters` 10240 | One node per distinct member combination, level by level, in attribute-hierarchy order. Columns that can be −1 are stored +1. `level_definition` gives `HierarchyStorage.LevelDefinition` |
+
+`distinct_members(values, ids)` turns `encode_column_with_ids` output into the builders'
+input. `AttributeHierarchy::from_members` rebuilds a stored hierarchy.
+
+**Reader quirk.** `decode_idf` adds the segment's `min_data_id` (2 here) to `NoSplit`
+values, instead of the base. Tests that decode system tables with the reader subtract 2.
+
+**Collation (deviation).** `pbi-locale` has no collation, so this module has a minimal one
+and there is no new layer edge. `Collation::for_culture` orders text by:
+
+1. Unicode lowercase;
+2. lowercase before uppercase on ties;
+3. UTF-16 code units.
+
+This agrees with Desktop's linguistic sort on case-only differences, accents of one letter
+and plain ASCII words. It differs on:
+
+- punctuation: Desktop sorts most symbols before digits and letters, and hyphens and
+  apostrophes only break ties;
+- French backward accents;
+- culture-tailored letters.
+
+`TextStorage` says which texts the engine stores as one value, and relationship keys match
+on it:
+
+- texts that differ only by case are one value: ASCII case for `en-US`, the collation for
+  other cultures;
+- imported values also lose the control characters that XML does not allow, and their
+  trailing blanks;
+- values computed by DAX keep their trailing blanks.
+
+*(tests)* There are 15 unit tests, and 14 integration tests in `tests/system_tables.rs`. The
+integration tests encode `H$`, `R$` and `U$` tables, decode them with this crate's reader, and
+check engine-shaped expectations: sort orders, −1 bias, multiple segments, referential
+violations, and level definitions.

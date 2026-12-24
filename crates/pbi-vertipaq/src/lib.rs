@@ -56,7 +56,11 @@ pub mod test_support {
     pub use crate::xpress8::test_support::*;
 }
 
-pub use abf::{AbfArchive, AbfError, AbfFile, FileRef, fuzz_abf, open_pbix_datamodel};
+pub use abf::{
+    AbfArchive, AbfError, AbfFile, AbfWriteError, AbfWriter, FileRef, NewBackup, fuzz_abf,
+    new_backup, open_pbix_datamodel,
+};
+pub use metadata::write::fuzz_metadata_write;
 pub use metadata::{
     LoadedModel, MetadataDb, MetadataError, MetadataFormat, ModelOptions, StorageMap, load_model,
 };

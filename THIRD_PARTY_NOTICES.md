@@ -734,6 +734,24 @@ header naming its source and commit; the MIT text is in §6.
     DashCraft.
   - Parallel scans: `crates/pbi-engine/src/scan.rs` ← `crates/scan/src/{lib,pool}.rs` (morsels, worker
     count and row-ordered results; scoped standard threads instead of BIcraft's pool).
+  - VertiPaq encoders and system tables: `crates/pbi-vertipaq/src/vertipaq/encode/{mod,bitpack,dictionary,hidx,huffman,idfmeta,ids,segments}.rs`
+    ← `crates/vertipaq/src/{encode/*,bitpack,huffman,idfmeta,column}.rs` (the writing halves);
+    `crates/pbi-vertipaq/src/vertipaq/system/{mod,attribute,collation,relationship,user_hierarchy}.rs`
+    ← `crates/vertipaq/src/system/*`; their tests `crates/pbi-vertipaq/src/vertipaq/encode/tests.rs`
+    and `crates/pbi-vertipaq/tests/system_tables.rs` ← `crates/vertipaq/tests/{encode,system}.rs`.
+  - ABF writer: `crates/pbi-vertipaq/src/abf/{writer,fresh}.rs` ← `crates/abf/src/{writer,text,fresh}.rs`;
+    `crates/pbi-vertipaq/tests/abf_writer.rs` ← `crates/abf/src/tests_writer.rs` and
+    `crates/abf/tests/real_abf.rs`.
+  - `metadata.sqlitedb` writer: `crates/pbi-vertipaq/src/metadata/write/**` ← `crates/metadata/src/**`
+    (`write`, `apply`, `build`, `codes`, `fresh`, `input`, `nested`, `spec`, `structural/*`), with
+    the parts of `crates/model/src/lib.rs`, `crates/tmsl/src/{read,write}.rs` and
+    `crates/locale/src/{lcid,calendar}.rs` it needs (private to the writer; the LCID table follows
+    Microsoft's [MS-LCID], and none of BIcraft's Unicode CLDR data was copied); its tests
+    `crates/pbi-vertipaq/src/metadata/write/tests/*` and `crates/pbi-vertipaq/tests/metadata_write.rs`
+    ← `crates/metadata/{src/tests.rs,tests/*}`; the fixtures
+    `crates/pbi-vertipaq/tests/data/metadata_engine/` ← `crates/metadata/tests/{engine,fixtures}/`
+    (synthetic models; the `.sqlitedb` files were written by Microsoft's Analysis Services engine
+    for those models, see the README there).
 - Third-party code that BIcraft carries and that came with the port:
   - Microsoft XPress9 encoder (Extensible Storage Engine `dev/ese/src/_xpress9/` at
     `7030fe7407615160e54d152e4ef704eede2fdd7e`): MIT, "Copyright (c) Microsoft Corporation."

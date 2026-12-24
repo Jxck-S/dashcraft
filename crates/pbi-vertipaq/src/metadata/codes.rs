@@ -11,6 +11,7 @@ use pbi_model::{
 /// TOM `ObjectType` values used by `Annotation.ObjectType` and friends.
 pub(crate) mod object_type {
     pub const MODEL: i64 = 1;
+    pub const DATA_SOURCE: i64 = 2;
     pub const TABLE: i64 = 3;
     pub const COLUMN: i64 = 4;
     pub const PARTITION: i64 = 6;
@@ -18,12 +19,38 @@ pub(crate) mod object_type {
     pub const MEASURE: i64 = 8;
     pub const HIERARCHY: i64 = 9;
     pub const LEVEL: i64 = 10;
+    pub const KPI: i64 = 12;
     pub const CULTURE: i64 = 13;
+    pub const LINGUISTIC_METADATA: i64 = 15;
     pub const PERSPECTIVE: i64 = 29;
+    pub const PERSPECTIVE_TABLE: i64 = 30;
+    pub const PERSPECTIVE_COLUMN: i64 = 31;
+    pub const PERSPECTIVE_HIERARCHY: i64 = 32;
+    pub const PERSPECTIVE_MEASURE: i64 = 33;
     pub const ROLE: i64 = 34;
+    pub const ROLE_MEMBERSHIP: i64 = 35;
     pub const TABLE_PERMISSION: i64 = 36;
+    pub const VARIATION: i64 = 37;
+    pub const SET: i64 = 38;
+    pub const PERSPECTIVE_SET: i64 = 39;
     pub const EXPRESSION: i64 = 41;
+    pub const COLUMN_PERMISSION: i64 = 42;
+    pub const DETAIL_ROWS_DEFINITION: i64 = 43;
+    pub const RELATED_COLUMN_DETAILS: i64 = 44;
+    pub const GROUP_BY_COLUMN: i64 = 45;
+    pub const CALCULATION_GROUP: i64 = 46;
+    pub const CALCULATION_ITEM: i64 = 47;
+    pub const ALTERNATE_OF: i64 = 48;
+    pub const REFRESH_POLICY: i64 = 49;
+    pub const FORMAT_STRING_DEFINITION: i64 = 50;
     pub const QUERY_GROUP: i64 = 51;
+    pub const DATA_COVERAGE_DEFINITION: i64 = 58;
+    pub const CALCULATION_EXPRESSION: i64 = 59;
+    pub const CALENDAR: i64 = 60;
+    pub const CALENDAR_COLUMN_GROUP: i64 = 61;
+    pub const CALENDAR_COLUMN_REFERENCE: i64 = 62;
+    pub const FUNCTION: i64 = 63;
+    pub const BINDING_INFO: i64 = 64;
 }
 
 /// TOM `DataType`: 1 Automatic, 2 String, 6 Int64, 8 Double, 9 DateTime, 10 Decimal,

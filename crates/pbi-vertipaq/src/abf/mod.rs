@@ -27,6 +27,7 @@
 
 mod directory;
 mod error;
+mod fresh;
 mod header;
 mod log;
 #[cfg(any(test, feature = "test-support"))]
@@ -34,6 +35,7 @@ mod log;
 pub mod test_support;
 #[cfg(test)]
 mod tests;
+mod writer;
 pub(crate) mod xml;
 
 use std::borrow::Cow;
@@ -45,8 +47,10 @@ pub use directory::{
     ADDITIONAL_LOG_STORAGE_NAME, DirectoryEntry, LOG_STORAGE_NAME, PARTITIONS_STORAGE_NAME,
 };
 pub use error::AbfError;
+pub use fresh::{DATABASE_KEY_LEN, DEFAULT_SERVER_ROOT, NewBackup, database_key, new_backup};
 pub use header::{BackupHeader, PAGE_SIZE};
 pub use log::{BackupLogInfo, FileGroupInfo};
+pub use writer::{AbfWriteError, AbfWriter};
 
 use crate::xpress9::{DataModelFormat, Limits, decompress_datamodel, detect_format};
 

@@ -204,7 +204,7 @@ attribution from the first copied commit.
 - [x] Phase 1: inventory at BIcraft `688fe94` (the baseline); the crate map's † rows confirmed or corrected; a "BIcraft parity" section in [GAPS.md](GAPS.md#13-bicraft-parity) (§13).
 - [ ] Phase 2: formats and engines, in waves:
   - [x] 1. XPress9 encoder and `DataModel` writer in `pbi-vertipaq` (byte-identical to Microsoft's C encoder; Desktop's bytes on the committed samples).
-  - [ ] 2. PBIX writer. Done (2a): new `pbi-pbix` (PBIT, a PBIX repacked around its own `DataModel`, thin PBIX; `convert.pbix`, `dashcraft convert --to pbix`). Open (2b): the ABF, VertiPaq and `metadata.sqlitedb` writers for a PBIX with new data.
+  - [ ] 2. PBIX writer. Done (2a): new `pbi-pbix` (PBIT, a PBIX repacked around its own `DataModel`, thin PBIX; `convert.pbix`, `dashcraft convert --to pbix`). Done (2b, part 1): the VertiPaq encoders, the ABF writer and the `metadata.sqlitedb` writer in `pbi-vertipaq`. Open (2b, part 2): a PBIX built with new data (`DataModel` builder and editor, `convert.pbix`).
   - [x] 3. Three-way merge (`merge.file`) and a git merge driver (`dashcraft merge-driver`).
   - [x] 4. Report templates: 13 PBIP projects on synthetic data (`template.list`, `template.apply`). The app's File › New gallery comes with the egui app (Phase 3).
   - [x] 5. Best Practice Analyzer: Microsoft's 71 rules and rule files in the same format (`model.analyze`, `dashcraft analyze`).
@@ -250,7 +250,7 @@ The items below predate the plan; each is annotated with the plan step that now 
 | 3 | `render --png` within SSIM tolerance of Power BI exports; card values match the expected values | Card values met: all 39 card values of the example's `expected.json` are asserted on the rendered pages. SSIM not verified yet: the per-region comparison (threshold 0.85, no exceptions) runs only against optional local golden images, and none are committed; render snapshots of every example page catch regressions ([details](VISUALS.md#render-verification)) |
 | 4 | TMDL and PBIR round-trips, XPress9 known-good blob, one test per DAX function | Met |
 | 5 | CI matrix with fmt, clippy `-D warnings`, tests; signed release artifacts | CI met ([docs/ci.md](ci.md)); release artifacts are unsigned until signing certificates exist |
-| 6 | No script execution, untrusted-input hardening, fuzzing, no telemetry | Met (26 `cargo-fuzz` targets, nightly) |
+| 6 | No script execution, untrusted-input hardening, fuzzing, no telemetry | Met (27 `cargo-fuzz` targets, nightly) |
 
 ## Acceptance values
 
