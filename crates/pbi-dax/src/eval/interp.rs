@@ -201,6 +201,11 @@ impl<'a> Interp<'a> {
         }
     }
 
+    /// The cancellation signal, for work done on other threads.
+    pub(crate) fn cancel_signal(&self) -> Option<&Cancel> {
+        self.cancel.as_ref()
+    }
+
     // ---- evaluation --------------------------------------------------------
 
     pub fn eval(&self, env: &Env, e: &Expr) -> Result<Val> {

@@ -97,7 +97,7 @@ without it.
 | P11 | `refresh-acme-end-to-end` | in a fresh process, through `Registry::execute`: `doc.open` of the example, `data.refresh` of its 11 tables from the CSVs (M, calculated columns and tables), `canvas.render` of the first page | committed | median | 1000 / 3000 |
 | P12 | `dax-complete` | `complete` (the language service behind `dax.complete`) at the end of one of six texts (a measure in brackets, a table argument, a variable in scope, a qualified column, a column argument, a query-defined measure), with the schema built from a model of 20 tables × 20 columns and 2 000 measures, at most 100 items | synthetic | p95 | 20 / 50 |
 | P13 | `tooltip-page-render` | through `Registry::execute`: `canvas.tooltipPage` on the next segment of the Store Performance stacked column chart of the example (refreshed offline from its CSVs): the Store Tooltip page (320 × 240, one card) filtered by the point and the page's slicers, queried and rendered | committed | p95 | 16 / 33 |
-| P18 | `dax-measures-10m` | 5 measures over a 10 000 000-row fact table related to a 1 000-row dimension, each once in an empty filter context (`COUNTROWS`, `SUM`, `CALCULATE` with dimension filter, `CALCULATE` with two fact filters, `SUMX`), exercising shared `Arc<VisibleRows>` memoization; budgets from [DESKTOP-PLAN.md](DESKTOP-PLAN.md) (M17) | synthetic | median | 200 / 1000 |
+| P18 | `dax-measures-10m` | 5 measures over a 10 000 000-row fact table related to a 1 000-row dimension, each once in an empty filter context (`COUNTROWS`, `SUM`, `CALCULATE` with dimension filter, `CALCULATE` with two fact filters, `SUMX`), exercising shared `Arc<VisibleRows>` memoization; budgets from [DESKTOP-PLAN.md](DESKTOP-PLAN.md) (M17) | synthetic | median | 200 / 400 |
 | P23 | `relationship-validate-1m` | through `Registry::execute`: `model.relationship.validate` of a new relationship whose one side is a column of a synthetic 1 000 000-row calculated table (`model.bim` under `target/tmp/`), alternately unique (valid) and repeating (refused with the duplicate-key error `REL003`, as Desktop does since M10.6): a dry run of the edit on a copy of the document, the filter-path check and a scan of the one side's encoded column (M10.6) | synthetic | median | 100 / 500 |
 | P24 | `format-property-rerender` | through `Registry::execute`: `report.visual.setProperty` of `title.fontColor` on the example's clustered column chart on Overview / Executive Summary (refreshed offline from its CSVs; the color alternates, so every step commits a revision and invalidates that visual's render cache), then `canvas.render` of the page (M19) | committed | median | 50 / 150 |
 | P25 | `calc-column-1m` | through `Registry::execute`: `model.column.create` of the calculated column `Derived = Facts[Value] * 2 + Facts[Group]` on the P23 synthetic 1 000 000-row table (`model.bim` under `target/tmp/`, refreshed): the edit, its type inference and the evaluation of the 1M rows into the engine; an untimed `doc.undo` removes it before the next step (M10) | synthetic | median | 500 / 1500 |
@@ -157,9 +157,10 @@ P12 (M7.1c completion) has no baseline entry yet either; on the same Windows des
 3.0 ms p95 (median 1.5 ms) for a completion over 2 000 measures and 400 columns, well within
 its 20 ms target.
 
-P18 (10M-row DAX tier) has no baseline entry yet; on the same Windows desktop it measured 419 ms
-(median), over its 200 ms target and within its 1000 ms maximum. The target is the M17 goal for
-compressed columnar storage ([DESKTOP-PLAN.md](DESKTOP-PLAN.md)); it is a known miss until then.
+P18 (10M-row DAX tier) has no baseline entry yet; on the same Windows desktop it measured
+44–48 ms (median), within its 200 ms target, after the parallel scans (see *Fixed misses*); it was
+417–419 ms before. P04 measured 8.6–9.6 ms in the same runs. P18's maximum is 400 ms (was 1000),
+below what the scans took on one core, so losing the gain fails the scenario.
 
 P23 (M10.6 relationship validation) has no baseline entry yet; on the same Windows desktop it
 measured 0.53 ms (median; 0.82 ms for the first call) for validating a relationship against a
@@ -198,6 +199,13 @@ what the scenarios catch.
 - **P04, `SUMX` was interpreted row by row** (111 of the scenario's 114 ms over 1 M rows): simple column arithmetic
   inside the iterators is compiled once and evaluated over the column dictionaries
   (about 19 ns/row).
+- **P18 (later; BIcraft port, wave 8), scans used one core** (417 ms over 10 M rows, over its
+  200 ms target; `SUMX` took 394 ms of it): tables of 262 144 rows or more are scanned in
+  morsels of 65 536 rows on several threads (`pbi-engine` `scan.rs`, ported from BIcraft's
+  `scan`): per-key counts, column-filter masks and a typed `SUMX`/`AVERAGEX` kernel in `pbi-dax`.
+  Morsel results are merged in row order, so a sum of doubles has the same bits on any number
+  of threads; `DASHCRAFT_SCAN_THREADS` caps the threads (`1` scans on the calling thread, to
+  compare). P18 417 → 44–48 ms, P04 42 → 9 ms; P02, P23 and P25 unchanged.
 
 ## Changing scenarios and budgets
 

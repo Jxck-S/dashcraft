@@ -350,7 +350,7 @@ below are proposals; [perf.md](perf.md) rules apply (targets describe what users
 | P15 | `query-profile-100k` (column profile over 100k rows) | M14 | 300 / 1000 |
 | P16 | `xlsx-100k` (load a 100k-row sheet) | M16 | 1000 / 3000 |
 | P17 | `import-csv-10m` (10M rows into compressed storage) | M17 | 20000 / 60000 |
-| P18 | `dax-measures-10m` (P04 at 10M rows) | M17 | 200 / 1000 |
+| P18 | `dax-measures-10m` (P04 at 10M rows) | M17 | 200 / 400 |
 | P19 | `page-cold-10m` (first render of an Acme-shaped page over 10M fact rows) | M17 | 1000 / 3000 |
 | P20 | `cache-open-10m` (reopen from the local data cache) | M17 | 2000 / 6000 |
 | P21 | `canvas-drag-frame` (move a visual, one frame, in the webview) | M18 | 16 / 33 |

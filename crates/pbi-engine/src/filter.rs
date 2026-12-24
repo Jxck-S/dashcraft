@@ -747,6 +747,12 @@ fn column_filter_rows(data: &TableData, filter: &ColumnFilter) -> Result<RowSet>
                 .unwrap_or(false)
         }
     };
+    if let Some(mut out) = crate::scan::mask_ids(enc.ids(), &allowed, n + 1) {
+        if blank_ok {
+            out.insert(n);
+        }
+        return Ok(out);
+    }
     let mut out = RowSet::empty(n + 1);
     for (row, id) in enc.ids().iter().enumerate() {
         if allowed.get(*id as usize).copied().unwrap_or(false) {

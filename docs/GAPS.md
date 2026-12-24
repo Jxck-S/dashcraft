@@ -165,6 +165,8 @@ Update **2026-12-23** (BIcraft port, wave 4): 13 report templates (PBIP projects
 
 Update **2026-12-23** (BIcraft port, wave 5): Microsoft's 71 Best Practice Analyzer rules, and rule files in the same format, run on the model (`model.analyze`, `dashcraft analyze`; all 71 evaluate fully on Acme and the Microsoft samples): §13.4 BPA row 🟡 1 → ✅ 4 (§13 average 1.6 → 1.7); the §9 registry row counts 188 commands; the fuzzing row counts 26 targets (`bpa_rules`).
 
+Update **2026-12-23** (BIcraft port, wave 8): parallel scans in `pbi-engine` (from BIcraft's `scan`) and a typed `SUMX`/`AVERAGEX` kernel in `pbi-dax`: P18 (10M rows) 417 → 44–48 ms, within its 200 ms target, maximum lowered 1000 → 400 ms; §8 P18 row 🟡 3 → ✅ 5 (§8 average 4.6 → 4.8); §13.2 engine-scale row 🟡 2 → 🟡 3 (§13 average stays 1.7).
+
 ## How to read it
 
 - **Status**: ✅ done (behaves like Power BI for this capability, within the documented limits) ·
@@ -188,7 +190,7 @@ Update **2026-12-23** (BIcraft port, wave 5): Microsoft's 71 Best Practice Analy
 | 5 | [Visuals](#5-visuals) | 2.5 | 17 / 10 / 5 | No visual checked against a Power BI render yet; conditional formats of headers/titles/cards and per-legend chart colors, Analytics pane, small multiples; maps' custom shapes, zoom and unresolved-location list |
 | 6 | [Interactions](#6-interactions) | 3.4 | 10 / 6 / 1 | Filter-pane editing; documented bookmark and highlight limitations; remaining Desktop fidelity checks |
 | 7 | [Rendering fidelity](#7-rendering-fidelity) | 3.2 | 4 / 0 / 2 | No golden images (Power BI exports of the Acme Outfitters pages); DIN font |
-| 8 | [Performance](#8-performance) | 4.6 | 12 / 1 / 1 | No app-open or webview canvas-latency scenarios; P09–P13, P18 not in the baseline yet |
+| 8 | [Performance](#8-performance) | 4.8 | 13 / 0 / 1 | No app-open or webview canvas-latency scenarios; P09–P13, P18 not in the baseline yet |
 | 9 | [Command registry, MCP, AI](#9-command-registry-mcp-ai) | 3.4 | 8 / 3 / 1 | Broader editing commands |
 | 10 | [App UX vs Power BI Desktop](#10-app-ux-vs-power-bi-desktop) | 2.7 | 15 / 10 / 5 | Report editing, Power Query editing, the Format pane |
 | 11 | [Platform and packaging](#11-platform-and-packaging) | 2.7 | 7 / 2 / 4 | Signing and notarization, auto-update, ARM64 Windows/Linux |
@@ -411,7 +413,7 @@ scenarios recorded 2026-10-23 on an idle machine). Score: 5 ≤ half the target 
 | P01 `table-scroll-step` (50k rows, p95; target 16 / max 33) | ✅ | 5 | 0.71 (was 25.6 before the render cache) | — |
 | P02 `table-page-cold` (target 1000 / max 3000) | ✅ | 5 | 104 (was 13 567 before the one-pass group-by) | Lower `max_ms` to keep the gain ([perf.md](perf.md#changing-scenarios-and-budgets)) |
 | P03 `example-page-no-data` (16 / 50; the Acme Outfitters Executive Summary page, 14 visuals) | ✅ | 5 | 0.77 | — |
-| P04 `dax-measures-1m` (100 / 500) | ✅ | 5 | 26 (was 114 before the columnar iterators) | — |
+| P04 `dax-measures-1m` (100 / 500) | ✅ | 5 | 26 (was 114 before the columnar iterators); 9 on the Windows x86-64 desktop with the parallel scans (42 before) | — |
 | P05 `m-csv-100k` (250 / 1000) | ✅ | 4 | 149 | — |
 | P06 `pbix-data-open` (20 / 100; the Revenue Opportunities sample PBIX, 9 tables) | ✅ | 5 | 4.5 | — |
 | P07 `busy-page-svg` (4 / 16) | ✅ | 5 | 1.6 | — |
@@ -420,7 +422,7 @@ scenarios recorded 2026-10-23 on an idle machine). Score: 5 ≤ half the target 
 | P10 `save-pbip-acme` (100 / 300; one edit, `doc.save` of a copy of the example) | ✅ | 4 | 55 on the same desktop | Record on the baseline machine |
 | P11 `refresh-acme-end-to-end` (1000 / 3000; open, refresh 11 tables from the CSVs, first page, fresh process) | ✅ | 5 | 184 on the same desktop | Record on the baseline machine |
 | P12 `dax-complete` (p95; 20 / 50; DAX completion over 20 tables × 20 columns and 2,000 measures) | ✅ | 5 | 3.0 on the same desktop | Record on the baseline machine |
-| P18 `dax-measures-10m` (200 / 1000; 5 measures over 10M fact rows × 1k dim rows) | 🟡 | 3 | 419 on the Windows x86-64 desktop, 471 on a Linux x86-64 laptop, over target (no baseline entry yet); shared `Arc<VisibleRows>` memoization avoids bitset clones | Compressed columnar storage (M17); record on the baseline machine |
+| P18 `dax-measures-10m` (200 / 400; 5 measures over 10M fact rows × 1k dim rows) | ✅ | 5 | 44–48 on the Windows x86-64 desktop with the parallel scans and the typed `SUMX` kernel (`pbi_engine::scan`; was 419 there and 471 on a Linux x86-64 laptop), no baseline entry yet; shared `Arc<VisibleRows>` memoization avoids bitset clones | Record on the baseline machine |
 | Scenarios for app open and canvas latency in the webview | ❌ | ? | none (P22 and P21 in [DESKTOP-PLAN.md](DESKTOP-PLAN.md)) | Add with the app milestones |
 
 ## 9. Command registry, MCP, AI
@@ -568,7 +570,7 @@ and [PORTING-BICRAFT.md](PORTING-BICRAFT.md). Inventory of BIcraft at commit
 | DAX text services for the formula bar: colouring, completion, signature help | `daxlang` | ✅ | 4 | `dax.complete`, `dax.hover`, signature help (M7) | — | `unit` | — |
 | M library functions DashCraft lacks, outside data access (152): `BinaryFormat.*` (21), `Type.*` (19), `Table.*` (18: fuzzy matching, keys, partitions, views, `Table.Profile`), `Number.*` trigonometry, factorials, combinations and random numbers (16), `Cube.*` (16), `Value.*` (14), `Function.*`, `Binary.*`, `Uri.*`, `Xml.*`, `Combiner.*`, Well-Known Text geography and geometry, `Guid.From` | `data` (`src/m/lib/`) | ✅ | 4 | Ported (wave 7): 102 of the 152, so 493 of Desktop's 941 functions, checked against Desktop 2.161's mashup engine (suite `m-functions`, §2); the other 50 stay typed unsupported: `Cube.*` (15), view functions (8), fuzzy matching (4), host and source metadata, expression trees, connector internals | `pbi-m` | `desktop` | 2: wave 7 |
 | M data-access functions (18): `File.Contents`, `Folder.*`, `Web.Page`, `Html.Table`, `Pdf.Tables`, `Excel.CurrentWorkbook`, `Access.Database`, `Odbc.*`, `OleDb.*`, `Parquet.Metadata`, `RData.FromBinary`, `Arrow.*`, `Lines.ToBinary` | `data` (`src/m/lib/`) | ❌ | 0 | Not evaluated by policy (`pbi-m`'s data-access prefixes) | Connector crates through `pbi-m` resolver traits | `fake` → `container` | 3 |
-| Storage engine at scale: scan kernels over dictionary codes, compressed columns, aggregations spilled to disk, a process-wide memory limit (BIcraft claims 100M rows) | `scan`, `engine` (`preview_eval_storage*.rs`, `preview_eval_aggs_disk.rs`), `mem`, `parquet` | 🟡 | 2 | Arrow and DataFusion; budgets up to 1M rows (P04, §8); memory caps and undo eviction | `pbi-engine` | BIcraft: `unit` and its own benchmarks → `cargo xtask perf` scenarios (M17); port only a measured gain | 2: wave 8 |
+| Storage engine at scale: scan kernels over dictionary codes, compressed columns, aggregations spilled to disk, a process-wide memory limit (BIcraft claims 100M rows) | `scan`, `engine` (`preview_eval_storage*.rs`, `preview_eval_aggs_disk.rs`), `mem`, `parquet` | 🟡 | 3 | Partly ported (wave 8): parallel scans in morsels of 65,536 rows (`pbi_engine::scan`, from BIcraft's `scan`) for per-key counts, column-filter masks and a typed `SUMX`/`AVERAGEX` kernel, results the same on any number of threads (`scan_tests.rs`, `eval/fast/tests.rs`); P18 (10M rows) 417 → 44–48 ms, within its 200 ms target (§8); memory caps and undo eviction. Not ported, no measured gain yet: compressed (bit-packed) columns, disk-spilled aggregations, the process-wide memory limit | `pbi-engine` | BIcraft: `unit` and its own benchmarks → `cargo xtask perf` scenarios (M17); port only a measured gain | 2: wave 8 |
 | Cultures: CLDR 48 data; `FORMAT`, `VALUE`, `DATEVALUE` and text sort order checked against Desktop in 59 model cultures; collation | `locale` (generated from CLDR, Unicode-3.0), `collation` | 🟡 | 3 | `pbi-locale`: clean-room tables for 39 cultures (ADR-0017) | `pbi-locale` | `desktop` → `desktop` | Decision: CLDR-derived data in the clean-room crate |
 
 ### 13.3 Report and visuals

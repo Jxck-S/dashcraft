@@ -69,6 +69,11 @@
 //! [`EngineSnapshot::page_row_count`]) are `async` and take a
 //! `tokio_util::sync::CancellationToken`.
 //!
+//! Large scans (counts per dictionary id, column-filter masks, and the
+//! formula engine's `SUMX`/`AVERAGEX` kernel) run morsel by morsel on scoped
+//! threads ([`scan`]); results merge in row order, so they are the same bits
+//! on any number of threads (`DASHCRAFT_SCAN_THREADS` caps them).
+//!
 //! # Relationship overrides
 //!
 //! `USERELATIONSHIP` and `CROSSFILTER` are [`RelationshipOverride`]s set on
@@ -109,6 +114,7 @@ pub mod memory;
 pub mod ops;
 pub mod relationships;
 pub mod rowset;
+pub mod scan;
 pub mod security;
 pub mod sql;
 pub mod storage;
