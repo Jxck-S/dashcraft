@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use pbi_core::{
     CoreError, ModelData, OpenedDocument, PbixMode, TableValues, pbip_files, pbit_bytes,
-    pbix_bytes_with_data, pbix_tables_needing_data,
+    pbix_output_with_data, pbix_tables_needing_data,
 };
 use pbi_model::{Model, names_eq};
 use pbi_render::query::VisualTable;
@@ -773,8 +773,8 @@ pub enum PbixModeParam {
     /// the data loaded in the session (loaded first when it is not).
     #[default]
     Repack,
-    /// A thin report connected to a published semantic model
-    /// (`connection` and `model`); no model or data in the file.
+    /// A thin report live-connected to a semantic model (`connection` and
+    /// `model`); no model or data in the file.
     Thin,
     /// A PBIX with the semantic model and its loaded data, built from
     /// scratch (any document with a local model: PBIP, PBIT, PBIX, …). The
@@ -792,11 +792,12 @@ pub struct ConvertPbixParams {
     /// `repack` (default; the document must be a PBIX), `full` or `thin`.
     #[serde(default)]
     pub mode: PbixModeParam,
-    /// Thin mode: the workspace connection (`powerbi://…`, as Power BI
-    /// Desktop shows it for a workspace).
+    /// Thin mode: the server, as Power BI Desktop's Analysis Services
+    /// connector takes it: a workspace connection (`powerbi://…`), an
+    /// `asazure://` server or a server name (`host:port`).
     #[serde(default)]
     pub connection: Option<String>,
-    /// Thin mode: the published semantic model's name.
+    /// Thin mode: the semantic model's name.
     #[serde(default)]
     pub model: Option<String>,
     /// The report to include (a PBIX holds one; exact name, default the
@@ -818,7 +819,8 @@ pub struct ConvertPbixOut {
     /// Reports left out (a PBIX holds one).
     pub omitted_reports: Vec<String>,
     /// Tables whose loaded data was encoded into the `DataModel` (`full`:
-    /// every table; `repack`: tables new or changed since opening).
+    /// every table; `repack`: tables new or changed since opening, and those
+    /// whose calculated values an edit changed).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data_tables: Vec<String>,
     pub bytes: u64,
@@ -832,7 +834,7 @@ impl Command for ConvertPbix {
         CommandMeta {
             id: "convert.pbix",
             title: "Export a PBIX",
-            summary: "Writes a PBIX: an opened PBIX repacked with its edits, a PBIX built from scratch with the model and its loaded data (mode full), or a thin report on a published model.",
+            summary: "Writes a PBIX: an opened PBIX repacked with its edits, a PBIX built from scratch with the model and its loaded data (mode full), or a thin report live-connected to a model.",
             category: Category::Convert,
             long_running: true,
             writes_files: true,
@@ -869,7 +871,7 @@ impl Command for ConvertPbix {
             }
             (PbixModeParam::Thin, ..) => {
                 return Err(OpError::invalid_params(
-                    "mode `thin` needs `connection` (the powerbi:// workspace connection) and `model` (the semantic model name)",
+                    "mode `thin` needs `connection` (a powerbi:// workspace, an asazure:// server or a server name) and `model` (the semantic model name)",
                 ));
             }
         };
@@ -918,8 +920,7 @@ impl Command for ConvertPbix {
         }
         let overwrite = p.overwrite;
         let shown = out.path().to_string_lossy().into_owned();
-        let data_tables = needed.clone();
-        let bytes = tokio::task::spawn_blocking(move || {
+        let (bytes, data_tables) = tokio::task::spawn_blocking(move || {
             let table = |name: &str| -> Result<TableValues, CoreError> {
                 let (name, batch) = batches
                     .iter()
@@ -934,9 +935,9 @@ impl Command for ConvertPbix {
                 now: None,
             };
             let data = (!needed.is_empty()).then_some(&data);
-            let bytes = pbix_bytes_with_data(&opened, &mode, data)?;
-            out.write_bytes(overwrite, &bytes)?;
-            Ok::<_, OpError>(bytes.len() as u64)
+            let written = pbix_output_with_data(&opened, &mode, data)?;
+            out.write_bytes(overwrite, &written.bytes)?;
+            Ok::<_, OpError>((written.bytes.len() as u64, written.data_tables))
         })
         .await??;
         let report = names.get(index).cloned().unwrap_or_default();

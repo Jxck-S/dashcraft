@@ -270,7 +270,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`export.pdf`](#exportpdf) | Exports one, selected, or all report pages to a deterministic vector PDF (inline base64 or to outputPath); loads data on first use. | L A W |
 | [`convert.pbip`](#convertpbip) | Writes the document, unsaved edits included, as a PBIP project (TMDL + PBIR) into a folder; the open document keeps its source (doc.saveAs moves it). | L A W |
 | [`convert.pbit`](#convertpbit) | Writes a PBIT template (model schema and one report, no data), unsaved edits included. | L A W |
-| [`convert.pbix`](#convertpbix) | Writes a PBIX: an opened PBIX repacked with its edits, a PBIX built from scratch with the model and its loaded data (mode full), or a thin report on a published model. | L A W |
+| [`convert.pbix`](#convertpbix) | Writes a PBIX: an opened PBIX repacked with its edits, a PBIX built from scratch with the model and its loaded data (mode full), or a thin report live-connected to a model. | L A W |
 | [`text.parsePeople`](#textparsepeople) | Parses one people-picker cell (a Python-style list of dicts) into `First Last` names (the "Parse people field" transform). | A |
 | [`text.previewPeople`](#textpreviewpeople) | Parses every cell of a text column as a people list: outcome counts and distinct samples with their parsed form (before data.addDerivedColumn). | A |
 
@@ -3728,7 +3728,7 @@ Examples:
 
 ### `convert.pbix`
 
-**Export a PBIX.** Writes a PBIX: an opened PBIX repacked with its edits, a PBIX built from scratch with the model and its loaded data (mode full), or a thin report on a published model.
+**Export a PBIX.** Writes a PBIX: an opened PBIX repacked with its edits, a PBIX built from scratch with the model and its loaded data (mode full), or a thin report live-connected to a model.
 
 _long-running, agent-safe, writes files; since 0.8.0._
 
@@ -3739,8 +3739,8 @@ Parameters:
 | `docId` | string | The document id from `doc.open` (`d1`, …). |
 | `outPath` | string | Output `.pbix` file. |
 | `mode` (optional) | `"repack"` \| `"thin"` \| `"full"` | `repack` (default; the document must be a PBIX), `full` or `thin`. |
-| `connection` (optional) | string \| null | Thin mode: the workspace connection (`powerbi://…`, as Power BI Desktop shows it for a workspace). |
-| `model` (optional) | string \| null | Thin mode: the published semantic model's name. |
+| `connection` (optional) | string \| null | Thin mode: the server, as Power BI Desktop's Analysis Services connector takes it: a workspace connection (`powerbi://…`), an `asazure://` server or a server name (`host:port`). |
+| `model` (optional) | string \| null | Thin mode: the semantic model's name. |
 | `report` (optional) | string \| null | The report to include (a PBIX holds one; exact name, default the first). |
 | `overwrite` (optional) | boolean | Replace an existing file. |
 
@@ -3752,7 +3752,7 @@ Result:
 | `mode` | `"repack"` \| `"thin"` \| `"full"` | How `convert.pbix` gets its model. |
 | `report` | string | The report written. |
 | `omittedReports` | string[] | Reports left out (a PBIX holds one). |
-| `dataTables`? | string[] | Tables whose loaded data was encoded into the `DataModel` (`full`: every table; `repack`: tables new or changed since opening). |
+| `dataTables`? | string[] | Tables whose loaded data was encoded into the `DataModel` (`full`: every table; `repack`: tables new or changed since opening, and those whose calculated values an edit changed). |
 | `bytes` | integer |  |
 
 Examples:

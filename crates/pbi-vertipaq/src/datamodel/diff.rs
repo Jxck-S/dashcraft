@@ -62,8 +62,12 @@ pub(crate) fn diff(base: &SemanticModel, model: &SemanticModel) -> Changes {
         if b.name != t.name {
             ch.renamed_tables.push((b.name.clone(), t.name.clone()));
         }
-        // A calculation group's rows are its items: other items (names, order) are new data.
-        if b.partitions != t.partitions || calculation_rows(b) != calculation_rows(t) {
+        // A calculation group's rows are its items: other items (names, order) are new data. A
+        // column whose stored values no longer hold needs the table's data again.
+        if b.partitions != t.partitions
+            || calculation_rows(b) != calculation_rows(t)
+            || values_change(b, t)
+        {
             ch.replaced_tables.push(t.name.clone());
             continue;
         }
@@ -120,6 +124,23 @@ pub(crate) fn diff(base: &SemanticModel, model: &SemanticModel) -> Changes {
         }
     }
     ch
+}
+
+/// Whether a kept column of `t` changed its calculated column's expression (a rename rewrites
+/// the expressions that refer to the renamed object), its data type or a data column's source
+/// column: its stored values are then stale, and the metadata writer refuses these changes on
+/// stored data. (A calculated-table column's source column follows renames and keeps its
+/// values.)
+fn values_change(b: &Table, t: &Table) -> bool {
+    t.columns.iter().any(|c| {
+        base_column(b, t, c).is_some_and(|o| {
+            let table_column =
+                c.extra.get("type").and_then(Value::as_str) == Some("calculatedTableColumn");
+            o.expression != c.expression
+                || o.data_type != c.data_type
+                || (o.source_column != c.source_column && !table_column)
+        })
+    })
 }
 
 /// The rows of a calculation group table: its items' (name, ordinal); empty for other tables.

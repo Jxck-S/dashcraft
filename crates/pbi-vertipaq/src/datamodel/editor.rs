@@ -183,7 +183,7 @@ impl DataModelEditor {
                 .chain(&ch.replaced_tables)
                 .any(|x| eq(x, &t.name));
             if kept && !listed {
-                ch.replaced_tables.push(t.name.clone());
+                ch.replace_table(&t.name);
             }
         }
         ch
