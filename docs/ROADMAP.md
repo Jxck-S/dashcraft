@@ -189,7 +189,7 @@ for 1.0.
 - [ ] [M24](DESKTOP-PLAN.md#m24-desktop-shell-ribbon-settings-performance-analyzer-and-documents): Desktop shell (ribbon, Options, Performance analyzer, Optimize, documents, export, opt-in update checks).
 - [ ] [M25](DESKTOP-PLAN.md#m25-accessibility-and-localization): accessibility and localization.
 - [ ] [M26](DESKTOP-PLAN.md#m26-file-formats-and-desktop-interoperability): file formats and Desktop interoperability (output contract verified, PBIT parity, upgrades, sensitivity-label preservation).
-- [ ] [M27](DESKTOP-PLAN.md#m27-pbix-writing-optional): PBIX writing (in scope under [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md): ported from BIcraft; the ADR-0003 legal review stays open).
+- [ ] [M27](DESKTOP-PLAN.md#m27-pbix-writing-optional): PBIX writing (in scope under [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md): ported from BIcraft; the owner accepts the risk of ADR-0003's legal questions in [ADR-0032](adr/0032-legal-risk-acceptance.md)).
 - [ ] [M28](DESKTOP-PLAN.md#m28-ai-assisted-editing-optional): AI-assisted editing (optional).
 - [ ] [M29](DESKTOP-PLAN.md#m29-custom-visuals-sandbox-optional): custom visuals sandbox (optional, ADR-gated).
 - [ ] [M30](DESKTOP-PLAN.md#m30-online-integration-optional): online integration: network connectors and the service (in scope under ADR-0031, extended with an own server and Microsoft Fabric).
@@ -262,10 +262,10 @@ synthetic Acme Outfitters example, computed independently of DashCraft's engines
 
 ## Open items needing a human decision
 
-- Legal review of the UNVERIFIED rows in [ADR-0003](adr/0003-vertipaq-xpress9-cleanroom.md) before a release ships PBIX data decoding or encoding (the XPress9 encoder ported in Phase 2 wave 1 is covered too).
+Decided 2026-12-24 ([ADR-0032](adr/0032-legal-risk-acceptance.md)): the legal review of the ADR-0003 UNVERIFIED rows and the trademark search are no longer open; the owner accepts their risk, and no clearance is claimed.
+
 - Code-signing material (Apple Developer ID, Windows code-signing certificate) for `m5-packaging`.
 - Listening by hand before the 1.0 audit (M31.8; [ADR-0030](adr/0030-screen-readers-in-ci.md)): CI runs the A6 journeys with NVDA (required), VoiceOver and Orca (informational), but Narrator has no automation interface, so a person runs them with all four screen readers before 1.0. No milestone waits for it.
-- A trademark search for the name DashCraft before the first public release ([ADR-0009](adr/0009-naming-dashcraft.md): other products already use the name; the decision is reversible).
 - Thin PBIX validation: a thin PBIX (`convert.pbix` with `mode: "thin"`) opens only against a semantic model published in the Power BI service, so it is checked by the package checker and DashCraft's reader but not yet in Desktop. Needs someone with a service workspace (synthetic model only) to publish the Acme model and open a thin PBIX against it.
 - BIcraft's culture data (`locale`) is generated from Unicode CLDR 48 (Unicode License v3). Copying it into `pbi-locale`, whose tables are clean-room (ADR-0017), needs a decision; until then cultures are added clean-room only ([GAPS.md §13.2](GAPS.md#132-engines)).
 - BIcraft's own visuals (Phase 2 wave 6b): its 14 visuals are custom visuals whose report type ids carry BIcraft's name (`bicraftHistogram…`). Drawing them means either recognising those ids, which puts BIcraft's name in DashCraft's code against the playbook's naming rule, or defining DashCraft visual types that Power BI Desktop cannot draw. Decide which before porting them ([GAPS.md §13.3](GAPS.md#133-report-and-visuals)).

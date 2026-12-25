@@ -48,7 +48,7 @@ reimplementation of Power BI Desktop ([ADR-0004](docs/adr/0004-desktop-ready-arc
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones M0–M5, the "Next" list, open human decisions |
 | [docs/GAPS.md](docs/GAPS.md) | Gaps scorecard: what is missing, scored 0–5 per area |
 | [docs/DEVLOG.md](docs/DEVLOG.md) | What changed per wave, why, and the numbers |
-| [docs/adr/](docs/adr/README.md) | Decisions 0001–0015, 0017, 0021 and 0029–0031; new decisions get a new ADR |
+| [docs/adr/](docs/adr/README.md) | Decisions 0001–0015, 0017, 0021 and 0029–0032; new decisions get a new ADR |
 | [docs/PORTING-BICRAFT.md](docs/PORTING-BICRAFT.md) | Playbook for porting BIcraft features (attribution, crate map, phases, per-wave checklist) |
 | [reference/README.md](reference/README.md) | Test fixtures: the synthetic Acme Outfitters example, the Microsoft samples, optional local data (§7) |
 
@@ -173,8 +173,9 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
   Arrow; DataFusion serves SQL (grid filters, `Session::sql`).
 - **XPress9 / VertiPaq** (ADR-0003, ADR-0031): clean-room Rust decoders; the XPress9 encoder and
   `DataModel` writer are ported from BIcraft (Microsoft's MIT encoder; ADR-0031 lifts "no
-  encoders"); `pbixray` (MIT) and Microsoft Open Specifications are references only. Shipping
-  PBIX data decoding and encoding needs the legal review of the UNVERIFIED rows.
+  encoders"); `pbixray` (MIT) and Microsoft Open Specifications are references only. Releases
+  ship PBIX data decoding and encoding: the owner accepts the risk of the UNVERIFIED rows
+  (ADR-0032; not cleared, so never call them cleared).
 - **Renderer** (ADR-0005): semantic query → Power BI-shaped DataView → built-in Rust visuals →
   scene graph → SVG (app) and PNG via `resvg` (CLI, golden tests). DIN has no open
   metric-compatible font.
@@ -361,7 +362,7 @@ instead of copying its numbers. A test that needs a gitignored file prints `SKIP
 
 1. Failing CI, failing tests, regressions (perf, golden, expected values, snapshots) on `main`.
 2. Items marked **blocked** in [docs/ROADMAP.md](docs/ROADMAP.md) that the user has just unblocked
-   (Windows ground truth, signing certificates, legal review).
+   (Windows ground truth, signing certificates).
 3. The lowest-scoring rows in [docs/GAPS.md](docs/GAPS.md) that line up with the ROADMAP "Next"
    list (and the known misses in [docs/perf.md](docs/perf.md)).
 4. New features.

@@ -236,6 +236,8 @@ builder and editor) contains code ported from BIcraft:
 
 ## Open points for legal review
 
+Not cleared. The owner accepts their residual risk for releases ([ADR-0032](../../docs/adr/0032-legal-risk-acceptance.md), 2026-12-24).
+
 * The MIT licence has no express patent grant. Microsoft published XPress9 under MIT and
   ships the format in Power BI; we consider the residual patent risk low but it should
   be part of the legal review of the UNVERIFIED items in ADR-0003.
