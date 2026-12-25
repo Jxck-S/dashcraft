@@ -682,9 +682,16 @@ impl Run {
                 };
                 self.set_state(node, state);
                 let (table, column) = (self.table_name(i), self.column_name(i, j));
-                // Values read with the table (a PBIX stores them) no longer
-                // match the expression.
+                // Values just decoded with the table (a PBIX stores them) no
+                // longer match the expression. Values kept from before this
+                // run (a table that failed or was not refreshed) stay.
+                let decoded_now = self
+                    .tables
+                    .get(i)
+                    .and_then(Option::as_ref)
+                    .is_some_and(|t| t.kind == RefreshKind::Pbix && t.status.is_ok());
                 if !status.is_ok()
+                    && decoded_now
                     && self
                         .engine
                         .table(&table)

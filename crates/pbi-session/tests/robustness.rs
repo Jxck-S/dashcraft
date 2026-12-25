@@ -622,6 +622,19 @@ async fn load_csv_fallback_recomputes_dependants() {
         "{unmatched:?}"
     );
     assert_eq!(session.table_batch("Orders").unwrap().num_rows(), 4);
+
+    // A refresh that fails (offline) keeps the loaded data and the
+    // calculated columns computed on it.
+    let report = session.refresh(RefreshOptions::all()).await.unwrap();
+    let t = report.table("Orders").unwrap();
+    assert!(!t.is_ok() && t.column("Line Cost").is_some_and(|c| c.status.is_skipped()));
+    let batch = session.table_batch("Orders").unwrap();
+    assert_eq!(batch.num_rows(), 4);
+    assert!(batch.schema().column_with_name("Line Cost").is_some());
+    assert_eq!(
+        kpis(&session, &FilterSpec::new()).await["Total Cost"],
+        "$365.00"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
