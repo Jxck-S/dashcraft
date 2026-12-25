@@ -25,6 +25,13 @@ pub mod visuals;
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+/// Fuzz entry of the spec chart (`dashcraftSpec`): parses `data` as spec
+/// text and lays it out (or its refusal) over synthetic rows at hostile
+/// and ordinary sizes. Never panics.
+pub fn fuzz_spec_visual(data: &[u8]) {
+    visuals::extended::spec::fuzz(data);
+}
+
 /// Runs `work` behind `catch_unwind`, mapping any panic payload via `on_panic`.
 ///
 /// Used around untrusted image, SVG and rasterizer boundaries so malformed assets

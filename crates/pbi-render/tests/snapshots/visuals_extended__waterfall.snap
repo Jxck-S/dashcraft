@@ -1,0 +1,41 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-waterfallchart
+  group clip 0,0 520x300
+    line 32.5,256.1 516,256.1 stroke #C8C6C4 1 dash 1,4
+    text "0.0K" 26.5,261 End 9pt #605E5C
+    line 32.5,198 516,198 stroke #C8C6C4 1 dash 1,4
+    text "0.5K" 26.5,203 End 9pt #605E5C
+    line 32.5,140 516,140 stroke #C8C6C4 1 dash 1,4
+    text "1.0K" 26.5,145 End 9pt #605E5C
+    line 32.5,82 516,82 stroke #C8C6C4 1 dash 1,4
+    text "1.5K" 26.5,87 End 9pt #605E5C
+    line 32.5,24 516,24 stroke #C8C6C4 1 dash 1,4
+    text "2.0K" 26.5,28.9 End 9pt #605E5C
+    group clip 32.5,24 483.5x232.1
+      rect 48.6,173.3 48.3x82.7 fill #1AAB40
+      line 97,173.3 129.2,173.3 stroke #605E5C 1
+      rect 129.2,126.2 48.3x47.1 fill #1AAB40
+      line 177.6,126.2 209.8,126.2 stroke #605E5C 1
+      rect 209.8,126.2 48.4x23.1 fill #D64554
+      line 258.1,149.3 290.4,149.3 stroke #605E5C 1
+      rect 290.4,78.3 48.4x71 fill #1AAB40
+      line 338.7,78.3 371,78.3 stroke #605E5C 1
+      rect 371,43 48.3x35.3 fill #1AAB40
+      line 419.3,43 451.5,43 stroke #605E5C 1
+      rect 451.5,43 48.4x213.1 fill #118DFF
+    group
+      text "+0.71K" 72.8,167.3 Middle 9pt #605E5C
+      text "Boots" 72.8,293 Middle 9pt #605E5C
+      text "+0.41K" 153.4,120.2 Middle 9pt #605E5C
+      text "Jackets" 153.4,293 Middle 9pt #605E5C
+      text "-0.2K" 234,165.3 Middle 9pt #605E5C
+      text "Packs" 234,293 Middle 9pt #605E5C
+      text "+0.61K" 314.5,72.3 Middle 9pt #605E5C
+      text "Stoves" 314.5,293 Middle 9pt #605E5C
+      text "+0.3K" 395.1,37 Middle 9pt #605E5C
+      text "Tents" 395.1,293 Middle 9pt #605E5C
+      text "1.84K" 475.7,37 Middle 9pt #605E5C
+      text "Total" 475.7,293 Middle 9pt #605E5C

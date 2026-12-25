@@ -13,7 +13,7 @@ Contents: [pipeline](#pipeline) · [common behaviour](#common-behaviour) · [con
 
 Support levels used below: **Full** — the common formatting objects are honoured and the layout follows the service; **Partial** — the common options render, gaps are listed; **Placeholder** — a light box with the visual type and its bound fields (`Role: field, field`).
 
-Verification ([details](#render-verification)): every type is covered by synthetic tests (`crates/pbi-render/tests/visuals_*.rs`); every page of the Acme Outfitters example (`reference/examples/acme-outfitters/`, which uses most visual types) is rendered by deterministic snapshot tests and checked against the example's expected values; every page of the Microsoft sample reports renders without panicking, with the expected visual counts. No Power BI renders are committed: pages are compared with Power BI exports only when optional local golden images exist. The "service behaviour reproduced" notes below describe what the renderer implements; the scatter, funnel, gauge, treemap and waterfall layouts follow Microsoft Learn's documentation and screenshots of those visuals. `cargo run -p pbi-render --example render_more_visuals` renders them end to end on a synthetic model (`target/tmp/more-visuals/page.png`). Conditional formatting and dynamic format strings are covered by `crates/pbi-render/tests/conditional_format.rs`; `cargo run -p pbi-render --example render_cond_format` renders them (`target/tmp/cond-format/{tables,formats,charts}.png`). The decomposition tree, key influencers and Gantt are ported from BIcraft ([ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md)); their layouts follow Desktop observed as a black box and are covered by `crates/pbi-render/tests/visuals_ported.rs`.
+Verification ([details](#render-verification)): every type is covered by synthetic tests (`crates/pbi-render/tests/visuals_*.rs`); every page of the Acme Outfitters example (`reference/examples/acme-outfitters/`, which uses most visual types) is rendered by deterministic snapshot tests and checked against the example's expected values; every page of the Microsoft sample reports renders without panicking, with the expected visual counts. No Power BI renders are committed: pages are compared with Power BI exports only when optional local golden images exist. The "service behaviour reproduced" notes below describe what the renderer implements; the scatter, funnel, gauge, treemap and waterfall layouts follow Microsoft Learn's documentation and screenshots of those visuals. `cargo run -p pbi-render --example render_more_visuals` renders them end to end on a synthetic model (`target/tmp/more-visuals/page.png`). Conditional formatting and dynamic format strings are covered by `crates/pbi-render/tests/conditional_format.rs`; `cargo run -p pbi-render --example render_cond_format` renders them (`target/tmp/cond-format/{tables,formats,charts}.png`). The decomposition tree, key influencers and Gantt are ported from BIcraft ([ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md)); their layouts follow Desktop observed as a black box and are covered by `crates/pbi-render/tests/visuals_ported.rs`. [DashCraft's own visual types](#dashcrafts-own-visual-types--partial) (`dashcraft…`, which Power BI does not have) are ported the same way and covered by `crates/pbi-render/tests/visuals_extended.rs`.
 
 ## Common behaviour
 
@@ -81,6 +81,7 @@ Measured with `cargo run --release -p pbi-render --example bench_scroll` on a 25
 | `decompositionTreeVisual` | `Analyze` → the root value; one query per level shown: the value by that level's `ExplainBy` column under the selected members above | `Table` with `decomp` ([`DecompTree`](#decompositiontreevisual--partial)) |
 | `keyDriversVisual` | no query (the analysis is not reproduced) | `Empty` |
 | `ganttChart`, the MIT Gantt (`Gantt1448688115699…`) | columns → group, measures → values, one row per task | `Table` |
+| [DashCraft's own types](#dashcrafts-own-visual-types--partial) (`dashcraft…`) | grouping wells → group columns (a numeric column too: a histogram's values), measure wells → values (a plain column summarized by its default aggregation); one row per combination of the grouping fields, at most 30,000 | `Table`, read by role |
 | anything else | columns → group, measures → values | `Table` (placeholder data) |
 
 - **Implicit measures**: a plain column in a value role uses the model's `summarizeBy` when it is an aggregation; otherwise `SUM` for numbers and `COUNTA` for other types; on cards a text column shows its first value. Explicit aggregations map to `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNTA`, `DISTINCTCOUNT`, `MEDIAN`, `STDEV.P`, `VAR.P`.
@@ -312,6 +313,90 @@ Power BI computes key influencers and top segments with its own statistical mode
 - **Honoured** (`ganttChart`): `bar`, `milestone`, `progress` (show, colour, transparency, height, corner radius, milestone shape and size, borders), `row` (colours, dividers, icon, `isCollapsed`, stepped indentation), `axis` (`autoScale`, `start`, `end`, day/month/year formats, `primaryUnit`, `secondaryUnit`, `position`, `invertAxis`, gridlines, shading), `axisTick`, `columnHeaders`, `columnValue`, `columnPanel.width`. MIT Gantt: `general.durationUnit`, `taskLabels` (`show`, `width`, `fontSize`, `fill`), `taskConfig.fill`, `daysOff`; its other options draw in the built-in look.
 - **Not drawn**: per-member `row` formatting, category subtotals in the detail columns, a today line (rendering never reads the clock), zoom and scrolling, tooltips; the MIT Gantt's `Legend`, `Resource`, `ExtraInformation` and `Milestones` roles.
 
+### DashCraft's own visual types — Partial
+
+Fourteen visual types that Power BI does not have, drawn natively by `pbi-render`
+(`src/visuals/extended/`). Their drawing and data shaping are ported from BIcraft's native drawers
+([ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md)); no custom-visual (`.pbiviz`) code
+is packaged, embedded or run. **Power BI Desktop does not know these types**: a report saved with
+one opens in Desktop with its missing-visual placeholder in the visual's place (the visual, its
+fields and formatting stay in the file and round-trip).
+
+- **Authoring**: `report.visual.add` with the type id, `report.visual.addField` into the wells
+  below, `report.visual.setProperty` (and the Format pane) for the options listed by
+  `report.visual.formatCatalog`, with their types, ranges and defaults; the container families
+  (title, subtitle, background, border, visual header, padding) apply as to every visual. An
+  unknown option or well is refused. The auto title names the bound fields by role
+  ("Total Sales by Region").
+- **Query**: one table query per visual (see [queries](#queries-per-visual-type)), at most 30,000
+  rows; each type reads its columns by role, so the order of the fields in the wells does not
+  matter. A type without its required fields shows the no-data note.
+- **Look**: Power BI Desktop's: colours from the report theme (`dataColors`, foreground,
+  background), bundled fonts, light dotted gridlines, the theme's text classes; the types with
+  a legend use Power BI's `legend` card (`show`, `position`, fonts, colour, title). Every colour
+  option left unset takes its theme colour.
+- **Bounded and deterministic**: each type caps what it reads (rows, bins, boxes, nodes, sets,
+  links, points, series, bars, multiples; below), skips BLANK and non-finite values (the gauge,
+  waterfall, line and area and spec charts also values beyond ±10¹⁵), and never panics on its
+  data or formatting; the output depends only on the data and the formatting (no clock, no
+  randomness).
+
+| Type: display name | Wells (role ids; *measure wells* in italics) | Drawn and options (format objects) | Limits |
+|---|---|---|---|
+| `dashcraftSpec`: Spec chart | `category`; *`values`* (up to 16) | A declarative JSON spec in `spec.json` ("Spec (JSON)"), [below](#the-spec-chart); without one, a bar per measure. Power BI's legend | 1,000 rows; spec 32 KiB, nesting 16, 16 marks |
+| `dashcraftHistogram`: Histogram | `values` (a numeric column, one row per distinct value); *`frequency`* (each value's weight; without it each distinct value counts once) | Bins of equal width; `bins` (`count` 1–200, `size`, `cumulative`, `density`: areas adding up to 1, `curve`: a kernel density curve), `colors` (`fill`, `curve`, `grid`), `labels.show`, `axis` (`start`, `end` of the count axis, `gridlines`, `title`: the values' name under the axis) | 200 bins |
+| `dashcraftBulletChart`: Bullet chart | `category`; *`value`*, *`target`*, *`bands`* (up to 4 thresholds), *`maximum`* | One bullet per category on a shared scale: bands lighter band by band, the value as a bar, the target as a tick. Without `bands` fields the thresholds are `bands.first`/`second`/`third` % of the target (60, 80, 100). `bands` (`color`, `opacity`), `bar.thickness`, `target` (`length`, `width`), `colors` (`value`, `target`), `labels.show`, `style.vertical` | 100 rows |
+| `dashcraftBoxPlot`: Box plot | `category` (one box per value); `sample` (the members whose values make the distribution); *`value`* | Quartiles (linear interpolation), whiskers to the furthest values within 1.5 IQR, outliers beyond, the mean; `box` (`mean`, `outliers`, `horizontal`, `notch`, `violin`: a kernel density behind each box), `colors` (`fill`, `median`, `mean`, `outliers`, `grid`), `axis` (`start`, `end`, `gridlines`, `title`) | 100 boxes, 500 outliers per box |
+| `dashcraftDumbbellChart`: Dumbbell chart | `category`; *`start`*, *`end`* | A row per category with a dot at each value joined by a line, or a slope chart (`style.slope`: start on the left axis, end on the right); `colors` (`start`, `end`, `line`, `grid`), `labels.show`, `axis` (`start`, `end`, `gridlines`), Power BI's legend | 200 rows |
+| `dashcraftOrgChart`: Organization chart | `id`, `parent`, `label`; *`value`* | A compact tidy tree (or leaves in equal slots), top-down or left to right, each node a box with its label and value, elbow connectors; a node whose parent is unknown or itself is a root, a cycle is broken at its first node read. `tree` (`levels`: the depth shown, `compact`, `leftToRight`), `nodes` (`fill`, `fontColor`, `fontSize`, `showValues`), `links` (`color`, `width`) | 1,000 nodes |
+| `dashcraftVennDiagram`: Venn diagram | `item`, `set` (one row per item and set it belongs to) | One to three overlapping circles (two sets optionally area-proportional) or four ellipses, with the count of items in each region; `colors` (`set1`–`set4`), `layout.proportional`, `labels` (`show`, `fontSize`), Power BI's legend | 5,000 rows, 50 sets; with five sets or more the four largest are drawn and a note says how many are not |
+| `dashcraftMarimekkoChart`: Marimekko chart | `category`, `series`; *`value`* (positive values only) | 100 % stacked columns whose widths are the categories' shares of the total; `colors` (`default`, `series1`–`series6`), `labels` (`show`, `fontSize`), `columns` (`sort`: widest first, `widthAxis`: the width shares along the top), `valueAxis` (`gridlines`, `grid`), Power BI's legend | 3,000 rows, 50 categories, 20 series |
+| `dashcraftCalendarHeatmap`: Calendar heatmap | `date` (a date column); *`value`* | A cell per day (weeks as columns, weekdays as rows), coloured from low to high by the day's total; months and weekdays named in the model's culture; `colors` (`low`, `high`, `empty`), `legend.show` (the colour scale), `range` (`monthsOnly`, `weeksOnly`: with data only, `sundayFirst`, `fiscalStart`: the first month of the year) | 4,000 rows, the latest 4 years |
+| `dashcraftSankeyDiagram`: Sankey diagram | `source`, `destination`, `steps` (up to 4: each consecutive pair a link); *`weight`* | Nodes in columns by their longest path, heights by the larger of their in- and outflows, ribbons between Bézier edges, the order from barycentre sweeps; a link that skips columns runs through waypoints between the nodes. A link that closes a cycle (the cycle's lightest) is left out and counted in a note. `nodes` (`width`, `padding`), `links` (`colorBy`: source, destination or fixed; `fill`, `opacity`), `labels` (`show`, `fontSize`, `color`) | 3,000 rows, 100 nodes, 1,000 links, 5,000 waypoints |
+| `dashcraftScatterChart`: Scatter chart (extended) | `details` (one point per value), `legend` (the point's colour); *`x`*, *`y`*, *`size`* | Markers sized by area, the largest drawn first; a least-squares trend line with its R²; quadrant lines at the averages or given values, each quadrant's share of the points and its name; labels on the top points by y, kept clear of the shares. `markers` (`size`, `border`, `color`, `opacity`), `trend` (`show`, `color`), `quadrants` (`show`, `at`, `x`, `y`, `lineColor`, `topRight`, `topLeft`, `bottomLeft`, `bottomRight`), `labels` (`show`, `count`, `fontSize`, `color`), `categoryAxis` and `valueAxis` (`title`, `start`, `end`, `gridlines`, `grid`), Power BI's legend | 10,000 points (a note counts the rest), 12 legend colours, 50 labels |
+| `dashcraftLineAreaChart`: Line and area chart (extended) | `axis` (a date, number or text column), `series`; *`value`*, *`value2`* | Lines or areas by series over a continuous date axis (or a numeric or category one): a band between `value` and `value2` coloured by which is above, shading beyond up to three thresholds, stacked or 100 % stacked areas, labels on the last, the lowest and highest or every point, series named at their line ends. `axes` (`type`, `zero`), `valueAxis` (`start`, `end`, `gridlines`, `grid`), `lines` (`width`, `markers`, `color`), `area` (`show`, `stacked`, `percent`, `fill`, `opacity`), `seriesColors` (`series1`–`series12`), `labels` (`mode`, `endLabels`, `fontSize`, `color`), `band` (`show`, `up`, `down`, `opacity`), `threshold`, `threshold2`, `threshold3` (`show`, `value`, `side`, `color`), `forecast.color`, Power BI's legend | 20,000 rows, 12 series, 2,000 points per series |
+| `dashcraftWaterfallChart`: Waterfall chart (extended) | `category`, `group` (a subtotal after each group), `subtotal` (a flag column: a subtotal after the row); *`target`*, *`values`* (up to 8) | A running total step by step, subtotals (by group, flag or every N steps) and a total, vertical or horizontal, coloured by sign or by category, connectors, value and percent labels, a target across the total with the variance above the plot; several measures are the steps (each measure's total) or, broken down, a step per category of each measure. `waterfall` (`orientation`, `barWidth`, `connectors`, `showTotal`, `subtotalEvery`, `breakdown`, `colorBy`), `colors` (`increase`, `decrease`, `total`, `subtotal`, `connector`, `target`), `labels` (`show`, `mode`, `fontSize`, `color`), `valueAxis` (`start`, `end`, `gridlines`, `grid`) | 1,000 rows, 200 bars, 8 measures |
+| `dashcraftGaugeKpi`: Gauge and KPI (extended) | `trend`, `multiples`; *`value`*, *`target`*, *`min`*, *`max`*, *`threshold1`*–*`threshold3`*, *`previous`* | One value against its range drawn as colour bands, a target marker and the variance from the target or the previous value, as an arc, a bullet or a KPI card; with `trend`, the latest point's value and a sparkline of every point; with `multiples`, a grid of gauges. `gauge` (`style`, `compareTo`, `lowerIsBetter`, `showTrend`, `needle`, `ticks`), `range` (`min`, `max`, `target`, `threshold1`–`threshold3`: used when the role is empty), `colors` (`value`, `target`, `band1`–`band4`, `good`, `bad`, `trend`), `labels.fontSize` | 1,000 rows, 36 multiples |
+
+Two options are honoured when the file has them but are not in the format catalog (the Format pane
+does not offer them yet): the line and area chart's `lines.emphasize` (a series name: that line drawn thicker, the others
+thinner and faded) and `forecast.from` (an ISO date on a date axis: the lines are dashed from it
+on, marked "Forecast").
+
+**Not ported** (all types): the original visuals' own look (style presets, palettes, rounded
+corners, gradients, shadows, cards, value chips, animation; DashCraft keeps Desktop's look), their
+Tooltips wells and tooltips, highlights from other visuals and cross-filtering (clicking selects the
+visual), colours set row by row from a measure, their French labels. Per type: the organization
+chart's node images (`image` role) and expanding or collapsing nodes; the Venn diagram's
+combination matrix for five sets or more; the calendar's line between months; the Sankey's
+per-node colours (nodes take the theme's data colours in order); the Marimekko's plot area,
+segment outlines and gridline style; the scatter chart's hexagonal density cells, marginal
+histograms and boxes, selected-point labels and marker border colour; the gauge's needle, scale
+and tick colours, target width and value coloured by its band; the waterfall's label
+backgrounds, colour rule above or below a value, target line style and width, and variance
+colour.
+
+#### The spec chart
+
+`spec.json` holds a JSON object (`version` 1): `marks` (up to 16), the `x`, `y` and `y2` scales and
+axes, `legend`, `palette` (up to 32 colours) and `padding`. A mark has a `type` (`bar`, `line`,
+`point`, `area`, `text`, `rule`, `rect`) and encodings: `x`, `y`, `x2`, `y2`, `color`, `size`,
+`label`, each a field (`category`, `value` for the first measure, `value.N` for the others) or
+`{"value": …}`, plus `name` (in the legend), `opacity`, `decimals` and, for bars, `stack` (`true`
+or `"percent"`). `y: {"field": …, "axis": "right"}` draws a mark against the right axis, which the
+top-level `y2` sets up. Colours are fixed, by category or by value over a range; sizes fixed or
+by value. Scales: `x` band (sortable by a field or by the stack's total), linear or time (OLE
+serial days, as dates are stored; ISO dates in constants); `y` linear; each with `axis`, `title`,
+`grid`, `min`, `max`, `zero` and `padding`. A spec that draws only the first measure as a plain series is drawn once per bound
+measure, named after the measures in the legend; otherwise a note says how many measures the spec
+does not read.
+
+The spec is untrusted input: its text is capped at 32 KiB and its nesting at 16 levels, every list
+and string is capped (200 characters), unknown keys are refused with their place, and the layout
+bounds its loops. A spec that does not parse draws "Can't display this spec" with the reason and
+the place (`marks[0].type: …`). Not supported: the top-level `text` settings and `facet` (refused),
+`style` (ignored), tooltips, highlights and look presets; labels use Auto display units.
+
 ### Placeholders
 
 Every other type renders as a placeholder box with the type and bound fields: `qnaVisual`, R and Python visuals, Power Apps and Power Automate visuals, and custom visuals other than Microsoft's Gantt (`.pbiviz` packages are never executed). The query still runs, so a broken field reference in a placeholder visual is still reported.
@@ -320,10 +405,12 @@ Every other type renders as a placeholder box with the type and bound fields: `q
 
 The editable Format pane and the `report.visual.formatCatalog`, `report.visual.setProperty` and
 `report.visual.resetProperty` commands use one property catalog (`pbi_pbir::format_catalog`, read
-through `pbi_render::formatting`): 101 descriptors, **101 implemented (100 %)**, 0 planned. Each
+through `pbi_render::formatting`): 321 descriptors, **321 implemented (100 %)**, 0 planned: 101 for
+the Power BI types of the table below and 220 for [DashCraft's own types](#dashcrafts-own-visual-types--partial). Each
 records its object, property, value type, built-in default, selector (`none` or per measure) and
 the visual types it applies to. `crates/pbi-render/tests/format_catalog.rs` renders every
-descriptor on the Acme Outfitters visuals of each type: an *implemented* one must change the SVG
+descriptor on the Acme Outfitters visuals of each type (DashCraft's own types, which the example
+does not use, on the synthetic model of `tests/extended_support`): an *implemented* one must change the SVG
 of the type (a few data-dependent cases, listed in the test with their reason, must change another
 type with the same renderer instead), a *planned* one must change nothing. The visual header is
 the one *app-drawn* family: static renders (SVG, PNG, PDF) never draw Desktop's hover header, so
@@ -335,12 +422,12 @@ descriptor is a non-goal in this slice.
 
 | Family | Visual types | Properties (object.property) | Status |
 |---|---|---|---|
-| Title | all 13 | `title.show`, `text`, `fontFamily`, `fontSize`, `bold`, `fontColor`, `background`, `alignment`, `titleWrap` | implemented |
-| Subtitle | all 13 | `subTitle.show`, `text` | implemented (one line under the title in the theme's `label` text class, the title's alignment; the content moves down) |
-| Background | all 13 | `background.show`, `color`, `transparency` | implemented |
-| Border | all 13 | `border.show`, `color`, `width`, `radius` | implemented |
-| Visual header | all 13 | `visualHeader.show`, `background`, `foreground` | implemented, app-drawn (the hover toolbar; not drawn in static renders) |
-| Padding | all 13 | `padding.top`, `right`, `bottom`, `left` (`top` applies when the title is hidden: the title band replaces it) | implemented |
+| Title | all 27 | `title.show`, `text`, `fontFamily`, `fontSize`, `bold`, `fontColor`, `background`, `alignment`, `titleWrap` | implemented |
+| Subtitle | all 27 | `subTitle.show`, `text` | implemented (one line under the title in the theme's `label` text class, the title's alignment; the content moves down) |
+| Background | all 27 | `background.show`, `color`, `transparency` | implemented |
+| Border | all 27 | `border.show`, `color`, `width`, `radius` | implemented |
+| Visual header | all 27 | `visualHeader.show`, `background`, `foreground` | implemented, app-drawn (the hover toolbar; not drawn in static renders) |
+| Padding | all 27 | `padding.top`, `right`, `bottom`, `left` (`top` applies when the title is hidden: the title band replaces it) | implemented |
 | Axes | bar, column, line | `categoryAxis.*` and `valueAxis.*`: `show`, `labelColor`, `fontFamily`, `fontSize`, `showAxisTitle`, `titleText`, `titleColor`, `titleFontSize`; `valueAxis.start`, `end` | implemented |
 | Gridlines | bar, column, line | `valueAxis.gridlineShow`, `gridlineColor`, `gridlineThickness`, `gridlineStyle` | implemented |
 | Colors | bar, column, line | `dataPoint.defaultColor` (single series), `dataPoint.fill` per measure (`{"metadata": queryRef}`) | implemented |
@@ -357,7 +444,8 @@ descriptor is a non-goal in this slice.
 
 Bar, column and line are `clusteredBarChart`, `clusteredColumnChart`, `stackedBarChart`,
 `stackedColumnChart`, `hundredPercentStackedBarChart`, `hundredPercentStackedColumnChart` and
-`lineChart`. Values are written as Power BI Desktop writes them: `{"expr": {"Literal": {"Value":
+`lineChart`. *All 27* are these, pie, donut, `card`, `cardVisual`, `tableEx`, `pivotTable` and
+DashCraft's 14 own types. Values are written as Power BI Desktop writes them: `{"expr": {"Literal": {"Value":
 "12D"}}}` (`true`, `2L`, `'text'`), colors as `{"solid": {"color": {"expr": {"Literal": {"Value":
 "'#RRGGBB'"}}}}}` or `ThemeDataColor{ColorId, Percent}`. Values the pane does not edit (a
 conditional-formatting expression) are reported as unrecognized and kept. Font pickers offer the
@@ -377,7 +465,7 @@ The interactive canvas is in the app ([app/README.md](../app/README.md#the-inter
 | Matrix | rows | yes (row path) | both axes | expand/collapse, tooltips |
 | Action buttons | — | — | — | Back, page navigation, clear all slicers; Web URL shown only |
 | Page and bookmark navigators | one button per page or bookmark | — | — | goes to the page or applies the bookmark |
-| Cards, textbox, shape, decomposition tree, key influencers, Gantt, placeholders | — | — | — | clicking selects the visual for the panes |
+| Cards, textbox, shape, decomposition tree, key influencers, Gantt, DashCraft's own types, placeholders | — | — | — | clicking selects the visual for the panes |
 
 `visualInteractions`: `NoFilter` skips a target; `DataFilter` filters; `HighlightFilter` and the default highlight bar, column and combo charts (the full bars dimmed, the selection's part solid; stacked parts start at their segment's base), pies and donuts (the slice dimmed, the highlighted share a slice of the same angle with its radius in proportion), funnels (a centred bar on the same scale) and treemaps (the tile's bottom part, its height in proportion), and filter the other visuals, as Power BI does, unless the report sets "selections filter other visuals" (`defaultFilterActionIsDataFilter`). An explicit `HighlightFilter` on a visual that cannot draw highlights (tables, lines, …) filters it, with a warning; slicers always filter. Clicking the selected point again, the visual background, the empty canvas or Esc clears the cross-filter.
 
@@ -394,6 +482,8 @@ Every check below runs on committed fixtures, except the golden-image comparison
 **Synthetic tests** (`visuals_basics.rs`, `visuals_grids.rs`, `visuals_charts.rs`, `visuals_more.rs`, `conditional_format.rs`): each visual's layout rules on hand-built DataViews.
 
 **Decomposition tree, key influencers and Gantt** (`visuals_ported.rs`, plus unit tests in `src/visuals/{decomp,key_influencers,gantt}.rs` and `src/query/exec/decomp.rs`): end-to-end on a synthetic model (query, DataView values, the saved path, the AI split and its warning, the MIT Gantt's roles and colours), each render checked for determinism and summarised node by node in an `insta` snapshot (`decomposition_tree`, `decomposition_tree_ai`, `key_influencers`, `gantt`, `gantt_mit`). The committed Microsoft samples `Corporate Spend.pbix` (one decomposition tree) and `Regional Sales Sample.pbix` (three key influencers, one decomposition tree) must draw these visuals without errors. The layouts follow Desktop observed as a black box; no golden image of them exists yet.
+
+**DashCraft's own visual types** (`visuals_extended.rs`, its synthetic model in `tests/extended_support/`, plus unit tests in `src/visuals/extended/*.rs` and `src/query/plan.rs`): each of the 14 types is queried from an in-memory synthetic model (no fixture files), rendered twice (the same SVG) and summarised node by node in 25 `insta` snapshots (`histogram`, `bullet`, `bullet_vertical`, `box_plot`, `box_plot_violin`, `dumbbell`, `dumbbell_slope`, `org_chart`, `org_chart_left_to_right`, `venn`, `marimekko`, `calendar`, `sankey`, `sankey_by_destination`, `waterfall`, `waterfall_grouped_horizontal`, `gauge_arc`, `gauge_kpi`, `gauge_multiples`, `scatter`, `line_area`, `line_area_stacked`, `spec_default`, `spec_combo`, `spec_time`), with asserts of what is drawn (the histogram's counts adding up to the rows, every category, node and set named, the org chart's levels, the Sankey's cycle note, the gauge's variance, the trend's R², the spec's refusal and its place). Every type is also drawn on hostile data and formatting (no rows, BLANKs, huge and negative values, out-of-range options with every switch on, a hostile spec) at sizes from 0 × 0 to a sliver: no panic, no NaN or infinity in the SVG, the same SVG twice. The 47 unit tests of the layouts (binning, quartiles and densities, bullet thresholds, calendar weeks, label spreading, the tidy tree, Venn regions, Marimekko sums, Sankey columns, cycles and waypoints, least squares and quadrants, stacking and shading, the forecast split, waterfall steps, gauge readings and grids, spec parsing, scales, stacking and limits) are adapted from the original drawers' tests. `crates/pbi-ops/tests/visuals_extended.rs` adds every type through `Registry::execute` (`report.visual.add`, `addField` to its wells, `setProperty` of an option, `render.visual`) and checks that unknown options and wells are refused. `pbi_render::fuzz_spec_visual(&[u8])` (the spec parser and layout at hostile sizes) is the entry point for fuzzing it. Desktop cannot draw these types, so they have no Desktop reference.
 
 **Desktop ground truth** ([reference/groundtruth](../reference/groundtruth/README.md), ADR-0011): the values behind the visuals come from DAX that is compared with Power BI Desktop's engine: every Acme measure per page and slicer filter and grouped by the visuals' dimensions, `SUMMARIZECOLUMNS` queries shaped like the report's visuals (`acme-visuals`) and every `FORMAT` string the model uses. This checks the numbers, not the drawing; the queries Desktop's own visuals send (Performance analyzer) are not recorded yet.
 
@@ -422,4 +512,5 @@ Every visual region and the whole page must reach the default threshold, SSIM �
 - Report-level measures (`reportExtensions.json`) evaluate in visuals but not in `dax.query`.
 - Data reduction is a plain cap, not Power BI's sampling algorithms.
 - Key influencers show only their frame (no statistics); a decomposition tree's AI split may pick a different field than Power BI; neither the tree nor the Gantt is interactive yet, and the Gantt has no per-member row formatting, category subtotals, today line or tooltips.
+- DashCraft's own visual types have no tooltips, highlights or cross-filtering, and two of their options (`lines.emphasize`, `forecast.from`) are not in the Format pane yet; Power BI Desktop cannot draw them ([details](#dashcrafts-own-visual-types--partial)).
 - No DIN metric-compatible font is bundled (no open one exists); Calibri uses Carlito.

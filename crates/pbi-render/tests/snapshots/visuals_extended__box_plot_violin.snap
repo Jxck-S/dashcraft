@@ -1,0 +1,61 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-boxplot
+  group clip 0,0 480x300
+    line 47.3,4 47.3,276 stroke #C8C6C4 1 dash 1,4
+    text "0" 47.3,293 Middle 9pt #605E5C
+    line 187.6,4 187.6,276 stroke #C8C6C4 1 dash 1,4
+    text "100" 187.6,293 Middle 9pt #605E5C
+    line 327.8,4 327.8,276 stroke #C8C6C4 1 dash 1,4
+    text "200" 327.8,293 Middle 9pt #605E5C
+    line 468,4 468,276 stroke #C8C6C4 1 dash 1,4
+    text "300" 468,293 Middle 9pt #605E5C
+    group clip 47.3,4 420.7x272
+      path 113.2,9.4 256.6x43.5 fill #118DFF @0.2 stroke #118DFF 1
+      line 113.2,31.2 202.6,31.2 stroke #118DFF 1
+      line 283.6,31.2 369.8,31.2 stroke #118DFF 1
+      line 113.2,28.5 113.2,33.9 stroke #118DFF 1
+      line 369.8,28.5 369.8,33.9 stroke #118DFF 1
+      path 202.6,25.8 81x10.9 fill #118DFF @0.3 stroke #118DFF 1
+      line 243.6,28.5 243.6,33.9 stroke #118DFF 2
+      rect 238.4,28.2 6x6 r3 fill #252423
+      path 118.8,63.8 242.6x43.5 fill #118DFF @0.2 stroke #118DFF 1
+      line 118.8,85.6 199.8,85.6 stroke #118DFF 1
+      line 276.6,85.6 361.4,85.6 stroke #118DFF 1
+      line 118.8,82.9 118.8,88.3 stroke #118DFF 1
+      line 361.4,82.9 361.4,88.3 stroke #118DFF 1
+      path 199.8,80.2 76.8x10.9 fill #118DFF @0.3 stroke #118DFF 1
+      line 233.8,82.9 233.8,88.3 stroke #118DFF 2
+      rect 231.2,82.6 6x6 r3 fill #252423
+      path 104.8,118.3 227.2x43.5 fill #118DFF @0.2 stroke #118DFF 1
+      line 104.8,140 183.3,140 stroke #118DFF 1
+      line 249.6,140 332,140 stroke #118DFF 1
+      line 104.8,137.3 104.8,142.7 stroke #118DFF 1
+      line 332,137.3 332,142.7 stroke #118DFF 1
+      path 183.3,134.6 66.3x10.9 fill #118DFF @0.3 stroke #118DFF 1
+      line 219.8,137.3 219.8,142.7 stroke #118DFF 2
+      rect 217.1,137 6x6 r3 fill #252423
+      path 127.3,172.7 232.8x43.5 fill #118DFF @0.2 stroke #118DFF 1
+      line 127.3,194.4 205.4,194.4 stroke #118DFF 1
+      line 275.2,194.4 360,194.4 stroke #118DFF 1
+      line 127.3,191.7 127.3,197.1 stroke #118DFF 1
+      line 360,191.7 360,197.1 stroke #118DFF 1
+      path 205.4,189 69.8x10.9 fill #118DFF @0.3 stroke #118DFF 1
+      line 239.4,191.7 239.4,197.1 stroke #118DFF 2
+      rect 236,191.4 6x6 r3 fill #252423
+      path 93.6,227.1 259.4x43.5 fill #118DFF @0.2 stroke #118DFF 1
+      line 93.6,248.8 196.7,248.8 stroke #118DFF 1
+      line 274.8,248.8 353,248.8 stroke #118DFF 1
+      line 93.6,246.1 93.6,251.6 stroke #118DFF 1
+      line 353,246.1 353,251.6 stroke #118DFF 1
+      path 196.7,243.4 78.2x10.9 fill #118DFF @0.3 stroke #118DFF 1
+      line 228.9,246.1 228.9,251.6 stroke #118DFF 2
+      rect 228.8,245.8 6x6 r3 fill #252423
+    line 47.3,4 47.3,276 stroke #C8C6C4 1
+    text "Boots" 41.3,36.2 End 9pt #605E5C
+    text "Jackets" 41.3,90.6 End 9pt #605E5C
+    text "Packs" 41.3,145 End 9pt #605E5C
+    text "Stoves" 41.3,199.4 End 9pt #605E5C
+    text "Tents" 41.3,253.8 End 9pt #605E5C

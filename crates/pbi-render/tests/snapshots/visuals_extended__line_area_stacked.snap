@@ -1,0 +1,44 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-lineareachart
+  group clip 0,0 560x300
+    line 23.4,276 500.4,276 stroke #C8C6C4 1 dash 1,4
+    text "0K" 17.4,281 End 9pt #605E5C
+    line 23.4,225.6 500.4,225.6 stroke #C8C6C4 1 dash 1,4
+    text "1K" 17.4,230.6 End 9pt #605E5C
+    line 23.4,175.2 500.4,175.2 stroke #C8C6C4 1 dash 1,4
+    text "2K" 17.4,180.2 End 9pt #605E5C
+    line 23.4,124.8 500.4,124.8 stroke #C8C6C4 1 dash 1,4
+    text "3K" 17.4,129.8 End 9pt #605E5C
+    line 23.4,74.4 500.4,74.4 stroke #C8C6C4 1 dash 1,4
+    text "4K" 17.4,79.3 End 9pt #605E5C
+    line 23.4,24 500.4,24 stroke #C8C6C4 1 dash 1,4
+    text "5K" 17.4,28.9 End 9pt #605E5C
+    line 235.4,276 235.4,279 stroke #C8C6C4 1
+    text "5" 235.4,293 Middle 9pt #605E5C
+    line 500.4,276 500.4,279 stroke #C8C6C4 1
+    text "10" 500.4,293 Middle 9pt #605E5C
+    line 23.4,276 500.4,276 stroke #C8C6C4 1
+    group clip 17.4,18 488.9x264.1
+      path 23.4,212.7 476.9x63.3 fill #118DFF @0.3
+      path 23.4,161.6 476.9x74 fill #12239E @0.3
+      path 23.4,93.2 476.9x108.2 fill #E66C37 @0.3
+      path 23.4,36.2 476.9x114.8 fill #6B007B @0.3
+      path 23.4,212.7 476.9x22.9 stroke #118DFF 2
+      path 23.4,161.6 476.9x39.8 stroke #12239E 2
+      path 23.4,93.2 476.9x57.7 stroke #E66C37 2
+      path 23.4,36.2 476.9x81.6 stroke #6B007B 2
+    text "0.95K" 500.4,219.3 Middle 9pt #252423
+    text "0.6K" 500.4,188.8 Middle 9pt #252423
+    text "1.02K" 500.4,137.5 Middle 9pt #252423
+    text "0.88K" 500.4,93.2 Middle 9pt #252423
+    rect 504.9,98.7 7x7 r3.5 fill #6B007B
+    text "West" 515.4,107.2 Start 9pt #252423 bold
+    rect 504.9,143 7x7 r3.5 fill #E66C37
+    text "North" 515.4,151.5 Start 9pt #252423 bold
+    rect 504.9,194.3 7x7 r3.5 fill #12239E
+    text "East" 515.4,202.8 Start 9pt #252423 bold
+    rect 504.9,224.8 7x7 r3.5 fill #118DFF
+    text "Central" 515.4,233.3 Start 9pt #252423 bold

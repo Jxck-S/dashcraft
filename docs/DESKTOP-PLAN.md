@@ -2661,7 +2661,7 @@ canvas), copy formatting with the format painter, and see each change rendered.
 **Tests.** Descriptor coverage tests against the inventory; behaviour tests per family; PBIR
 round-trips; app tests of the editors.
 
-**Status.** Slice 1 (PR #152): catalog of 101 descriptors for the 13 Acme visual types, all implemented and behaviour-tested; `report.visual.{formatCatalog,setProperty,resetProperty}`; editable Visual and General tabs; A1–A5 checked on Windows ([m19-format-pane.md](accessibility/m19-format-pane.md)); perf P24. Open: other visual types, page and report format, per-category settings, M19.4, M19.5, A6, criterion 4 (GT-6).
+**Status.** Slice 1 (PR #152): catalog of 101 descriptors for the 13 Acme visual types, all implemented and behaviour-tested (the BIcraft port's wave 6b adds 220 for DashCraft's own 14 visual types: 321 for 27 types); `report.visual.{formatCatalog,setProperty,resetProperty}`; editable Visual and General tabs; A1–A5 checked on Windows ([m19-format-pane.md](accessibility/m19-format-pane.md)); perf P24. Open: other visual types, page and report format, per-category settings, M19.4, M19.5, A6, criterion 4 (GT-6).
 
 **Depends on.** M18. **Blocked by.** GT-6 for criterion 4. **Size.** XL.
 

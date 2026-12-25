@@ -1,0 +1,7 @@
+{"x": {"sort": {"field": "value", "order": "descending"}},
+    "y2": {"title": "Units"},
+    "marks": [
+        {"type": "bar", "y": "value", "name": "Amount", "label": "value"},
+        {"type": "line", "y": {"field": "value.1", "axis": "right"}, "name": "Units"},
+        {"type": "point", "y": {"field": "value.1", "axis": "right"}, "color": "#E66C37"}
+    ]}
