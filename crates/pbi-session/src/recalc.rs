@@ -611,96 +611,14 @@ pub(crate) fn recalculate(
     }
     let plan = Plan::build(new, false);
     let data_loaded = !tables.is_empty();
-    // Relationships over a converted key column filter differently.
-    let converted_key = new.relationships.iter().any(|r| {
-        changes.converts(&r.from.table, Some(&r.from.column))
-            || changes.converts(&r.to.table, Some(&r.to.column))
+    let (direct, seeds) = seed_nodes(&plan, old, new, changes, |node, home| match node {
+        Node::Table(_) => !tables.contains_key(&name_key(&home.name)),
+        Node::Column(_, j) => home.columns.get(j).is_some_and(|c| {
+            !engine
+                .table(&home.name)
+                .is_ok_and(|d| d.has_column(&c.name))
+        }),
     });
-    let mut direct = vec![false; plan.nodes.len()];
-    let mut seeds = Vec::new();
-    for (n, &node) in plan.nodes.iter().enumerate() {
-        let calc_table =
-            matches!(node, Node::Table(i) if plan.sources.get(i) == Some(&Source::Calculated));
-        if matches!(node, Node::Table(_)) && !calc_table {
-            if let Some((id, home, _)) = node_definition(new, node)
-                && (changes.queries.contains(&id)
-                    || changes.groups.contains(&id)
-                    || (changes.created.contains(&id)
-                        && !tables.contains_key(&name_key(&home.name))))
-            {
-                direct[n] = true;
-                seeds.push(n);
-            }
-            continue;
-        }
-        let Some((id, home, expr)) = node_definition(new, node) else {
-            continue;
-        };
-        let created = changes.created.contains(&id)
-            && match node {
-                Node::Table(_) => !tables.contains_key(&name_key(&home.name)),
-                Node::Column(_, j) => home.columns.get(j).is_some_and(|c| {
-                    !engine
-                        .table(&home.name)
-                        .is_ok_and(|d| d.has_column(&c.name))
-                }),
-            };
-        if changes.calc.contains(&id) || created {
-            direct[n] = true;
-            seeds.push(n);
-            continue;
-        }
-        if changes.created.contains(&id) {
-            continue;
-        }
-        let Some(expr) = expr else {
-            continue;
-        };
-        let home_index = match node {
-            Node::Table(i) | Node::Column(i, _) => i,
-        };
-        let across_tables = plan.deps.get(n).is_some_and(|deps| {
-            deps.iter().any(|&d| match plan.nodes.get(d) {
-                Some(Node::Table(k) | Node::Column(k, _)) => calc_table || *k != home_index,
-                None => false,
-            })
-        });
-        let deps = (!changes.measures.is_empty()
-            || !changes.functions.is_empty()
-            || !changes.date_tables.is_empty()
-            || !changes.converted.is_empty())
-        .then(|| pbi_dax::transitive_dependencies(new, Some(&home.name), expr).ok())
-        .flatten()
-        .unwrap_or_default();
-        let uses_changed_measure = deps.iter().any(|d| match d {
-            Dependency::Measure(m) => changes.measures.contains(&name_key(m)),
-            Dependency::Function(f) => changes.functions.contains(&name_key(f)),
-            Dependency::Table(_) | Dependency::Column { .. } => false,
-        });
-        let uses_date_table = deps.iter().any(|d| {
-            d.table()
-                .is_some_and(|t| changes.date_tables.contains(&name_key(t)))
-        });
-        let resolves_elsewhere = changes.objects
-            && old_definition(old, id).is_some_and(|(old_home, old_expr)| {
-                old_expr.is_some_and(|old_expr| {
-                    resolved(old, &old_home.name, old_expr) != resolved(new, &home.name, expr)
-                })
-            });
-        let uses_converted = deps.iter().any(|d| match d {
-            Dependency::Column { table, column } => changes.converts(table, Some(column)),
-            Dependency::Table(t) => changes.converts(t, None),
-            Dependency::Measure(_) | Dependency::Function(_) => false,
-        });
-        if ((changes.relationships || converted_key) && across_tables)
-            || uses_changed_measure
-            || uses_date_table
-            || resolves_elsewhere
-            || uses_converted
-        {
-            seeds.push(n);
-        }
-    }
     if seeds.is_empty() {
         return Ok(Vec::new());
     }
@@ -796,6 +714,143 @@ pub(crate) fn recalculate(
         }
     }
     Ok(run.out)
+}
+
+/// What the stored data of a PBIX, saved for the model `old`, no longer
+/// holds for the edited model `new`: the tables to build from their
+/// definition instead of reading them (calculated tables, "Enter data"
+/// tables and calculation groups) and the calculated columns to compute.
+/// Indices are into `new.tables` and their columns.
+#[derive(Debug, Default)]
+pub(crate) struct Stale {
+    pub tables: HashSet<usize>,
+    pub columns: HashSet<(usize, usize)>,
+}
+
+/// What the edits from `old` to `new` invalidate, as [`recalculate`]
+/// decides it (what they created is not stored), and everything
+/// downstream.
+pub(crate) fn stale_since(old: &Model, new: &Model) -> Stale {
+    let mut out = Stale::default();
+    if old == new {
+        return out;
+    }
+    let renames = ModelRenames::between(old, new);
+    let changes = Changes::between(old, new, &renames);
+    if changes.is_empty() {
+        return out;
+    }
+    let plan = Plan::build(new, false);
+    let (_, seeds) = seed_nodes(&plan, old, new, &changes, |_, _| true);
+    let affected = plan.affected(&seeds);
+    for (&node, _) in plan.nodes.iter().zip(&affected).filter(|(_, a)| **a) {
+        match node {
+            Node::Table(i) => {
+                if !matches!(plan.sources.get(i), Some(Source::Skip(_)) | None) {
+                    out.tables.insert(i);
+                }
+            }
+            Node::Column(i, j) => {
+                out.columns.insert((i, j));
+            }
+        }
+    }
+    out
+}
+
+/// The nodes of `plan` an edit from `old` to `new` invalidates: whether
+/// each is invalidated directly, and the seeds (direct and indirect) to
+/// recompute from. `missing(node, home)` says whether a calculated table or
+/// column, or an "Enter data" table, the edit created has no values yet.
+fn seed_nodes(
+    plan: &Plan,
+    old: &Model,
+    new: &Model,
+    changes: &Changes,
+    missing: impl Fn(Node, &Table) -> bool,
+) -> (Vec<bool>, Vec<usize>) {
+    // Relationships over a converted key column filter differently.
+    let converted_key = new.relationships.iter().any(|r| {
+        changes.converts(&r.from.table, Some(&r.from.column))
+            || changes.converts(&r.to.table, Some(&r.to.column))
+    });
+    let mut direct = vec![false; plan.nodes.len()];
+    let mut seeds = Vec::new();
+    for (n, &node) in plan.nodes.iter().enumerate() {
+        let calc_table =
+            matches!(node, Node::Table(i) if plan.sources.get(i) == Some(&Source::Calculated));
+        if matches!(node, Node::Table(_)) && !calc_table {
+            if let Some((id, home, _)) = node_definition(new, node)
+                && (changes.queries.contains(&id)
+                    || changes.groups.contains(&id)
+                    || (changes.created.contains(&id) && missing(node, home)))
+            {
+                direct[n] = true;
+                seeds.push(n);
+            }
+            continue;
+        }
+        let Some((id, home, expr)) = node_definition(new, node) else {
+            continue;
+        };
+        let created = changes.created.contains(&id) && missing(node, home);
+        if changes.calc.contains(&id) || created {
+            direct[n] = true;
+            seeds.push(n);
+            continue;
+        }
+        if changes.created.contains(&id) {
+            continue;
+        }
+        let Some(expr) = expr else {
+            continue;
+        };
+        let home_index = match node {
+            Node::Table(i) | Node::Column(i, _) => i,
+        };
+        let across_tables = plan.deps.get(n).is_some_and(|deps| {
+            deps.iter().any(|&d| match plan.nodes.get(d) {
+                Some(Node::Table(k) | Node::Column(k, _)) => calc_table || *k != home_index,
+                None => false,
+            })
+        });
+        let deps = (!changes.measures.is_empty()
+            || !changes.functions.is_empty()
+            || !changes.date_tables.is_empty()
+            || !changes.converted.is_empty())
+        .then(|| pbi_dax::transitive_dependencies(new, Some(&home.name), expr).ok())
+        .flatten()
+        .unwrap_or_default();
+        let uses_changed_measure = deps.iter().any(|d| match d {
+            Dependency::Measure(m) => changes.measures.contains(&name_key(m)),
+            Dependency::Function(f) => changes.functions.contains(&name_key(f)),
+            Dependency::Table(_) | Dependency::Column { .. } => false,
+        });
+        let uses_date_table = deps.iter().any(|d| {
+            d.table()
+                .is_some_and(|t| changes.date_tables.contains(&name_key(t)))
+        });
+        let resolves_elsewhere = changes.objects
+            && old_definition(old, id).is_some_and(|(old_home, old_expr)| {
+                old_expr.is_some_and(|old_expr| {
+                    resolved(old, &old_home.name, old_expr) != resolved(new, &home.name, expr)
+                })
+            });
+        let uses_converted = deps.iter().any(|d| match d {
+            Dependency::Column { table, column } => changes.converts(table, Some(column)),
+            Dependency::Table(t) => changes.converts(t, None),
+            Dependency::Measure(_) | Dependency::Function(_) => false,
+        });
+        if ((changes.relationships || converted_key) && across_tables)
+            || uses_changed_measure
+            || uses_date_table
+            || resolves_elsewhere
+            || uses_converted
+        {
+            seeds.push(n);
+        }
+    }
+    (direct, seeds)
 }
 
 /// Recomputes the active derived columns a recalculation reached: those of

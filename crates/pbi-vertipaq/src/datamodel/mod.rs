@@ -245,7 +245,10 @@ pub struct PartitionRows {
 pub struct Changes {
     pub added_tables: Vec<String>,
     pub removed_tables: Vec<String>,
-    /// Existing tables whose partitions changed: their data is replaced.
+    /// Existing tables whose data is replaced: their partitions changed, a calculated column's
+    /// expression or a column's data type changed, or they are refreshed
+    /// ([`DataModelEditor::changes_refreshing`]). Their columns and hierarchies are written
+    /// anew, so the column and hierarchy lists below leave them out.
     pub replaced_tables: Vec<String>,
     /// (old, new).
     pub renamed_tables: Vec<(String, String)>,
@@ -282,6 +285,18 @@ impl Changes {
     /// Tables whose every column needs values: added and replaced ones.
     pub fn tables_needing_data(&self) -> impl Iterator<Item = &String> {
         self.added_tables.iter().chain(&self.replaced_tables)
+    }
+
+    /// Lists kept table `name` (the edited model's name) as replaced, without the column and
+    /// hierarchy changes the diff found in it: the table is removed, then added back whole.
+    fn replace_table(&mut self, name: &str) {
+        let other = |(t, _): &(String, String)| !eq(t, name);
+        self.added_columns.retain(other);
+        self.removed_columns.retain(other);
+        self.renamed_columns.retain(|(t, _, _)| !eq(t, name));
+        self.added_hierarchies.retain(other);
+        self.removed_hierarchies.retain(other);
+        self.replaced_tables.push(name.to_string());
     }
 }
 

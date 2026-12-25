@@ -249,8 +249,28 @@ is identical on 648 of 649 cases (the same `Targets[Month]` reset); the three re
 open without a repair or error and are identical on 268 of 268 non-volatile cases (Corporate
 Spend 79, Revenue Opportunities 97, Regional Sales 92); the 18 other cases depend on today's date.
 When the Store edition asks to sign in ("Enter your email address"), close the dialog: nothing in
-these checks needs an account. A thin PBIX (`--thin-connection`, `--thin-model`) is not checked:
-it needs a model published in the Power BI service.
+these checks needs an account.
+
+**Thin PBIX (`convert.pbix` mode `thin`).** With a Desktop window open on any Acme model (for
+example `AcmeFull.pbix` below), find its port with `Get-GtInstances` and its database with
+`(Open-GtConnection -Port <port>).Database`, then write a thin report to it and one to a workspace:
+
+```powershell
+target/debug/dashcraft convert reference/examples/acme-outfitters/AcmeOutfitters.pbip --to pbix `
+  --out target/groundtruth/s28/thin-local.pbix --thin-connection localhost:<port> --thin-model <database>
+target/debug/dashcraft convert reference/examples/acme-outfitters/AcmeOutfitters.pbip --to pbix `
+  --out target/groundtruth/s28/thin-pbi.pbix `
+  --thin-connection "powerbi://api.powerbi.com/v1.0/myorg/Acme Analytics" --thin-model AcmeOutfitters
+```
+
+Results with Desktop 2.161 (signed out): `thin-local.pbix` opens without a dialog, live-connected,
+and the Overview page's five cards show the values in
+[EXPECTED.md](../examples/acme-outfitters/EXPECTED.md); `thin-pbi.pbix` opens Desktop's "Access SQL
+Server Analysis Services" sign-in (Windows, Basic, Microsoft account) for the workspace and model, as
+for a report Desktop connects live itself. A `pbiServiceXmlaStyleLive` connection (what BIcraft
+writes, and the type a PBIP's `definition.pbir` names for a published model) is refused as "encrypted or
+corrupted" whatever its members, so DashCraft writes `analysisServicesDatabaseLive`. A workspace
+signed in is not checked (it needs a published model).
 
 **PBIX with data (`convert.pbix` mode `full`, wave 2b).** DashCraft's M engine has no
 `Folder.Contents`, so copy `target/groundtruth/acme-desktop/` to `target/groundtruth/s27/acme-src/`
@@ -279,6 +299,25 @@ Desktop's own load of `acme-desktop` and on `AcmeFull.pbix`, is identical on 188
 2 differ in the last digit of a sum) once text sorts in Desktop's observed word-sort order
 (`crates/pbi-vertipaq/src/vertipaq/system/word_sort.rs`); case-insensitive ordinal order put
 `Customers[Email]` in a different order.
+
+**Edited repack (`convert.pbix` mode `repack` after edits).** Run a batch on `AcmeFull.pbix`
+above with `dashcraft run --batch`: `doc.open`, rename `Orders[Line Amount]` to `Line Total`,
+update `Total Cost` to `SUMX(Orders, Orders[Line Cost])`, create `GT Save Check = [Total Sales] -
+[Total Cost]` (format `#,0.00`), set the Orders description, create the calculated column
+`GT Margin = Orders[Line Total] - Orders[Line Cost]`, then `convert.pbix` (mode `repack`) to
+`target/groundtruth/s28/AcmeEdited.pbix`. The repack writes new data for `Orders` (the new column)
+and `Customers` (`Lifetime Sales`, whose DAX the rename rewrote). Open it in Desktop, record the
+four Acme corpora without `-Refresh` into `target/groundtruth/s28/edited-rec`, and compare them with
+the recordings of the saved edits below (`target/groundtruth/s10/recordings`: the same edits in a
+PBIP that Desktop computed itself). Results with Desktop 2.161: the file opens without a repair or
+error; acme-measures is equivalent on all 601 cases (309 identical, 273 last-digit float, 19 group
+order only); acme-calcgroup-rls on the 26 shared cases (15 identical, 11 last-digit float; the six
+object-level security cases are newer than those recordings and equivalent to the committed ones);
+acme-tables differs only in row order, the last digit of a float and the new `Orders[GT Margin]`
+column (the 3,900 `Orders` rows are otherwise equal, and `GT Margin` is `Line Total - Line Cost` on
+every row); acme-metadata differs only in the new column and the description text. `[GT Save
+Check]`, `[Total Sales] - [Total Cost]` and `SUM(Orders[GT Margin])` agree, and
+`SUM(Customers[Lifetime Sales])` equals Desktop's own result for the edited PBIP.
 
 **Saved edits (`doc.save`).** Copy `target/groundtruth/acme-desktop/` to
 `target/groundtruth/s10/acme-save/` and run a batch on the copy with `dashcraft run --batch`:

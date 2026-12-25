@@ -319,7 +319,7 @@ fn thin_pbix_round_trip() {
     assert_eq!(conn["Version"], 4);
     assert_eq!(
         conn["Connections"][0]["ConnectionType"],
-        "pbiServiceXmlaStyleLive"
+        "analysisServicesDatabaseLive"
     );
     assert_eq!(
         conn["Connections"][0]["ConnectionString"],
@@ -361,6 +361,14 @@ fn thin_pbix_rejects_a_bad_remote() {
             connection: "powerbi://api.powerbi.com/v1.0/myorg/Finance".into(),
             model: " ".into(),
         },
+        RemoteModel {
+            connection: "https://example.invalid/finance".into(),
+            model: "m".into(),
+        },
+        RemoteModel {
+            connection: "localhost:5000;Roles=Admin".into(),
+            model: "m".into(),
+        },
     ] {
         assert!(
             write_thin_pbix(ReportParts::Pbir(&report_docs()), &bad, &Extras::default()).is_err(),
@@ -375,6 +383,36 @@ fn thin_pbix_rejects_a_bad_remote() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn thin_pbix_connects_to_an_analysis_services_server() {
+    for server in [
+        "localhost:51234",
+        "asazure://westus.asazure.windows.net/acme",
+        r"build-01\TABULAR",
+    ] {
+        let remote = RemoteModel {
+            connection: server.into(),
+            model: "Sales Model".into(),
+        };
+        let pkg = write_thin_pbix(
+            ReportParts::Pbir(&report_docs()),
+            &remote,
+            &Extras::default(),
+        )
+        .unwrap();
+        let conn: serde_json::Value =
+            serde_json::from_slice(&pkg.get("Connections").unwrap().data).unwrap();
+        assert_eq!(
+            conn["Connections"][0]["ConnectionString"],
+            format!("Data Source={server};Initial Catalog=Sales Model")
+        );
+        assert_eq!(
+            conn["Connections"][0]["ConnectionType"],
+            "analysisServicesDatabaseLive"
+        );
+    }
 }
 
 #[test]

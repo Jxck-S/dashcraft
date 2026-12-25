@@ -48,12 +48,12 @@ pub struct ConvertArgs {
     /// report; default: the first).
     #[arg(long, value_name = "NAME")]
     pub report: Option<String>,
-    /// --to pbix: write a thin report connected to the published semantic
-    /// model in this workspace (`powerbi://…`); needs --thin-model.
-    #[arg(long, value_name = "URL", requires = "thin_model")]
+    /// --to pbix: write a thin report live-connected to a semantic model on
+    /// this server: a workspace (`powerbi://…`), an `asazure://` server or an
+    /// Analysis Services server name (`host:port`); needs --thin-model.
+    #[arg(long, value_name = "SERVER", requires = "thin_model")]
     pub thin_connection: Option<String>,
-    /// --to pbix: the published semantic model's name; needs
-    /// --thin-connection.
+    /// --to pbix: the semantic model's name; needs --thin-connection.
     #[arg(long, value_name = "NAME", requires = "thin_connection")]
     pub thin_model: Option<String>,
     /// --to pbix: build the PBIX from scratch with the semantic model and

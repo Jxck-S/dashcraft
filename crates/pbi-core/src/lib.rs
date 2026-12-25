@@ -88,9 +88,9 @@ pub use reader::{
     REMOTE_DESCRIPTION, ReportSource, codes, open_bytes, open_path,
 };
 pub use save::{
-    CellValue, ColumnValues, ModelData, PbixMode, SaveOptions, TableValues, export_pbit,
-    export_pbix, pbip_files, pbit_bytes, pbix_bytes, pbix_bytes_with_data,
-    pbix_tables_needing_data, save_as_pbip,
+    CellValue, ColumnValues, ModelData, PbixMode, PbixOutput, SaveOptions, TableValues,
+    export_pbit, export_pbix, pbip_files, pbit_bytes, pbix_bytes, pbix_bytes_with_data,
+    pbix_output_with_data, pbix_tables_needing_data, save_as_pbip,
 };
 pub use save_in_place::{
     ChangeKind, FileChange, ProjectFingerprint, SaveAsOutcome, SaveOutcome, edited_document,

@@ -2,8 +2,8 @@
 // MIT License, Copyright (c) 2026 BIcraft contributors. See THIRD_PARTY_NOTICES.md.
 
 //! Writes Power BI single-file packages: PBIT templates (model schema + report, no data), thin
-//! PBIX reports (report only, live-connected to a published semantic model) and PBIX files around
-//! a caller-supplied `DataModel` (passed through unchanged).
+//! PBIX reports (report only, live-connected to a published or Analysis Services semantic model)
+//! and PBIX files around a caller-supplied `DataModel` (passed through unchanged).
 //!
 //! The layout follows the packaging rules Power BI Desktop applies when it opens a file:
 //!
@@ -50,12 +50,13 @@ pub enum PbixError {
     Archive(String),
 }
 
-/// How a thin report reaches its published semantic model.
+/// How a thin report reaches its semantic model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteModel {
-    /// Workspace connection, e.g. `powerbi://api.powerbi.com/v1.0/myorg/<Workspace>`.
+    /// The server: a workspace connection (`powerbi://api.powerbi.com/v1.0/myorg/<Workspace>`),
+    /// an Azure Analysis Services server (`asazure://…`) or a server name (`host:port`).
     pub connection: String,
-    /// Published semantic model name or id.
+    /// Semantic model (database) name or id.
     pub model: String,
 }
 
@@ -249,26 +250,43 @@ pub fn write_live_pbix(
     finish(version(true, pbir).max(minor), extras, parts)
 }
 
-/// The `Connections` document for a live connection to a model published in a Power BI workspace
-/// (connection type `pbiServiceXmlaStyleLive`, `Connections` version 4).
+/// The `Connections` document for a live connection to an Analysis Services model: a model
+/// published in a Power BI workspace (through its XMLA endpoint), an Azure Analysis Services
+/// server or a server name (connection type `analysisServicesDatabaseLive`, `Connections`
+/// version 4).
+///
+/// The type is the one Power BI Desktop's Analysis Services connector uses for "Connect live",
+/// which also takes a workspace's `powerbi://` XMLA endpoint. Desktop 2.161 opens such a file,
+/// asks for credentials (including a Microsoft account) and connects; signed out, it refuses a
+/// file whose connection is `pbiServiceXmlaStyleLive` as "encrypted or corrupted".
 ///
 /// # Errors
-/// [`PbixError::Unsupported`] when the connection is not a `powerbi://` URL, the model name is
-/// empty, or either contains control characters.
+/// [`PbixError::Unsupported`] when the connection is neither a `powerbi://` nor an `asazure://`
+/// URL nor a plain server name (`host`, `host:port`, `host\instance`), the model name is empty,
+/// or either contains control characters.
 pub fn connections_json(remote: &RemoteModel) -> Result<String, PbixError> {
     let ws = remote.connection.trim();
-    let has_scheme = ws
-        .get(..XMLA_SCHEME.len())
-        .is_some_and(|s| s.eq_ignore_ascii_case(XMLA_SCHEME));
-    if !has_scheme || ws.len() == XMLA_SCHEME.len() {
+    let scheme = LIVE_SCHEMES.iter().find(|scheme| {
+        ws.get(..scheme.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+    });
+    let usable = match scheme {
+        Some(scheme) => ws.len() > scheme.len(),
+        None => {
+            !ws.is_empty()
+                && !ws.contains("://")
+                && !ws.contains(|c: char| c.is_whitespace() || matches!(c, ';' | '=' | '"' | '\''))
+        }
+    };
+    if !usable {
         return Err(PbixError::Unsupported(format!(
-            "the workspace connection must be a `{XMLA_SCHEME}…` URL (got `{ws}`)"
+            "the connection must be a `powerbi://` workspace, an `asazure://` server or an Analysis Services server name (got `{ws}`)"
         )));
     }
     let model = remote.model.trim();
     if model.is_empty() {
         return Err(PbixError::Unsupported(
-            "the published semantic model name is empty".into(),
+            "the semantic model name is empty".into(),
         ));
     }
     if [ws, model].iter().any(|s| s.chars().any(char::is_control)) {
@@ -286,13 +304,15 @@ pub fn connections_json(remote: &RemoteModel) -> Result<String, PbixError> {
         "Connections": [{
             "Name": "EntityDataSource",
             "ConnectionString": connection_string,
-            "ConnectionType": "pbiServiceXmlaStyleLive",
+            "ConnectionType": "analysisServicesDatabaseLive",
         }],
     });
     Ok(doc.to_string())
 }
 
-const XMLA_SCHEME: &str = "powerbi://";
+/// URL schemes of the live-connection servers: a Power BI workspace's XMLA endpoint and Azure
+/// Analysis Services.
+const LIVE_SCHEMES: [&str; 2] = ["powerbi://", "asazure://"];
 
 /// OLE DB connection-string quoting: a value containing `;`, quotes or edge whitespace is wrapped
 /// in double quotes, inner double quotes doubled.

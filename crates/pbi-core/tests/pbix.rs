@@ -12,9 +12,11 @@ use std::path::PathBuf;
 use pbi_core::{
     CoreError, ModelData, OpenOptions, OpenedDocument, PbixMode, TableValues, diff_documents,
     edited_document, open_bytes, open_path, pbit_bytes, pbix_bytes, pbix_bytes_with_data,
-    pbix_tables_needing_data,
+    pbix_output_with_data, pbix_tables_needing_data,
 };
-use pbi_model::{DatasetReference, Document, ModelStatus, PartitionSource, SourceFormat};
+use pbi_model::{
+    DatasetReference, Document, ModelStatus, PartitionSource, SourceFormat, TableKind,
+};
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 
@@ -137,7 +139,10 @@ fn acme_thin_pbix_reopens_live_connected() {
     match &doc.reports[0].dataset_reference {
         DatasetReference::ByConnection {
             connection_type, ..
-        } => assert_eq!(connection_type.as_deref(), Some("pbiServiceXmlaStyleLive")),
+        } => assert_eq!(
+            connection_type.as_deref(),
+            Some("analysisServicesDatabaseLive")
+        ),
         other => panic!("unexpected dataset reference {other:?}"),
     }
     let (a, b) = (&doc.reports[0], &opened.document.reports[0]);
@@ -403,12 +408,25 @@ fn structural_edits_repack_with_the_data_supplied() {
         }
     }
     let requeried_name = requeried.name.clone();
+    // The tables whose calculated values the edits may change are rechecked.
+    let rechecked: Vec<String> = model
+        .tables
+        .iter()
+        .filter(|t| {
+            t.name != requeried_name
+                && (t.kind() == TableKind::CalculatedTable
+                    || t.columns.iter().any(|c| c.is_calculated()))
+        })
+        .map(|t| t.name.clone())
+        .collect();
     let edited = edited_document(&opened, &current).unwrap();
 
-    assert_eq!(
-        pbix_tables_needing_data(&edited, &PbixMode::Repack).unwrap(),
-        vec![requeried_name.clone()]
-    );
+    let mut needing = pbix_tables_needing_data(&edited, &PbixMode::Repack).unwrap();
+    needing.sort();
+    let mut expected_needing = rechecked;
+    expected_needing.push(requeried_name.clone());
+    expected_needing.sort();
+    assert_eq!(needing, expected_needing);
     // Without data the edit is refused, with the changes listed.
     let err = pbix_bytes(&edited, &PbixMode::Repack).unwrap_err();
     assert!(
@@ -426,7 +444,11 @@ fn structural_edits_repack_with_the_data_supplied() {
         table: &table,
         now: Some(133_000_000_000_000_000),
     };
-    let bytes = pbix_bytes_with_data(&edited, &PbixMode::Repack, Some(&data)).unwrap();
+    let written = pbix_output_with_data(&edited, &PbixMode::Repack, Some(&data)).unwrap();
+    // The stored calculated values match the data supplied: only the
+    // requeried table is encoded again.
+    assert_eq!(written.data_tables, vec![requeried_name.clone()]);
+    let bytes = written.bytes;
     assert_clean(&bytes);
     let reopened =
         open_bytes("Revenue Opportunities.pbix", bytes, &OpenOptions::default()).unwrap();
