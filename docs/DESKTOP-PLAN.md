@@ -55,7 +55,7 @@ there; this table is an orientation, not a claim that every remaining gap has be
 | Registry, MCP, AI | `pbi-ops` with 183 core commands plus 9 opt-in AI commands; CLI, RPC, MCP and app adapters; undoable model/report editing and save commands. Broader editing and agent-client verification remain | 3.4 |
 | App UX | Desktop-style shell and interactive Report/Table/Model/DAX/TMDL views; report pages and visuals are editable, and the modeling editors of M10 and M11 (calculation groups, parameters, roles, perspectives, translations, synonyms, functions) are complete. Most of the Format pane and Power Query editing remain | 2.3 |
 | Platform and packaging | CI on macOS, Windows, Linux; dmg, msi, nsis, AppImage, deb; unsigned; no auto-update | 2.7 |
-| Security and fuzzing | No `unsafe`, bounded readers and containers, 22 fuzz targets, `cargo-deny` and hardened CI; the legal review of ADR-0003 and further security gaps remain | 3.3 |
+| Security and fuzzing | No `unsafe`, bounded readers and containers, 22 fuzz targets, `cargo-deny` and hardened CI; further security gaps remain (the ADR-0003 legal questions are risk-accepted in ADR-0032) | 3.3 |
 
 The M6 editing foundation is exposed through the registry and app: model edits, undo/redo,
 revisioned state, PBIP save and Save As, plus report-page and visual authoring. M10 (modeling
@@ -262,7 +262,7 @@ graph TD
 | M28 | AI-assisted editing (optional) | DAX and M writing, descriptions, page suggestions, narratives and provider-assisted Q&A on `pbi-ai`, with consent and review | L | M12, M14, M20, M23; ADR-0027 | Owner-supplied provider accounts (real-provider criterion) |
 | M29 | Custom visuals sandbox (optional) | Run `.pbiviz` visuals in an OS-sandboxed out-of-process host when the user allows it | XL | M21; ADR-0024 | Owner decision on ADR-0024 |
 | M30 | Online integration (optional) | Network connectors, remote models, publish and download, opt-in | XL | M16, M26; ADR-0025, ADR-0026 | ADR decisions; a test tenant with synthetic content |
-| M31 | Verification and 1.0 | Ground truth, goldens, differential suites, perf at scale, fuzzing, independent accessibility audit, signing, update installs, 1.0 | L | M8, M15, M17, M22, M23, M25, M26 | Windows with Desktop (GT-1 to GT-6), signing certificates, legal review, trademark search |
+| M31 | Verification and 1.0 | Ground truth, goldens, differential suites, perf at scale, fuzzing, independent accessibility audit, signing, update installs, 1.0 | L | M8, M15, M17, M22, M23, M25, M26 | Windows with Desktop (GT-1 to GT-6), signing certificates |
 
 ## New ADRs required
 
@@ -3168,7 +3168,9 @@ clearance: Save As PBIX of a project with its data.
 - [ ] **M27.8 Distribution gates.** Enabling the feature in any distributed build requires
   affirmative written legal clearance of the ADR-0003 UNVERIFIED rows and of encoding (a risk memo
   is not enough), an owner decision recorded in ADR-0023, and a security review; until then the
-  feature stays out of the default build and out of 1.0 acceptance.
+  feature stays out of the default build and out of 1.0 acceptance. *Superseded 2026-12-24 by
+  [ADR-0032](adr/0032-legal-risk-acceptance.md): the owner accepts the risk without clearance, and
+  PBIX writing ships in the default build (ADR-0031 took ADR-0023's place).*
 
 **Crates and layers.** `pbi-vertipaq` (encoders behind the feature), `pbi-core` (package),
 `pbi-ops` (`convert.pbix` behind the feature).
@@ -3426,9 +3428,10 @@ results are checked against Desktop and whose accessibility has been independent
   the implementing waves, with fixes.
 - [ ] **M31.9 Security.** `SECURITY.md`, an updated threat model, staged-file and secret scanning in
   CI, handle-based path confinement replacing check-then-use.
-- [ ] **M31.10 Legal and naming.** Legal review of the ADR-0003 UNVERIFIED rows for PBIX data
+- [x] **M31.10 Legal and naming.** Legal review of the ADR-0003 UNVERIFIED rows for PBIX data
   decoding and a trademark search for the name (the project licence, MIT, and the repository,
-  `github.com/Jxck-S/dashcraft`, are decided).
+  `github.com/Jxck-S/dashcraft`, are decided). Decided by [ADR-0032](adr/0032-legal-risk-acceptance.md)
+  (2026-12-24): the owner accepts both risks; nothing is cleared.
 - [ ] **M31.11 Signing and distribution.** Apple Developer ID signing and notarization, Windows
   code signing, Windows and Linux ARM64 builds, installing signed updates through the M24.11 plugin,
   upgrade tests.
@@ -3451,13 +3454,14 @@ results are checked against Desktop and whose accessibility has been independent
 4. No open finding of serious severity from the independent accessibility audit or the fuzzing
    sweep.
 5. Every GAPS area in scope averages at least 4, computed from the inventories.
-6. The release build contains no PBIX encoder unless M27.8's gate is recorded as passed.
+6. The release build contains no PBIX encoder unless M27.8's gate is recorded as passed (it is:
+   ADR-0032 records the owner's risk acceptance).
 
 **Tests.** The whole suite; release workflow dry runs; installer and update tests on each OS.
 
 **Depends on.** M8, M15, M17, M22, M23, M25, M26 (and through them every non-optional milestone).
 **Blocked by.** A Windows machine with Power BI Desktop (GT-1 to GT-6), signing certificates and
-secrets, the legal review and the trademark search. **Size.** L.
+secrets. **Size.** L.
 
 **Risks and unknowns.** Desktop releases monthly, so recordings age; certificate costs and
 timelines; legal outcomes may remove features from the release.

@@ -7,6 +7,12 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-24
 
+### ADR-0032: owner's risk acceptance for PBIX data paths and the name
+
+- **What**: new [ADR-0032](adr/0032-legal-risk-acceptance.md): the owner accepts the legal risk of shipping PBIX data reading and writing (the VertiPaq and XPress9 decoders and encoders, the ABF, `metadata.sqlitedb` and PBIX writers) without a legal answer on ADR-0003's UNVERIFIED questions, and waives the pre-release trademark search for the name. It meets ADR-0003 decision 5 through the written risk acceptance it allows and supersedes the gates built on it (ADR-0031 decision 6, DESKTOP-PLAN M27.8 and the legal half of M31.10). The clean-room rules, attribution, the no-real-data rules and the reversible name stay. AGENTS.md, the Copilot instructions, README, ROADMAP (open items), DESKTOP-PLAN, GAPS, `crates/pbi-vertipaq/REFERENCES.md` and the ADR index now point to it.
+- **Why**: the owner's decision to accept the risk rather than wait; the legal review was the open human decision blocking a release with the PBIX data paths.
+- **Numbers**: docs only; no code, test or score changes besides the GAPS notes that the gate is lifted.
+
 ### BIcraft port, wave 2b part 2: a PBIX with data (`DataModel` builder and editor)
 
 - **What**:

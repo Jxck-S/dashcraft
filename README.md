@@ -217,8 +217,9 @@ Installers for macOS, Windows and Linux are built by the release workflow
 DashCraft is open source under either the [MIT License](LICENSE-MIT) or the
 [Apache License, Version 2.0](LICENSE-APACHE), at your option. Bundled assets: the Selawik and Carlito
 fonts (SIL OFL 1.1, unmodified) and Fluent UI System Icons (MIT); no Power BI icons, images or CSS.
-The XPress9, ABF and VertiPaq decoders are clean-room implementations; shipping PBIX data decoding
-in a release needs the legal review recorded in [ADR-0003](docs/adr/0003-vertipaq-xpress9-cleanroom.md).
+The XPress9, ABF and VertiPaq decoders are clean-room implementations, and the PBIX writers are ported
+with attribution; the open legal questions of [ADR-0003](docs/adr/0003-vertipaq-xpress9-cleanroom.md)
+are not cleared, and the owner accepts their risk ([ADR-0032](docs/adr/0032-legal-risk-acceptance.md)).
 Third-party attributions: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 DashCraft is an independent project, not affiliated with, endorsed or sponsored by Microsoft.

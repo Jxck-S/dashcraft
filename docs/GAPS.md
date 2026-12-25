@@ -171,6 +171,8 @@ Update **2026-12-24** (BIcraft port, wave 2b, part 1): the PBIX data writers are
 
 Update **2026-12-24** (BIcraft port, wave 2b, part 2): `convert.pbix` writes a PBIX with data: mode `full` builds the `DataModel` from scratch (model and the loaded data of every table; `dashcraft convert --to pbix` from a PBIP, PBIT or any other source), and a repack writes model edits into the stored `DataModel` instead of refusing them (`pbi_vertipaq::datamodel`, ported from BIcraft's `pbix` crate). Power BI Desktop 2.161 opens the full Acme Outfitters PBIX without repair and all 649 ground-truth cases are equivalent to the source (GT-6). Text in attribute hierarchies now sorts in Desktop's observed word-sort order (188 of 190 `ORDER BY` queries identical). §1 PBIX write 🟡 2 → ✅ 4 (§1 average 3.5 → 3.6); §13.1 ABF writer, VertiPaq encoders and `metadata.sqlitedb` writer 🟡 3 → ✅ 4 and a new ✅ 4 row for the `DataModel` builder and editor (§13 average 1.8 → 1.9); the fuzzing row counts 28 targets (`datamodel_edit`).
 
+Update **2026-12-24** (legal): the owner accepts the risk of the ADR-0003 UNVERIFIED rows for releases that ship PBIX data decoding and encoding, and waives the trademark search ([ADR-0032](adr/0032-legal-risk-acceptance.md); nothing is cleared): §12 legal row ❌ 0 → ✅ 4 (§12 average 3.3 → 3.7).
+
 ## How to read it
 
 - **Status**: ✅ done (behaves like Power BI for this capability, within the documented limits) ·
@@ -198,7 +200,7 @@ Update **2026-12-24** (BIcraft port, wave 2b, part 2): `convert.pbix` writes a P
 | 9 | [Command registry, MCP, AI](#9-command-registry-mcp-ai) | 3.4 | 8 / 3 / 1 | Broader editing commands |
 | 10 | [App UX vs Power BI Desktop](#10-app-ux-vs-power-bi-desktop) | 2.7 | 15 / 10 / 5 | Report editing, Power Query editing, the Format pane |
 | 11 | [Platform and packaging](#11-platform-and-packaging) | 2.7 | 7 / 2 / 4 | Signing and notarization, auto-update, ARM64 Windows/Linux |
-| 12 | [Security and fuzzing](#12-security-and-fuzzing) | 3.3 | 8 / 2 / 2 | Legal review (ADR-0003), staged-file scanning in CI |
+| 12 | [Security and fuzzing](#12-security-and-fuzzing) | 3.7 | 9 / 2 / 1 | Staged-file scanning in CI, a `SECURITY.md` |
 | 13 | [BIcraft parity](#13-bicraft-parity) | 1.9 | 13 / 26 / 21 | BIcraft's own visuals, the egui app, connectors, server |
 
 Overall: the **viewer** (formats, engines, rendering of the example and sample reports, performance) is at
@@ -520,7 +522,7 @@ Source: [SECURITY.md](SECURITY.md), [docs/ci.md](ci.md#fuzz-targets).
 | No script execution, no telemetry | ✅ | 5 | AGENTS.md rules 4–5 | — |
 | Supply chain (`cargo-deny` licences, bans, sources, advisories) | ✅ | 4 | `deny.toml`, CI `deny` job (advisories non-blocking) | — |
 | Agent path policy | 🟡 | 3 | see §9 | `cap-std` |
-| Legal review of ADR-0003 UNVERIFIED rows | ❌ | 0 | ADR-0003 | Blocked: human decision |
+| Legal review of ADR-0003 UNVERIFIED rows | ✅ | 4 | [ADR-0032](adr/0032-legal-risk-acceptance.md): the owner accepts the risk for releases (decoding and encoding); the rows stay uncleared in ADR-0003 | Handle a claim if one arrives (ADR-0032 decision 4) |
 | Staged-file / secret scanning in CI | ❌ | 0 | manual rule (AGENTS.md §8); `.gitignore` | A CI check for forbidden paths and secrets |
 | Registry parameter fuzzing | ✅ | 4 | see §9 | — |
 | Security policy / threat model document | 🟡 | 2 | README "Security posture", ARCHITECTURE "Security boundaries", ADR-0008 threat model; no `SECURITY.md` | Write a `SECURITY.md` |
