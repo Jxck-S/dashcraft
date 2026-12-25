@@ -1,0 +1,20 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-gaugekpi
+  group clip 0,0 360x220
+    text "3.45K" 180,75 Middle 36pt #252423 bold
+    text "+328 (+10.5%) vs target" 180,107.5 Middle 10pt #1AAB40 bold
+    text "Target: 3.12K" 180,127.8 Middle 9pt #605E5C
+    path 10,156 340x56 stroke #118DFF 1.5
+    rect 8,159.2 4x4 r2 fill #118DFF
+    rect 45.8,166.2 4x4 r2 fill #118DFF
+    rect 83.6,179 4x4 r2 fill #118DFF
+    rect 121.3,210 4x4 r2 fill #118DFF
+    rect 159.1,186.6 4x4 r2 fill #118DFF
+    rect 196.9,158.1 4x4 r2 fill #118DFF
+    rect 234.7,154 4x4 r2 fill #118DFF
+    rect 272.4,188.1 4x4 r2 fill #118DFF
+    rect 310.2,209.2 4x4 r2 fill #118DFF
+    rect 347,198.3 6x6 r3 fill #118DFF

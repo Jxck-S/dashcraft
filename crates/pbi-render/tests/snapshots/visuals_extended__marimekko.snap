@@ -1,0 +1,73 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-marimekkochart
+  group clip 0,0 520x320
+    group .pbi-legend
+      text "Product" 0,16.4 Start 10pt #605E5C bold
+      path 57.6,6.1 9.6x9.6 fill #118DFF
+      text "Boots" 70.2,16.4 Start 10pt #605E5C
+      path 113.6,6.1 9.6x9.6 fill #12239E
+      text "Jackets" 126.2,16.4 Start 10pt #605E5C
+      path 177.7,6.1 9.6x9.6 fill #E66C37
+      text "Packs" 190.3,16.4 Start 10pt #605E5C
+      path 233,6.1 9.6x9.6 fill #6B007B
+      text "Stoves" 245.6,16.4 Start 10pt #605E5C
+      path 294,6.1 9.6x9.6 fill #E044A7
+      text "Tents" 306.6,16.4 Start 10pt #605E5C
+    line 39.2,296 516,296 stroke #C8C6C4 1 dash 1,4
+    text "0%" 33.2,301 End 9pt #605E5C
+    line 39.2,230.5 516,230.5 stroke #C8C6C4 1 dash 1,4
+    text "25%" 33.2,235.4 End 9pt #605E5C
+    line 39.2,164.9 516,164.9 stroke #C8C6C4 1 dash 1,4
+    text "50%" 33.2,169.8 End 9pt #605E5C
+    line 39.2,99.3 516,99.3 stroke #C8C6C4 1 dash 1,4
+    text "75%" 33.2,104.3 End 9pt #605E5C
+    line 39.2,33.7 516,33.7 stroke #C8C6C4 1 dash 1,4
+    text "100%" 33.2,38.7 End 9pt #605E5C
+    rect 39.2,241.5 125.3x54.5 fill #118DFF
+    text "21%" 101.9,273.7 Middle 9pt #FFFFFF
+    rect 39.2,192.2 125.3x49.3 fill #12239E
+    text "19%" 101.9,221.8 Middle 9pt #FFFFFF
+    rect 39.2,140.3 125.3x51.9 fill #E66C37
+    text "20%" 101.9,171.2 Middle 9pt #FFFFFF
+    rect 39.2,83.3 125.3x57 fill #6B007B
+    text "22%" 101.9,116.7 Middle 9pt #FFFFFF
+    rect 39.2,33.7 125.3x49.5 fill #E044A7
+    text "19%" 101.9,63.5 Middle 9pt #FFFFFF
+    text "Central" 102.4,313 Middle 9pt #605E5C
+    rect 165.5,244.2 98.3x51.8 fill #118DFF
+    text "20%" 214.6,275.1 Middle 9pt #FFFFFF
+    rect 165.5,195.6 98.3x48.6 fill #12239E
+    text "19%" 214.6,224.9 Middle 9pt #FFFFFF
+    rect 165.5,143.7 98.3x51.9 fill #E66C37
+    text "20%" 214.6,174.6 Middle 9pt #FFFFFF
+    rect 165.5,85.5 98.3x58.1 fill #6B007B
+    text "22%" 214.6,119.6 Middle 9pt #FFFFFF
+    rect 165.5,33.7 98.3x51.8 fill #E044A7
+    text "20%" 214.6,64.6 Middle 9pt #FFFFFF
+    text "East" 215.1,313 Middle 9pt #605E5C
+    rect 264.8,240.4 138.1x55.6 fill #118DFF
+    text "21%" 333.8,273.2 Middle 9pt #FFFFFF
+    rect 264.8,184.7 138.1x55.7 fill #12239E
+    text "21%" 333.8,217.5 Middle 9pt #FFFFFF
+    rect 264.8,138.2 138.1x46.5 fill #E66C37
+    text "18%" 333.8,166.4 Middle 9pt #FFFFFF
+    rect 264.8,87.1 138.1x51.1 fill #6B007B
+    text "19%" 333.8,117.6 Middle 9pt #FFFFFF
+    rect 264.8,33.7 138.1x53.4 fill #E044A7
+    text "20%" 333.8,65.4 Middle 9pt #FFFFFF
+    text "North" 334.3,313 Middle 9pt #605E5C
+    rect 403.9,239.5 111.1x56.5 fill #118DFF
+    text "22%" 459.4,272.7 Middle 9pt #FFFFFF
+    rect 403.9,183.1 111.1x56.4 fill #12239E
+    text "22%" 459.4,216.3 Middle 9pt #FFFFFF
+    rect 403.9,138 111.1x45.1 fill #E66C37
+    text "17%" 459.4,165.5 Middle 9pt #FFFFFF
+    rect 403.9,87.1 111.1x50.9 fill #6B007B
+    text "19%" 459.4,117.6 Middle 9pt #FFFFFF
+    rect 403.9,33.7 111.1x53.4 fill #E044A7
+    text "20%" 459.4,65.4 Middle 9pt #FFFFFF
+    text "West" 459.9,313 Middle 9pt #605E5C
+    line 39.2,296 516,296 stroke #C8C6C4 1

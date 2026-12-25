@@ -1,0 +1,52 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-spec
+  group clip 0,0 520x300
+    group .pbi-legend
+      path 8,14.1 9.6x9.6 fill #118DFF
+      text "Amount" 20.6,24.4 Start 10pt #605E5C
+      path 78.1,14.1 9.6x9.6 fill #12239E
+      text "Units" 90.7,24.4 Start 10pt #605E5C
+    line 33.9,272 466.6,272 stroke #C8C6C4 1 dash 1,4
+    line 33.9,233.3 466.6,233.3 stroke #C8C6C4 1 dash 1,4
+    line 33.9,194.6 466.6,194.6 stroke #C8C6C4 1 dash 1,4
+    line 33.9,155.9 466.6,155.9 stroke #C8C6C4 1 dash 1,4
+    line 33.9,117.2 466.6,117.2 stroke #C8C6C4 1 dash 1,4
+    line 33.9,78.4 466.6,78.4 stroke #C8C6C4 1 dash 1,4
+    line 33.9,39.7 466.6,39.7 stroke #C8C6C4 1 dash 1,4
+    group clip 32.9,38.7 434.7x234.3
+      rect 44.7,47.3 86.5x224.7 fill #118DFF
+      rect 152.9,68 86.5x204 fill #118DFF
+      rect 261.1,90.9 86.5x181.2 fill #118DFF
+      rect 369.3,111.7 86.5x160.4 fill #118DFF
+      path 88,50.8 324.6x7 stroke #12239E 2
+      rect 84,50.2 8x8 r4 fill #E66C37
+      rect 192.2,46.8 8x8 r4 fill #E66C37
+      rect 300.4,53.7 8x8 r4 fill #E66C37
+      rect 408.5,50.2 8x8 r4 fill #E66C37
+    group
+      text "11.6K" 88,43.3 Middle 9pt #605E5C
+      text "10.5K" 196.2,64 Middle 9pt #605E5C
+      text "9.36K" 304.4,86.9 Middle 9pt #605E5C
+      text "8.28K" 412.5,107.7 Middle 9pt #605E5C
+    text "0K" 27.9,277 End 9pt #605E5C
+    text "2K" 27.9,238.3 End 9pt #605E5C
+    text "4K" 27.9,199.6 End 9pt #605E5C
+    text "6K" 27.9,160.8 End 9pt #605E5C
+    text "8K" 27.9,122.1 End 9pt #605E5C
+    text "10K" 27.9,83.4 End 9pt #605E5C
+    text "12K" 27.9,44.7 End 9pt #605E5C
+    text "0" 472.6,277 Start 9pt #605E5C
+    text "100" 472.6,218.9 Start 9pt #605E5C
+    text "200" 472.6,160.8 Start 9pt #605E5C
+    text "300" 472.6,102.8 Start 9pt #605E5C
+    text "400" 472.6,44.7 Start 9pt #605E5C
+    line 33.9,272 466.6,272 stroke #C8C6C4 1
+    text "North" 88,289 Middle 9pt #605E5C
+    text "Central" 196.2,289 Middle 9pt #605E5C
+    text "West" 304.4,289 Middle 9pt #605E5C
+    text "East" 412.5,289 Middle 9pt #605E5C
+    group translate 659.9,-348.1
+      text "Units" 504,160.8 Middle 9pt #605E5C

@@ -1,0 +1,46 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-gaugekpi
+  group clip 0,0 560x300
+    group
+      text "North" 138,15.4 Middle 10pt #252423
+      group translate 0,19.7
+        text "11.6K" 6,33.3 Start 18.9pt #252423 bold
+        text "+1.86K (+19.1%) vs target" 270,28.3 End 10pt #1AAB40 bold
+        rect 6,47.6 264x40 fill #C8C6C4
+        rect 6,59.2 204.3x16.8 fill #118DFF
+        line 177.6,44.6 177.6,90.6 stroke #252423 2
+        text "0" 6,104.5 Start 9pt #605E5C
+        text "15K" 270,104.5 End 9pt #605E5C
+    group translate 284,0
+      text "Central" 138,15.4 Middle 10pt #252423
+      group translate 0,19.7
+        text "10.5K" 6,33.3 Start 18.9pt #252423 bold
+        text "+1.54K (+17.1%) vs target" 270,28.3 End 10pt #1AAB40 bold
+        rect 6,47.6 264x40 fill #C8C6C4
+        rect 6,59.2 222.6x16.8 fill #118DFF
+        line 196.1,44.6 196.1,90.6 stroke #252423 2
+        text "0" 6,104.5 Start 9pt #605E5C
+        text "12.5K" 270,104.5 End 9pt #605E5C
+    group translate 0,154
+      text "West" 138,15.4 Middle 10pt #252423
+      group translate 0,19.7
+        text "9.36K" 6,33.3 Start 18.9pt #252423 bold
+        text "+1.11K (+13.4%) vs target" 270,28.3 End 10pt #1AAB40 bold
+        rect 6,47.6 264x40 fill #C8C6C4
+        rect 6,59.2 247x16.8 fill #118DFF
+        line 223.8,44.6 223.8,90.6 stroke #252423 2
+        text "0" 6,104.5 Start 9pt #605E5C
+        text "10K" 270,104.5 End 9pt #605E5C
+    group translate 284,154
+      text "East" 138,15.4 Middle 10pt #252423
+      group translate 0,19.7
+        text "8.28K" 6,33.3 Start 18.9pt #252423 bold
+        text "+783 (+10.4%) vs target" 270,28.3 End 10pt #1AAB40 bold
+        rect 6,47.6 264x40 fill #C8C6C4
+        rect 6,59.2 218.7x16.8 fill #118DFF
+        line 204,44.6 204,90.6 stroke #252423 2
+        text "0" 6,104.5 Start 9pt #605E5C
+        text "10K" 270,104.5 End 9pt #605E5C

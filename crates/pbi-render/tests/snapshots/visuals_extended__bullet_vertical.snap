@@ -1,0 +1,38 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-bulletchart
+  group clip 0,0 420x260
+    text "0K" 23.9,241 End 9pt #605E5C
+    text "2K" 23.9,196.2 End 9pt #605E5C
+    text "4K" 23.9,151.4 End 9pt #605E5C
+    text "6K" 23.9,106.6 End 9pt #605E5C
+    text "8K" 23.9,61.8 End 9pt #605E5C
+    text "10K" 23.9,16.9 End 9pt #605E5C
+    rect 52.5,123 32x113 fill #808080 @0.3
+    rect 52.5,12 32x111 fill #808080 @0.2
+    rect 63.2,50 10.7x186 fill #118DFF
+    line 57.3,81.4 79.7,81.4 stroke #252423 2
+    text "Boots" 68.5,253 Middle 9pt #605E5C
+    rect 129.7,127 32x109.1 fill #808080 @0.3
+    rect 129.7,12 32x115 fill #808080 @0.2
+    rect 140.4,56.9 10.7x179.2 fill #118DFF
+    line 134.5,81.4 156.9,81.4 stroke #252423 2
+    text "Jackets" 145.7,253 Middle 9pt #605E5C
+    rect 206.9,134.1 32x101.9 fill #808080 @0.3
+    rect 206.9,12 32x122.1 fill #808080 @0.2
+    rect 217.6,70.4 10.7x165.6 fill #118DFF
+    line 211.7,81.4 234.1,81.4 stroke #252423 2
+    text "Packs" 222.9,253 Middle 9pt #605E5C
+    rect 284.2,124 32x112 fill #808080 @0.3
+    rect 284.2,12 32x112.1 fill #808080 @0.2
+    rect 294.8,52.3 10.7x183.8 fill #118DFF
+    line 289,81.4 311.4,81.4 stroke #252423 2
+    text "Stoves" 300.2,253 Middle 9pt #605E5C
+    rect 361.4,127.5 32x108.5 fill #808080 @0.3
+    rect 361.4,12 32x115.6 fill #808080 @0.2
+    rect 372.1,59.2 10.7x176.9 fill #118DFF
+    line 366.2,81.4 388.6,81.4 stroke #252423 2
+    text "Tents" 377.4,253 Middle 9pt #605E5C
+    line 29.9,236 416,236 stroke #C8C6C4 1

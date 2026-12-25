@@ -1,0 +1,88 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-waterfallchart
+  group clip 0,0 520x420
+    line 47.7,4 47.7,396 stroke #C8C6C4 1 dash 1,4
+    text "0K" 47.7,413 Middle 9pt #605E5C
+    line 261.3,4 261.3,396 stroke #C8C6C4 1 dash 1,4
+    text "1K" 261.3,413 Middle 9pt #605E5C
+    line 474.8,4 474.8,396 stroke #C8C6C4 1 dash 1,4
+    text "2K" 474.8,413 Middle 9pt #605E5C
+    group clip 47.7,4 427.1x392
+      rect 47.7,7.1 44.8x9.4 fill #1AAB40
+      line 92.6,16.5 92.6,22.8 stroke #605E5C 1
+      rect 89.6,22.8 3x9.4 fill #D64554
+      line 89.6,32.2 89.6,38.5 stroke #605E5C 1
+      rect 89.6,38.5 67.5x9.4 fill #1AAB40
+      line 157.1,47.9 157.1,54.2 stroke #605E5C 1
+      rect 157.1,54.2 42.9x9.4 fill #1AAB40
+      line 200,63.6 200,69.9 stroke #605E5C 1
+      rect 47.7,69.9 152.3x9.4 fill #64B5FF
+      line 200,79.3 200,85.5 stroke #605E5C 1
+      rect 200,85.5 1x9.4 fill #1AAB40
+      line 200.4,95 200.4,101.2 stroke #605E5C 1
+      rect 176.1,101.2 24.3x9.4 fill #D64554
+      line 176.1,110.6 176.1,116.9 stroke #605E5C 1
+      rect 176.1,116.9 68.5x9.4 fill #1AAB40
+      line 244.6,126.3 244.6,132.6 stroke #605E5C 1
+      rect 244.6,132.6 42.1x9.4 fill #1AAB40
+      line 286.7,142 286.7,148.3 stroke #605E5C 1
+      rect 47.7,148.3 238.9x9.4 fill #64B5FF
+      line 286.7,157.7 286.7,164 stroke #605E5C 1
+      rect 286.7,164 22.6x9.4 fill #1AAB40
+      line 309.3,173.4 309.3,179.6 stroke #605E5C 1
+      rect 307,179.6 2.3x9.4 fill #D64554
+      line 307,189 307,195.3 stroke #605E5C 1
+      rect 288.4,195.3 18.6x9.4 fill #D64554
+      line 288.4,204.7 288.4,211 stroke #605E5C 1
+      rect 244.2,211 44.2x9.4 fill #D64554
+      line 244.2,220.4 244.2,226.7 stroke #605E5C 1
+      rect 47.7,226.7 196.5x9.4 fill #64B5FF
+      line 244.2,236.1 244.2,242.4 stroke #605E5C 1
+      rect 244.2,242.4 66.2x9.4 fill #1AAB40
+      line 310.4,251.8 310.4,258 stroke #605E5C 1
+      rect 310.4,258 39.7x9.4 fill #1AAB40
+      line 350.1,267.5 350.1,273.7 stroke #605E5C 1
+      rect 350.1,273.7 24.8x9.4 fill #1AAB40
+      line 374.9,283.1 374.9,289.4 stroke #605E5C 1
+      rect 374.9,289.4 1x9.4 fill #D64554
+      line 374.9,298.8 374.9,305.1 stroke #605E5C 1
+      rect 47.7,305.1 327.1x9.4 fill #64B5FF
+      line 374.9,314.5 374.9,320.8 stroke #605E5C 1
+      rect 374.9,320.8 2.1x9.4 fill #1AAB40
+      line 377,330.2 377,336.4 stroke #605E5C 1
+      rect 374,336.4 3x9.4 fill #D64554
+      line 374,345.9 374,352.1 stroke #605E5C 1
+      rect 374,352.1 46.3x9.4 fill #1AAB40
+      line 420.4,361.5 420.4,367.8 stroke #605E5C 1
+      rect 420.4,367.8 19.4x9.4 fill #1AAB40
+      line 439.8,377.2 439.8,383.5 stroke #605E5C 1
+      rect 47.7,383.5 392.1x9.4 fill #118DFF
+    group
+      text "Central" 41.7,16.8 End 9pt #605E5C
+      text "East" 41.7,32.5 End 9pt #605E5C
+      text "North" 41.7,48.2 End 9pt #605E5C
+      text "West" 41.7,63.9 End 9pt #605E5C
+      text "Boots" 41.7,79.5 End 9pt #605E5C
+      text "Central" 41.7,95.2 End 9pt #605E5C
+      text "East" 41.7,110.9 End 9pt #605E5C
+      text "North" 41.7,126.6 End 9pt #605E5C
+      text "West" 41.7,142.3 End 9pt #605E5C
+      text "Jackets" 41.7,157.9 End 9pt #605E5C
+      text "Central" 41.7,173.6 End 9pt #605E5C
+      text "East" 41.7,189.3 End 9pt #605E5C
+      text "North" 41.7,205 End 9pt #605E5C
+      text "West" 41.7,220.7 End 9pt #605E5C
+      text "Packs" 41.7,236.4 End 9pt #605E5C
+      text "Central" 41.7,252 End 9pt #605E5C
+      text "East" 41.7,267.7 End 9pt #605E5C
+      text "North" 41.7,283.4 End 9pt #605E5C
+      text "West" 41.7,299.1 End 9pt #605E5C
+      text "Stoves" 41.7,314.8 End 9pt #605E5C
+      text "Central" 41.7,330.4 End 9pt #605E5C
+      text "East" 41.7,346.1 End 9pt #605E5C
+      text "North" 41.7,361.8 End 9pt #605E5C
+      text "West" 41.7,377.5 End 9pt #605E5C
+      text "Total" 41.7,393.2 End 9pt #605E5C

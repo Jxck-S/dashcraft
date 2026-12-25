@@ -24,6 +24,7 @@ pbi-m = { path = "../crates/pbi-m" }
 pbi-model = { path = "../crates/pbi-model" }
 pbi-pbir = { path = "../crates/pbi-pbir" }
 pbi-pbix = { path = "../crates/pbi-pbix" }
+pbi-render = { path = "../crates/pbi-render" }
 pbi-session = { path = "../crates/pbi-session" }
 pbi-tmdl = { path = "../crates/pbi-tmdl" }
 pbi-tmsl = { path = "../crates/pbi-tmsl" }
@@ -233,6 +234,13 @@ bench = false
 [[bin]]
 name = "datamodel_edit"
 path = "fuzz_targets/datamodel_edit.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "spec_visual"
+path = "fuzz_targets/spec_visual.rs"
 test = false
 doc = false
 bench = false

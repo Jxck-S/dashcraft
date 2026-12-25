@@ -1,7 +1,9 @@
 //! The Format pane's property catalog against the renderer (M19 slice 1).
 //!
 //! Every descriptor of [`pbi_render::formatting::catalog`] is rendered on
-//! the Acme Outfitters example: for each visual type it applies to, up to
+//! the Acme Outfitters example (DashCraft's own visual types, which the
+//! example does not use, on the synthetic model of `extended_support`):
+//! for each visual type it applies to, up to
 //! four visuals of that type are rendered alone, once with a baseline (the
 //! visual's own formatting plus the properties the descriptor requires,
 //! such as `show`) and once with a probe value different from the
@@ -15,11 +17,14 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod acme_support;
+mod extended_support;
+mod query_support;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use acme_support::{ACME_REPORTS, acme, report_index, theme};
-use pbi_model::{Page, Report, Visual};
+use extended_support::{c, m, objects, visual};
+use pbi_model::{FieldExpr, Page, Report, Visual};
 use pbi_pbir::objects::{property_for, set_property};
 use pbi_render::formatting::{
     ColorValue, EnumValue, Family, FormatValue, PropertyDescriptor, Scope, SelectorKind, Status,
@@ -35,10 +40,70 @@ use serde_json::{Value, json};
 /// Visuals rendered per (descriptor, visual type).
 const PER_TYPE: usize = 4;
 
+/// Where a target visual comes from.
+#[derive(Clone, Copy)]
+enum Source {
+    /// Report `n` of the Acme Outfitters example.
+    Acme(usize),
+    /// The synthetic model of `extended_support` (DashCraft's own types,
+    /// which the example does not use).
+    Synthetic,
+}
+
 struct Target {
-    report: usize,
+    source: Source,
     page: Page,
     visual: Visual,
+}
+
+/// The models the targets render against.
+struct World<'a> {
+    session: &'a Session,
+    acme: QueryEnv,
+    reports: Vec<Report>,
+    synthetic: QueryEnv,
+    report: Report,
+}
+
+impl<'a> World<'a> {
+    fn new(session: &'a Session) -> Self {
+        World {
+            session,
+            acme: QueryEnv::from_session(session),
+            reports: session.document().reports.clone(),
+            synthetic: extended_support::env(),
+            report: Report {
+                name: "r".into(),
+                ..Report::default()
+            },
+        }
+    }
+
+    fn report(&self, t: &Target) -> &Report {
+        match t.source {
+            Source::Acme(ri) => &self.reports[ri],
+            Source::Synthetic => &self.report,
+        }
+    }
+
+    fn env(&self, t: &Target) -> &QueryEnv {
+        match t.source {
+            Source::Acme(_) => &self.acme,
+            Source::Synthetic => &self.synthetic,
+        }
+    }
+
+    fn theme(&self, t: &Target) -> ThemeResolver {
+        match t.source {
+            Source::Acme(ri) => theme(self.session, ri),
+            Source::Synthetic => ThemeResolver::default(),
+        }
+    }
+
+    /// Renders `visual` alone on the page of `t`.
+    fn render(&self, t: &Target, theme: &ThemeResolver, visual: &Visual) -> String {
+        render_alone(self.env(t), self.report(t), theme, &t.page, visual)
+    }
 }
 
 fn targets(session: &Session) -> BTreeMap<String, Vec<Target>> {
@@ -54,7 +119,7 @@ fn targets(session: &Session) -> BTreeMap<String, Vec<Target>> {
                 let list = out.entry(v.visual_type.clone()).or_default();
                 if list.len() < PER_TYPE {
                     list.push(Target {
-                        report: ri,
+                        source: Source::Acme(ri),
                         page: page.clone(),
                         visual: v.clone(),
                     });
@@ -62,11 +127,279 @@ fn targets(session: &Session) -> BTreeMap<String, Vec<Target>> {
             }
         }
     }
+    synthetic_targets(&mut out);
     out
 }
 
+/// Visuals of DashCraft's own types on the synthetic model, with the
+/// formatting some options need to be visible at all (a density curve,
+/// fixed link colors, quadrants at fixed values, a legend title, ...).
+fn synthetic_targets(out: &mut BTreeMap<String, Vec<Target>>) {
+    type Wells = Vec<(&'static str, FieldExpr)>;
+    let wide = || FieldExpr::measure("Wide", "Wide Value");
+    // `=Name` is a measure of `Sales`, anything else a column.
+    let sales = |w: &[(&'static str, &str)]| -> Wells {
+        w.iter()
+            .map(|(role, f)| {
+                let field = match f.strip_prefix('=') {
+                    Some(measure) => m(measure),
+                    None => c("Sales", f),
+                };
+                (*role, field)
+            })
+            .collect()
+    };
+    let org = || -> Wells {
+        ["id", "parent", "label", "value"]
+            .into_iter()
+            .zip(["Id", "Parent", "Name", "Headcount"])
+            .map(|(role, col)| (role, c("Org", col)))
+            .collect()
+    };
+    let sets =
+        |table: &str| -> Wells { vec![("item", c(table, "Item")), ("set", c(table, "Group"))] };
+    let flows = || -> Wells {
+        vec![
+            ("source", c("Flows", "Source")),
+            ("destination", c("Flows", "Destination")),
+            ("weight", c("Flows", "Weight")),
+        ]
+    };
+    let by_step = |axis: &'static str| -> Wells {
+        vec![
+            (axis, c("Wide", "Step")),
+            ("series", c("Wide", "Name")),
+            ("value", wide()),
+        ]
+    };
+    let histogram = sales(&[("values", "Amount"), ("frequency", "=Row Count")]);
+    let dumbbell = sales(&[
+        ("category", "Product"),
+        ("start", "=Total Cost"),
+        ("end", "=Total Amount"),
+    ]);
+    let scatter = sales(&[
+        ("details", "Product"),
+        ("x", "=Total Amount"),
+        ("y", "=Total Cost"),
+    ]);
+    let by_month = sales(&[
+        ("axis", "Month"),
+        ("series", "Region"),
+        ("value", "=Total Amount"),
+    ]);
+    let waterfall = sales(&[("category", "Product"), ("values", "=Variance")]);
+    let kpi = sales(&[
+        ("trend", "Month"),
+        ("value", "=Total Amount"),
+        ("target", "=Total Target"),
+    ]);
+    type Opts = &'static [(&'static str, &'static str, &'static str)];
+    let spec = sales(&[
+        ("category", "Product"),
+        ("values", "=Total Amount"),
+        ("values", "=Total Cost"),
+    ]);
+    let list: Vec<(&str, Wells, Opts)> = vec![
+        ("dashcraftSpec", spec.clone(), &[]),
+        (
+            "dashcraftSpec",
+            spec,
+            &[("legend", "titleText", "'Measures'")],
+        ),
+        ("dashcraftHistogram", histogram.clone(), &[]),
+        (
+            "dashcraftHistogram",
+            histogram,
+            &[("bins", "curve", "true")],
+        ),
+        (
+            "dashcraftBulletChart",
+            sales(&[
+                ("category", "Region"),
+                ("value", "=Total Amount"),
+                ("target", "=Total Target"),
+            ]),
+            &[],
+        ),
+        (
+            "dashcraftBoxPlot",
+            sales(&[
+                ("category", "Region"),
+                ("sample", "Day"),
+                ("value", "=Total Amount"),
+            ]),
+            &[],
+        ),
+        (
+            "dashcraftBoxPlot",
+            vec![
+                ("category", c("Wide", "Name")),
+                ("sample", c("Wide", "Step")),
+                ("value", wide()),
+            ],
+            &[],
+        ),
+        ("dashcraftDumbbellChart", dumbbell.clone(), &[]),
+        (
+            "dashcraftDumbbellChart",
+            dumbbell,
+            &[("legend", "titleText", "'Measures'")],
+        ),
+        ("dashcraftOrgChart", org(), &[]),
+        (
+            "dashcraftOrgChart",
+            vec![
+                ("id", c("Teams", "Id")),
+                ("parent", c("Teams", "Parent")),
+                ("label", c("Teams", "Name")),
+            ],
+            &[],
+        ),
+        ("dashcraftVennDiagram", sets("Members"), &[]),
+        ("dashcraftVennDiagram", sets("Quads"), &[]),
+        ("dashcraftVennDiagram", sets("Pairs"), &[]),
+        (
+            "dashcraftMarimekkoChart",
+            sales(&[
+                ("category", "Region"),
+                ("series", "Product"),
+                ("value", "=Total Amount"),
+            ]),
+            &[],
+        ),
+        ("dashcraftMarimekkoChart", by_step("category"), &[]),
+        (
+            "dashcraftCalendarHeatmap",
+            sales(&[("date", "Day"), ("value", "=Total Amount")]),
+            &[],
+        ),
+        ("dashcraftSankeyDiagram", flows(), &[]),
+        (
+            "dashcraftSankeyDiagram",
+            flows(),
+            &[("links", "colorBy", "'fixed'")],
+        ),
+        (
+            "dashcraftScatterChart",
+            sales(&[
+                ("details", "Day"),
+                ("legend", "Region"),
+                ("x", "=Total Amount"),
+                ("y", "=Total Cost"),
+                ("size", "=Total Units"),
+            ]),
+            &[],
+        ),
+        ("dashcraftScatterChart", scatter.clone(), &[]),
+        (
+            "dashcraftScatterChart",
+            scatter,
+            &[
+                ("quadrants", "show", "true"),
+                ("quadrants", "at", "'value'"),
+                ("quadrants", "x", "8000D"),
+                ("quadrants", "y", "5000D"),
+            ],
+        ),
+        (
+            "dashcraftLineAreaChart",
+            sales(&[
+                ("axis", "Day"),
+                ("value", "=Total Amount"),
+                ("value2", "=Total Target"),
+            ]),
+            &[
+                ("threshold", "show", "true"),
+                ("threshold", "value", "190D"),
+                ("forecast", "from", "'2025-09-01'"),
+            ],
+        ),
+        ("dashcraftLineAreaChart", by_month.clone(), &[]),
+        (
+            "dashcraftLineAreaChart",
+            by_month,
+            &[("labels", "endLabels", "false")],
+        ),
+        ("dashcraftLineAreaChart", by_step("axis"), &[]),
+        ("dashcraftWaterfallChart", waterfall.clone(), &[]),
+        (
+            "dashcraftWaterfallChart",
+            sales(&[
+                ("category", "Region"),
+                ("group", "Product"),
+                ("values", "=Variance"),
+            ]),
+            &[],
+        ),
+        (
+            "dashcraftWaterfallChart",
+            waterfall,
+            &[("waterfall", "subtotalEvery", "2L")],
+        ),
+        (
+            "dashcraftWaterfallChart",
+            sales(&[
+                ("category", "Product"),
+                ("values", "=Variance"),
+                ("values", "=Amount PY"),
+                ("target", "=Total Target"),
+            ]),
+            &[],
+        ),
+        (
+            "dashcraftGaugeKpi",
+            sales(&[("value", "=Total Amount"), ("target", "=Total Target")]),
+            &[],
+        ),
+        (
+            "dashcraftGaugeKpi",
+            kpi.clone(),
+            &[("gauge", "style", "'kpi'")],
+        ),
+        (
+            "dashcraftGaugeKpi",
+            kpi,
+            &[
+                ("gauge", "style", "'kpi'"),
+                ("gauge", "lowerIsBetter", "true"),
+            ],
+        ),
+        (
+            "dashcraftGaugeKpi",
+            sales(&[("value", "=Total Amount")]),
+            &[
+                ("range", "max", "60000D"),
+                ("range", "target", "45000D"),
+                ("range", "threshold1", "10000D"),
+                ("range", "threshold2", "20000D"),
+                ("range", "threshold3", "30000D"),
+            ],
+        ),
+    ];
+    for (i, (vt, wells, props)) in list.into_iter().enumerate() {
+        let presets = if props.is_empty() {
+            Value::Null
+        } else {
+            objects(props)
+        };
+        let mut v = visual(vt, wells, presets);
+        v.name = format!("v{i}");
+        let page = Page {
+            name: "p1".into(),
+            display_name: "Page 1".into(),
+            ..Page::default()
+        };
+        out.entry(vt.to_owned()).or_default().push(Target {
+            source: Source::Synthetic,
+            page,
+            visual: v,
+        });
+    }
+}
+
 fn render_alone(
-    session: &Session,
+    env: &QueryEnv,
     report: &Report,
     theme: &ThemeResolver,
     page: &Page,
@@ -82,9 +415,8 @@ fn render_alone(
     v.position.height = v.position.height.max(600.0);
     let mut pg = page.clone();
     pg.visuals = vec![v];
-    let env = QueryEnv::from_session(session);
     let rendered = render_report_page(
-        &env,
+        env,
         report,
         &pg,
         theme,
@@ -237,9 +569,8 @@ fn measure_selector(v: &Visual) -> Option<Value> {
 }
 
 /// `true` if setting `d` to a probe value changes the render of `t`.
-fn changes(session: &Session, t: &Target, d: &PropertyDescriptor) -> bool {
-    let report = &session.document().reports[t.report];
-    let theme = theme(session, t.report);
+fn changes(world: &World, t: &Target, d: &PropertyDescriptor) -> bool {
+    let theme = world.theme(t);
     let base = baseline(&t.visual, d);
     let selector = match d.selector {
         SelectorKind::None => None,
@@ -259,11 +590,11 @@ fn changes(session: &Session, t: &Target, d: &PropertyDescriptor) -> bool {
                 .and_then(|raw| pbi_render::formatting::decode(d, raw))
         }
     };
-    let before = render_alone(session, report, &theme, &t.page, &base);
+    let before = world.render(t, &theme, &base);
     probes(d, current.as_ref()).iter().any(|value| {
         let mut probed = base.clone();
         set(&mut probed, d, selector.as_ref(), value);
-        render_alone(session, report, &theme, &t.page, &probed) != before
+        world.render(t, &theme, &probed) != before
     })
 }
 
@@ -316,6 +647,7 @@ fn exempt(vt: &str, id: &str) -> bool {
 #[test]
 fn every_descriptor_status_matches_the_renderer() {
     let Some(session) = acme() else { return };
+    let world = World::new(session);
     let targets = targets(session);
     let mut failures = Vec::new();
     let mut verified: BTreeMap<&'static str, usize> = BTreeMap::new();
@@ -325,10 +657,10 @@ fn every_descriptor_status_matches_the_renderer() {
         let mut exempted = Vec::new();
         for vt in d.visual_types {
             let Some(list) = targets.get(*vt) else {
-                failures.push(format!("{vt}: no Acme visual to test {}", d.id()));
+                failures.push(format!("{vt}: no visual to test {}", d.id()));
                 continue;
             };
-            let changed = list.iter().any(|t| changes(session, t, d));
+            let changed = list.iter().any(|t| changes(&world, t, d));
             if APP_DRAWN.contains(&d.object) {
                 if changed {
                     failures.push(format!(
@@ -384,6 +716,8 @@ fn every_descriptor_status_matches_the_renderer() {
         Family::TableHeaders,
         Family::TableValues,
         Family::Totals,
+        Family::Layout,
+        Family::Analytics,
     ] {
         assert!(
             verified.get(family.as_str()).copied().unwrap_or(0) > 0,
@@ -396,11 +730,11 @@ fn every_descriptor_status_matches_the_renderer() {
 #[test]
 fn resetting_restores_the_render() {
     let Some(session) = acme() else { return };
+    let world = World::new(session);
     let targets = targets(session);
     let t = &targets["clusteredColumnChart"][0];
-    let report = &session.document().reports[t.report];
-    let theme = theme(session, t.report);
-    let original = render_alone(session, report, &theme, &t.page, &t.visual);
+    let theme = world.theme(t);
+    let original = world.render(t, &theme, &t.visual);
     let d = find("clusteredColumnChart", "border", "color").unwrap();
     let mut edited = t.visual.clone();
     set(
@@ -409,44 +743,37 @@ fn resetting_restores_the_render() {
         None,
         &FormatValue::Color(ColorValue::Hex("#D10A7E".into())),
     );
-    assert_ne!(
-        render_alone(session, report, &theme, &t.page, &edited),
-        original
-    );
+    assert_ne!(world.render(t, &theme, &edited), original);
     pbi_pbir::objects::remove_property(&mut edited.container_objects, "border", "color", None)
         .unwrap();
     // Container objects that were absent before stay absent after a reset.
     if t.visual.container_objects.is_null() {
         assert!(edited.container_objects.is_null());
     }
-    assert_eq!(
-        render_alone(session, report, &theme, &t.page, &edited),
-        original
-    );
+    assert_eq!(world.render(t, &theme, &edited), original);
 }
 
 /// Renders `visual` alone and returns the text of its SVG.
-fn render_with(session: &Session, t: &Target, edit: impl FnOnce(&mut Visual)) -> String {
-    let report = &session.document().reports[t.report];
-    let theme = theme(session, t.report);
+fn render_with(world: &World, t: &Target, edit: impl FnOnce(&mut Visual)) -> String {
     let mut v = t.visual.clone();
     edit(&mut v);
-    render_alone(session, report, &theme, &t.page, &v)
+    world.render(t, &world.theme(t), &v)
 }
 
 #[test]
 fn subtitle_draws_under_the_title_and_moves_the_content_down() {
     let Some(session) = acme() else { return };
+    let world = World::new(session);
     let targets = targets(session);
     let t = &targets["clusteredColumnChart"][0];
     let general = |o: &str, p: &str| find("clusteredColumnChart", o, p).unwrap();
     let text = FormatValue::Text("Probe subtitle".into());
-    let plain = render_with(session, t, |_| {});
-    let hidden = render_with(session, t, |v| {
+    let plain = render_with(&world, t, |_| {});
+    let hidden = render_with(&world, t, |v| {
         set(v, general("subTitle", "text"), None, &text)
     });
     assert_eq!(hidden, plain, "subTitle.text without subTitle.show");
-    let empty = render_with(session, t, |v| {
+    let empty = render_with(&world, t, |v| {
         set(
             v,
             general("subTitle", "show"),
@@ -455,7 +782,7 @@ fn subtitle_draws_under_the_title_and_moves_the_content_down() {
         );
     });
     assert_eq!(empty, plain, "an empty subtitle draws nothing");
-    let shown = render_with(session, t, |v| {
+    let shown = render_with(&world, t, |v| {
         set(
             v,
             general("subTitle", "show"),
@@ -471,6 +798,7 @@ fn subtitle_draws_under_the_title_and_moves_the_content_down() {
 #[test]
 fn card_display_units_scale_the_callout() {
     let Some(session) = acme() else { return };
+    let world = World::new(session);
     let targets = targets(session);
     for (vt, object) in [("card", "labels"), ("cardVisual", "value")] {
         let Some(list) = targets.get(vt) else {
@@ -478,15 +806,15 @@ fn card_display_units_scale_the_callout() {
         };
         let d = find(vt, object, "labelDisplayUnits").unwrap();
         let scaled = list.iter().any(|t| {
-            let plain = render_with(session, t, |_| {});
-            let thousands = render_with(session, t, |v| {
+            let plain = render_with(&world, t, |_| {});
+            let thousands = render_with(&world, t, |v| {
                 set(v, d, None, &FormatValue::Number(1000.0));
             });
-            let none = render_with(session, t, |v| set(v, d, None, &FormatValue::Number(1.0)));
+            let none = render_with(&world, t, |v| set(v, d, None, &FormatValue::Number(1.0)));
             thousands != plain
                 && thousands.contains("K<")
                 && none
-                    == render_with(session, t, |v| {
+                    == render_with(&world, t, |v| {
                         set(v, d, None, &FormatValue::Number(0.0));
                     })
         });
@@ -504,13 +832,14 @@ fn the_visual_cache_rerenders_a_visual_after_a_format_edit() {
         PageViewState, VisualCache, query_page_data, render_interactive_page_cached,
     };
     let Some(session) = acme() else { return };
+    let world = World::new(session);
     let targets = targets(session);
     let t = &targets["clusteredColumnChart"][0];
-    let report = &session.document().reports[t.report];
-    let theme = theme(session, t.report);
-    let env = QueryEnv::from_session(session);
+    let report = world.report(t);
+    let theme = world.theme(t);
+    let env = &world.acme;
     let state = InteractionState::default();
-    let data = query_page_data(&env, report, &t.page, &state, &QueryLimits::default());
+    let data = query_page_data(env, report, &t.page, &state, &QueryLimits::default());
     let opts = PageRenderOptions::default();
     let view = PageViewState::new();
     let cache = VisualCache::new();

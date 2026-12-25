@@ -1,0 +1,5 @@
+{"x": {"scale": "time"}, "legend": false, "marks": [
+    {"type": "area", "y": "value"},
+    {"type": "line", "y": "value", "color": "#118DFF"},
+    {"type": "rule", "y": {"value": 150}, "color": "#E66C37", "size": 2}
+]}

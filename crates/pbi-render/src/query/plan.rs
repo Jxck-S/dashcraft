@@ -59,6 +59,9 @@ pub(crate) fn shape_of(visual: &Visual) -> Shape {
         // A task list, not a category chart: tasks and categories group,
         // dates and progress are values.
         "ganttChart" => Shape::Table,
+        // DashCraft's own visuals read a table by role (their measure
+        // wells are values, see `plan_fields`).
+        _ if crate::visuals::extended::handles(t) => Shape::Table,
         "funnel" | "treemap" | "gauge" | "kpi" | "map" | "filledMap" | "shapeMap" | "azureMap" => {
             Shape::Chart
         }
@@ -108,6 +111,22 @@ fn role_kind(shape: Shape, role: &str, field: &FieldExpr, summarized: bool) -> R
             "Series" | "Legend" | "ColorBy" | "Breakdown" => RoleKind::Series,
             _ => RoleKind::Value,
         },
+    }
+}
+
+/// What a field of one of DashCraft's own visuals is: its measure wells
+/// are values (a plain column summarized by its default aggregation), its
+/// grouping wells group even numeric columns (a histogram's values).
+fn extended_kind(visual_type: &str, role: &str, field: &FieldExpr) -> RoleKind {
+    let measure_well =
+        pbi_model::report_wells::well_spec(visual_type, role).is_some_and(|w| w.accepts_measures);
+    if measure_well
+        || matches!(field.base(), FieldExpr::Measure { .. })
+        || matches!(field, FieldExpr::Aggregation { .. })
+    {
+        RoleKind::Value
+    } else {
+        RoleKind::Category
     }
 }
 
@@ -207,7 +226,11 @@ pub(crate) fn plan_fields(
                     .ok()
                     .and_then(|c| model.column(&c.table, &c.column))
                     .is_some_and(summarized_by_default));
-        let kind = role_kind(shape, &p.role, &p.field, summarized);
+        let kind = if crate::visuals::extended::handles(&visual.visual_type) {
+            extended_kind(&visual.visual_type, &p.role, &p.field)
+        } else {
+            role_kind(shape, &p.role, &p.field, summarized)
+        };
         let query_ref = if p.query_ref.is_empty() {
             p.field.query_ref().unwrap_or_default()
         } else {
@@ -650,6 +673,28 @@ mod tests {
         assert_eq!(shape("decompositionTreeVisual"), Shape::Decomp);
         assert_eq!(shape("ganttChart"), Shape::Table);
         assert_eq!(shape("keyDriversVisual"), Shape::Empty);
+        for (t, _) in crate::visuals::extended::TYPES {
+            assert_eq!(shape(t), Shape::Table, "{t}");
+        }
+    }
+
+    #[test]
+    fn extended_visual_wells_decide_values() {
+        let column = FieldExpr::column("Orders", "Quantity");
+        let measure = FieldExpr::measure("Orders", "Total Sales");
+        // a numeric column in a grouping well groups, in a measure well it is summarized
+        assert_eq!(
+            extended_kind("dashcraftHistogram", "values", &column),
+            RoleKind::Category
+        );
+        assert_eq!(
+            extended_kind("dashcraftHistogram", "frequency", &column),
+            RoleKind::Value
+        );
+        assert_eq!(
+            extended_kind("dashcraftBoxPlot", "sample", &measure),
+            RoleKind::Value
+        );
     }
 
     #[test]

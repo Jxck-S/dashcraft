@@ -336,6 +336,7 @@ is where real bugs show up.
 | `vertipaq` | `pbi_vertipaq::fuzz_vertipaq` (IDF, dictionaries, Huffman, whole pipeline) | |
 | `metadata_write` | `pbi_vertipaq::fuzz_metadata_write`: the `metadata.sqlitedb` writer on an untrusted base database (`read_tables`, `read_tmsl`, `apply` and `structural` of the read-back model), or a TMSL model written as a fresh database (`fresh_with_data`) | |
 | `datamodel_edit` | `pbi_vertipaq::fuzz_datamodel_edit`: the `DataModel` editor on an untrusted part or ABF backup (open, stored column values and sort order, a write of the unchanged model and of the model without its first table) | |
+| `spec_visual` | `pbi_render::fuzz_spec_visual`: the spec chart (`dashcraftSpec`) on untrusted spec text, laid out (or its refusal drawn) over synthetic rows at ordinary, empty, huge, NaN and negative sizes | |
 | `tmdl` | `pbi_tmdl` parser, loader, both writers (NUL-separated files) | CST re-emits the input; `load(write(m)) == m` |
 | `tmsl` | `pbi_tmsl` read/write (UTF-8/UTF-16) | `to_json(read(x))` equals `x` (key order and exponent spelling aside); written bytes read back to the same model and re-write identically |
 | `pbir_layout` | `read_legacy_layout`, `legacy_to_report_ast` | outer layout re-serializes identically |
@@ -390,7 +391,7 @@ sets `-timeout=60 -rss_limit_mb=2048`.
 - `fuzz/corpus/` and `fuzz/artifacts/` are gitignored.
 - `fuzz/dictionaries/`: `m.dict` (keywords and the `pbi-m` library names),
   `dax.dict` (keywords and the `pbi-dax` function names), `tmdl.dict` and
-  `json.dict` (TMSL/PBIR keys and edge-case literals). `fuzz/run.sh` maps
+  `json.dict` (TMSL/PBIR keys and edge-case literals; also used for the spec chart). `fuzz/run.sh` maps
   targets to them. Refresh the function lists when the libraries grow.
 
 ### Triage a crash

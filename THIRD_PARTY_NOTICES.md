@@ -755,6 +755,20 @@ header naming its source and commit; the MIT text is in §6.
   - `DataModel` builder and editor: `crates/pbi-vertipaq/src/datamodel/{mod,fresh,editor,diff,encoder,store}.rs`
     ← `crates/pbix/src/{fresh,structural}.rs`; its tests `crates/pbi-vertipaq/src/datamodel/tests.rs`
     ← `crates/pbix/tests/{fresh,structural_synthetic}.rs`.
+  - DashCraft's own visual types (`dashcraft…`, renamed from BIcraft's): `crates/pbi-render/src/visuals/extended/mod.rs`
+    ← `crates/render/src/{bvis,chart_pack}.rs` and `crates/engine/src/{bvis,chart_pack}.rs`;
+    `crates/pbi-render/src/visuals/extended/{histogram,bullet,boxplot,dumbbell}.rs` ←
+    `crates/render/src/bvis_{histogram,bullet,box,dumbbell}.rs` and
+    `crates/engine/src/bvis_{histogram,bullet,box,dumbbell}.rs`;
+    `crates/pbi-render/src/visuals/extended/{org,venn,mekko,calendar,sankey,scatter,linearea,waterfall,gauge}.rs`
+    ← `crates/render/src/chart_pack/*.rs` and `crates/engine/src/chart_pack/*.{rs,ts}` (layouts
+    and format-pane options; BIcraft's own look, tooltips and interactions are not ported);
+    `crates/pbi-render/src/visuals/extended/spec.rs` ← `crates/render/src/spec.rs` and
+    `crates/engine/src/spec_visual.rs`; the tests `crates/pbi-render/tests/visuals_extended.rs`,
+    `crates/pbi-render/tests/extended_support/` and the modules' unit tests ←
+    `crates/render/src/{bvis_tests,chart_pack_tests,spec_tests}.rs` and
+    `crates/engine/tests/report/{bvis_tests,chart_pack_tests,spec_visual_tests}.rs`; the
+    `docs/VISUALS.md` section on these types ← `docs/formats/{bicraft-visuals,chart-pack,waterfall-gauge,spec-visual}.md`.
 - Third-party code that BIcraft carries and that came with the port:
   - Microsoft XPress9 encoder (Extensible Storage Engine `dev/ese/src/_xpress9/` at
     `7030fe7407615160e54d152e4ef704eede2fdd7e`): MIT, "Copyright (c) Microsoft Corporation."

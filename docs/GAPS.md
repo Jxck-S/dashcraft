@@ -175,6 +175,8 @@ Update **2026-12-24** (legal): the owner accepts the risk of the ADR-0003 UNVERI
 
 Update **2026-12-24** (Desktop checks of the PBIX writer): Power BI Desktop 2.161 opens an edited repack (equivalent to Desktop's own results for the same edits) and a thin PBIX (live-connected, same card values; the connection is now `analysisServicesDatabaseLive`): §13.1 thin PBIX 🟡 3 → ✅ 4 (§13 average 1.93 → 1.95, shown as 1.9); the §1 *PBIX write* row and summary drop the two open checks.
 
+Update **2026-12-24** (BIcraft port, wave 6b): BIcraft's 14 own visuals are ported into `pbi-render` as DashCraft visual types (`dashcraftSpec`, `dashcraftHistogram`, … `dashcraftGaugeKpi`; Power BI Desktop shows its missing-visual placeholder for them), each with render snapshots and hostile-input tests, authored through `report.visual.add`, `addField` and `setProperty`, and the Format pane catalog grows to 321 properties of 27 visual types: §13.3 own-visuals row ❌ 0 → 🟡 3 (§13 average 1.95 → 2.0); the fuzzing row counts 29 targets (`spec_visual`).
+
 ## How to read it
 
 - **Status**: ✅ done (behaves like Power BI for this capability, within the documented limits) ·
@@ -203,14 +205,14 @@ Update **2026-12-24** (Desktop checks of the PBIX writer): Power BI Desktop 2.16
 | 10 | [App UX vs Power BI Desktop](#10-app-ux-vs-power-bi-desktop) | 2.7 | 15 / 10 / 5 | Report editing, Power Query editing, the Format pane |
 | 11 | [Platform and packaging](#11-platform-and-packaging) | 2.7 | 7 / 2 / 4 | Signing and notarization, auto-update, ARM64 Windows/Linux |
 | 12 | [Security and fuzzing](#12-security-and-fuzzing) | 3.7 | 9 / 2 / 1 | Staged-file scanning in CI, a `SECURITY.md` |
-| 13 | [BIcraft parity](#13-bicraft-parity) | 1.9 | 14 / 25 / 21 | BIcraft's own visuals, the egui app, connectors, server |
+| 13 | [BIcraft parity](#13-bicraft-parity) | 2.0 | 14 / 26 / 20 | The egui app, connectors, server, visuals checked against Desktop |
 
 Overall: the **viewer** (formats, engines, rendering of the example and sample reports, performance) is at
 3–5 and the automation surface (registry, MCP server, opt-in AI layer) at 4; the **Desktop**
 surface (report editors, Power Query, signing) is at 0–2, which is where most of the remaining
 work is; the core modeling editors (M10) are at 4. Against BIcraft (§13), DashCraft is level or
-ahead on reading formats and on DAX and M checked against Desktop, and behind on writing PBIX,
-BIcraft's own visuals, project tools, connectors, the server and the browser app.
+ahead on reading formats and on DAX and M checked against Desktop, level on writing PBIX, and
+behind on visuals checked against Desktop, project tools, connectors, the server and the browser app.
 
 ## 1. File formats
 
@@ -225,7 +227,7 @@ Source: [FORMATS.md](../FORMATS.md), `crates/pbi-core/src/reader/`.
 | TMSL `model.bim` / PBIT `DataModelSchema` read + write | ✅ | 5 | `crates/pbi-tmsl/tests/tmsl.rs` (layout-preserving, UTF-16LE) | — |
 | PBIR read + write | ✅ | 5 | every fixture file re-written byte-for-byte (`crates/pbi-pbir/tests/roundtrip.rs`) | — |
 | PBIR-Legacy `report.json` / PBIX `Report/Layout` read + write | ✅ | 4 | `pbi-pbir::legacy`, synthetic `crates/pbi-pbir/tests/legacy.rs`; legacy `Layout` reports in `reference/samples/microsoft/`; their themes and images in the CLI, `render.*` and the canvas (`pbi_ops::canvas::report_theme`) | — |
-| PBIX read: report, model, embedded VertiPaq data | ✅ | 4 | `crates/pbi-vertipaq/tests/` on the Microsoft sample PBIX files (decoded tables cross-checked with pbixray by hash) | Legal review before release (ADR-0003) |
+| PBIX read: report, model, embedded VertiPaq data | ✅ | 4 | `crates/pbi-vertipaq/tests/` on the Microsoft sample PBIX files (decoded tables cross-checked with pbixray by hash) | — (legal risk accepted, not cleared: ADR-0032) |
 | PBIX write | ✅ | 4 | `convert.pbix`: a PBIX built from scratch with the model and its loaded data (mode `full`, `pbi_vertipaq::datamodel`), a PBIX repacked with its report and model edits (the `DataModel` rewritten in place), or a thin report; `crates/pbi-pbix/tests/`, `crates/pbi-core/tests/pbix.rs`, `crates/pbi-vertipaq/src/datamodel/tests.rs`, `crates/pbi-ops/tests/`; Desktop 2.161 opens the repacked samples, the full Acme Outfitters PBIX (all 649 ground-truth cases equivalent), an edited repack of it (rename, measure edits, a new measure and calculated column, the calculated columns the rename rewrote recalculated; equivalent to Desktop's own results for the same edits) and a thin PBIX (live-connected, same card values) ([ground truth](../reference/groundtruth/README.md#writer-checks-gt-6-desktop-opens-dashcrafts-output)) | Rows in source order, not Desktop's compression order (last-digit float differences in sums); SQLite pages not byte-identical; calculation items cannot be added or removed in a repack; a thin PBIX against a workspace in the Power BI service is not checked signed in |
 | PBIT read + write (`export_pbit`) | ✅ | 4 | `crates/pbi-core/tests/readers.rs`; a Desktop-saved PBIT in `reference/samples/microsoft/` | Compare `export_pbit` output with a Desktop export (blocked: Windows) |
 | PBIP `.pbi/cache.abf` data | ✅ | 4 | `pbi-session::cache`; `crates/pbi-session/tests/{acceptance,robustness}.rs` | A real cache fixture (blocked) |
@@ -518,7 +520,7 @@ Source: [SECURITY.md](SECURITY.md), [docs/ci.md](ci.md#fuzz-targets).
 |---|---|---|---|---|
 | No `unsafe`; no `unwrap`/`expect` outside tests | ✅ | 5 | workspace lints; clippy `-D warnings` | — |
 | Untrusted-input hardening (caps, zip-slip, symlinks, DTDs refused) | ✅ | 5 | `crates/pbi-core/tests/containers.rs`; fuzzing found and fixed a drive-letter zip-slip | — |
-| Fuzzing: 28 `cargo-fuzz` targets, nightly | ✅ | 4 | `fuzz/fuzz_targets/`, `.github/workflows/fuzz.yml` | Dedicated targets for RDL, VPAX, legacy XML metadata (only via `open_bytes` today) |
+| Fuzzing: 29 `cargo-fuzz` targets, nightly | ✅ | 4 | `fuzz/fuzz_targets/`, `.github/workflows/fuzz.yml` | Dedicated targets for RDL, VPAX, legacy XML metadata (only via `open_bytes` today) |
 | Secret redaction in metadata and connection strings | ✅ | 4 | FORMATS.md; reader tests | — |
 | App hardening (CSP, minimal capabilities, sanitized SVG) | ✅ | 4 | app/README "Security" | — |
 | No script execution, no telemetry | ✅ | 5 | AGENTS.md rules 4–5 | — |
@@ -589,9 +591,9 @@ and [PORTING-BICRAFT.md](PORTING-BICRAFT.md). Inventory of BIcraft at commit
 | Decomposition tree | `render` (`decomp.rs`) | 🟡 | 3 | Ported (wave 6): saved levels and path, AI splits labelled and warned; no interaction | `pbi-render` | BIcraft: SSIM against Desktop → `unit` and render snapshots (two Microsoft samples draw it); `desktop` (golden) when images exist | 2: wave 6 |
 | Key influencers (partial) | `render` (`keyinf.rs`) | 🟡 | 1 | Frame only (wave 6): no influencers computed, as Power BI computes them | `pbi-render` | As above | 2: wave 6 |
 | Gantt (preview) | `render` (`gantt.rs`) | 🟡 | 3 | Ported (wave 6): `ganttChart` and Microsoft's MIT Gantt, drawn natively | `pbi-render` | As above | 2: wave 6 |
-| BIcraft's 14 own visuals, drawn natively: Spec (declarative JSON), Histogram, Bullet, Box plot, Dumbbell, Organization chart, Venn, Marimekko, Calendar heatmap, Sankey, Scatter+, Line / Area+, Waterfall+, Gauge / KPI+ | `engine` (`src/bvis/`, `src/chart_pack/`, `src/spec_visual/`), `render` (`bvis*.rs`, `chart_pack.rs`) | ❌ | 0 | Custom visuals show a placeholder and never run | `pbi-render` built-ins under DashCraft names; never `.pbiviz` code | BIcraft: SSIM against Desktop drawing its `.pbiviz` → `unit` and render snapshots | 2: wave 6 |
+| BIcraft's 14 own visuals, drawn natively: Spec (declarative JSON), Histogram, Bullet, Box plot, Dumbbell, Organization chart, Venn, Marimekko, Calendar heatmap, Sankey, Scatter+, Line / Area+, Waterfall+, Gauge / KPI+ | `engine` (`src/bvis/`, `src/chart_pack/`, `src/spec_visual/`), `render` (`bvis*.rs`, `chart_pack.rs`) | 🟡 | 3 | Ported (wave 6b) as DashCraft visual types `dashcraft…` (`pbi_render::visuals::extended`): queried by role, drawn in Power BI's look from the report theme, authored and formatted through the registry; 25 render snapshots and hostile-input tests (`crates/pbi-render/tests/visuals_extended.rs`), `crates/pbi-ops/tests/visuals_extended.rs`, fuzz target `spec_visual`. Missing: tooltips, highlights and cross-filtering, some per-type options ([VISUALS.md](VISUALS.md#dashcrafts-own-visual-types--partial)); Power BI Desktop shows its placeholder for these types, and BIcraft's `bicraft…` ids are not read | `pbi-render` built-ins under DashCraft names; never `.pbiviz` code | BIcraft: SSIM against Desktop drawing its `.pbiviz` → `unit` and render snapshots | 2: wave 6 |
 | Built-in visuals measured against Desktop: BIcraft reports a mean SSIM of 0.981 against Desktop 2.158 over 27 visual families | `render`, `layout-bb` | 🟡 | 2 | Visuals at 3 (§5) but none compared with a Power BI render (§7) | `pbi-render` (layout fixes, each with a golden) | `desktop` → `desktop` (SSIM ≥ 0.85) | 2: wave 6 (blocked: golden images) |
-| Formatting catalog of every visual type: objects, properties, allowed values, ranges, defaults, selectors | `visuals` | 🟡 | 2 | Format pane: 101 properties of 13 visual types (M19) | `pbi-render`, `pbi-ops` | `unit` → `unit` | 2: wave 6 |
+| Formatting catalog of every visual type: objects, properties, allowed values, ranges, defaults, selectors | `visuals` | 🟡 | 2 | Format pane: 321 properties of 27 visual types (101 for 13 Power BI types, M19; 220 for DashCraft's own 14, wave 6b) | `pbi-render`, `pbi-ops` | `unit` → `unit` | 2: wave 6 |
 | Icon gallery (Lucide, 2,177 icons, `icon.add`) | `lucide` | ❌ | 0 | Fluent UI icons vendored in the app | App, optional (ISC notice); prefer Fluent for the Desktop look | — | 5 |
 | Live viewer page in a browser (loopback server pushing session snapshots) | `view`, CLI `view` | ❌ | 0 | The app's canvas; `dashcraft serve` is JSON-lines RPC | `dashcraft-server` and the browser build | `unit` | 4–5 |
 

@@ -7,6 +7,18 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-24
 
+### BIcraft port, wave 6b: DashCraft's own visual types
+
+- **What**:
+  - `pbi-render` `visuals::extended`: 14 visual types Power BI does not have, drawn natively in Power BI's look: `dashcraftSpec` (a chart from a declarative JSON spec: marks, encodings, layers, scales, aggregation, time units, `lines.emphasize`, `forecast.from`; the top-level `text` and `facet` keys are refused with a message, `style` is ignored), `dashcraftHistogram`, `dashcraftBulletChart`, `dashcraftBoxPlot` (and violin), `dashcraftDumbbellChart` (and slope), `dashcraftOrgChart`, `dashcraftVennDiagram` (up to four sets), `dashcraftMarimekkoChart`, `dashcraftCalendarHeatmap`, `dashcraftSankeyDiagram`, `dashcraftScatterChart` (quadrants, trend line), `dashcraftLineAreaChart`, `dashcraftWaterfallChart` and `dashcraftGaugeKpi`. Power BI Desktop shows its missing-visual placeholder for them; BIcraft's `bicraft…` type ids are not read.
+  - Authoring: `pbi-model` `report_wells` gives each type its wells, so `report.visual.add`, `report.visual.addField` and `report.visual.setProperty` work on them; `pbi-render` `query::plan` decides which fields are values; the Format pane catalog (`pbi_pbir::format_catalog`, `DASHCRAFT_TYPES`) grows from 101 properties of 13 types to 321 of 27, and `tests/format_catalog.rs` checks that every catalog property changes the render of a synthetic visual of each new type.
+  - Changes from BIcraft: a Sankey cycle drops its lightest link and the visual notes how many; the waterfall gathers rows by group; scatter labels stay clear of the quadrant shares; the gauge arc is centred; the spec's default colours come from the report theme.
+  - Fuzz target `spec_visual` (29 targets; seeds: the tests' specs) on `pbi_render::fuzz_spec_visual`.
+  - Ported from BIcraft `crates/render/src/{bvis,chart_pack,spec}.rs`, `bvis_{histogram,bullet,box,dumbbell}.rs`, `chart_pack/*.rs` and the matching `crates/engine` and test files at `688fe94` (MIT); provenance headers; `THIRD_PARTY_NOTICES.md` §4; [VISUALS.md](VISUALS.md#dashcrafts-own-visual-types--partial) gains a section per type. Not ported: BIcraft's own look, tooltips, highlights and cross-filtering, colours per row from a measure, French labels, the Tooltips and image wells; org chart images and expand/collapse; Venn with five sets or more; the calendar's month edge; Sankey per-node colours; the Marimekko plot area; scatter density cells, marginals and selected-point labels; some gauge and waterfall options.
+- **Why**: ADR-0031 Phase 2 wave 6b, the last open wave; it waited on a decision on the visual ids, which the owner left to us (`dashcraft*`, distinct from Power BI's built-in type names). GAPS §13.3.
+- **Numbers**: 47 unit tests in `visuals::extended`, 15 in `crates/pbi-render/tests/visuals_extended.rs` with 25 render snapshots, 2 through `Registry::execute` (`crates/pbi-ops/tests/visuals_extended.rs`), one each in `report_wells` and `plan`; format catalog 321 properties of 27 types (220 for the 14 new ones). GAPS §13.3 own-visuals row ❌ 0 → 🟡 3 (§13 average 1.95 → 2.0); fuzzing row 29 targets.
+- **Open**: none of the types is checked against another renderer (Power BI has none); tooltips and interactions on them; the items not ported above.
+
 ### Fix: edited PBIX repacks and thin PBIX connections, checked in Power BI Desktop
 
 - **What**:

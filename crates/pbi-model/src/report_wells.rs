@@ -89,6 +89,101 @@ const MATRIX_WELLS: &[WellSpec] = &[
     well("Values", "Values", 64, true),
 ];
 
+// DashCraft's own visual types (`dashcraft…`; Power BI Desktop does not know
+// them). Their roles keep the lowercase names of the visuals they port.
+const DC_HISTOGRAM_WELLS: &[WellSpec] = &[
+    well("values", "Values", 1, false),
+    well("frequency", "Frequency", 1, true),
+];
+
+const DC_BULLET_WELLS: &[WellSpec] = &[
+    well("category", "Category", 1, false),
+    well("value", "Value", 1, true),
+    well("target", "Target value", 1, true),
+    well("bands", "Qualitative ranges", 4, true),
+    well("maximum", "Maximum", 1, true),
+];
+
+const DC_BOX_WELLS: &[WellSpec] = &[
+    well("category", "Category", 1, false),
+    well("sample", "Sampling", 1, false),
+    well("value", "Value", 1, true),
+];
+
+const DC_DUMBBELL_WELLS: &[WellSpec] = &[
+    well("category", "Category", 1, false),
+    well("start", "Start value", 1, true),
+    well("end", "End value", 1, true),
+];
+
+const DC_ORG_WELLS: &[WellSpec] = &[
+    well("id", "Id", 1, false),
+    well("parent", "Parent id", 1, false),
+    well("label", "Label", 1, false),
+    well("value", "Value", 1, true),
+];
+
+const DC_VENN_WELLS: &[WellSpec] = &[well("item", "Item", 1, false), well("set", "Set", 1, false)];
+
+const DC_MEKKO_WELLS: &[WellSpec] = &[
+    well("category", "Category", 1, false),
+    well("series", "Series", 1, false),
+    well("value", "Value", 1, true),
+];
+
+const DC_CALENDAR_WELLS: &[WellSpec] = &[
+    well("date", "Date", 1, false),
+    well("value", "Value", 1, true),
+];
+
+const DC_SANKEY_WELLS: &[WellSpec] = &[
+    well("source", "Source", 1, false),
+    well("destination", "Destination", 1, false),
+    well("weight", "Weight", 1, true),
+    well("steps", "Steps", 4, false),
+];
+
+const DC_SCATTER_WELLS: &[WellSpec] = &[
+    well("details", "Details", 1, false),
+    well("legend", "Legend", 1, false),
+    well("x", "X axis", 1, true),
+    well("y", "Y axis", 1, true),
+    well("size", "Size", 1, true),
+];
+
+const DC_LINE_AREA_WELLS: &[WellSpec] = &[
+    well("axis", "Axis", 1, false),
+    well("series", "Series", 1, false),
+    well("value", "Value", 1, true),
+    well("value2", "Second value", 1, true),
+];
+
+const DC_WATERFALL_WELLS: &[WellSpec] = &[
+    well("category", "Category", 1, false),
+    well("group", "Group (subtotals)", 1, false),
+    well("subtotal", "Subtotal flag", 1, false),
+    well("target", "Target", 1, true),
+    well("values", "Values", 8, true),
+];
+
+const DC_GAUGE_WELLS: &[WellSpec] = &[
+    well("trend", "Trend", 1, false),
+    well("value", "Value", 1, true),
+    well("target", "Target", 1, true),
+    well("min", "Minimum", 1, true),
+    well("max", "Maximum", 1, true),
+    well("threshold1", "First threshold", 1, true),
+    well("threshold2", "Second threshold", 1, true),
+    well("threshold3", "Third threshold", 1, true),
+    well("previous", "Previous value", 1, true),
+    well("multiples", "Small multiples", 1, false),
+];
+
+const DC_SPEC_WELLS: &[WellSpec] = &[
+    well("category", "Category", 1, false),
+    well("values", "Values", 16, true),
+];
+
 const CARD_WELLS: &[WellSpec] = &[well("Values", "Fields", 1, true)];
 const NEW_CARD_WELLS: &[WellSpec] = &[well("Data", "Data", 16, true)];
 const MULTI_CARD_WELLS: &[WellSpec] = &[well("Values", "Fields", 32, true)];
@@ -129,6 +224,20 @@ fn known_wells(visual_type: &str) -> Option<&'static [WellSpec]> {
         "tableEx" | "table" => TABLE_WELLS,
         "pivotTable" | "matrix" => MATRIX_WELLS,
         "map" | "filledMap" | "shapeMap" | "azureMap" => MAP_WELLS,
+        "dashcraftSpec" => DC_SPEC_WELLS,
+        "dashcraftHistogram" => DC_HISTOGRAM_WELLS,
+        "dashcraftBulletChart" => DC_BULLET_WELLS,
+        "dashcraftBoxPlot" => DC_BOX_WELLS,
+        "dashcraftDumbbellChart" => DC_DUMBBELL_WELLS,
+        "dashcraftOrgChart" => DC_ORG_WELLS,
+        "dashcraftVennDiagram" => DC_VENN_WELLS,
+        "dashcraftMarimekkoChart" => DC_MEKKO_WELLS,
+        "dashcraftCalendarHeatmap" => DC_CALENDAR_WELLS,
+        "dashcraftSankeyDiagram" => DC_SANKEY_WELLS,
+        "dashcraftScatterChart" => DC_SCATTER_WELLS,
+        "dashcraftLineAreaChart" => DC_LINE_AREA_WELLS,
+        "dashcraftWaterfallChart" => DC_WATERFALL_WELLS,
+        "dashcraftGaugeKpi" => DC_GAUGE_WELLS,
         "" | "textbox" | "image" | "shape" | "basicShape" | "actionButton"
         | "bookmarkNavigator" | "pageNavigator" | "group" => NO_WELLS,
         _ => return None,
@@ -407,4 +516,56 @@ fn prune_sort(visual: &mut Visual) {
     visual
         .sort
         .retain(|s| visual.projections.iter().any(|p| p.field == s.field));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DASHCRAFT_TYPES: &[&str] = &[
+        "dashcraftSpec",
+        "dashcraftHistogram",
+        "dashcraftBulletChart",
+        "dashcraftBoxPlot",
+        "dashcraftDumbbellChart",
+        "dashcraftOrgChart",
+        "dashcraftVennDiagram",
+        "dashcraftMarimekkoChart",
+        "dashcraftCalendarHeatmap",
+        "dashcraftSankeyDiagram",
+        "dashcraftScatterChart",
+        "dashcraftLineAreaChart",
+        "dashcraftWaterfallChart",
+        "dashcraftGaugeKpi",
+    ];
+
+    #[test]
+    fn dashcraft_types_have_their_own_wells() {
+        for t in DASHCRAFT_TYPES {
+            let wells = known_wells(t).unwrap_or_default();
+            assert!(wells.len() >= 2, "{t}");
+            // a Venn diagram counts the items of its sets: no measure
+            let counts_only = *t == "dashcraftVennDiagram";
+            assert_eq!(
+                wells.iter().any(|w| w.accepts_measures),
+                !counts_only,
+                "{t}"
+            );
+            for w in wells {
+                // measure wells summarize a column, grouping wells group it
+                assert_eq!(
+                    well_summarizes_columns(t, w.role),
+                    w.accepts_measures,
+                    "{t} {}",
+                    w.role
+                );
+            }
+        }
+        assert_eq!(
+            well_spec("dashcraftBulletChart", "bands").map(|w| w.max_fields),
+            Some(4)
+        );
+        assert!(well_spec("dashcraftHistogram", "values").is_some_and(|w| !w.accepts_measures));
+        assert!(well_spec("dashcraftHistogram", "Values").is_none());
+    }
 }

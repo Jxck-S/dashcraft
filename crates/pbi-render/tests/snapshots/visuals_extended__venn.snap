@@ -1,0 +1,24 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-venndiagram
+  group clip 0,0 480x320
+    group .pbi-legend
+      text "Group" 0,16.4 Start 10pt #605E5C bold
+      path 47.3,6.1 9.6x9.6 fill #118DFF
+      text "Newsletter" 59.9,16.4 Start 10pt #605E5C
+      path 133,6.1 9.6x9.6 fill #12239E
+      text "Loyalty" 145.6,16.4 Start 10pt #605E5C
+      path 197.1,6.1 9.6x9.6 fill #E66C37
+      text "App" 209.7,16.4 Start 10pt #605E5C
+    rect 89.1,27.7 201.2x201.2 r100.6 fill #118DFF @0.4 stroke #118DFF 1
+    rect 189.7,27.7 201.2x201.2 r100.6 fill #12239E @0.4 stroke #12239E 1
+    rect 139.4,114.8 201.2x201.2 r100.6 fill #E66C37 @0.4 stroke #E66C37 1
+    text "9" 150.5,112.3 Middle 12pt #252423
+    text "5" 329.5,112.3 Middle 12pt #252423
+    text "5" 240,109.8 Middle 12pt #252423
+    text "4" 240,267.3 Middle 12pt #252423
+    text "5" 193.1,191.1 Middle 12pt #252423
+    text "2" 286.9,191.1 Middle 12pt #252423
+    text "1" 240,164 Middle 12pt #252423

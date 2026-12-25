@@ -1,0 +1,49 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-orgchart
+  group clip 0,0 640x320
+    line 288.4,48 288.4,65 stroke #C8C6C4 1
+    line 130.4,65 446.4,65 stroke #C8C6C4 1
+    line 130.4,65 130.4,82 stroke #C8C6C4 1
+    line 446.4,65 446.4,82 stroke #C8C6C4 1
+    line 130.4,126 130.4,143 stroke #C8C6C4 1
+    line 67.2,143 193.6,143 stroke #C8C6C4 1
+    line 67.2,143 67.2,160 stroke #C8C6C4 1
+    line 193.6,143 193.6,160 stroke #C8C6C4 1
+    line 446.4,126 446.4,143 stroke #C8C6C4 1
+    line 320,143 572.8,143 stroke #C8C6C4 1
+    line 320,143 320,160 stroke #C8C6C4 1
+    line 446.4,143 446.4,160 stroke #C8C6C4 1
+    line 572.8,143 572.8,160 stroke #C8C6C4 1
+    line 320,204 320,221 stroke #C8C6C4 1
+    line 320,221 320,221 stroke #C8C6C4 1
+    line 320,221 320,238 stroke #C8C6C4 1
+    rect 234.7,4 107.4x44 fill #118DFF
+    text "Avery Stone" 288.4,23.5 Middle 10pt #FFFFFF
+    text "1" 288.4,39.8 Middle 9pt #FFFFFF
+    rect 76.7,82 107.4x44 fill #118DFF
+    text "Blake Rivers" 130.4,101.5 Middle 10pt #FFFFFF
+    text "4" 130.4,117.8 Middle 9pt #FFFFFF
+    rect 13.5,160 107.4x44 fill #118DFF
+    text "Drew Hart" 67.2,179.5 Middle 10pt #FFFFFF
+    text "2" 67.2,195.8 Middle 9pt #FFFFFF
+    rect 139.9,160 107.4x44 fill #118DFF
+    text "Emery Lane" 193.6,179.5 Middle 10pt #FFFFFF
+    text "3" 193.6,195.8 Middle 9pt #FFFFFF
+    rect 392.7,82 107.4x44 fill #118DFF
+    text "Casey Moore" 446.4,101.5 Middle 10pt #FFFFFF
+    text "6" 446.4,117.8 Middle 9pt #FFFFFF
+    rect 266.3,160 107.4x44 fill #118DFF
+    text "Finley Park" 320,179.5 Middle 10pt #FFFFFF
+    text "5" 320,195.8 Middle 9pt #FFFFFF
+    rect 266.3,238 107.4x44 fill #118DFF
+    text "Indigo Shaw" 320,257.5 Middle 10pt #FFFFFF
+    text "2" 320,273.8 Middle 9pt #FFFFFF
+    rect 392.7,160 107.4x44 fill #118DFF
+    text "Gray Ellis" 446.4,179.5 Middle 10pt #FFFFFF
+    text "2" 446.4,195.8 Middle 9pt #FFFFFF
+    rect 519.1,160 107.4x44 fill #118DFF
+    text "Harper Quinn" 572.8,179.5 Middle 10pt #FFFFFF
+    text "1" 572.8,195.8 Middle 9pt #FFFFFF
