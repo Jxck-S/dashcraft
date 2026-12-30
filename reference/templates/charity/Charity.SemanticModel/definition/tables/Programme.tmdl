@@ -1,0 +1,32 @@
+table Programme
+	lineageTag: c6803dad-1637-43b4-a295-47e23fdc84e3
+
+	column ProgrammeKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: d9fee6d3-109e-4dc1-ba53-243fbb778c71
+		summarizeBy: sum
+		sourceColumn: ProgrammeKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Programme
+		dataType: string
+		lineageTag: 53470f46-9d72-4486-80cf-f4db6c99e988
+		summarizeBy: none
+		sourceColumn: Programme
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Programme = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("Hci7DYAgEAbgVcjVND42MLFyAUMoDBKlkJ8cR+H2XGg/52giSyeavOaLWcApP+Sto1l9B25TWylgGbgoHkkiX+EfsCps4GgCqlTyvgM=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [ProgrammeKey = _t, Programme = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"ProgrammeKey", Int64.Type}, {"Programme", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

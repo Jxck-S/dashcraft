@@ -1,0 +1,58 @@
+table Targets
+	lineageTag: 4d39dc8c-af59-4281-987c-b244d914285a
+
+	column 'OEE target'
+		dataType: double
+		isHidden
+		lineageTag: 5fbbe0ab-8ebb-4021-bcb4-987f89da6f82
+		summarizeBy: sum
+		sourceColumn: OEE target
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'First-pass yield target'
+		dataType: double
+		isHidden
+		lineageTag: bede9265-a0bc-4147-b71d-ece409622df9
+		summarizeBy: sum
+		sourceColumn: First-pass yield target
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Scrap limit'
+		dataType: double
+		isHidden
+		lineageTag: a40bb291-b12f-47cf-b78e-fb193ba2e11b
+		summarizeBy: sum
+		sourceColumn: Scrap limit
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Pareto share'
+		dataType: double
+		isHidden
+		lineageTag: dd79fe90-b4db-4eb2-94ab-6b0768eaf801
+		summarizeBy: sum
+		sourceColumn: Pareto share
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Targets = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45WMtAzN1XSAVKWFmDKwNAITFsoxcYCAA==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [#"OEE target" = _t, #"First-pass yield target" = _t, #"Scrap limit" = _t, #"Pareto share" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"OEE target", type number}, {"First-pass yield target", type number}, {"Scrap limit", type number}, {"Pareto share", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

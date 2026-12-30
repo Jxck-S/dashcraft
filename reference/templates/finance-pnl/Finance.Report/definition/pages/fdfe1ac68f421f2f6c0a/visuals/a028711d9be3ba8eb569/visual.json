@@ -1,0 +1,39 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.12.0/schema.json",
+  "name": "a028711d9be3ba8eb569",
+  "position": {
+    "x": 24,
+    "y": 36,
+    "z": 7000,
+    "height": 51,
+    "width": 700,
+    "tabOrder": 7000
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "Budget vs actual",
+                    "textStyle": {
+                      "fontFamily": "Georgia",
+                      "fontSize": "26pt",
+                      "color": "#161616"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  },
+  "howCreated": "InsertVisualButton"
+}

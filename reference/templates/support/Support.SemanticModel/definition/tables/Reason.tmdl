@@ -1,0 +1,33 @@
+table Reason
+	lineageTag: 2c600080-7293-46ba-b70b-6a0ff48c5b7a
+
+	column ReasonKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 3fe542e4-e544-4f7e-95e6-44f691b6d6e3
+		summarizeBy: sum
+		sourceColumn: ReasonKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Reason
+		dataType: string
+		lineageTag: 92f8104d-0ea3-4ee9-b844-0b2ca4bde746
+		summarizeBy: none
+		sourceColumn: Reason
+		sortByColumn: ReasonKey
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Reason = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("Vc29CgIxEATgVwlbn4X/toqFhSDYhhQhrrlA2NVko/j2rrnK9psZxlqYwwCHlHOiaJ4NqyQmcIOFhQZHzOmF5WOqeGm1+1L9xO+Z8H9/pX7mmMh4uhkfAtZpsNbgivemWrBPOm9+xy2qPbhMtFXah8CNxITRU8TOO+WLjFjAuS8=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [ReasonKey = _t, Reason = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"ReasonKey", Int64.Type}, {"Reason", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

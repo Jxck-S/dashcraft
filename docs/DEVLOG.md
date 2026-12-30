@@ -5,6 +5,261 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-30
+
+### CodeQL: ABF storage-name counter renamed
+
+- **What**: `pbi-vertipaq` `abf/writer.rs` and `abf/fresh.rs`: the collision counter passed to
+  `storage_name` is now `attempt` (was `salt`), and its doc says the hash is not cryptographic.
+  No behaviour change; storage names are byte-identical.
+- **Why**: CodeQL's `rust/hard-coded-cryptographic-value` reported 4 critical false positives on
+  the `dev` → `main` pull request for v0.8.0 because of the parameter name.
+- **Numbers**: `cargo test -p pbi-vertipaq` unchanged and green.
+
+## 2026-12-29
+
+### Release v0.8.0
+
+- **What**: version 0.8.0 (`scripts/set-version.sh`: `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`,
+  `app/package.json`, `app/package-lock.json`). CHANGELOG `[Unreleased]` moved under `[0.8.0] —
+  PBIX writing, analysis and new visuals (BIcraft port)` with a summary; new empty `[Unreleased]`.
+  The 5 new commands already say `since 0.8.0`, so `docs/COMMANDS.md` is unchanged;
+  `THIRD_PARTY_NOTICES.md` regenerated after the dependency updates. Release status in README,
+  AGENTS.md §1, ROADMAP (v0.8.0 row, an "In v0.8.0" table, Phase 2 marked released), DESKTOP-PLAN
+  (baseline through v0.8.0, the registry count, PBIX writing and the new visuals in the status
+  table, its averages synced with the GAPS summary), a GAPS update line and the MCP example's
+  `serverInfo.version`.
+- **Why**: Phases 1 and 2 of the BIcraft port (ADR-0031) are merged (#201–#215), with ADR-0032 and
+  the PBIX fixes found by checking the writer's output in Power BI Desktop (#213, #214). A
+  release review of `v0.7.0..dev` (untrusted-input panics and allocation caps in the new readers
+  and writers, path policy of `convert.pbix`, `merge.file` and `template.apply`, network and
+  credentials, committed data) found no issue.
+- **Numbers**: 188 `pbi-ops` commands (183 in v0.7.0) plus 9 `ai.*` commands; `cargo test --locked
+  --no-fail-fast` 2,681 passed, 0 failed, 3 ignored in 174 suites (Windows); `cargo test -p
+  dashcraft-app` 32 passed; app `npm test` 242 passed; `cargo deny check` clean;
+  `cargo xtask perf --quick`: 16 ok, 1 over target (P05 389 ms, a known miss), 0 over max,
+  P18 46 ms (target 200).
+
+### Dependencies: quick-xml 0.43 and RustSec fixes
+
+- **What**: Dependabot updates #216 (taiki-e/install-action), #217 (Svelte 5.63, svelte-check 4.8.1,
+  Vite 8.4.5) and #218 (thiserror, uuid 1.30, zip 9.10.1). #220 (f740c58) replaces Dependabot's
+  #219: quick-xml 0.43 (plist 1.11.1 shares it) and `fuzz/Cargo.lock`. Because quick-xml 0.43's error
+  message is only a summary ("ill-formed XML"), `pbi-m` adds `merror::error_chain`, so that
+  `Xml.Document`, `Xml.Tables` and the XLSX reader keep the detail from `source()`. #221 (7b4b80c):
+  zbus and zbus_macros 5.19.2, zvariant 5.15.2, zvariant_utils 4.2.1, field-offset 0.3.8.
+- **Why**: #219 failed `pbi-m`'s `xml_document` test and the fuzz `--locked` check.
+  `cargo-deny (advisories)` was red on `dev` and every PR: RUSTSEC-2026-0724 and -0740 (zbus),
+  RUSTSEC-2026-0741 (zvariant), all through `keyring`'s Linux secret-service store, plus a yanked
+  field-offset (through Tauri's GTK stack).
+- **Numbers**: `cargo deny check` is clean again (advisories, bans, licenses, sources); `pbi-m`
+  tests pass unchanged.
+
+## 2026-12-24
+
+### BIcraft port, wave 6b: DashCraft's own visual types
+
+- **What**:
+  - `pbi-render` `visuals::extended`: 14 visual types Power BI does not have, drawn natively in Power BI's look: `dashcraftSpec` (a chart from a declarative JSON spec: marks, encodings, layers, scales, aggregation, time units, `lines.emphasize`, `forecast.from`; the top-level `text` and `facet` keys are refused with a message, `style` is ignored), `dashcraftHistogram`, `dashcraftBulletChart`, `dashcraftBoxPlot` (and violin), `dashcraftDumbbellChart` (and slope), `dashcraftOrgChart`, `dashcraftVennDiagram` (up to four sets), `dashcraftMarimekkoChart`, `dashcraftCalendarHeatmap`, `dashcraftSankeyDiagram`, `dashcraftScatterChart` (quadrants, trend line), `dashcraftLineAreaChart`, `dashcraftWaterfallChart` and `dashcraftGaugeKpi`. Power BI Desktop shows its missing-visual placeholder for them; BIcraft's `bicraft…` type ids are not read.
+  - Authoring: `pbi-model` `report_wells` gives each type its wells, so `report.visual.add`, `report.visual.addField` and `report.visual.setProperty` work on them; `pbi-render` `query::plan` decides which fields are values; the Format pane catalog (`pbi_pbir::format_catalog`, `DASHCRAFT_TYPES`) grows from 101 properties of 13 types to 321 of 27, and `tests/format_catalog.rs` checks that every catalog property changes the render of a synthetic visual of each new type.
+  - Changes from BIcraft: a Sankey cycle drops its lightest link and the visual notes how many; the waterfall gathers rows by group; scatter labels stay clear of the quadrant shares; the gauge arc is centred; the spec's default colours come from the report theme.
+  - Fuzz target `spec_visual` (29 targets; seeds: the tests' specs) on `pbi_render::fuzz_spec_visual`.
+  - Ported from BIcraft `crates/render/src/{bvis,chart_pack,spec}.rs`, `bvis_{histogram,bullet,box,dumbbell}.rs`, `chart_pack/*.rs` and the matching `crates/engine` and test files at `688fe94` (MIT); provenance headers; `THIRD_PARTY_NOTICES.md` §4; [VISUALS.md](VISUALS.md#dashcrafts-own-visual-types--partial) gains a section per type. Not ported: BIcraft's own look, tooltips, highlights and cross-filtering, colours per row from a measure, French labels, the Tooltips and image wells; org chart images and expand/collapse; Venn with five sets or more; the calendar's month edge; Sankey per-node colours; the Marimekko plot area; scatter density cells, marginals and selected-point labels; some gauge and waterfall options.
+- **Why**: ADR-0031 Phase 2 wave 6b, the last open wave; it waited on a decision on the visual ids, which the owner left to us (`dashcraft*`, distinct from Power BI's built-in type names). GAPS §13.3.
+- **Numbers**: 47 unit tests in `visuals::extended`, 15 in `crates/pbi-render/tests/visuals_extended.rs` with 25 render snapshots, 2 through `Registry::execute` (`crates/pbi-ops/tests/visuals_extended.rs`), one each in `report_wells` and `plan`; format catalog 321 properties of 27 types (220 for the 14 new ones). GAPS §13.3 own-visuals row ❌ 0 → 🟡 3 (§13 average 1.95 → 2.0); fuzzing row 29 targets.
+- **Open**: none of the types is checked against another renderer (Power BI has none); tooltips and interactions on them; the items not ported above.
+
+### Fix: edited PBIX repacks and thin PBIX connections, checked in Power BI Desktop
+
+- **What**:
+  - `pbi-vertipaq` `datamodel`: a table whose calculated column changed its expression or data type (or a data column its `sourceColumn`) is replaced with new data instead of reaching the metadata-only writer, which refuses those changes; `Changes::replace_table` drops the column and hierarchy changes a replacement already covers.
+  - `pbi-core` repack: an edit that can change calculated values (anything but descriptions, formats, display folders, visibility, annotations, hierarchies, roles, cultures, perspectives and report objects) rechecks the tables with stored calculated values (calculated tables, and import tables with calculated columns) against the session's values and writes those whose stored values differ (`pbix_tables_needing_data` includes them; `pbix_output_with_data` returns the tables written, `convert.pbix` `dataTables`); only stale tables' values are kept in memory; a calculated column the session could not calculate, or whose stored values cannot be read back, is an error naming it; untyped calculation groups (as read from a PBIX's metadata, `calculationItem`) are typed before the TMSL goes to the writer.
+  - `pbi-session`: the embedded VertiPaq data of a PBIX is decoded under the names stored in the backup (matched by object id against the model as read), so a table or column renamed before its data was first loaded keeps its values instead of loading as BLANK. Edits made before the first load are compared with the model as read (`recalc::stale_since`): the load recalculates the calculated columns and tables they made stale instead of reading the stored values, computes calculated columns created since the read, and drops a stale calculated column whose new DAX fails.
+  - `pbi-pbix` thin PBIX: the `Connections` part is an Analysis Services live connection (`analysisServicesDatabaseLive`, `Data Source=<server>;Initial Catalog=<model>`) instead of `pbiServiceXmlaStyleLive`; the server is a `powerbi://` workspace, an `asazure://` server or a server name (`--thin-connection`, `convert.pbix` `connection`).
+- **Why**: the two open Desktop checks of the PBIX writer (GT-6, ADR-0032) failed. The edited repack: renaming `Orders[Line Amount]` rewrote the DAX of two calculated columns and the repack refused it; fixing that exposed the calculation group and lazy-load bugs. The thin PBIX: Desktop 2.161 (signed out) refuses any `pbiServiceXmlaStyleLive` connection as "encrypted or corrupted" (Connections version 3 or 4, with or without the service model ids), while `analysisServicesDatabaseLive` opens.
+- **Numbers**: Desktop 2.161 opens the edited repack of `AcmeFull.pbix` (rename, two measure edits, a new measure and calculated column; `Orders` and `Customers` rewritten) without repair: compared with Desktop's own results for the same edits (the `doc.save` recordings) acme-measures is equivalent on 601 of 601 (309 identical, 273 last-digit float, 19 group order), acme-calcgroup-rls on 26 of 26, acme-tables and acme-metadata differ only in the new column and description, and `GT Margin` is `Line Total - Line Cost` on all 3,900 rows. A thin PBIX opens live-connected to Desktop's Analysis Services model with the five Overview cards of `EXPECTED.md`, and a `powerbi://` one shows Desktop's Analysis Services sign-in. GAPS §13.1 thin PBIX 🟡 3 → ✅ 4. Tests: new `pbi-ops` test `convert_pbix_repack_rewrites_the_calculated_values_an_edit_changes` (rename, then a measure edit that doubles a measure-based calculated column, both reopened and checked; then, in fresh sessions before any load, a measure edit and a new calculated column, which fail without the load's recalculation); `structural_edits_repack_with_the_data_supplied` now also checks that no table is rewritten when the stored calculated values match; `pbi-pbix` `thin_pbix_connects_to_an_analysis_services_server`.
+- **Open**: a thin PBIX against a workspace signed in (needs a published model).
+
+### ADR-0032: owner's risk acceptance for PBIX data paths and the name
+
+- **What**: new [ADR-0032](adr/0032-legal-risk-acceptance.md): the owner accepts the legal risk of shipping PBIX data reading and writing (the VertiPaq and XPress9 decoders and encoders, the ABF, `metadata.sqlitedb` and PBIX writers) without a legal answer on ADR-0003's UNVERIFIED questions, and waives the pre-release trademark search for the name. It meets ADR-0003 decision 5 through the written risk acceptance it allows and supersedes the gates built on it (ADR-0031 decision 6, DESKTOP-PLAN M27.8 and the legal half of M31.10). The clean-room rules, attribution, the no-real-data rules and the reversible name stay. AGENTS.md, the Copilot instructions, README, ROADMAP (open items), DESKTOP-PLAN, GAPS, `crates/pbi-vertipaq/REFERENCES.md` and the ADR index now point to it.
+- **Why**: the owner's decision to accept the risk rather than wait; the legal review was the open human decision blocking a release with the PBIX data paths.
+- **Numbers**: docs only; no code, test or score changes besides the GAPS notes that the gate is lifted.
+
+### BIcraft port, wave 2b part 2: a PBIX with data (`DataModel` builder and editor)
+
+- **What**:
+  - `pbi-vertipaq` gains `datamodel`: `build_data_model` (a `DataModel` from scratch: a TMSL model plus the values of every table, encoded with the part 1 writers and checked by reading it back) and `DataModelEditor` (an existing `DataModel` with metadata edits, or structural ones: tables, columns, relationships and hierarchies added, removed, renamed or repartitioned, new data only where needed).
+  - `vertipaq::system::word_sort`: attribute-hierarchy text order follows Power BI Desktop's observed word sort (black-box probes of 584 characters in Desktop 2.161, ADR-0011; DashCraft's own code), replacing the case-insensitive ordinal order, which put `Customers[Email]` in a different order than Desktop.
+  - `pbi-core`: `PbixMode::Full`, `ModelData`, `pbix_bytes_with_data`, `pbix_tables_needing_data`; a repack writes model edits instead of refusing them.
+  - `convert.pbix`: mode `full` (refreshes first, refused during "View as"), repack with edits, output `dataTables`; `dashcraft convert --to pbix` builds a full PBIX from a non-PBIX input or with `--full` (`--source`, `--blob-map`).
+  - Fuzz target `datamodel_edit` (28 targets; seed: the synthetic test model's `DataModel`).
+  - Ported from BIcraft `crates/pbix/src/{fresh,structural}.rs` and `crates/pbix/tests/{fresh,structural_synthetic}.rs` at `688fe94` (MIT); provenance headers; `THIRD_PARTY_NOTICES.md` §4, `crates/pbi-vertipaq/REFERENCES.md` #17. Not ported: BIcraft's parallel table encoding, its tests over 1M rows and its Desktop-JSON-language tests.
+- **Why**: ADR-0031 Phase 2 wave 2b (a PBIX with new data), completing ROADMAP BIcraft item 2; GAPS §1 PBIX write and §13.1. Builds on part 1 (`1822af0`).
+- **Numbers**: Desktop 2.161 opens the full Acme Outfitters PBIX built from the PBIP without repair; GT-6 (recorded without refresh) is equivalent on all 649 cases: acme-metadata 5/5 identical, acme-tables 6/11 (5 row order only), acme-measures 309/601 (273 last-digit float, 19 group order only), acme-calcgroup-rls 20/32 (12 last-digit float); 188 of 190 scratch `ORDER BY` queries identical to Desktop's own load (2 last-digit sums). 1,035 tests across `pbi-vertipaq`, `pbi-core`, `pbi-ops` and `dashcraft-cli` (19 new datamodel tests, 4 in `pbi-core`, 2 in `pbi-ops`, 2 in the CLI, plus a damaged-input test); a code review found that reading a stored column back (in a structural write, `column_values` or the fuzz target) had no memory cap, so a few bytes of run-length segment could declare millions of rows of one long text: values read back are now bounded by `DecodeLimits::max_column_bytes` (`DataModelEditor::with_decode_limits`; `DecodeLimits::SMALL` in the fuzz target), with two regression tests. GAPS §1 PBIX write 🟡 2 → ✅ 4 (§1 3.5 → 3.6); §13.1 ABF, VertiPaq and `metadata.sqlitedb` writers 🟡 3 → ✅ 4 and a new ✅ 4 `DataModel` row (§13 1.8 → 1.9).
+- **Open**: segment rows stay in source order (Desktop reorders them for compression, hence last-digit float differences); the word sort is approximated outside the probed ranges and for culture tailorings; hashed storage names and SQLite pages differ from Desktop's; binary values sort by their base64 text; backups with `ApplyCompression` or CRCs are not edited; calculation items cannot be added or removed in a repack; a thin PBIX and an edited repack are not yet checked in Desktop.
+
+### BIcraft port, wave 2b part 1: VertiPaq, ABF and `metadata.sqlitedb` writers
+
+- **What**:
+  - `pbi-vertipaq` gains `vertipaq::encode` (column encoders: dictionaries with Huffman-compressed strings, value and hash encodings, bit-packed and run-length segments, `.idf`/`.idfmeta`/`.hidx` files, row numbers) and `vertipaq::system` (`H$` attribute, `R$` relationship and `U$` user-hierarchy system tables, case-insensitive ordinal collation).
+  - `abf`: an ABF backup writer (`AbfWriter`) and the layout of a new backup (`new_backup`, database key, `\\?\C:\DashCraft\Data` server root).
+  - `metadata::write`: a `metadata.sqlitedb` writer on `rusqlite` (the dependency the reader already uses): a fresh database from a TMSL model (`fresh`, `fresh_with_data`), metadata edits of an existing database (`apply`), and structural edits that add, remove and rename tables, columns, relationships and hierarchies with their storage rows and files (`structural`); every write is read back and compared with the intended model. Fixtures: synthetic models written by the Analysis Services engine (no paths or hosts).
+  - Fuzz target `metadata_write` (27 targets); `*.sqlitedb` is binary in `.gitattributes`.
+  - Ported from BIcraft `crates/vertipaq/src/{encode/*,system/*,bitpack,huffman,idfmeta,column}.rs` (the writing halves), `crates/abf/src/{writer,text,fresh}.rs`, `crates/metadata/src/**` and their tests at `688fe94` (MIT; `lcid.rs` and `calendar.rs` only from its locale crate, none of its CLDR data); provenance headers; `THIRD_PARTY_NOTICES.md` §4, `crates/pbi-vertipaq/REFERENCES.md` #17.
+- **Why**: ADR-0031 Phase 2 wave 2b (a PBIX with new data); GAPS §13.1. Split in two: these writers, then the `DataModel` builder and `convert.pbix` (part 2).
+- **Numbers**: 182 new tests in `pbi-vertipaq` (245 unit tests in all, plus integration tests `abf_writer`, `system_tables` and `metadata_write`), including the engine-written fixtures and mutation smoke tests; a code review found an unbounded load of a hostile database (now bounded to 1 GiB, column names to 1,024 bytes) and an overflow on an extreme `Locale`, both fixed with regression tests; GAPS §13.1 ABF writer, VertiPaq encoders and `metadata.sqlitedb` writer ❌ 0 → 🟡 3, §13 average 1.8.
+- **Open**: collation is case-insensitive ordinal only (BIcraft's linguistic collation needs CLDR data); SQLite pages are not byte-identical to Desktop's; binary columns are stored as base64 text; backups with `ApplyCompression` are refused for edits; adding or removing calculation items is refused; measure data types are inferred only for literals; no PBIX is written with new data until part 2.
+
+## 2026-12-23
+
+### BIcraft port, wave 8: engine scale
+
+- **What**:
+  - `pbi-engine` gains `scan`: morsel-driven parallel scans (morsels of 65,536 rows, 262,144 selected rows or more on scoped threads, worker count by the rows selected and the state size, so a sparse scan of a large table stays serial (a code-review finding: starting threads costs about 0.3 ms), results in row order, a panicking worker falls back to the serial path; `DASHCRAFT_SCAN_THREADS` caps the threads). Per-key counts (`storage.rs`) and column-filter masks (`filter.rs`) use it; `RowSet` gains range iteration and word-wise building.
+  - `pbi-dax` gains a typed `SUMX`/`AVERAGEX` kernel over morsels (`eval/fast.rs`), falling back to the general path on text, Boolean results, integer overflow or a worker panic and checking cancellation per morsel; the aggregate accumulator moves to `eval/ops.rs`, whose arithmetic rules are now one generic set for the per-row path and the kernel.
+  - Ported from BIcraft `crates/scan/src/{lib,pool}.rs` at `688fe94` (MIT; provenance header, `THIRD_PARTY_NOTICES.md` §4); the kernels on top are DashCraft's own.
+- **Why**: ADR-0031 Phase 2 wave 8; GAPS §13.2 and §8 (P18 was a known miss in `docs/perf.md`).
+- **Numbers** (Windows x86-64 desktop, 12 cores, `cargo xtask perf` medians): P18 417 → 44–48 ms (`SUMX` 394 → 33 ms; target 200, maximum lowered 1000 → 400), P04 42 → 9 ms, P02 258–278 ms (one process per sample), P23 1.6–2.1 ms and P25 204–208 ms unchanged; Desktop ground truth unchanged; tests: 8 scan and 2 `RowSet` tests in `pbi-engine`, 13 in `pbi-dax` (typed against general path, sums with the same bits on 1, 2, 3 and 8 threads, cancellation); GAPS §8 P18 🟡 3 → ✅ 5, §13.2 engine scale 🟡 2 → 🟡 3.
+- **Open**: BIcraft's compressed (bit-packed) columns, disk-spilled aggregations and process-wide memory limit are not ported (no measured gain on the current scenarios; P18's remaining time is mostly setup); `CALCULATE` with a dimension filter is about 0.8 ms slower over 10M rows (2.4 → 3.2 ms); a `SUMX` of decimals over more than 65,536 rows can differ from the serial sum in the last bits; P18 is not in the baseline yet.
+
+### BIcraft port, wave 5: Best Practice Analyzer
+
+- **What**:
+  - `pbi-core` gains `lint::bpa`: a Dynamic LINQ parser and interpreter over the model's Tabular Object Model properties (read from its TMSL form, unknown fields included), `DependsOn`/`ReferencedBy` and `Tokenize()` from `pbi-dax`, and a non-backtracking regular-expression matcher for `RegEx.IsMatch`. Microsoft's 71 rules (`BPARules.json` of `microsoft/Analysis-Services` at `50e8ce5`, MIT) are embedded unmodified; rule files in the same format add to or replace them.
+  - Registry command `model.analyze` (agent-safe, read-only, cancellable; 188 commands) and `dashcraft analyze` (exit 2 on findings at `--fail-on`); fuzz target `bpa_rules` (26 targets).
+  - Ported from BIcraft `crates/bpa/src/{lib,linq,tokens,eval,objects}.rs`, `crates/pbir/src/regex.rs` and the bpa tests at `688fe94` (MIT), with limits added for untrusted rule files (expression depth 256; step and byte budgets per object and per rule that every builtin, comparison and regular expression draws on; a compiled-pattern cache capped at 32 MiB; a 16 MiB analysis stack); `model.analyze` is cancellable and reports `cancelled`; provenance headers; `THIRD_PARTY_NOTICES.md` §4.
+- **Why**: ADR-0031 Phase 2 wave 5; GAPS §13.4.
+- **Numbers**: all 71 rules evaluate fully on Acme (185 findings) and the four committed Microsoft samples; tests: 43 unit and 2 integration tests in `pbi-core`, 6 through `Registry::execute`, 3 CLI; three code reviews (hangs, quadratic builtins, regex memory) fixed; GAPS §13.4 BPA row 🟡 1 → ✅ 4.
+- **Open**: a measure's `DataType` comes from static DAX types, which differ from Desktop's engine for `INT` and `AVERAGEX` of a currency; five rules read statistics annotations that VertiPaq Analyzer writes, which DashCraft does not produce (they find nothing without them); budgets are per rule, not per analysis, so a file of many heavy rules can run for minutes in the CLI (the registry command can be cancelled).
+
+### BIcraft port, wave 4: report templates
+
+- **What**:
+  - `reference/templates/`: BIcraft's 13 templates as PBIP projects (1,041 files, 3.9 MB embedded), replayed with BIcraft's CLI and post-processed by `scripts/templates/port_bicraft.py`: English only, BIcraft's names removed, its own visuals replaced by built-in ones (heatmaps → matrices with a colour scale, bullet and dumbbell charts → clustered bar charts), deterministic `.platform` ids; a manifest, row and measure counts decoded from the entered data independently of DashCraft, and thumbnails rendered by DashCraft.
+  - Registry commands `template.list` and `template.apply` (agent-safe; 187 commands; every written project gets fresh `.platform` logical ids); `pbi-ops/build.rs` embeds the projects, so nothing is read from the repository at run time; it skips Desktop's `.pbi/` caches and fails the build on any file type a template does not use.
+  - Ported from BIcraft `assets/templates/`, `crates/templates/src/lib.rs` and `crates/engine/src/template.rs` at `688fe94` (MIT); provenance header; `THIRD_PARTY_NOTICES.md` §4.
+- **Why**: ADR-0031 Phase 2 wave 4; GAPS §13.
+- **Numbers**: 16 tests in `crates/pbi-ops/tests/templates.rs` through `Registry::execute` (each template written byte for byte, opened without errors, refreshed to the expected rows, every measure evaluated, every page rendered; overwrite and path policy); GAPS §13 templates row ❌ 0 → 🟡 3.
+- **Open**: the app's File › New gallery; shifting the data to the last complete month; DashCraft's renderer leaves text boxes with dynamic values blank and draws no reference lines, so the KPI tiles are empty in its renders; the bundled fonts lack ▲ ▼ ■ ━ ╍.
+
+### BIcraft port, wave 7 (DAX): 69 functions
+
+- **What**: `pbi-dax` gains 69 functions (299 → 368 registered; 337 supported, 31 partial): 47 Excel financial and securities functions (depreciation, cash flows with `XIRR`/`XNPV`, `IPMT`/`PPMT`/`CUMIPMT`, coupons, bonds, Treasury bills, `EFFECT`/`NOMINAL`), 9 `IS*` type tests, `ALLCROSSFILTERED` (a `CALCULATE` modifier), `NONVISUAL` (a `SUMMARIZECOLUMNS` filter that `ALLSELECTED` ignores), `DETAILROWS` (the measure's detail rows definition), `ROLLUP`/`ISSUBTOTAL` in `SUMMARIZE`, and the eight week time-intelligence functions (parsed and checked; a calendar argument is `Unsupported`). Written from Microsoft's documentation; BIcraft (`688fe94`) only lists most of them, so no code is copied and no notice is added. FUNCTIONS.md, the language-service catalog and `gen_corpus.py` cover each one.
+- **Why**: ROADMAP BIcraft port, item 7; GAPS §13.2.
+- **Numbers**: ground truth `dax-functions` 574 → 717 cases, 717 of 717 equal to Power BI Desktop 2.161 with no ledger entry (`XIRR` reproduces Desktop's bracketing search to a few ulps, `EFFECT`/`NOMINAL` round `npery` half away from zero, `DDB` rounds its period, `NONVISUAL` on a non-group-by column is Desktop's error; NaN and infinite arguments are refused as Desktop refuses them, checked with about 630 probes); the long-running loops (`CUMIPMT`, `CUMPRINC`, `VDB`, `AMORDEGRC`) are bounded and cancellable; `dax-arity` 929 → 1,171 probes, all equal; pbi-dax 222 tests. Open: visual calculations, `INFO.VIEW.*`, calendar-based time intelligence.
+
+### BIcraft port, wave 7 (M): 102 library functions
+
+- **What**:
+  - `pbi-m` gains 102 of the 152 library functions BIcraft has and DashCraft lacked outside data access: `BinaryFormat.*` (21, new `stdlib/binary_format.rs`), `Type.*` (19), `Number.*` (16), table keys, partitions and `Table.Profile` (8), `Value.*` (6), `Function.*` (5), `Uri.*` (4), `Combiner.*` and `Text.*` (3 each), `Xml.Document`/`Xml.Tables` (quick-xml; a DTD is refused, nodes and depth capped), Well-Known Text geography and geometry (`stdlib/spatial.rs`), `Guid.From`, `Binary.Compress` and others. `Number.Random`, `Number.RandomBetween` and `List.Random` are seeded, deterministic.
+  - `binary_format.rs`, the XML table shapes, the spatial record structure, the `Uri.*` helpers and the text combiners are ported from BIcraft `crates/data/src/m/lib/{binfmt,xmldoc,spatial,uri,extra,infer}.rs` at `688fe94` (MIT; provenance headers, `THIRD_PARTY_NOTICES.md` §4); the rest is written from Microsoft's M documentation. Messages and edge cases follow Desktop (probed): Z/M WKT tags refused as Desktop does, `Type.Union` of different kinds is `any`, `Table.Profile` statistics by column type, `List.Average` of dates and durations, `Value.FromText` `null` case-sensitive.
+  - Fuzz target `m_xml` (`Xml.Document`/`Xml.Tables` on arbitrary bytes; 25 targets).
+- **Why**: ADR-0031 Phase 2 wave 7; GAPS §2 standard library and §13.
+- **Numbers**: library 526 → 637 names (388 → 493 of Desktop's 941 functions, 53 types, 91 constants); `m-functions` 268 → 330 cases, recorded with Desktop 2.161: 329 identical, 1 by design (ledger unchanged); 36 new tests in `crates/pbi-m/tests/stdlib.rs` (77 there; two of them for `Xml.Tables` cost caps after review); pbi-m 233 tests.
+- **Open**: the other 50 (`Cube.*`, view functions, fuzzy matching, host and source metadata, expression trees, connector internals) stay typed unsupported; `Table.Profile` on a number column holding text (Desktop raises an error, DashCraft returns null).
+
+### BIcraft port, wave 2a: PBIX and PBIT package writer (`b1907b0`)
+
+- **What**:
+  - New L2 crate `pbi-pbix` (dependencies: `zip`, `serde_json`, `thiserror`): writes PBIT and PBIX packages (OPC parts, `[Content_Types].xml`, `Version`, `Settings`, `Metadata`, `DiagramLayout`, `Report/Layout`, `DataModelSchema` or `DataModel` or `Connections`; never `SecurityBindings`) and checks Desktop's loader rules before writing (`check_package`, `check_bytes`).
+  - `pbi-core::export_pbit` now writes through it; new `export_pbix` with two modes: *repack* (a PBIX source only: its `DataModel` bytes, or a thin PBIX's `Connections`, kept as is and the report rewritten; refused after model edits, since no VertiPaq writer exists yet) and *thin* (report only, live connection to a published model).
+  - Registry command `convert.pbix` (185 commands) and `dashcraft convert --to pbix [--thin-connection <url> --thin-model <name>]`; fuzz target `pbix_check` (24 targets).
+  - Ported from BIcraft `crates/pbixwriter` and `crates/opc/src/package.rs` at `688fe94` (MIT); provenance headers; `THIRD_PARTY_NOTICES.md` §4.
+- **Why**: ADR-0031 Phase 2 wave 2; GAPS §1 *PBIX write* and §13.1.
+- **Numbers**:
+  - Tests: pbi-pbix 34 (writer, checker, BIcraft's verified loader facts), pbi-core 7 (`tests/pbix.rs`), pbi-ops 2 through `Registry::execute`, CLI 1.
+  - Desktop 2.161 (GT-6): the Acme PBIT written by `pbi-pbix` is identical on 648 of 649 cases (the other is `Targets[Month]`'s format string, which Desktop's template import resets, as before); the three committed Microsoft samples repacked with `dashcraft convert --to pbix` open without a repair or error and are identical on 268 of 268 non-volatile cases (Corporate Spend 79, Revenue Opportunities 97, Regional Sales 92; 18 cases that depend on today's date differ between any two days).
+  - GAPS §1 *PBIX write* ❌ 0 → 🟡 2; §13.1 package writer ❌ 0 → ✅ 4, thin PBIX ❌ 0 → 🟡 3.
+- **Open**: wave 2b (ABF, VertiPaq and `metadata.sqlitedb` writers: a PBIX with new or edited data); a thin PBIX is not yet checked in Desktop (it needs a model published in the service; ROADMAP *Open items*).
+
+### BIcraft port, wave 6a: decomposition tree, Gantt and a key influencers frame (`993f9f6`)
+
+- **What**:
+  - `pbi-render`: `decompositionTreeVisual` (query in `query/exec/decomp.rs`: the saved levels and selected path of `expansionStates`, each level the analysed value by one Explain-by column under the selected members above; drawing in `visuals/decomp.rs` with bars, values, connectors, level headers, scroll arrows; an AI split's field is DashCraft's own pick, drawn with the lightbulb and a warning, as Power BI doesn't save it).
+  - The Gantt (`visuals/gantt.rs`) for `ganttChart` and Microsoft's MIT Gantt custom visual (its roles and `durationUnit`, `taskLabels`, `taskConfig.fill`, `daysOff`; its packaged code never runs).
+  - `keyDriversVisual` (`visuals/key_influencers.rs`) as a frame with no statistics.
+  - Ported from BIcraft `crates/render/src/{decomp,gantt,keyinf}.rs` and `crates/engine/src/preview_decomp.rs` at `688fe94` (MIT); provenance headers; `THIRD_PARTY_NOTICES.md` §4.
+- **Why**: ADR-0031 Phase 2 wave 6; GAPS §5 and §13.3.
+- **Numbers**: 23 unit tests and 7 end-to-end tests (`tests/visuals_ported.rs`), 5 render snapshots; pbi-render 367 tests pass, the Acme render snapshots are unchanged; the Microsoft Corporate Spend and Regional Sales samples draw their decomposition trees and key influencers without errors. GAPS §5: decomposition tree 3, Gantt 3, key influencers 1 (§5 average 2.5); §13.3 three rows ❌ 0 → 🟡 (§13 1.3 → 1.4).
+- **Open**: BIcraft's own 14 visuals (6b); the Gantt's 23 px row height is BIcraft's rule, not checked against Desktop; no golden images for these visuals.
+
+### BIcraft port, wave 3: three-way merge and a git merge driver (`b76c918`)
+
+- **What**:
+  - `pbi-tmdl::merge` (TMDL merged by object on our lossless syntax tree; repeated unnamed properties matched by value), `pbi-core::merge_file` (TMSL and PBIR JSON: arrays matched by name, `queryRef` or `selector`, then `lineageTag`, never by position; `pageOrder` as a set; 64 MiB and depth-64 caps), a rename on one side to a name the other side added is a `name` conflict (no duplicates), registry `merge.file` (path policy; writes only with `out`/`report`), `dashcraft merge` and `dashcraft merge-driver` (exit 0 clean, 1 conflicts, 2 errors; falls back to `git merge-file`).
+  - Ported from BIcraft `crates/tmdl/src/merge.rs`, `crates/diff/src/merge.rs`, `crates/engine/src/merge.rs` and `apps/bicraft-cli/src/merge_cmd.rs` at `688fe94` (MIT); provenance headers; `THIRD_PARTY_NOTICES.md` §4.
+  - A conflict keeps ours (with git markers around a TMDL expression); a merge equal to ours returns ours' bytes unchanged.
+- **Why**: ADR-0031 Phase 2 wave 3; GAPS §13.4.
+- **Numbers**: 46 new tests (pbi-tmdl 14, pbi-core 15 + 5 on the Acme files, pbi-ops 7 through `Registry::execute`, CLI 5); 184 registry commands (+1); GAPS §13.4 merge row ❌ 0 → ✅ 4 (§13 1.2 → 1.3).
+- **Open**: no fuzz target (no new parser; size, depth and parse-error tests cover hostile input); the git textconv diff stays a gap.
+
+### BIcraft port, wave 1: XPress9 encoder and `DataModel` writer (`daae09a`)
+
+- **What**:
+  - `pbi-vertipaq::xpress9` gains the encoder (`encoder.rs`, `huffman_encoder.rs`, `bitwriter.rs`, `zobrist.rs`) and the `DataModel` writer (`writer.rs`: `compress_datamodel`, `FramingPlan`, `CompressionMode` Exact/Balanced/Fast, `EncoderParams::power_bi_desktop()`), ported from BIcraft `crates/xpress9` at `688fe94` (MIT) and through it from Microsoft's MIT XPress9 encoder at `7030fe74`. Our decoder stays.
+  - BIcraft's 30 vectors (`tests/data/xpress9_vectors/`, the two `DataModel` banners rewritten to Desktop's signatures) and its vector, writer and encoder tests; new `fixture_reencodes_like_desktop`.
+  - Fix over the original: an MTF match could run past the end of the input (e.g. 65,537 zero bytes at window 2^16), which does not decode; it is no longer emitted (`mtf_matches_stop_at_the_end_of_the_data`). Elsewhere the output is identical.
+  - Fuzz target `xpress9_encode` (23 targets). Attribution: `THIRD_PARTY_NOTICES.md` gains §4 *Ported code* (BIcraft, with Microsoft XPress9 as a transitive item); `crates/pbi-vertipaq/REFERENCES.md` #15–#16; provenance headers on every ported file.
+- **Why**: ADR-0031 Phase 2 wave 1; the PBIX writer (wave 2) needs it.
+- **Numbers**:
+  - Byte-identical to the C encoder on 30/30 vectors; the three committed samples re-encode to Desktop's exact bytes apart from signature and CRC fields (210,698, 669,460 and 673,169 bytes).
+  - Release throughput on 8 MiB synthetic inputs (Ryzen 5 7600): Desktop preset 30–60 MB/s on one core; Fast 43–76 MB/s single-threaded, 135–180 MB/s with automatic threads; decoding 290–1,300 MB/s.
+  - `pbi-vertipaq`: 98 unit tests plus the integration suites (vectors 5, encoder 14 + 1 ignored throughput, writer 11, fixture 4).
+  - GAPS §13.1 XPress9 row ❌ 0 → ✅ 4 (§13 1.1 → 1.2).
+- **Open**: Desktop opening a PBIX written with it (wave 2); the ADR-0003 legal review now covers the encoder too.
+
+### BIcraft port, Phase 1: inventory and parity scorecard
+
+- **What**:
+  - Pinned BIcraft at `688fe948a6b41111b88e6b553aa31bd065201773` (v0.13.0, the playbook baseline) and read every crate at that commit.
+  - New [GAPS.md §13 "BIcraft parity"](GAPS.md#13-bicraft-parity): 61 rows in seven groups (formats and writers, engines, report and visuals, tools, connectors, server and cloud, app and packaging). Each row has DashCraft's 0–5 score, the target crate, the validation level and the phase. §1 *PBIX write* moves from n/a to 0, since it is now in scope.
+  - [PORTING-BICRAFT.md](PORTING-BICRAFT.md) §4:
+    - The † rows now say what each crate does:
+      - `rdata` is a read-only R XDR parser;
+      - `access`, `sqlite` and `duckdb` are pure-Rust local-file readers;
+      - `env` covers app settings and portable mode, not server configuration;
+      - `controller` is a Kubernetes controller;
+      - `tsbuild` is excluded.
+    - Wrong rows are corrected:
+      - `scan` holds storage-engine kernels, not detection;
+      - `view` and `parts` belong to the browser app;
+      - BIcraft's `dax` is a validator; its evaluator is in `engine`.
+  - [ROADMAP](ROADMAP.md#bicraft-port-and-platform-expansion-adr-0031): Phase 1 is ticked and the eight Phase 2 waves are listed. New open item: CLDR-derived culture data.
+- **Why**: Phase 1 of ADR-0031; later waves need exact gap lists.
+- **Numbers**:
+  - DAX: BIcraft's catalog has 92 names DashCraft lacks. BIcraft evaluates about 30 of them (week time intelligence, visual calculations, `INFO.VIEW.*`); the other 59 are signatures only (mostly Excel financial functions).
+  - M: BIcraft registers 170 functions DashCraft lacks; 152 are outside data access.
+  - §13 averages 1.1 (4 ✅, 22 🟡, 33 ❌, 2 n/a). §1 goes from 3.5 to 3.4.
+  - Docs only; no code ported.
+
+### Screen-reader runs paused
+
+- **What**:
+  - `.github/workflows/screen-reader.yml` now runs only on **Run workflow**. The pull-request and weekly triggers are removed.
+  - `docs/ci.md`, AGENTS.md §4, ADR-0031 and the porting playbook say the runs are paused and that nothing waits on A6.
+- **Why**: Orca (16 cases) and VoiceOver (4–8) started failing after a runner-image change; rerunning a commit that had passed gave the same failures. The owner chose to stop screen-reader work for now. NVDA still passed.
+- **Open**: to resume, restore the triggers (see `docs/ci.md`) and fix or re-baseline the Orca and VoiceOver steps.
+
+### BIcraft port guideline (ADR-0031)
+
+- **What**:
+  - New [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md):
+    - port BIcraft where it is ahead, under MIT with attribution from the first copied commit;
+    - the app moves to egui, superseding ADR-0001; Tauri stays until the parity checklist passes, accessibility included;
+    - PBIX writing and encoders are in scope;
+    - four modes from one registry: local, own `dashcraft-server`, Microsoft Fabric, and the Power BI service and Microsoft services;
+    - network only opt-in and user-initiated; embedded scripts still never run.
+  - New playbook [PORTING-BICRAFT.md](PORTING-BICRAFT.md): non-negotiables, the wave workflow with a pinned BIcraft SHA (baseline `688fe94`, v0.13.0), attribution mechanics, a map of all 76 BIcraft crates to DashCraft targets, phases 0–6, and a per-wave checklist.
+  - Related updates:
+    - AGENTS.md: rules 1, 5 and 9, §1 and §4;
+    - Copilot instructions;
+    - ADR index;
+    - DESKTOP-PLAN: non-goals, M27 and M30;
+    - ROADMAP: M27, M30 and the new phase list.
+- **Why**: the owner wants DashCraft to be a superset of BIcraft that runs everywhere a Power BI user works; future agents need one guide for the port.
+- **Numbers**: docs only; no code ported yet.
+
 ## 2026-12-22
 
 ### Release v0.7.0

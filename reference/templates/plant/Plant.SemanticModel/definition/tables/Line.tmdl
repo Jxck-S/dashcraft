@@ -1,0 +1,43 @@
+table Line
+	lineageTag: 21a9325e-93b3-4bdf-b775-6da5a3c78e4c
+
+	column LineKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: fa27da1a-b354-4256-ad51-1393da413c06
+		summarizeBy: sum
+		sourceColumn: LineKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Line
+		dataType: string
+		lineageTag: 3bc13449-47e2-429d-aaf8-35ec1215b7ab
+		summarizeBy: none
+		sourceColumn: Line
+		sortByColumn: LineKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Ideal cycle s'
+		dataType: double
+		lineageTag: ebc6a5b5-03f8-4b1b-a500-0f7909b1ab05
+		summarizeBy: none
+		sourceColumn: Ideal cycle s
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Line = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("Tco7CoAwEIThq8jUKcwq9h5AsF+28IWIUYtg4e0dbZLum59RhYdDd91h3s61+IYXmFNI3iX1imxjXI4xPKSUf63Jfph2nqkGZi8=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [LineKey = _t, Line = _t, #"Ideal cycle s" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"LineKey", Int64.Type}, {"Line", type text}, {"Ideal cycle s", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

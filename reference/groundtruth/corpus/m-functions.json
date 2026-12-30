@@ -1076,6 +1076,254 @@
     {
       "id": "arity/each",
       "query": "(each _)(1, 2)"
+    },
+    {
+      "id": "Number.Trigonometry/basic",
+      "query": "{Number.Sin(0), Number.Cos(0), Number.Tan(0), Number.Sin(Number.PI / 6), Number.Asin(1), Number.Acos(-1), Number.Atan(1), Number.Atan2(1, -1), Number.Atan2(0, 0), Number.Sinh(1), Number.Cosh(1), Number.Tanh(0.5), Number.Asin(2), Number.Sin(null), Number.Atan2(null, 1)}"
+    },
+    {
+      "id": "Number.Log/basic",
+      "query": "{Number.Log(8, 2), Number.Log(Number.E), Number.Log(100, 10), Number.Log(0), Number.Log(-1), Number.Log(null), Number.Log(8, null)}"
+    },
+    {
+      "id": "Number.Factorial/basic",
+      "query": "let e = (r) => if r[HasError] then r[Error][Reason] & \": \" & r[Error][Message] else r[Value] in {Number.Factorial(0), Number.Factorial(5), Number.Factorial(20), Number.Factorial(25), Number.Factorial(171), Number.Factorial(null), e(try Number.Factorial(-46)), e(try Number.Factorial(2.5))}"
+    },
+    {
+      "id": "Number.Combinations/basic",
+      "query": "let e = (r) => if r[HasError] then r[Error][Reason] & \": \" & r[Error][Message] else r[Value] in {Number.Combinations(5, 2), Number.Combinations(5, 0), Number.Combinations(5, 5), Number.Permutations(5, 2), Number.Permutations(5, 0), Number.Combinations(null, 1), e(try Number.Combinations(2, 47)), e(try Number.Permutations(3, 48)), e(try Number.Combinations(-49, 1))}"
+    },
+    {
+      "id": "Number.Random/shape",
+      "query": "let r = Number.Random(), b = Number.RandomBetween(3, 5), l = List.Random(4) in {r >= 0 and r < 1, b >= 3 and b <= 5, List.Count(l), List.AllTrue(List.Transform(l, each _ >= 0 and _ < 1)), List.Random(3, 42) = List.Random(3, 42), List.Random(0)}"
+    },
+    {
+      "id": "List.Random/negative",
+      "query": "List.Random(-50)"
+    },
+    {
+      "id": "Value.Arithmetic/basic",
+      "query": "let e = (r) => if r[HasError] then r[Error][Reason] & \": \" & r[Error][Message] else r[Value] in {Value.Add(1, 2), Value.Subtract(5, 3), Value.Multiply(2, 3), Value.Divide(7, 2), Value.Add(null, 1), Value.Add(#date(2024, 1, 1), #duration(1, 0, 0, 0)), Value.Subtract(#date(2024, 3, 1), #date(2024, 2, 1)), e(try Value.Add(\"v-51\", 1))}"
+    },
+    {
+      "id": "Value.Arithmetic/precision",
+      "query": "{Precision.Double, Precision.Decimal, Value.Add(0.1, 0.2), Value.Add(0.1, 0.2, Precision.Decimal), Value.Multiply(1.1, 1.1, Precision.Decimal), Value.Divide(1, 3, Precision.Decimal), Value.Divide(1, 0, Precision.Decimal)}"
+    },
+    {
+      "id": "Value.Arithmetic/decimal-range",
+      "query": "let e = (r) => if r[HasError] then r[Error][Reason] & \": \" & r[Error][Message] else r[Value] in {e(try Value.Subtract(1e30, 1, Precision.Decimal)), e(try Value.Multiply(1e20, 1e20, Precision.Decimal)), Value.Multiply(1e14, 1e14, Precision.Decimal)}"
+    },
+    {
+      "id": "Value.FromText/basic",
+      "query": "{Value.FromText(\"12\"), Value.FromText(\"-1.5e3\"), Value.FromText(\"true\"), Value.FromText(\"2024-01-02\"), Value.FromText(\"2024-01-02T03:04:05\"), Value.FromText(\"1.02:03:04\"), Value.FromText(\"abc\"), Value.FromText(\"\"), Value.FromText(null)}"
+    },
+    {
+      "id": "Value.Optimize/basic",
+      "query": "{Value.Optimize({1, 2}), Value.Optimize(null), Value.Optimize(#table({\"a\"}, {{1}}))}"
+    },
+    {
+      "id": "Expression.Constant/basic",
+      "query": "{Expression.Constant(1), Expression.Constant(-1.5), Expression.Constant(\"a\"\"b#(lf)\"), Expression.Constant(null), Expression.Constant(true), Expression.Constant(#date(2024, 1, 2)), Expression.Constant(#datetime(2024, 1, 2, 3, 4, 5)), Expression.Constant(#time(1, 2, 3)), Expression.Constant(#duration(1, 2, 3, 4)), Expression.Constant(#datetimezone(2024, 1, 2, 3, 4, 5, 1, 0)), Expression.Constant(#nan), Expression.Constant(-#infinity)}"
+    },
+    {
+      "id": "Expression.Constant/list",
+      "query": "Expression.Constant({52})"
+    },
+    {
+      "id": "Expression.Identifier/basic",
+      "query": "{Expression.Identifier(\"x\"), Expression.Identifier(\"a b\"), Expression.Identifier(\"let\"), Expression.Identifier(\"Table.AddColumn\"), Expression.Identifier(\"#x\"), Expression.Identifier(\"1a\"), Expression.Identifier(\"\")}"
+    },
+    {
+      "id": "Function.From/basic",
+      "query": "let f = Function.From(type function (a as number, b as number) as number, List.Sum) in {f(1, 2), Type.FunctionParameters(Value.Type(f)), Type.FunctionReturn(Value.Type(f))}"
+    },
+    {
+      "id": "Function.InvokeAfter/basic",
+      "query": "Function.InvokeAfter(() => 53, #duration(0, 0, 0, 0))"
+    },
+    {
+      "id": "Function.InvokeWithErrorContext/basic",
+      "query": "let e = (r) => if r[HasError] then r[Error][Reason] & \": \" & r[Error][Message] else r[Value] in {Function.InvokeWithErrorContext(() => 54, \"ctx-54\"), e(try Function.InvokeWithErrorContext(() => error \"boom-55\", \"ctx-55\"))}"
+    },
+    {
+      "id": "Function.IsDataSource/basic",
+      "query": "{Function.IsDataSource(Text.Upper), Function.IsDataSource(Csv.Document), Function.IsDataSource(AzureStorage.Blobs), Function.IsDataSource(Excel.Workbook), Function.IsDataSource(Parquet.Document), Function.IsDataSource(each _)}"
+    },
+    {
+      "id": "Function.ScalarVector/basic",
+      "query": "let f = Function.ScalarVector(type function (a as number) as number, (t) => List.Transform(t[a], each _ * 2)) in {f(21), Table.ToRows(Table.AddColumn(#table({\"a\"}, {{1}, {2}}), \"b\", each f([a])))}"
+    },
+    {
+      "id": "Type.Records/basic",
+      "query": "{Type.RecordFields(type [a = number, optional b = text]), Type.IsOpenRecord(type [a = number, ...]), Type.IsOpenRecord(type [a = number]), Type.IsOpenRecord(Type.OpenRecord(type [a = number])), Type.IsOpenRecord(Type.ClosedRecord(type [a = number, ...])), Type.RecordFields(Type.ForRecord([a = [Type = type text, Optional = true]], false)), Type.IsOpenRecord(Type.ForRecord([], true))}"
+    },
+    {
+      "id": "Type.Functions/basic",
+      "query": "{Type.FunctionParameters(type function (a as number, optional b as text) as logical), Type.FunctionRequiredParameters(type function (a as number, optional b as text) as logical), Type.FunctionReturn(type function () as date), Type.FunctionParameters(Type.ForFunction([ReturnType = type number, Parameters = [x = type text, y = type number]], 1)), Type.FunctionRequiredParameters(Type.ForFunction([ReturnType = type number, Parameters = [x = type text, y = type number]], 1))}"
+    },
+    {
+      "id": "Type.Tables/basic",
+      "query": "let t = type table [a = number, b = text] in {Type.TableRow(t), Table.ToRows(Table.SelectColumns(Type.TableSchema(t), {\"Name\", \"TypeName\"})), Type.TableKeys(t), Type.TableKeys(Type.AddTableKey(t, {\"a\"}, true)), Type.TableKeys(Type.ReplaceTableKeys(t, {[Columns = {\"b\"}, Primary = false]})), Type.TablePartitionKey(t), Type.TablePartitionKey(Type.ReplaceTablePartitionKey(t, {\"a\"}))}"
+    },
+    {
+      "id": "Type.Facets/basic",
+      "query": "{Type.Facets(type text), Type.Facets(Type.ReplaceFacets(type text, [MaxLength = 10])), Type.ListItem(type {number}), Type.Union({type number, type text}), Type.Union({type number, Int64.Type}), Type.Union({type nullable number, type number})}"
+    },
+    {
+      "id": "Table.Keys/basic",
+      "query": "let t = #table({\"a\", \"b\"}, {{1, \"x\"}}) in {Table.Keys(t), Table.Keys(Table.AddKey(t, {\"a\"}, true)), Table.Keys(Table.AddKey(Table.AddKey(t, {\"a\"}, true), {\"b\"}, false)), Table.Keys(Table.ReplaceKeys(t, {[Columns = {\"b\"}, Primary = false]}))}"
+    },
+    {
+      "id": "Table.AddKey/missing-column",
+      "query": "Table.AddKey(#table({\"a\"}, {}), {\"z56\"}, true)"
+    },
+    {
+      "id": "Table.Partitions/basic",
+      "query": "let p = Table.FromPartitions(\"Year\", {{2023, #table({\"v\"}, {{1}, {2}})}, {2024, #table({\"v\"}, {{3}})}}, type number) in {Table.ToRows(p), Table.ColumnNames(p), Table.PartitionKey(p), Table.PartitionKey(#table({\"a\"}, {})), Table.ToRows(Table.PartitionValues(p)), Table.PartitionKey(Table.ReplacePartitionKey(#table({\"a\"}, {{1}}), {\"a\"}))}"
+    },
+    {
+      "id": "Table.Profile/basic",
+      "query": "Table.Profile(#table({\"a\", \"b\", \"c\"}, {{1, \"x\", #date(2024, 1, 2)}, {3, null, null}, {3, \"y\", #date(2024, 1, 1)}}))"
+    },
+    {
+      "id": "Table.Profile/typed",
+      "query": "Table.Profile(#table(type table [n = number, t = text, d = date, l = logical, a = any], {{1, \"x\", #date(2024, 1, 2), true, 1}, {3, null, null, false, \"q\"}, {3, \"y\", #date(2024, 1, 1), null, null}}))"
+    },
+    {
+      "id": "Text.Ranges/basic",
+      "query": "let e = (r) => if r[HasError] then r[Error][Reason] & \": \" & r[Error][Message] else r[Value] in {Text.RemoveRange(\"abcdef\", 1, 2), Text.RemoveRange(\"abc\", 1), Text.ReplaceRange(\"abcdef\", 1, 2, \"XY\"), Text.ReplaceRange(\"abc\", 3, 0, \"!\"), Text.RemoveRange(null, 0), e(try Text.RemoveRange(\"abc-57\", 9)), e(try Text.ReplaceRange(\"abc-58\", 1, 99, \"z\"))}"
+    },
+    {
+      "id": "Text.InferNumberType/basic",
+      "query": "let e = (r) => if r[HasError] then r[Error][Reason] & \": \" & r[Error][Message] else r[Value] in {Text.InferNumberType(\"1\"), Text.InferNumberType(\"1.5\"), Text.InferNumberType(\"1e400\"), Text.InferNumberType(\"1,5\", \"de-DE\"), e(try Text.InferNumberType(\"n-59\"))}"
+    },
+    {
+      "id": "Combiner/fixed-width",
+      "query": "{Combiner.CombineTextByLengths({2, 3})({\"abc\", \"d\"}), Combiner.CombineTextByLengths({2, 3}, \"_____\")({\"a\"}), Combiner.CombineTextByPositions({0, 3})({\"ab\", \"cdef\"}), Combiner.CombineTextByRanges({{0, 2}, {4, 2}})({\"abc\", \"xyz\"}), Combiner.CombineTextByRanges({{2, 2}, {0, 1}})({\"ab\", \"cd\"})}"
+    },
+    {
+      "id": "Lines.ToBinary/basic",
+      "query": "{Binary.ToText(Lines.ToBinary({\"a\", \"b\"}), BinaryEncoding.Hex), Binary.ToText(Lines.ToBinary({\"a\", \"b\"}, \"|\"), BinaryEncoding.Hex), Binary.ToText(Lines.ToBinary({\"é\"}, null, TextEncoding.Utf8, true), BinaryEncoding.Hex)}"
+    },
+    {
+      "id": "List.FindText/basic",
+      "query": "List.FindText({\"abc\", 1, \"xbz\", null, {\"b\"}, [a = \"b\"], \"B\"}, \"b\")"
+    },
+    {
+      "id": "Uri/basic",
+      "query": "{Uri.Combine(\"http://a.com/b/c\", \"../d?x=1\"), Uri.Combine(\"http://a.com/b/\", \"e\"), Uri.Combine(\"http://a.com/b\", \"//c.org/x\"), Uri.EscapeDataString(\"a b/c?é~\"), Uri.BuildQueryString([a = \"1\", b = \"x y&z\"]), Uri.Parts(\"https://u:p@www.example.com:8080/a/b?q=1&r=2#frag\"), Uri.Parts(\"http://example.com\")}"
+    },
+    {
+      "id": "Uri.Combine/invalid-base",
+      "query": "Uri.Combine(\"not a uri 60\", \"x\")"
+    },
+    {
+      "id": "Guid.From/basic",
+      "query": "let e = (r) => if r[HasError] then r[Error][Reason] & \": \" & r[Error][Message] else r[Value] in {Guid.From(\"05FE1DADC8C24F3BA4C2D194116B4967\"), Guid.From(\"{05fe1dad-c8c2-4f3b-a4c2-d194116b4967}\"), Guid.From(\"(05FE1DAD-C8C2-4F3B-A4C2-D194116B4967)\"), Guid.From(null), e(try Guid.From(\"g-61\"))}"
+    },
+    {
+      "id": "FileTime/basic",
+      "query": "{DateTimeZone.SwitchZone(DateTimeZone.FromFileTime(129876402529842240), 0), DateTime.FromFileTime(129876402529842240) = DateTimeZone.RemoveZone(DateTimeZone.FromFileTime(129876402529842240)), DateTime.FromFileTime(null), DateTimeZone.SwitchZone(DateTimeZone.FromFileTime(0), 0)}"
+    },
+    {
+      "id": "FileTime/out-of-range",
+      "query": "DateTimeZone.FromFileTime(-62)"
+    },
+    {
+      "id": "Duration.ToRecord/basic",
+      "query": "{Duration.ToRecord(#duration(1, 2, 3, 4.5)), Duration.ToRecord(-#duration(0, 1, 30, 0)), Duration.ToRecord(#duration(0, 0, 0, 0))}"
+    },
+    {
+      "id": "Binary.Compress/round-trip",
+      "query": "let b = Text.ToBinary(\"hello hello hello\") in {Binary.Decompress(Binary.Compress(b, Compression.GZip), Compression.GZip) = b, Binary.Decompress(Binary.Compress(b, Compression.Deflate), Compression.Deflate) = b, Binary.Compress(null, Compression.GZip)}"
+    },
+    {
+      "id": "Binary.Compress/invalid",
+      "query": "Binary.Compress(#binary({63}), 63)"
+    },
+    {
+      "id": "BinaryFormat/primitives",
+      "query": "{BinaryFormat.Byte(#binary({200})), BinaryFormat.SignedInteger16(#binary({255, 254})), BinaryFormat.UnsignedInteger16(#binary({1, 2})), BinaryFormat.SignedInteger32(#binary({255, 255, 255, 255})), BinaryFormat.UnsignedInteger32(#binary({0, 0, 1, 0})), BinaryFormat.SignedInteger64(#binary({255, 255, 255, 255, 255, 255, 255, 254})), BinaryFormat.UnsignedInteger64(#binary({0, 0, 0, 0, 0, 0, 1, 0})), BinaryFormat.Single(#binary({63, 192, 0, 0})), BinaryFormat.Double(#binary({63, 240, 0, 0, 0, 0, 0, 0})), BinaryFormat.Decimal(#binary({15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 128})), BinaryFormat.Null(#binary({})), BinaryFormat.7BitEncodedUnsignedInteger(#binary({172, 2})), BinaryFormat.7BitEncodedSignedInteger(#binary({172, 2}))}"
+    },
+    {
+      "id": "BinaryFormat/too-short",
+      "query": "BinaryFormat.UnsignedInteger32(#binary({64}))"
+    },
+    {
+      "id": "BinaryFormat/combinators",
+      "query": "{BinaryFormat.Binary(2)(#binary({1, 2, 3})), BinaryFormat.Text(2)(#binary({104, 105, 33})), BinaryFormat.Text(BinaryFormat.Byte, TextEncoding.Unicode)(#binary({2, 104, 0})), BinaryFormat.List(BinaryFormat.Byte)(#binary({1, 2, 3})), BinaryFormat.List(BinaryFormat.Byte, 2)(#binary({1, 2, 3})), BinaryFormat.List(BinaryFormat.Byte, each _ < 2)(#binary({1, 2, 3})), BinaryFormat.Record([A = BinaryFormat.Byte, B = BinaryFormat.UnsignedInteger16])(#binary({1, 0, 2})), BinaryFormat.Record([L = BinaryFormat.Length(BinaryFormat.List(BinaryFormat.Byte), 2), R = BinaryFormat.Byte])(#binary({1, 2, 3})), BinaryFormat.Transform(BinaryFormat.Byte, (x) => x + 1)(#binary({1})), BinaryFormat.Choice(BinaryFormat.Byte, (n) => BinaryFormat.Text(n))(#binary({2, 104, 105})), BinaryFormat.ByteOrder(BinaryFormat.UnsignedInteger16, ByteOrder.LittleEndian)(#binary({1, 2}))}"
+    },
+    {
+      "id": "BinaryFormat.Group/basic",
+      "query": "let g = BinaryFormat.Group(BinaryFormat.Byte, {{1, BinaryFormat.Byte, BinaryOccurrence.Required}, {2, BinaryFormat.Byte, BinaryOccurrence.Optional, 0}, {3, BinaryFormat.Byte, BinaryOccurrence.Repeating}}) in {g(#binary({1, 10, 3, 30, 3, 31})), g(#binary({3, 30, 1, 10, 2, 20}))}"
+    },
+    {
+      "id": "BinaryFormat.Group/missing-required",
+      "query": "BinaryFormat.Group(BinaryFormat.Byte, {{1, BinaryFormat.Byte, BinaryOccurrence.Required}, {2, BinaryFormat.Byte, BinaryOccurrence.Optional}})(#binary({2, 65}))"
+    },
+    {
+      "id": "Xml.Document/basic",
+      "query": "let f = (t) => Table.ToRows(Table.TransformColumns(t, {{\"Value\", each if _ is table then @f(_) else _}, {\"Attributes\", each if _ is table then Table.ToRows(_) else _}})) in {Table.ColumnNames(Xml.Document(\"<a/>\")), f(Xml.Document(\"<a x=\"\"1\"\"><b>t</b><c/></a>\")), f(Xml.Document(\"<p:a xmlns:p=\"\"urn:x\"\" p:k=\"\"v\"\">&lt;&#65;<![CDATA[z]]></p:a>\"))}"
+    },
+    {
+      "id": "Xml.Tables/basic",
+      "query": "let f = (t) => Table.ToRows(Table.TransformColumns(t, List.Transform(Table.ColumnNames(t), (c) => {c, each if _ is table then @f(_) else _}))) in {f(Xml.Tables(\"<r v=\"\"2\"\"><i>1</i><i>2</i><s><n>x</n></s></r>\")), f(Xml.Tables(\"<r><a k=\"\"1\"\">t</a></r>\"))}"
+    },
+    {
+      "id": "Xml.Document/invalid",
+      "query": "let r = try Xml.Document(\"<a x63>\") in {r[HasError], r[Error][Reason], Text.BeforeDelimiter(r[Error][Message], \" (Internal error\")}"
+    },
+    {
+      "id": "Geography/well-known-text",
+      "query": "{GeographyPoint.From(-122.127222, 47.641944), Geography.FromWellKnownText(\"POINT(-122.127222 47.641944)\"), Geography.ToWellKnownText([Kind = \"POINT\", Longitude = -122.127222, Latitude = 47.641944]), Geography.ToWellKnownText(GeographyPoint.From(1, 2, null, null, 4326)), Geography.ToWellKnownText(GeographyPoint.From(1, 2, null, null, 4326), true)}"
+    },
+    {
+      "id": "GeometryPoint.From/basic",
+      "query": "GeometryPoint.From(1, 2, 3, 4, 4326)"
+    },
+    {
+      "id": "Geometry.ToWellKnownText/m-only",
+      "query": "Geometry.ToWellKnownText(GeometryPoint.From(1, 2, null, 3))"
+    },
+    {
+      "id": "Geometry.FromWellKnownText/linestring",
+      "query": "Geometry.FromWellKnownText(\"LINESTRING(1 2, 3 4)\")"
+    },
+    {
+      "id": "Geometry.FromWellKnownText/point-z",
+      "query": "Geometry.FromWellKnownText(\"POINT Z (1 2 3)\")"
+    },
+    {
+      "id": "Geometry.FromWellKnownText/point-empty",
+      "query": "Geometry.FromWellKnownText(\"POINT EMPTY\")"
+    },
+    {
+      "id": "Geometry.FromWellKnownText/srid",
+      "query": "Geometry.ToWellKnownText(Geometry.FromWellKnownText(\"SRID=4326;POINT(1 2 3 4)\"))"
+    },
+    {
+      "id": "Geometry.ToWellKnownText/multipoint",
+      "query": "Geometry.ToWellKnownText(Geometry.FromWellKnownText(\"MULTIPOINT((1 2), (3 4))\"))"
+    },
+    {
+      "id": "Geometry.ToWellKnownText/polygon",
+      "query": "Geometry.ToWellKnownText(Geometry.FromWellKnownText(\"POLYGON((0 0, 1 0, 1 1, 0 0))\"))"
+    },
+    {
+      "id": "Geometry.ToWellKnownText/collection",
+      "query": "Geometry.ToWellKnownText(Geometry.FromWellKnownText(\"GEOMETRYCOLLECTION(POINT(1 2), LINESTRING EMPTY)\"))"
+    },
+    {
+      "id": "Geometry.FromWellKnownText/null",
+      "query": "Geometry.FromWellKnownText(null)"
+    },
+    {
+      "id": "Geography.FromWellKnownText/latitude",
+      "query": "Geography.FromWellKnownText(\"POINT(1 200)\")"
+    },
+    {
+      "id": "Geometry.FromWellKnownText/invalid",
+      "query": "Geometry.FromWellKnownText(\"CIRCLE(64 1)\")"
     }
   ],
   "language": "m"

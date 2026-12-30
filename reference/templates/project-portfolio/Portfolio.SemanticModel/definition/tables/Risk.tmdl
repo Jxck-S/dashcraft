@@ -1,0 +1,69 @@
+table Risk
+	lineageTag: ff08c8ac-f383-48ac-bd55-a7bf72213349
+
+	column RiskKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 9b52edd9-27f5-4328-a9e9-dd5421b8cc1f
+		summarizeBy: sum
+		sourceColumn: RiskKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column ProjectKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: e83425e1-eef8-448c-b2e9-6848d7437e11
+		summarizeBy: sum
+		sourceColumn: ProjectKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Risk
+		dataType: string
+		lineageTag: f14068ba-5576-4d2a-b8ac-59fbfd6a66a2
+		summarizeBy: none
+		sourceColumn: Risk
+
+		annotation SummarizationSetBy = Automatic
+
+	column Likelihood
+		dataType: int64
+		formatString: 0
+		lineageTag: 0f59a517-8d01-4233-acde-eae063158aab
+		summarizeBy: none
+		sourceColumn: Likelihood
+
+		annotation SummarizationSetBy = Automatic
+
+	column Impact
+		dataType: int64
+		formatString: 0
+		lineageTag: b09cf521-ff94-43ec-8a9c-d0cd32b0c98e
+		summarizeBy: none
+		sourceColumn: Impact
+
+		annotation SummarizationSetBy = Automatic
+
+	column Open
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: f806e360-0ed5-4a98-a6ed-7558ad21d2e6
+		summarizeBy: none
+		sourceColumn: Open
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Risk = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("jVW5bsMwDP0VInOHyHKutehSNFvGIINqM64QxXYlOYH/vpJBOVB9JIMW+j2ej/TxuGCLt+4dMGu0tC1ovEm8w1mWuSwL4z4l7nH3rG5wcXo7dgb/PkuLhRZWViVYNNbhQQmL7lNKkJ7DyXDIqhrhglgbKHR1dxxyH4VIyTATglOYnrMi43iIFb0evib4XmZYZghZZawBLQ0SMnK+IfQXtmAuUikDTSluQirxrQIjKmEb/Fd3aAxqEHlV+0LGct+R4b3JC7Qg6lpXN6EgRyVazMdaxJbE2WMhMpdVayxewfw0Nq/uJRglazMWizFKd7RyNoD7sa1nRxdNmnHCj7pPB2WkT93HeJ/5ZqavMXod0GPJDHP30O2E83TQmS2hp1OPFMd2hJ+ecvI/RrIkzuvCS/wId1M1D7fZWzoxTQ6MRXge8NNlxyWkPaGpayVdV13B8oa6jUQaZ7UKpA9hBVxluAK/jVDuTo32yg+7U/fM2QjH6yyUIdom0F7YpEguiR9Mtx+vaT3ZBfx8J6Kq+LIPMiHK+NCyAH/ShDhI0mc2/SMIR/HROt5pgc8WNFgbnvak11aerwLhye+Ax8l1ckif7tsj1ukP", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [RiskKey = _t, ProjectKey = _t, Risk = _t, Likelihood = _t, Impact = _t, Open = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"RiskKey", Int64.Type}, {"ProjectKey", Int64.Type}, {"Risk", type text}, {"Likelihood", Int64.Type}, {"Impact", Int64.Type}, {"Open", type logical}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

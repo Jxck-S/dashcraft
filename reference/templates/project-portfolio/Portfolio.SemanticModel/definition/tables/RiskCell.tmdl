@@ -1,0 +1,42 @@
+table RiskCell
+	isHidden
+	lineageTag: dc17dbd5-383d-4bd2-a8fb-25d070194642
+
+	column CellKey
+		dataType: int64
+		formatString: 0
+		lineageTag: 33d83dcd-51e5-4a19-aaf1-552e75cb350f
+		summarizeBy: sum
+		sourceColumn: CellKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column LikelihoodKey
+		dataType: int64
+		formatString: 0
+		lineageTag: e7291a5e-6941-4644-a935-a4f3204943fa
+		summarizeBy: sum
+		sourceColumn: LikelihoodKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column ImpactKey
+		dataType: int64
+		formatString: 0
+		lineageTag: 2092c4c2-4e00-4255-b04e-294dcadb0665
+		summarizeBy: sum
+		sourceColumn: ImpactKey
+
+		annotation SummarizationSetBy = Automatic
+
+	partition RiskCell = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("Nc+xFYAwDAPRXVLTYEnT8Nh/DfI4pUjxi5zt51n3va7Fe6/NKQeqFHRpmDI/h38nNVOSGpWkxiWpSUlKzDwpTUlKKknJJSmlJGX2PSlPScoqSdklKackFW49qUxJKipJxSWppNyp9wM=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [CellKey = _t, LikelihoodKey = _t, ImpactKey = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"CellKey", Int64.Type}, {"LikelihoodKey", Int64.Type}, {"ImpactKey", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

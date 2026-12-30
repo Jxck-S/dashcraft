@@ -1,0 +1,61 @@
+table 'Bridge step'
+	lineageTag: 60da536d-a8ca-4d34-b625-ede61c56996c
+
+	column Step
+		dataType: string
+		lineageTag: efe496e3-5d90-4f3e-845c-1ce8566af525
+		summarizeBy: none
+		sourceColumn: Step
+		sortByColumn: Order
+
+		annotation SummarizationSetBy = Automatic
+
+	column Order
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 7b02e506-0108-4e07-a164-3c405f5287fa
+		summarizeBy: none
+		sourceColumn: Order
+
+		annotation SummarizationSetBy = Automatic
+
+	column Code
+		dataType: string
+		isHidden
+		lineageTag: 8afb83c6-b943-42ff-9078-93b37b3066a8
+		summarizeBy: none
+		sourceColumn: Code
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Group order'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 798ac674-1929-4e6b-89f3-d4a48fc760eb
+		summarizeBy: none
+		sourceColumn: Group order
+
+		annotation SummarizationSetBy = Automatic
+
+	column Kind
+		dataType: string
+		isHidden
+		lineageTag: 420400da-f0bf-4844-999a-4f2f0b8c8cf7
+		summarizeBy: none
+		sourceColumn: Kind
+
+		annotation SummarizationSetBy = Automatic
+
+	partition 'Bridge step' = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("VY7NCsIwEIRfJeTswX/P2ubgpS21iFB6CDpKISQlScXHdyjV0sMXJrOzw9a1LPGG7SEXckVKdeW7JNFFbWSzqGXiQhTuKYI2CJysSZJfRvWAiXrIFfDBWQtDd0MKVY5qyuQdvI6tfQl8OtgwFG5JXtxGNYXV6VylR1o78v/Mj0vRedxbdjrLwZ6k2W9nqsoQhUfoTaR9IJmq5l3NFw==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Step = _t, Order = _t, Code = _t, #"Group order" = _t, Kind = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Step", type text}, {"Order", Int64.Type}, {"Code", type text}, {"Group order", Int64.Type}, {"Kind", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

@@ -15,8 +15,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use common::{
-    ACME, MINI_TOTAL, MS_PBIX, PBIP, Runner, copy_dir, expected, fixture, mini_pbip, ms_expected,
-    tmp_dir,
+    ACME, BLOB_MAP, MINI_TOTAL, MS_PBIX, PBIP, Runner, copy_dir, expected, fixture, mini_pbip,
+    ms_expected, tmp_dir, values,
 };
 use pbi_ops::{CallerKind, Ctx, DocChangedEvent, OpErrorCode};
 use pbi_session::{SequentialIdentifiers, SessionOptions};
@@ -952,6 +952,408 @@ async fn save_as_from_a_pbix_keeps_the_loaded_data() {
         .await;
     assert_eq!(reopened["tables"], json!(tables.len()), "{reopened}");
     assert_eq!(reopened["format"], "pbip");
+}
+
+/// The description of the table `name` in the document's model.
+fn table_description(r: &Runner, doc: &str, name: &str) -> Option<String> {
+    let document = r.ws.get(doc).unwrap().session().document();
+    document
+        .model
+        .as_ref()
+        .unwrap()
+        .tables
+        .iter()
+        .find(|t| t.name == name)
+        .unwrap_or_else(|| panic!("no table {name}"))
+        .description
+        .clone()
+}
+
+/// `convert.pbix` repacks an opened PBIX around its `DataModel`: a report
+/// edit and a metadata-only model edit are written over the stored data,
+/// and a new calculated column encodes its table from the loaded data.
+#[tokio::test(flavor = "multi_thread")]
+async fn convert_pbix_repacks_report_and_model_edits() {
+    let (Some(pbix), Some(facts)) = (fixture(MS_PBIX), ms_expected(MS_PBIX)) else {
+        return;
+    };
+    let tables = facts["model"]["tables"].as_array().unwrap();
+    let largest = tables
+        .iter()
+        .max_by_key(|t| t["rows"].as_u64().unwrap())
+        .unwrap();
+    let name = largest["name"].as_str().unwrap();
+    let count = format!("COUNTROWS('{name}')");
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbix})).await;
+    r.run(
+        "report.page.rename",
+        json!({"docId": doc, "page": "1", "displayName": "Pipeline overview"}),
+    )
+    .await;
+    r.run(
+        "model.object.setDescription",
+        json!({"docId": doc, "table": name, "text": "Edited"}),
+    )
+    .await;
+    let dir = tmp_dir("convert-pbix-");
+    let out = dir.path().join("Edited.pbix");
+    let written = r
+        .run("convert.pbix", json!({"docId": doc, "outPath": out}))
+        .await;
+    assert_eq!(written["mode"], "repack", "{written}");
+    assert_eq!(
+        written.get("dataTables"),
+        None,
+        "the stored data: {written}"
+    );
+    assert_eq!(written["bytes"], json!(fs::metadata(&out).unwrap().len()));
+    let again = r
+        .try_run("convert.pbix", json!({"docId": doc, "outPath": out}))
+        .await
+        .unwrap_err();
+    assert_eq!(again.code, OpErrorCode::Io, "{again:?}");
+
+    let fresh = Runner::new();
+    let reopened = fresh.open(json!({"path": out})).await;
+    assert_eq!(scalar(&fresh, &reopened, &count).await, largest["rows"]);
+    let pages = fresh.run("report.pages", json!({"docId": reopened})).await;
+    assert_eq!(pages["pages"][0]["displayName"], "Pipeline overview");
+    assert_eq!(
+        table_description(&fresh, &reopened, name).as_deref(),
+        Some("Edited")
+    );
+
+    r.run(
+        "model.column.create",
+        json!({"docId": doc, "table": name, "name": "Row One", "expression": "1"}),
+    )
+    .await;
+    let column = dir.path().join("Column.pbix");
+    let written = r
+        .run("convert.pbix", json!({"docId": doc, "outPath": column}))
+        .await;
+    assert_eq!(written["dataTables"], json!([name]), "{written}");
+    let fresh = Runner::new();
+    let reopened = fresh.open(json!({"path": column})).await;
+    assert_eq!(scalar(&fresh, &reopened, &count).await, largest["rows"]);
+    assert_eq!(
+        scalar(&fresh, &reopened, &format!("SUM('{name}'[Row One])")).await,
+        largest["rows"]
+    );
+    assert_eq!(
+        table_description(&fresh, &reopened, name).as_deref(),
+        Some("Edited")
+    );
+}
+
+/// `convert.pbix` mode `full` builds a PBIX from scratch with the semantic
+/// model and the data loaded in the session. Each written PBIX (one per
+/// report) reopens from its own VertiPaq data, with no M refresh, and shows
+/// every value of `expected.json`: row counts, measures, the report's cards,
+/// "View as" and the drill steps.
+#[tokio::test(flavor = "multi_thread")]
+async fn convert_pbix_full_writes_the_model_and_its_loaded_data() {
+    let (Some(pbip), Some(map), Some(exp)) = (fixture(PBIP), fixture(BLOB_MAP), expected()) else {
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "autoRefresh": false}))
+        .await;
+    let dir = tmp_dir("convert-full-");
+    let full = |out: &str, report: &Value| json!({"docId": doc, "outPath": dir.path().join(out), "mode": "full", "report": report});
+    let unloaded = r
+        .try_run("convert.pbix", full("Unloaded.pbix", &Value::Null))
+        .await
+        .unwrap_err();
+    assert_eq!(unloaded.code, OpErrorCode::Unsupported, "{unloaded:?}");
+    assert!(unloaded.message.contains("data.refresh"), "{unloaded:?}");
+    let mut thin = full("Thin.pbix", &Value::Null);
+    thin["model"] = json!("Acme Outfitters");
+    let mixed = r.try_run("convert.pbix", thin).await.unwrap_err();
+    assert_eq!(mixed.code, OpErrorCode::InvalidParams, "{mixed:?}");
+
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    let mut loaded: Vec<&str> = refresh["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    loaded.sort_unstable();
+
+    let mut cards = 0;
+    for (i, report) in exp.0["reports"].as_array().unwrap().iter().enumerate() {
+        // A PBIX's report takes the file's name.
+        let name = report["report"].as_str().unwrap();
+        let written = r
+            .run("convert.pbix", full(&format!("{name}.pbix"), &json!(name)))
+            .await;
+        assert_eq!(
+            (&written["mode"], &written["report"]),
+            (&json!("full"), &json!(name)),
+            "{written}"
+        );
+        let mut data_tables = strings(&written["dataTables"]);
+        data_tables.sort_unstable();
+        assert_eq!(data_tables, loaded, "every table with its data");
+
+        let fresh = Runner::new();
+        let reopened = fresh
+            .run("doc.open", json!({"path": written["outPath"]}))
+            .await;
+        assert_eq!(
+            (&reopened["format"], &reopened["reports"][0]["name"]),
+            (&json!("pbix"), &json!(name)),
+            "{reopened}"
+        );
+        let id = reopened["docId"].as_str().unwrap();
+        // A PBIX loads its own VertiPaq data (no blob map: M could not run).
+        let loaded = fresh.run("data.refresh", json!({"docId": id})).await;
+        assert_eq!(loaded["ok"], true, "{loaded}");
+        let status = fresh.run("data.tables", json!({"docId": id})).await;
+        for (table, rows) in exp.row_counts() {
+            assert_eq!(
+                values::table(&status["tables"], table)["rows"],
+                rows,
+                "{table}"
+            );
+        }
+        if i == 0 {
+            values::assert_measures(&fresh, id, &exp).await;
+            values::assert_view_as(&fresh, id, &exp).await;
+        }
+        cards += values::assert_report_values(&fresh, id, &exp, name).await;
+        if exp.0["drill"][0]["report"] == name {
+            values::assert_drill(&fresh, id, &exp).await;
+        }
+    }
+    assert_eq!(cards, 39, "every card of expected.json");
+}
+
+/// A DAX result as a number.
+fn number(v: &Value) -> f64 {
+    v.as_f64()
+        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+        .unwrap_or_else(|| panic!("not a number: {v}"))
+}
+
+fn assert_close(actual: &Value, expected: f64, what: &str) {
+    let actual = number(actual);
+    assert!(
+        (actual - expected).abs() <= 1e-9 * expected.abs().max(1.0),
+        "{what}: {actual} != {expected}"
+    );
+}
+
+/// `convert.pbix` repacks a PBIX after a column rename and a measure edit:
+/// the calculated columns whose expression the rename rewrote get their
+/// tables' data again (the metadata-only write refused them), and a
+/// calculated column that uses the edited measure is written with its
+/// recalculated values instead of the stale stored ones. A table whose
+/// calculated values did not change keeps its stored data.
+#[tokio::test(flavor = "multi_thread")]
+async fn convert_pbix_repack_rewrites_the_calculated_values_an_edit_changes() {
+    let (Some(pbip), Some(map)) = (fixture(PBIP), fixture(BLOB_MAP)) else {
+        return;
+    };
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "blobMap": map, "autoRefresh": false}))
+        .await;
+    let refresh = r.run("data.refresh", json!({"docId": doc})).await;
+    assert_eq!(refresh["ok"], true, "{refresh}");
+    r.run(
+        "model.column.create",
+        json!({"docId": doc, "table": "Products", "name": "Sales Via Measure", "expression": "[Total Sales]"}),
+    )
+    .await;
+    let orders = scalar(&r, &doc, "COUNTROWS(Orders)").await;
+    let total = number(&scalar(&r, &doc, "[Total Sales]").await);
+    let lifetime = number(&scalar(&r, &doc, "SUM(Customers[Lifetime Sales])").await);
+    let by_product = number(&scalar(&r, &doc, "SUM(Products[Sales Via Measure])").await);
+    assert!(by_product > 0.0);
+    let dir = tmp_dir("convert-recalc-");
+    let full = dir.path().join("Full.pbix");
+    r.run(
+        "convert.pbix",
+        json!({"docId": doc, "outPath": full, "mode": "full"}),
+    )
+    .await;
+
+    let e = Runner::new();
+    let pbix = e.open(json!({"path": full})).await;
+    e.run(
+        "model.object.rename",
+        json!({"docId": pbix, "table": "Orders", "column": "Line Amount", "newName": "Line Total"}),
+    )
+    .await;
+    let renamed = dir.path().join("Renamed.pbix");
+    // The stored data loads on first use, after the rename: the renamed
+    // column is read under its stored name.
+    assert_close(
+        &scalar(&e, &pbix, "SUM(Orders[Line Total])").await,
+        total,
+        "renamed before the data was loaded",
+    );
+    let written = e
+        .run("convert.pbix", json!({"docId": pbix, "outPath": renamed}))
+        .await;
+    let tables = strings(&written["dataTables"]);
+    assert!(
+        tables.contains(&"Orders") && tables.contains(&"Customers"),
+        "the tables of the rewritten calculated columns: {written}"
+    );
+    assert!(
+        !tables.contains(&"Products"),
+        "unchanged values are kept: {written}"
+    );
+    let f = Runner::new();
+    let reopened = f.open(json!({"path": renamed})).await;
+    assert_eq!(scalar(&f, &reopened, "COUNTROWS(Orders)").await, orders);
+    assert_close(
+        &scalar(&f, &reopened, "SUM(Orders[Line Total])").await,
+        total,
+        "renamed column",
+    );
+    assert_close(
+        &scalar(&f, &reopened, "[Total Sales]").await,
+        total,
+        "rewritten measure",
+    );
+    assert_close(
+        &scalar(&f, &reopened, "SUM(Customers[Lifetime Sales])").await,
+        lifetime,
+        "rewritten calculated column",
+    );
+    assert_close(
+        &scalar(&f, &reopened, "SUM(Products[Sales Via Measure])").await,
+        by_product,
+        "kept calculated column",
+    );
+
+    e.run(
+        "model.measure.update",
+        json!({"docId": pbix, "table": "Orders", "measure": "Total Sales", "expression": "SUM(Orders[Line Total]) * 2"}),
+    )
+    .await;
+    let doubled = dir.path().join("Doubled.pbix");
+    let written = e
+        .run("convert.pbix", json!({"docId": pbix, "outPath": doubled}))
+        .await;
+    assert!(
+        strings(&written["dataTables"]).contains(&"Products"),
+        "the column that uses the measure: {written}"
+    );
+    let g = Runner::new();
+    let reopened = g.open(json!({"path": doubled})).await;
+    assert_close(
+        &scalar(&g, &reopened, "[Total Sales]").await,
+        2.0 * total,
+        "edited measure",
+    );
+    assert_close(
+        &scalar(&g, &reopened, "SUM(Products[Sales Via Measure])").await,
+        2.0 * by_product,
+        "stored values of the column that uses the measure",
+    );
+
+    // Edits before the stored data is first loaded: the load recalculates
+    // the calculated values they made stale instead of reading the stored
+    // ones, and computes a column created since the read.
+    let h = Runner::new();
+    let early = h.open(json!({"path": full})).await;
+    h.run(
+        "model.measure.update",
+        json!({"docId": early, "table": "Orders", "measure": "Total Sales", "expression": "SUM(Orders[Line Amount]) * 2"}),
+    )
+    .await;
+    let early_out = dir.path().join("EarlyMeasure.pbix");
+    let written = h
+        .run(
+            "convert.pbix",
+            json!({"docId": early, "outPath": early_out}),
+        )
+        .await;
+    assert!(
+        strings(&written["dataTables"]).contains(&"Products"),
+        "the column that uses the measure edited before the load: {written}"
+    );
+    let reopened = g.open(json!({"path": early_out})).await;
+    assert_close(
+        &scalar(&g, &reopened, "SUM(Products[Sales Via Measure])").await,
+        2.0 * by_product,
+        "measure edited before the load",
+    );
+
+    let i = Runner::new();
+    let early = i.open(json!({"path": full})).await;
+    i.run(
+        "model.column.create",
+        json!({"docId": early, "table": "Products", "name": "Triple Via Measure", "expression": "[Total Sales] * 3"}),
+    )
+    .await;
+    let early_out = dir.path().join("EarlyColumn.pbix");
+    i.run(
+        "convert.pbix",
+        json!({"docId": early, "outPath": early_out}),
+    )
+    .await;
+    let reopened = g.open(json!({"path": early_out})).await;
+    assert_close(
+        &scalar(&g, &reopened, "SUM(Products[Triple Via Measure])").await,
+        3.0 * by_product,
+        "column created before the load",
+    );
+    assert_close(
+        &scalar(&g, &reopened, "SUM(Products[Sales Via Measure])").await,
+        by_product,
+        "kept column next to the created one",
+    );
+}
+
+/// `convert.pbix` in thin mode writes a report connected to a published
+/// semantic model, which reopens as a live-connected report.
+#[tokio::test(flavor = "multi_thread")]
+async fn convert_pbix_writes_a_thin_report() {
+    let Some(pbip) = fixture(PBIP) else { return };
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip, "autoRefresh": false})).await;
+    let dir = tmp_dir("convert-thin-");
+    let out = dir.path().join("Thin.pbix");
+    let base = json!({"docId": doc, "outPath": out, "mode": "thin"});
+    let missing = r.try_run("convert.pbix", base.clone()).await.unwrap_err();
+    assert_eq!(missing.code, OpErrorCode::InvalidParams, "{missing:?}");
+    let mut params = base;
+    params["connection"] = json!("powerbi://api.powerbi.com/v1.0/myorg/Acme Analytics");
+    params["model"] = json!("Acme Outfitters");
+    let written = r.run("convert.pbix", params).await;
+    assert_eq!(written["mode"], "thin", "{written}");
+    assert!(!written["omittedReports"].as_array().unwrap().is_empty());
+
+    let fresh = Runner::new();
+    let opened = fresh
+        .run("doc.open", json!({"path": out, "autoRefresh": false}))
+        .await;
+    assert_eq!(opened["format"], "pbix", "{opened}");
+    assert_eq!(
+        (&opened["hasModel"], &opened["tables"]),
+        (&json!(false), &json!(0)),
+        "{opened}"
+    );
+    assert_eq!(opened["reports"].as_array().unwrap().len(), 1, "{opened}");
+
+    // A repack needs a PBIX source.
+    let repack = r
+        .try_run(
+            "convert.pbix",
+            json!({"docId": doc, "outPath": dir.path().join("Repack.pbix")}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(repack.code, OpErrorCode::Unsupported, "{repack:?}");
 }
 
 /// The lineage tag of the measure `name` in the document's model.

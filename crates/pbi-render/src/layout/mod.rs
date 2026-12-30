@@ -461,6 +461,8 @@ pub fn auto_title(visual: &Visual) -> String {
     const CATEGORY_ROLES: &[&str] = &[
         "Category", "Axis", "Rows", "Columns", "Series", "Legend", "Details",
     ];
+    let (value_roles, category_roles) = crate::visuals::extended::title_roles(&visual.visual_type)
+        .unwrap_or((VALUE_ROLES, CATEGORY_ROLES));
     let join = |roles: &[&str]| -> String {
         let mut labels: Vec<&str> = Vec::new();
         for role in roles {
@@ -473,8 +475,8 @@ pub fn auto_title(visual: &Visual) -> String {
         }
         labels.join(" and ")
     };
-    let values = join(VALUE_ROLES);
-    let categories = join(CATEGORY_ROLES);
+    let values = join(value_roles);
+    let categories = join(category_roles);
     match (values.is_empty(), categories.is_empty()) {
         (false, false) => format!("{values} by {categories}"),
         (false, true) => values,
@@ -863,6 +865,13 @@ mod tests {
                 ..Default::default()
             },
         ];
+        assert_eq!(auto_title(&v), "Count of Order ID by Region");
+        // DashCraft's own types name their own roles.
+        v.visual_type = "dashcraftBulletChart".into();
+        assert_eq!(auto_title(&v), "");
+        for (p, role) in v.projections.iter_mut().zip(["value", "category"]) {
+            p.role = role.into();
+        }
         assert_eq!(auto_title(&v), "Count of Order ID by Region");
     }
 

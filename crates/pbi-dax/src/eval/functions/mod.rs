@@ -10,6 +10,7 @@ mod math;
 mod model;
 mod other;
 mod scalar;
+mod securities;
 mod special;
 mod stats;
 mod tables;
@@ -71,6 +72,7 @@ fn registry() -> &'static HashMap<&'static str, Builtin> {
             .chain(math::BUILTINS)
             .chain(distributions::BUILTINS)
             .chain(financial::BUILTINS)
+            .chain(securities::BUILTINS)
             .chain(other::BUILTINS)
             .map(|b| (b.name, *b))
             .collect()

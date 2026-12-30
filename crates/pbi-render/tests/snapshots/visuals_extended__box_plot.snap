@@ -1,0 +1,54 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-boxplot
+  group clip 0,0 480x280
+    line 49.4,256 476,256 stroke #C8C6C4 1 dash 1,4
+    text "0" 43.4,261 End 9pt #605E5C
+    line 49.4,207.2 476,207.2 stroke #C8C6C4 1 dash 1,4
+    text "50" 43.4,212.2 End 9pt #605E5C
+    line 49.4,158.4 476,158.4 stroke #C8C6C4 1 dash 1,4
+    text "100" 43.4,163.4 End 9pt #605E5C
+    line 49.4,109.6 476,109.6 stroke #C8C6C4 1 dash 1,4
+    text "150" 43.4,114.6 End 9pt #605E5C
+    line 49.4,60.8 476,60.8 stroke #C8C6C4 1 dash 1,4
+    text "200" 43.4,65.8 End 9pt #605E5C
+    line 49.4,12 476,12 stroke #C8C6C4 1 dash 1,4
+    text "250" 43.4,16.9 End 9pt #605E5C
+    group clip 49.4,12 426.6x244.1
+      line 102.7,192.6 102.7,143.3 stroke #118DFF 1
+      line 102.7,93.5 102.7,42.2 stroke #118DFF 1
+      line 90.7,192.6 114.7,192.6 stroke #118DFF 1
+      line 90.7,42.2 114.7,42.2 stroke #118DFF 1
+      path 78.7,93.5 48x49.8 fill #118DFF @0.3 stroke #118DFF 1
+      line 78.7,118.4 126.7,118.4 stroke #118DFF 2
+      rect 99.7,115.9 6x6 r3 fill #252423
+      line 209.4,223.8 209.4,172.6 stroke #118DFF 1
+      line 209.4,123.3 209.4,75.4 stroke #118DFF 1
+      line 197.4,223.8 221.4,223.8 stroke #118DFF 1
+      line 197.4,75.4 221.4,75.4 stroke #118DFF 1
+      path 185.4,123.3 48x49.3 fill #118DFF @0.3 stroke #118DFF 1
+      line 185.4,148.7 233.4,148.7 stroke #118DFF 2
+      rect 206.4,145.2 6x6 r3 fill #252423
+      line 316,177.9 316,134 stroke #118DFF 1
+      line 316,81.3 316,31.5 stroke #118DFF 1
+      line 304,177.9 328,177.9 stroke #118DFF 1
+      line 304,31.5 328,31.5 stroke #118DFF 1
+      path 292,81.3 48x52.7 fill #118DFF @0.3 stroke #118DFF 1
+      line 292,105.7 340,105.7 stroke #118DFF 2
+      rect 313,101.9 6x6 r3 fill #252423
+      line 422.7,210.2 422.7,157 stroke #118DFF 1
+      line 422.7,108.6 422.7,64.7 stroke #118DFF 1
+      line 410.7,210.2 434.7,210.2 stroke #118DFF 1
+      line 410.7,64.7 434.7,64.7 stroke #118DFF 1
+      path 398.7,108.6 48x48.3 fill #118DFF @0.3 stroke #118DFF 1
+      line 398.7,135 446.7,135 stroke #118DFF 2
+      rect 419.7,131.2 6x6 r3 fill #252423
+    line 49.4,256 476,256 stroke #C8C6C4 1
+    group translate -122,146
+      text "Total Amount" 12,139 Middle 9pt #605E5C
+    text "Central" 102.7,273 Middle 9pt #605E5C
+    text "East" 209.4,273 Middle 9pt #605E5C
+    text "North" 316,273 Middle 9pt #605E5C
+    text "West" 422.7,273 Middle 9pt #605E5C

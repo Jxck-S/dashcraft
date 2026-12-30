@@ -1,0 +1,91 @@
+table Month
+	lineageTag: 5da17021-1cf3-4801-980c-a80f1a1464be
+
+	column Month
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: fe2c518d-058b-465c-8218-6c20adbef966
+		summarizeBy: none
+		sourceColumn: Month
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Year
+		dataType: int64
+		formatString: 0
+		lineageTag: cabaec32-9c5f-4b1b-8637-b2bc52b5b6f2
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	column MonthNo
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 196b2d55-5352-4fe6-9383-f0b9118f2d15
+		summarizeBy: none
+		sourceColumn: MonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Month name'
+		dataType: string
+		lineageTag: dabd2d77-3a1f-4689-afd7-781efe949c3c
+		summarizeBy: none
+		sourceColumn: Month name
+		sortByColumn: MonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column YearMonthNo
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 0ff86754-970d-46fe-bb1a-946d469b6902
+		summarizeBy: none
+		sourceColumn: YearMonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column YearMonth
+		dataType: string
+		lineageTag: 542f2e9c-a7bc-4fec-a09e-8bcf1b8c93a3
+		summarizeBy: none
+		sourceColumn: YearMonth
+		sortByColumn: YearMonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column Quarter
+		dataType: string
+		lineageTag: 2fe503bf-6735-41e9-ad52-36a911c179e8
+		summarizeBy: none
+		sourceColumn: Quarter
+		sortByColumn: QuarterNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column QuarterNo
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 69645e5c-1191-4ad1-9c26-489b81fbaea6
+		summarizeBy: none
+		sourceColumn: QuarterNo
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Month = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("hdPBSsNQEIXhV5GuKyT3ZqbJUhAXgoq4LF3UUtyIFrGCb28S5ubMSWUCRu/E9iuk82+3q1Sl5rqq+5/Vehz6P8Pxfv9hNyobr8b/DXeunsuL69VuXYxERuqvu+NrMWxcMjIZub8e9l/FsHHJaMgYrpvTZNjojWSn5AwhQ8YP/i2GjUuGkqHDQzxPz9TGJWNDxmZ803sxbPRGtlN2RktGOzyA81sxbFwyOjK6/no5noph44JRV7xjVf/r6fBdvkAbPVJOjUNmizqcHz9/CmLjEsKbWg8P/vZ4KIiNISI+GZknI0hG7M60qlI7I5FByQiSiY1MBiUjSCY2GjIoGUEyMGxVJTlDyKBkBMnEhpJByQiSiY0NGZSMIBkYtqqSndGSQckIkomNjgxKRpBMaLhk5CIZQTJAbFHFLWo9W1RKRpBMjPCmcjKCZAJEfTI6T0aRjNqdaVW1dkYig5JRJBMbmQxKRpFMbDRkUDKKZGDYqmpyhpBBySiSiQ0lg5JRJBMbGzIoGUUyMGxVNTujJYOSUSQTGx0ZlIwimdBwyehFMopkgNiiqlvUeraolIwimRjhTeVkFMn8i+z+AA==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Month = _t, Year = _t, MonthNo = _t, #"Month name" = _t, YearMonthNo = _t, YearMonth = _t, Quarter = _t, QuarterNo = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Month", type date}, {"Year", Int64.Type}, {"MonthNo", Int64.Type}, {"Month name", type text}, {"YearMonthNo", Int64.Type}, {"YearMonth", type text}, {"Quarter", type text}, {"QuarterNo", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

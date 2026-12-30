@@ -1,0 +1,75 @@
+table Store
+	lineageTag: b82358eb-52d0-487a-9a53-67b670262ce6
+
+	column StoreKey
+		dataType: int64
+		formatString: 0
+		lineageTag: 11012901-bdab-439b-9dad-ce698550dbe4
+		summarizeBy: sum
+		sourceColumn: StoreKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Store
+		dataType: string
+		lineageTag: d8543018-8f5f-45f4-bdaf-b1f406d4c689
+		summarizeBy: none
+		sourceColumn: Store
+
+		annotation SummarizationSetBy = Automatic
+
+	column City
+		dataType: string
+		lineageTag: f92215cd-f9c0-490f-a7aa-fb66c03c2ee1
+		summarizeBy: none
+		sourceColumn: City
+
+		annotation SummarizationSetBy = Automatic
+
+	column Country
+		dataType: string
+		lineageTag: 7782c088-520c-4e22-9148-4a3062802e4c
+		dataCategory: Country
+		summarizeBy: none
+		sourceColumn: Country
+
+		annotation SummarizationSetBy = Automatic
+
+	column Format
+		dataType: string
+		lineageTag: e19eb14a-3e5b-4172-8771-e682d8c05ec3
+		summarizeBy: none
+		sourceColumn: Format
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Surface m2'
+		dataType: int64
+		formatString: 0
+		lineageTag: b0edb7ec-8985-4629-a450-dcf6eb85a3c2
+		summarizeBy: sum
+		sourceColumn: Surface m2
+
+		annotation SummarizationSetBy = Automatic
+
+	column Weight
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 5566329c-bbf8-4b6b-9bfe-68991345a933
+		summarizeBy: sum
+		sourceColumn: Weight
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Store = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("ZVKxboMwFPwVxJwBAyYwtpGaVmraSFW7IAYLLGLVMZExrcjX9z0DBsp0d9hn3z2c5z7xd/6ZadF6B2H6SQA+aaZKDgS/e61pNAoS0hQg84td7ofAXvtGee+dkdyMaul1C2EQ4+7E+iLcKaTk3nN/43pSS6NduDL9bd1pRGKA2LqRPequbbl0oSeNlMtadNdNcBpQAGqPQHZoZFMrPmcfPwA74tWqX+WPaeDsCbATq7SoXIFBAvm4MaE2BfYk2rv6yL6Y5KoUbCow6cUJq/hZhrUj68cfcBKSLeZuJeCLYXKdO0hDlzsD9mk0Ly/GBR81sDduLlzDOVW7yU+TPXX3E5zEudGmcW8GxYhdzeRm+FGUznZiR6z4D5sLDBrb/wpzH2KseySpewEEKx01u7sWKAAeutZoO8T/78eOP/SL4g8=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [StoreKey = _t, Store = _t, City = _t, Country = _t, Format = _t, #"Surface m2" = _t, Weight = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"StoreKey", Int64.Type}, {"Store", type text}, {"City", type text}, {"Country", type text}, {"Format", type text}, {"Surface m2", Int64.Type}, {"Weight", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

@@ -373,7 +373,8 @@ mod tests {
         );
     }
 
-    const MODIFIERS: [&str; 5] = [
+    const MODIFIERS: [&str; 6] = [
+        "ROLLUP",
         "ROLLUPADDISSUBTOTAL",
         "ROLLUPGROUP",
         "ORDERBY",

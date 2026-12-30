@@ -1,0 +1,334 @@
+table Shift
+	lineageTag: 7696b817-8402-4c8c-a18d-05b020aa8255
+
+	measure 'OEE target' = MAX(Targets[OEE target])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: a960e9f7-bd73-4001-ac0d-d49ea19c9953
+
+	measure 'First-pass yield target' = MAX(Targets[First-pass yield target])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: 434f4925-0466-42af-a0f2-7376b51fa3fd
+
+	measure 'Scrap limit' = MAX(Targets[Scrap limit])
+		formatString: 0.0%
+		displayFolder: Targets
+		lineageTag: 85f8bcba-ea78-4ded-9523-9a663c05f4dc
+
+	measure 'Pareto share' = MAX(Targets[Pareto share])
+		formatString: 0%
+		displayFolder: Targets
+		lineageTag: 49fb46df-0915-4f8c-9276-c44b92d7b8cf
+
+	measure 'Planned minutes' = SUM(Production[Planned minutes])
+		formatString: #,0
+		displayFolder: OEE
+		lineageTag: 2034fc2c-0e47-4f16-87dc-a2fbafe5e7ac
+
+	measure 'Run minutes' = SUM(Production[Run minutes])
+		formatString: #,0
+		displayFolder: OEE
+		lineageTag: 0d60567c-02c9-4c22-93ce-bfd4f3de7c15
+
+	measure 'Ideal minutes' = SUMX(Production, Production[Total units] * RELATED(Line[Ideal cycle s]) / 60)
+		formatString: #,0
+		displayFolder: OEE
+		lineageTag: 1d28a001-18f0-45ae-a125-55e23147010c
+
+	measure 'Good ideal minutes' = SUMX(Production, Production[Good units] * RELATED(Line[Ideal cycle s]) / 60)
+		formatString: #,0
+		displayFolder: OEE
+		lineageTag: 8a34d009-d98a-4cb1-81dd-724da1e46994
+
+	measure Availability = DIVIDE([Run minutes], [Planned minutes])
+		formatString: 0.0%
+		displayFolder: OEE
+		lineageTag: 5b1782b0-ac3c-4987-b1f6-0d57cfc8a789
+
+	measure Performance = DIVIDE([Ideal minutes], [Run minutes])
+		formatString: 0.0%
+		displayFolder: OEE
+		lineageTag: 1f80d408-0edd-4668-a5a0-e83d58734c0e
+
+	measure Quality = DIVIDE(SUM(Production[Good units]), SUM(Production[Total units]))
+		formatString: 0.0%
+		displayFolder: OEE
+		lineageTag: 3d9e528d-51e4-4a85-9318-b12400188bfb
+
+	measure OEE = DIVIDE([Good ideal minutes], [Planned minutes])
+		formatString: 0.0%
+		displayFolder: OEE
+		lineageTag: 99f191fa-fd73-4685-a887-a1cebcccf1c6
+
+	measure 'OEE share' = [OEE]
+		formatString: 0%
+		displayFolder: Losses
+		lineageTag: a328657f-452e-4666-aae9-cf32302a5e5a
+
+	measure 'Quality loss' = DIVIDE([Ideal minutes] - [Good ideal minutes], [Planned minutes])
+		formatString: 0%
+		displayFolder: Losses
+		lineageTag: 1f44c1c6-7fd8-4b50-869b-82ea7d61cb8d
+
+	measure 'Speed loss' = DIVIDE([Run minutes] - [Ideal minutes], [Planned minutes])
+		formatString: 0%
+		displayFolder: Losses
+		lineageTag: 7b1f311f-3749-479d-8180-db969c6f89a7
+
+	measure 'Downtime loss' = DIVIDE([Planned minutes] - [Run minutes], [Planned minutes])
+		formatString: 0%
+		displayFolder: Losses
+		lineageTag: 62a92dfd-c6f8-4449-988f-1cd6562a9dad
+
+	measure 'Scrap rate' = DIVIDE(SUM(Production[Scrap units]), SUM(Production[Total units]))
+		formatString: 0.0%
+		displayFolder: Quality
+		lineageTag: c886af87-87eb-48a9-b218-e2325531573c
+
+	measure 'Rework rate' = DIVIDE(SUM(Production[Rework units]), SUM(Production[Total units]))
+		formatString: 0.0%
+		displayFolder: Quality
+		lineageTag: e4f30a8d-0abf-4cdf-9106-3cf15cd73ac3
+
+	measure 'Downtime hours' = DIVIDE(SUM(Downtime[Minutes]), 60)
+		formatString: #,0
+		displayFolder: Downtime
+		lineageTag: 593ae420-945a-4cd5-b713-b08872e7c94d
+
+	measure 'Pareto cumulative' = VAR cur = [Downtime hours] VAR tot = CALCULATE([Downtime hours], ALL(Cause)) RETURN DIVIDE(SUMX(FILTER(ALL(Cause[Cause]), CALCULATE([Downtime hours]) >= cur), CALCULATE([Downtime hours])), tot)
+		formatString: 0%
+		displayFolder: Downtime
+		lineageTag: 8235d3c4-3d18-4327-8c9d-153b168e1bb9
+
+	measure 'Pareto colour' = VAR tot = CALCULATE([Downtime hours], ALL(Cause)) RETURN IF([Pareto cumulative] - DIVIDE([Downtime hours], tot) < [Pareto share], "#F2B33D", "#A3ABB3")
+		displayFolder: Downtime
+		lineageTag: 27934b00-62d1-4720-811c-cadf6d3993d1
+
+	measure 'Changeover minutes' = CALCULATE(AVERAGE(Downtime[Minutes]), Downtime[CauseKey] = 1)
+		formatString: 0
+		displayFolder: Downtime
+		lineageTag: 4a52a1da-331a-458c-a8ad-e064389bfaf6
+
+	measure Days = COUNTROWS(FILTER('Date', 'Date'[WeekdayNo] <= 5))
+		formatString: 0
+		displayFolder: Downtime
+		lineageTag: 5ada0f6b-bb6b-48f9-b04e-fd2f3706e2f1
+
+	measure 'Week axis min' = FLOOR(MIN(MINX(FILTER(ADDCOLUMNS(VALUES('Date'[WeekStart]), "o", [OEE]), NOT ISBLANK([o])), [o]), [OEE target]) - 0.02, 0.05)
+		formatString: 0%
+		displayFolder: Axes
+		lineageTag: 10724e0c-7e9b-4fa7-a048-520cdeb5dcf8
+
+	measure 'Week axis max' = CEILING(MAX(MAXX(FILTER(ADDCOLUMNS(VALUES('Date'[WeekStart]), "o", [OEE]), NOT ISBLANK([o])), [o]), [OEE target]) + 0.01, 0.05)
+		formatString: 0%
+		displayFolder: Axes
+		lineageTag: 28169234-18c7-4161-885f-36ab090832de
+
+	measure 'Factor axis min' = MAX(0, FLOOR(MINX(ALL(Line[Line]), MIN(MIN([Availability], [Performance]), [Quality])) - 0.15, 0.1))
+		formatString: 0%
+		displayFolder: Axes
+		lineageTag: f27a6620-f4bb-4289-8816-f7419f7f5e42
+
+	measure 'Shift line axis min' = MAX(0, FLOOR(MINX(ADDCOLUMNS(CROSSJOIN(ALL(Line[Line]), ALL(Shift[Shift])), "o", [OEE]), [o]) - 0.15, 0.1))
+		formatString: 0%
+		displayFolder: Axes
+		lineageTag: d429fd10-40ac-49c9-8b68-838fd3352b4a
+
+	measure 'Shift line axis max' = MIN(1, CEILING(MAXX(ADDCOLUMNS(CROSSJOIN(ALL(Line[Line]), ALL(Shift[Shift])), "o", [OEE]), [o]) + 0.05, 0.1))
+		formatString: 0%
+		displayFolder: Axes
+		lineageTag: b4b2245a-6dc9-4ebb-9771-5f69afa6dee6
+
+	measure 'Pareto axis max' = MAXX(ALL(Cause[Cause]), [Downtime hours]) * 1.95
+		formatString: #,0
+		displayFolder: Axes
+		lineageTag: 18a1a909-1ec6-401d-83e4-f3fa8ac781c4
+
+	measure 'A text' = FORMAT([Availability], "0.0%", "en-US")
+		displayFolder: Display
+		lineageTag: 9a188f07-331a-4c2d-b7f3-3fa37d95b0f2
+
+	measure 'P text' = FORMAT([Performance], "0.0%", "en-US")
+		displayFolder: Display
+		lineageTag: ce3cbbe1-a692-4532-962e-ffff8c8e6f72
+
+	measure 'Q text' = FORMAT([Quality], "0.0%", "en-US")
+		displayFolder: Display
+		lineageTag: 245d83dd-7795-4de6-8d10-8484f5d5e3dd
+
+	measure 'OEE text' = FORMAT([OEE], "0.0%", "en-US")
+		displayFolder: Display
+		lineageTag: 3c7fab2a-21bf-4bd2-b82a-f4faf1d49df8
+
+	measure 'Scrap text' = FORMAT([Scrap rate], "0.0%", "en-US")
+		displayFolder: Display
+		lineageTag: a51135db-556c-43bd-bd37-65dcb8d3581c
+
+	measure 'Changeover text' = FORMAT([Changeover minutes], "0", "en-US")
+		displayFolder: Display
+		lineageTag: ddbc8114-182e-4da3-887d-7035e882fd5d
+
+	measure 'Strip text' = VAR d0 = CALCULATE(MIN(Production[Date]), ALL(Production)) VAR d1 = CALCULATE(MAX(Production[Date]), ALL(Production)) RETURN "Plant 2 · " & SWITCH(COUNTROWS(ALL(Line[Line])), 1, "one", 2, "two", 3, "three", 4, "four", 5, "five", 6, "six", 7, "seven", 8, "eight", 9, "nine", 10, "ten", FORMAT(COUNTROWS(ALL(Line[Line])), "0")) & " lines, " & SWITCH(COUNTROWS(ALL(Shift[Shift])), 1, "one", 2, "two", 3, "three", 4, "four", 5, "five", 6, "six", 7, "seven", 8, "eight", 9, "nine", 10, "ten", FORMAT(COUNTROWS(ALL(Shift[Shift])), "0")) & " shifts · weekdays " & FORMAT(d0, IF(YEAR(d0) = YEAR(d1), "d MMMM", "d MMMM yyyy"), "en-US") & " to " & FORMAT(d1, "d MMMM yyyy", "en-US")
+		displayFolder: Display
+		lineageTag: f9660e60-c345-4c82-8cb9-026f79aab62c
+
+	measure 'Downtime text' = FORMAT([Downtime hours], "#,0", "en-US") & " h"
+		displayFolder: Display
+		lineageTag: b4b0c8f4-e650-468d-a53a-94f7cc8eaf0e
+
+	measure 'A context' = FORMAT(DIVIDE([Planned minutes] - [Run minutes], 60) / [Days], "0.0", "en-US") & " h of stops a day, " & SWITCH(COUNTROWS(ALL(Line[Line])), 1, "one", 2, "two", 3, "three", 4, "four", 5, "five", 6, "six", 7, "seven", 8, "eight", 9, "nine", 10, "ten", FORMAT(COUNTROWS(ALL(Line[Line])), "0")) & " lines"
+		displayFolder: Display
+		lineageTag: 27c3366b-8d26-46a2-bc70-f40cf3929689
+
+	measure 'P context' = FORMAT(DIVIDE([Run minutes] - [Ideal minutes], 60) / [Days], "0.0", "en-US") & " h a day lost to slow running"
+		displayFolder: Display
+		lineageTag: fffe5d5d-3971-4718-b38f-a7005ee9910a
+
+	measure 'Q context' = "Scrap " & FORMAT([Scrap rate], "0.0%", "en-US") & " · rework " & FORMAT([Rework rate], "0.0%", "en-US")
+		displayFolder: Display
+		lineageTag: b9d2c618-476d-4714-ac90-d6170b7b1a19
+
+	measure 'OEE var good' = VAR d = ([OEE] - [OEE target]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 53635a82-0b95-48ae-8e22-107002ed0fe7
+
+	measure 'OEE var bad' = VAR d = ([OEE] - [OEE target]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 599f2da5-19f8-4f49-b28d-ad610692f854
+
+	measure 'OEE var flat' = VAR d = ([OEE] - [OEE target]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 2914c248-b35f-47f1-b530-c8555a47ecac
+
+	measure 'OEE vs target' = " vs " & IF(ROUND([OEE target] * 100, 0) = ROUND([OEE target] * 100, 4), FORMAT([OEE target], "0%", "en-US"), FORMAT([OEE target], "0.0%", "en-US")) & " target"
+		displayFolder: Display
+		lineageTag: d6392b23-830a-47b9-aa41-09aad9932626
+
+	measure 'Downtime day text' = FORMAT([Downtime hours] / [Days], "0.0", "en-US") & " h a day · top cause: " & MAXX(TOPN(1, ALL(Cause[Cause]), [Downtime hours], DESC), Cause[Cause])
+		displayFolder: Display
+		lineageTag: f6985aa5-ead4-4a67-8432-8df93b937888
+
+	measure 'Changeover context' = FORMAT(CALCULATE(COUNTROWS(Downtime), Downtime[CauseKey] = 1) / [Days], "0.0", "en-US") & " a day on average"
+		displayFolder: Display
+		lineageTag: bd61dbef-253c-49b0-94fe-75fabf7ebb4a
+
+	measure 'Scrap lamp good' = IF([Scrap rate] <= [Scrap limit], "● ", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: f88f0e1d-76d2-4c26-96e8-62a8daa3940a
+
+	measure 'Scrap lamp bad' = IF([Scrap rate] > [Scrap limit], "● ", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 47895fef-027c-409c-b47f-741aff2adfbf
+
+	measure 'FPY lamp good' = IF([Quality] >= [First-pass yield target], "● ", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 5a27cbc6-d031-4886-b566-dfd4e573105d
+
+	measure 'FPY lamp bad' = IF([Quality] < [First-pass yield target], "● ", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 3fd17196-fb98-49e2-841a-2b57e79bb9da
+
+	measure 'OEE lamp good' = IF([OEE] >= [OEE target], "● ", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 10e47d70-af57-495c-badd-e98669cc35ac
+
+	measure 'OEE lamp bad' = IF([OEE] < [OEE target], "● ", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 9b7a2888-0098-4abd-a2cd-b6012739acc2
+
+	measure 'Downtime lamp' = "● "
+		displayFolder: Display
+		lineageTag: 3fe2cc02-e347-407c-8012-755eaf99fd31
+
+	measure 'Scrap var good' = VAR d = ([Scrap rate] - [Scrap limit]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 9235158e-a300-45de-9639-5fc0c83c7006
+
+	measure 'Scrap var bad' = VAR d = ([Scrap rate] - [Scrap limit]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 7c2bd0c8-8950-40b2-a256-f8fcdfad414b
+
+	measure 'Scrap var flat' = VAR d = ([Scrap rate] - [Scrap limit]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 302ccfd9-3ca6-4c87-9c5a-ce9626bbb87b
+
+	measure 'FPY var good' = VAR d = ([Quality] - [First-pass yield target]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 24ea7322-e487-4b0d-b831-6abe2324669c
+
+	measure 'FPY var bad' = VAR d = ([Quality] - [First-pass yield target]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: f55e023c-dcd0-4d15-8b1a-a595e7171580
+
+	measure 'FPY var flat' = VAR d = ([Quality] - [First-pass yield target]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 49b89cd1-b04c-45ae-ab7c-725a6fa95424
+
+	measure 'Scrap vs limit' = " vs " & IF(ROUND([Scrap limit] * 100, 0) = ROUND([Scrap limit] * 100, 4), FORMAT([Scrap limit], "0%", "en-US"), FORMAT([Scrap limit], "0.0%", "en-US")) & " limit"
+		displayFolder: Display
+		lineageTag: d73c9069-7c70-454c-919e-ed2d20317d49
+
+	measure 'FPY vs target' = " vs " & IF(ROUND([First-pass yield target] * 100, 0) = ROUND([First-pass yield target] * 100, 4), FORMAT([First-pass yield target], "0%", "en-US"), FORMAT([First-pass yield target], "0.0%", "en-US")) & " target"
+		displayFolder: Display
+		lineageTag: a79aae29-4541-4ecd-9bd9-a01bc8217a06
+
+	measure 'Week subtitle' = "Weekly, dashed line: " & IF(ROUND([OEE target] * 100, 0) = ROUND([OEE target] * 100, 4), FORMAT([OEE target], "0%", "en-US"), FORMAT([OEE target], "0.0%", "en-US")) & " target · " & FORMAT(COUNTROWS(FILTER(FILTER(VALUES('Date'[WeekNo]), NOT ISBLANK([OEE])), [OEE] >= [OEE target])), "0") & " of " & FORMAT(COUNTROWS(FILTER(VALUES('Date'[WeekNo]), NOT ISBLANK([OEE]))), "0") & " weeks on target"
+		displayFolder: Display
+		lineageTag: f18b33f9-9e41-4767-be80-9417d02af89e
+
+	measure 'Shift subtitle' = VAR t = ADDCOLUMNS(ALL(Shift[Shift], Shift[Phrase]), "o", [OEE]) VAR lo = MINX(t, [o]) VAR hi = MAXX(t, [o]) VAR plo = MAXX(FILTER(t, [o] = lo), Shift[Phrase]) VAR phi = MAXX(FILTER(t, [o] = hi), Shift[Phrase]) RETURN "All lines · the " & plo & " shift runs " & FORMAT((hi - lo) * 100, "0.0", "en-US") & " pp below the " & phi & " shift"
+		displayFolder: Display
+		lineageTag: cbd7af6e-5fbf-4a01-aaa0-aa8c8287dd1e
+
+	measure 'Shift line subtitle' = VAR lw = ADDCOLUMNS(ALL(Line[Line]), "low", MAXX(TOPN(1, ALL(Shift[Shift], Shift[Phrase]), [OEE], ASC), Shift[Phrase])) VAR s = ADDCOLUMNS(ALL(Shift[Phrase]), "n", COUNTROWS(FILTER(lw, [low] = Shift[Phrase]))) VAR nmax = MAXX(s, [n]) VAR w = MAXX(FILTER(s, [n] = nmax), Shift[Phrase]) VAR nl = COUNTROWS(lw) RETURN UPPER(LEFT(w, 1)) & MID(w, 2, 50) & " is lowest on " & IF(nmax = nl, "every line", FORMAT(nmax, "0") & " of " & FORMAT(nl, "0") & " lines")
+		displayFolder: Display
+		lineageTag: 6c796068-37c0-4261-9247-19e4b9bef475
+
+	measure 'Pareto subtitle' = "Hours stopped, largest first; amber: the causes that make up " & IF(ROUND([Pareto share] * 100, 0) = ROUND([Pareto share] * 100, 4), FORMAT([Pareto share], "0%", "en-US"), FORMAT([Pareto share], "0.0%", "en-US")) & "; line: cumulative share · " & FORMAT([Downtime hours], "#,0", "en-US") & " h in all"
+		displayFolder: Display
+		lineageTag: 6671f9c5-3bc3-45b0-b0ac-322bbbd6e178
+
+	measure 'Loss subtitle' = "Share of planned production time: good output (OEE) and the three losses"
+		displayFolder: Display
+		lineageTag: a38e70b6-10e8-4798-9f93-45abbaec140d
+
+	column ShiftKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 3b036d51-01b5-4e60-9aae-53cd4e21b03c
+		summarizeBy: sum
+		sourceColumn: ShiftKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Shift
+		dataType: string
+		lineageTag: f0f405ae-fef0-4110-bbd3-03bdead63958
+		summarizeBy: none
+		sourceColumn: Shift
+		sortByColumn: ShiftKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Phrase
+		dataType: string
+		isHidden
+		lineageTag: 8ccecde6-30cf-4962-9e9c-85012fb0b2e4
+		summarizeBy: none
+		sourceColumn: Phrase
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Shift = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("HcgxDgAQDEbhu3S24Aw2cYGmg0GQiEEsbu9vpy/vMZMnR6me9WAzxTEFVK63gaXoi4gy+7hwmyIf", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [ShiftKey = _t, Shift = _t, Phrase = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"ShiftKey", Int64.Type}, {"Shift", type text}, {"Phrase", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

@@ -1,3 +1,8 @@
+// Portions derived from BIcraft (https://github.com/digorpeptra/BIcraft) at 688fe948a6b41111b88e6b553aa31bd065201773,
+// MIT License, Copyright (c) 2026 BIcraft contributors. See THIRD_PARTY_NOTICES.md.
+// The ported portions: the fixed-width combiners (`fixed_width_combiner`, `combiner_by_lengths`,
+// `combiner_by_positions`, `combiner_by_ranges`), `infer_number_type` and `lines_to_binary`.
+
 //! `Text.*`, `Character.*`, `Lines.*`, `Splitter.*`, `Combiner.*`, `Replacer.*` and
 //! `Comparer.*` functions.
 //!
@@ -85,6 +90,21 @@ pub(super) fn register(b: &mut Builder) {
     b.func("Text.Remove", &["text", "removeChars"], remove);
     b.func("Text.Select", &["text", "selectChars"], select);
     b.func("Text.Insert", &["text", "offset", "newText"], insert);
+    b.func(
+        "Text.RemoveRange",
+        &["text", "offset", "?count"],
+        remove_range,
+    );
+    b.func(
+        "Text.ReplaceRange",
+        &["text", "offset", "count", "newText"],
+        replace_range,
+    );
+    b.func(
+        "Text.InferNumberType",
+        &["text", "?culture"],
+        infer_number_type,
+    );
     b.func("Text.Repeat", &["text", "count"], repeat);
     b.func("Text.Reverse", &["text"], reverse);
     b.func("Text.ToList", &["text"], to_list);
@@ -124,6 +144,16 @@ pub(super) fn register(b: &mut Builder) {
         lines_from_binary,
     );
     b.func("Lines.ToText", &["lines", "?lineSeparator"], lines_to_text);
+    b.func(
+        "Lines.ToBinary",
+        &[
+            "lines",
+            "?lineSeparator",
+            "?encoding",
+            "?includeByteOrderMark",
+        ],
+        lines_to_binary,
+    );
     b.func(
         "Splitter.SplitTextByDelimiter",
         &["delimiter", "?quoteStyle", "?csvStyle"],
@@ -174,6 +204,21 @@ pub(super) fn register(b: &mut Builder) {
         "Combiner.CombineTextByDelimiter",
         &["delimiter", "?quoteStyle"],
         combiner_by_delimiter,
+    );
+    b.func(
+        "Combiner.CombineTextByLengths",
+        &["lengths", "?template"],
+        combiner_by_lengths,
+    );
+    b.func(
+        "Combiner.CombineTextByPositions",
+        &["positions", "?template"],
+        combiner_by_positions,
+    );
+    b.func(
+        "Combiner.CombineTextByRanges",
+        &["ranges", "?template"],
+        combiner_by_ranges,
     );
     b.func(
         "Replacer.ReplaceText",
@@ -586,6 +631,65 @@ fn insert(_: &Interp, args: &[Value]) -> Result<Value, MError> {
     })
 }
 
+/// Replaces the `count` characters at `offset` with `new` (`Text.RemoveRange`,
+/// `Text.ReplaceRange`); `clamp` limits the offset and the count to the text instead of failing.
+fn splice(args: &[Value], count: usize, new: &str, clamp: bool) -> Result<Value, MError> {
+    let offset = count_arg(args, 1)?.unwrap_or(0);
+    with_text(args, |t| {
+        let (offset, count) = if clamp {
+            let len = t.chars().count();
+            let offset = offset.min(len);
+            (offset, count.min(len - offset))
+        } else {
+            (offset, count)
+        };
+        let Some(a) = byte_offset(t, offset) else {
+            return Err(MError::expression("The 'offset' argument is out of range."));
+        };
+        let Some(b) = offset
+            .checked_add(count)
+            .and_then(|end| byte_offset(t, end))
+        else {
+            return Err(MError::expression("The 'count' argument is out of range."));
+        };
+        text(format!("{}{new}{}", &t[..a], &t[b..]))
+    })
+}
+
+fn remove_range(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    splice(args, count_arg(args, 2)?.unwrap_or(1), "", false)
+}
+
+fn replace_range(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let count = count_arg(args, 2)?.ok_or_else(|| convert_error(&Value::Null, "Number"))?;
+    let new = req_text(args, 3)?.to_owned();
+    splice(args, count, &new, true)
+}
+
+/// `Text.InferNumberType`: `Int64.Type` for whole numbers written without a fraction or an
+/// exponent, `Double.Type` for other numbers.
+fn infer_number_type(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let culture = culture_arg(args, 1)?;
+    let t = req_text(args, 0)?;
+    let Some(n) = super::convert::parse_number_in(t, culture) else {
+        return Err(MError::Evaluation {
+            reason: "DataFormat.Error".into(),
+            message: format!("We couldn't match '{t}' with any known number pattern."),
+            detail: Some(Box::new(Value::text(t))),
+            location: None,
+            fields: None,
+        });
+    };
+    let whole = !t.contains([culture.decimal, 'e', 'E', '%'])
+        && n.fract() == 0.0
+        && n.abs() < 2f64.powi(63);
+    let name = if whole { "Int64.Type" } else { "Double.Type" };
+    super::library()
+        .get(name)
+        .cloned()
+        .ok_or_else(|| MError::Internal(format!("{name} missing")))
+}
+
 fn repeat(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     let count = count_arg(args, 1)?.unwrap_or(0);
     with_text(args, |t| {
@@ -759,6 +863,23 @@ fn lines_to_text(it: &Interp, args: &[Value]) -> Result<Value, MError> {
         it.check_bytes(out.len())?;
     }
     text(out)
+}
+
+/// `Lines.ToBinary`: the lines as `Lines.ToText` joins them, encoded (UTF-8 by default), with
+/// the encoding's byte order mark first when `includeByteOrderMark` is true.
+fn lines_to_binary(it: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let joined = lines_to_text(it, &args[..args.len().min(2)])?;
+    let enc = encoding_arg(args, 2)?;
+    let mut out = match (enc, arg(args, 3)) {
+        (None | Some(65001), Value::Logical(true)) => vec![0xEF, 0xBB, 0xBF],
+        (Some(1200), Value::Logical(true)) => vec![0xFF, 0xFE],
+        (Some(1201), Value::Logical(true)) => vec![0xFE, 0xFF],
+        (_, Value::Logical(_) | Value::Null) => Vec::new(),
+        (_, other) => return Err(convert_error(other, "Logical")),
+    };
+    out.extend(encode_text(joined.as_text().unwrap_or_default(), enc)?);
+    it.check_bytes(out.len())?;
+    Ok(Value::Binary(BinaryValue::from_bytes(out)))
 }
 
 fn dyn_fn(
@@ -1355,6 +1476,124 @@ fn combiner_by_delimiter(_: &Interp, args: &[Value]) -> Result<Value, MError> {
             };
             text(parts.join(&delim))
         },
+    ))
+}
+
+/// Where a fixed-width combiner writes each text: its first character and, unless it runs to
+/// the end, the number of characters.
+type Slot = (usize, Option<usize>);
+
+/// Writes texts into slots of a buffer that starts as `template`: each text is cut to its
+/// slot's width, and the buffer grows with spaces up to the text's position.
+fn fixed_width_combiner(name: &'static str, slots: Vec<Slot>, template: String) -> Value {
+    dyn_fn(name, &[("texts", false)], move |it, a| {
+        let texts = match list_arg(a, 0)? {
+            Some(l) => items(it, l)?,
+            None => Vec::new(),
+        };
+        let mut buffer: Vec<char> = template.chars().collect();
+        for (&(start, width), value) in slots.iter().zip(&texts) {
+            it.tick()?;
+            let s = match value {
+                Value::Null => String::new(),
+                v => value_to_text(v).ok_or_else(|| convert_error(v, "Text"))?,
+            };
+            let chars: Vec<char> = match width {
+                Some(w) => s.chars().take(w).collect(),
+                None => s.chars().collect(),
+            };
+            let end = start
+                .checked_add(chars.len())
+                .ok_or_else(|| MError::expression("The text is too long."))?;
+            it.check_bytes(end.saturating_mul(4))?;
+            if buffer.len() < end {
+                buffer.resize(end, ' ');
+            }
+            for (slot, c) in buffer.iter_mut().skip(start).zip(chars) {
+                *slot = c;
+            }
+        }
+        text(buffer.into_iter().collect::<String>())
+    })
+}
+
+fn template_arg(args: &[Value]) -> Result<String, MError> {
+    Ok(text_arg(args, 1, "")?.unwrap_or_default().to_owned())
+}
+
+fn combiner_by_lengths(it: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let lengths = ints_of(
+        it,
+        req_list(args, 0)?,
+        |n| n >= 0,
+        "The lengths must be non-negative integers.",
+    )?;
+    let mut slots = Vec::with_capacity(lengths.len());
+    let mut start = 0usize;
+    for w in lengths {
+        slots.push((start, Some(w)));
+        start = start
+            .checked_add(w)
+            .ok_or_else(|| MError::expression("The lengths must be non-negative integers."))?;
+    }
+    Ok(fixed_width_combiner(
+        "Combiner.CombineTextByLengths",
+        slots,
+        template_arg(args)?,
+    ))
+}
+
+fn combiner_by_positions(it: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let mut previous = 0;
+    let positions = ints_of(
+        it,
+        req_list(args, 0)?,
+        |n| {
+            let ok = n >= previous;
+            previous = n;
+            ok
+        },
+        "The positions must be non-negative integers in ascending order.",
+    )?;
+    let slots = positions
+        .iter()
+        .enumerate()
+        .map(|(i, &p)| (p, positions.get(i + 1).map(|next| next - p)))
+        .collect();
+    Ok(fixed_width_combiner(
+        "Combiner.CombineTextByPositions",
+        slots,
+        template_arg(args)?,
+    ))
+}
+
+fn combiner_by_ranges(it: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let invalid =
+        || MError::expression("Each range must be a list of a non-negative offset and length.");
+    let mut slots = Vec::new();
+    for range in items(it, req_list(args, 0)?)? {
+        let Value::List(pair) = range else {
+            return Err(invalid());
+        };
+        let pair = items(it, &pair)?;
+        let int = |v: &Value| match v {
+            Value::Number(n)
+                if n.fract() == 0.0 && (0.0..=9.007_199_254_740_992e15).contains(n) =>
+            {
+                usize::try_from(*n as u64).map_err(|_| invalid())
+            }
+            _ => Err(invalid()),
+        };
+        slots.push(match pair.as_slice() {
+            [offset] | [offset, Value::Null] => (int(offset)?, None),
+            [offset, length] => (int(offset)?, Some(int(length)?)),
+            _ => return Err(invalid()),
+        });
+    }
+    Ok(fixed_width_combiner(
+        "Combiner.CombineTextByRanges",
+        slots,
+        template_arg(args)?,
     ))
 }
 

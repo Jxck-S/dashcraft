@@ -1,0 +1,41 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-spec
+  group clip 0,0 520x300
+    group .pbi-legend
+      path 8,14.1 9.6x9.6 fill #118DFF
+      text "Total Amount" 20.6,24.4 Start 10pt #605E5C
+      path 111.1,14.1 9.6x9.6 fill #12239E
+      text "Total Cost" 123.7,24.4 Start 10pt #605E5C
+    line 33.9,272 512,272 stroke #C8C6C4 1 dash 1,4
+    line 33.9,225.6 512,225.6 stroke #C8C6C4 1 dash 1,4
+    line 33.9,179.1 512,179.1 stroke #C8C6C4 1 dash 1,4
+    line 33.9,132.6 512,132.6 stroke #C8C6C4 1 dash 1,4
+    line 33.9,86.2 512,86.2 stroke #C8C6C4 1 dash 1,4
+    line 33.9,39.7 512,39.7 stroke #C8C6C4 1 dash 1,4
+    group clip 32.9,38.7 480.1x234.3
+      rect 43.5,79.1 38.2x192.9 fill #118DFF
+      rect 139.1,86.3 38.2x185.8 fill #118DFF
+      rect 234.7,100.3 38.2x171.7 fill #118DFF
+      rect 330.3,81.5 38.2x190.6 fill #118DFF
+      rect 425.9,88.6 38.2x183.4 fill #118DFF
+      rect 81.7,154.8 38.2x117.2 fill #12239E
+      rect 177.3,158.9 38.2x113.1 fill #12239E
+      rect 272.9,166.4 38.2x105.7 fill #12239E
+      rect 368.6,155.9 38.2x116.1 fill #12239E
+      rect 464.2,159.5 38.2x112.5 fill #12239E
+    group
+    text "0K" 27.9,277 End 9pt #605E5C
+    text "2K" 27.9,230.5 End 9pt #605E5C
+    text "4K" 27.9,184.1 End 9pt #605E5C
+    text "6K" 27.9,137.6 End 9pt #605E5C
+    text "8K" 27.9,91.1 End 9pt #605E5C
+    text "10K" 27.9,44.7 End 9pt #605E5C
+    line 33.9,272 512,272 stroke #C8C6C4 1
+    text "Boots" 81.7,289 Middle 9pt #605E5C
+    text "Jackets" 177.3,289 Middle 9pt #605E5C
+    text "Packs" 272.9,289 Middle 9pt #605E5C
+    text "Stoves" 368.6,289 Middle 9pt #605E5C
+    text "Tents" 464.2,289 Middle 9pt #605E5C

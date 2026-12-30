@@ -1,0 +1,27 @@
+---
+source: crates/pbi-render/tests/visuals_ported.rs
+expression: dump(&g)
+---
+group .pbi-key-influencers
+  group clip 0,0 700x420
+    text "Key influencers" 13,26 Start 10.9pt #8A8886
+    rect 13,34 96.2x2 fill #C8C6C4
+    text "Top segments" 125.2,26 Start 10.9pt #8A8886
+    text "What drives Staff Sum to" 13,69.4 Start 9.8pt #252423
+    rect 163.7,52 149x24 fill #FFFFFF stroke #C8C6C4 1
+    text "Decrease" 168.2,69.4 Start 9.8pt #252423
+    path 296.4,62.2 9.6x4.5 stroke #252423 1
+    group .pbi-key-influencers-panel translate 0,92 clip 0,0 700x328
+      rect 0,0 700x328 fill #F3F3F3
+      rect 383,12 302x305 fill #D0D0D0
+      rect 382,11 302x305 fill #FFFFFF
+      text "Analyze" 13,19 Start 9.8pt #605E5C bold
+      text "Staff Sum" 13,37 Start 9.8pt #8A8886
+      text "Explain by" 13,63 Start 9.8pt #605E5C bold
+      text "Region, Format" 13,81 Start 9.8pt #8A8886
+      text "Target" 13,107 Start 9.8pt #605E5C bold
+      text "Decrease" 13,125 Start 9.8pt #8A8886
+      text "Computed by Power BI. DashCraft does not" 533,135.5 Middle 9.8pt #605E5C bold
+      text "reproduce this analysis." 533,153.5 Middle 9.8pt #605E5C bold
+      text "Open the report in Power BI Desktop to see the" 533,179.5 Middle 8.3pt #8A8886
+      text "influencers and segments." 533,194.5 Middle 8.3pt #8A8886

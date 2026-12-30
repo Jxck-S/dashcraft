@@ -1,0 +1,32 @@
+relationship 0f4f5dc7-fc18-46e3-917a-fa4bb77d049c
+	fromColumn: SKU.CatKey
+	toColumn: Category.CatKey
+
+relationship b651242f-af17-4203-bb65-27f231e64979
+	fromColumn: Stock.SkuKey
+	toColumn: SKU.SkuKey
+
+relationship 0819e479-fe44-462a-87d0-67190aa7075a
+	fromColumn: Stock.DCKey
+	toColumn: DC.DCKey
+
+relationship edf1b660-9ad9-4591-9b2b-bf3713d7772d
+	fromColumn: Weekly.'Week start'
+	toColumn: Week.'Week start'
+
+relationship 15634c34-9fa2-44ff-8a55-150e2ed3ea0f
+	fromColumn: Weekly.DCKey
+	toColumn: DC.DCKey
+
+relationship 1dce4e23-a593-4ab9-a654-7dc917777b47
+	fromColumn: Weekly.CatKey
+	toColumn: Category.CatKey
+
+relationship af8884d2-a7f8-4ff7-bca9-9d3a7b323614
+	fromColumn: Supplier.CatKey
+	toColumn: Category.CatKey
+
+relationship 1cf32fe9-606b-41f3-97c5-5b9c94a5bf6b
+	fromColumn: 'PO line'.SupplierKey
+	toColumn: Supplier.SupplierKey
+

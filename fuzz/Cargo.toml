@@ -23,6 +23,8 @@ pbi-locale = { path = "../crates/pbi-locale" }
 pbi-m = { path = "../crates/pbi-m" }
 pbi-model = { path = "../crates/pbi-model" }
 pbi-pbir = { path = "../crates/pbi-pbir" }
+pbi-pbix = { path = "../crates/pbi-pbix" }
+pbi-render = { path = "../crates/pbi-render" }
 pbi-session = { path = "../crates/pbi-session" }
 pbi-tmdl = { path = "../crates/pbi-tmdl" }
 pbi-tmsl = { path = "../crates/pbi-tmsl" }
@@ -43,6 +45,13 @@ debug = "line-tables-only"
 [[bin]]
 name = "xpress9"
 path = "fuzz_targets/xpress9.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xpress9_encode"
+path = "fuzz_targets/xpress9_encode.rs"
 test = false
 doc = false
 bench = false
@@ -106,6 +115,13 @@ bench = false
 [[bin]]
 name = "m_eval"
 path = "fuzz_targets/m_eval.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "m_xml"
+path = "fuzz_targets/m_xml.rs"
 test = false
 doc = false
 bench = false
@@ -190,6 +206,41 @@ bench = false
 [[bin]]
 name = "linguistic"
 path = "fuzz_targets/linguistic.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pbix_check"
+path = "fuzz_targets/pbix_check.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bpa_rules"
+path = "fuzz_targets/bpa_rules.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "metadata_write"
+path = "fuzz_targets/metadata_write.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "datamodel_edit"
+path = "fuzz_targets/datamodel_edit.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "spec_visual"
+path = "fuzz_targets/spec_visual.rs"
 test = false
 doc = false
 bench = false

@@ -681,13 +681,32 @@ impl Run {
                     TableStatus::Skipped { .. } => NodeState::Skipped,
                 };
                 self.set_state(node, state);
+                let (table, column) = (self.table_name(i), self.column_name(i, j));
+                // Values just decoded with the table (a PBIX stores them) no
+                // longer match the expression. Values kept from before this
+                // run (a table that failed or was not refreshed) stay.
+                let decoded_now = self
+                    .tables
+                    .get(i)
+                    .and_then(Option::as_ref)
+                    .is_some_and(|t| t.kind == RefreshKind::Pbix && t.status.is_ok());
+                if !status.is_ok()
+                    && decoded_now
+                    && self
+                        .engine
+                        .table(&table)
+                        .is_ok_and(|d| d.has_column(&column))
+                    && let Err(e) = self.engine.remove_column(&table, &column)
+                {
+                    tracing::warn!(table = %table, column = %column, error = %e, "cannot drop a stale calculated column");
+                }
                 let entry = ColumnRefresh {
-                    name: self.column_name(i, j),
+                    name: column,
                     duration_ms: millis(elapsed),
                     status,
                 };
                 self.emit(RefreshEvent::ColumnFinished {
-                    table: self.table_name(i),
+                    table,
                     column: entry.clone(),
                 });
                 if let Some(list) = self.columns.get_mut(i) {
@@ -952,8 +971,22 @@ impl Session {
                 .spawn_blocking(move || session.read_cache())
                 .await??;
             (cache.plan(&model), Some(cache))
+        } else if self.is_pbix() {
+            // A PBIX reads its stored data, except what an edit since it was
+            // read made stale: that is computed as in a project.
+            let stale = self.stale_since_read(&model);
+            let sources = model
+                .tables
+                .iter()
+                .enumerate()
+                .map(|(i, t)| plan::table_source(t, !stale.tables.contains(&i)))
+                .collect();
+            let plan = Plan::build_with(&model, sources, |i, j| {
+                stale.tables.contains(&i) || stale.columns.contains(&(i, j))
+            });
+            (plan, None)
         } else {
-            (Plan::build(&model, self.is_pbix()), None)
+            (Plan::build(&model, false), None)
         };
         let seeds = seeds(&plan, &model, opts.tables.as_deref())?;
         let mut run = Run::new(

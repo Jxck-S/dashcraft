@@ -1,0 +1,2 @@
+
+Model.AllColumns.Any("aaaaaaaaaa".Replace("a", "aaaaaaaaaaaaaaaa").Replace("a", "aaaaaaaaaaaaaaaa").Replace("a", "aaaaaaaaaaaaaaaa").Replace("a", "aaaaaaaaaaaaaaaa").Trim("bbbb".Replace("b", "bbbbbbbbbbbbbbbb").Replace("b", "bbbbbbbbbbbbbbbb").Replace("b", "bbbbbbbbbbbbbbbb") + "a").Length > 0)

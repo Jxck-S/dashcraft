@@ -26,6 +26,7 @@ pub(super) const BUILTINS: &[Builtin] = &[
     scalar_fn("ISCROSSFILTERED", iscrossfiltered),
     scalar_fn("HASONEFILTER", hasonefilter),
     scalar_fn("ISINSCOPE", isinscope),
+    scalar_fn("ISSUBTOTAL", issubtotal),
     scalar_fn("CONTAINS", contains),
     scalar_fn("CONTAINSROW", containsrow),
     scalar_fn("PATH", path),
@@ -35,6 +36,7 @@ pub(super) const BUILTINS: &[Builtin] = &[
     scalar_fn("PATHCONTAINS", pathcontains),
     scalar_fn("USERELATIONSHIP", userelationship),
     scalar_fn("CROSSFILTER", crossfilter),
+    scalar_fn("ALLCROSSFILTERED", allcrossfiltered),
     scalar_fn("RELATED", related),
     scalar_fn("EARLIER", earlier),
     scalar_fn("EARLIEST", earliest),
@@ -172,6 +174,36 @@ fn isinscope(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     let (t, c) = i.column_arg(env, arg("ISINSCOPE", args, 0)?, "ISINSCOPE")?;
     ok(Value::Boolean(
         env.in_scope(&t, &c) && env.filter.is_column_filtered(&t, &c),
+    ))
+}
+
+/// `ISSUBTOTAL(T[c])`: in an expression of `SUMMARIZE`, whether the current
+/// group row is a `ROLLUP` subtotal of the column (FALSE on detail rows). The
+/// innermost row context holding the column must be `SUMMARIZE`'s.
+fn issubtotal(_: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
+    arity("ISSUBTOTAL", args, 1, 1)?;
+    let ExprKind::ColumnRef { table, column } = &arg("ISSUBTOTAL", args, 0)?.unparen().kind else {
+        return Err(DaxError::argument(
+            "ISSUBTOTAL",
+            "expects a column reference",
+        ));
+    };
+    for f in env.rows.frames() {
+        let found = f.table.find_exact(table.as_deref(), column).or_else(|| {
+            table
+                .as_deref()
+                .and_then(|t| f.table.find_by_lineage(t, column))
+        });
+        if let Some(pos) = found {
+            if let Some(rolled) = &f.rolled {
+                return ok(Value::Boolean(rolled.contains(&pos)));
+            }
+            break;
+        }
+    }
+    Err(DaxError::argument(
+        "ISSUBTOTAL",
+        "it can only be used in an expression of SUMMARIZE, on one of its group-by columns",
     ))
 }
 
@@ -375,6 +407,11 @@ fn userelationship(_: &Interp<'_>, _: &Env, _: &[Expr]) -> R {
 
 fn crossfilter(_: &Interp<'_>, _: &Env, _: &[Expr]) -> R {
     calculate_only("CROSSFILTER")
+}
+
+/// `ALLCROSSFILTERED(T)` only clears filters (see the `filters` module).
+fn allcrossfiltered(_: &Interp<'_>, _: &Env, _: &[Expr]) -> R {
+    calculate_only("ALLCROSSFILTERED")
 }
 
 fn related(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {

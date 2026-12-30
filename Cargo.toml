@@ -6,7 +6,7 @@ members = ["crates/*", "xtask", "app/src-tauri"]
 default-members = ["crates/*", "xtask"]
 
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.94"
 license = "MIT OR Apache-2.0"
@@ -31,6 +31,7 @@ pbi-tmdl = { path = "crates/pbi-tmdl" }
 pbi-tmsl = { path = "crates/pbi-tmsl" }
 pbi-pbir = { path = "crates/pbi-pbir" }
 pbi-core = { path = "crates/pbi-core" }
+pbi-pbix = { path = "crates/pbi-pbix" }
 pbi-m = { path = "crates/pbi-m" }
 pbi-engine = { path = "crates/pbi-engine" }
 pbi-dax = { path = "crates/pbi-dax" }
@@ -58,7 +59,7 @@ uuid = { version = "1.26", default-features = false, features = ["std", "v4"] }
 # read-only XML DOM (RDL, ABF backup header/log; no DTDs, node limit)
 roxmltree = "0.21.1"
 # streaming XML reader for XLSX worksheets (pbi-m; no DTD or custom entity expansion)
-quick-xml = "0.42.0"
+quick-xml = "0.43.0"
 sha2 = "0.11.1"
 # containers / formats
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }

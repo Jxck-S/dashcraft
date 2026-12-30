@@ -1,0 +1,123 @@
+table Date
+	lineageTag: 03c3d3e5-0334-44d4-b44a-70bfa496a026
+	dataCategory: Time
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: Long Date
+		lineageTag: 3e4b79e3-b84a-4600-8796-cc151268016c
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Year
+		dataType: int64
+		formatString: 0
+		lineageTag: cc3c5632-5437-467b-b0e0-2f6c57735a4f
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	column Quarter
+		dataType: string
+		lineageTag: e2ef3ab2-11af-4c72-a806-a0f258b4dc6f
+		summarizeBy: none
+		sourceColumn: Quarter
+
+		annotation SummarizationSetBy = Automatic
+
+	column MonthNo
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 32c58d59-591f-4f19-b416-4b4f53b6d78c
+		summarizeBy: none
+		sourceColumn: MonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column Month
+		dataType: string
+		lineageTag: f3f69838-89a7-4d00-8c8e-955c1857903b
+		summarizeBy: none
+		sourceColumn: Month
+		sortByColumn: MonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column YearMonthNo
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 870cc8c8-8462-4e85-aac4-2ee1101debbf
+		summarizeBy: none
+		sourceColumn: YearMonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column YearMonth
+		dataType: string
+		lineageTag: 45c21d45-f177-43c2-a5bf-a398bbdde9b6
+		summarizeBy: none
+		sourceColumn: YearMonth
+		sortByColumn: YearMonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column WeekdayNo
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 21f71371-acbb-4918-88ba-5a1234825adc
+		summarizeBy: none
+		sourceColumn: WeekdayNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column Weekday
+		dataType: string
+		lineageTag: cd105325-78c1-47ad-8507-a3cd12371d80
+		summarizeBy: none
+		sourceColumn: Weekday
+		sortByColumn: WeekdayNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column MonthStart
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 9759fbda-8aa9-45e8-8735-46121bd0fbfb
+		summarizeBy: none
+		sourceColumn: MonthStart
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column WeekStart
+		dataType: dateTime
+		formatString: d MMM
+		lineageTag: aef7b145-5e63-45a4-a0fc-a4c7f92977f6
+		summarizeBy: none
+		sourceColumn: WeekStart
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	partition Date = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("rdZLaxRBFIbhvyJZJ1D3y9KNOxWJ4CJkITqom0TE8fdb1enWOV81qT7kW9QMpy8PA/PSXXd3V864dGPKjbdX18vQvj749lHaen3+th416/hquaBf+/bxYT3Xbzf2YmjW/fVG1//nNrq2dXv6udHr+ES7tj6eT/+0+jztFHQ//+n09SjtFXTov/r7+SgdFHRs682vH0fpqKD7uv38+yidFHTuw/nhKJ0VNMYn6MUSdGHFN9KVFd9AW8OKb6QtK76Rdqz4Rtqz4hvpwIuvWYKOvPiQTrz4kM68+JAuvPiQrrz4gHaGFx/Slhefkw9V53jxIe158SEdePEhHXnxIZ148SGdefEhXYjxFUlXYnyS9oYY3wVtjdyp9riW9/D7L9t/tY279V3ev2c7jQ35zWyvsaG/mR00NgQ4s6PGhgKF/YQJO2lsSHBmZ40NDc7swmpwx66sBkdbbFlf1OCObVkN7tiO2GDDhO2JDaIdiA2iHYkNop2IDaKdiQ2iXYgNol2ZDVZhO8NsEGzLbBBsx2wQbM9sEOzAbBDsyGwQ7ERssF0j7ExsEO1CbBDtSmwQbG+IDaJtiQ0K2+7skfuBd49/Nnsd9xu0z9tOY2ODwl4wYXuNjQ1O7KCxscGJHTU2Njixk8bGBid21tjY4MQutAZHuzIbrMIe98gvaRBsy2wQbMdsEGzPbBDswGwQ7MhsEOxEbNDKZ6zNxAbRLsQG0a7EBsF2htgg2pbYINqO2CDanthgw4QdiA2iHYkNop2IDaKdiQ2iXYgNol2JDXb7/i8=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Date = _t, Year = _t, Quarter = _t, MonthNo = _t, Month = _t, YearMonthNo = _t, YearMonth = _t, WeekdayNo = _t, Weekday = _t, MonthStart = _t, WeekStart = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Date", type date}, {"Year", Int64.Type}, {"Quarter", type text}, {"MonthNo", Int64.Type}, {"Month", type text}, {"YearMonthNo", Int64.Type}, {"YearMonth", type text}, {"WeekdayNo", Int64.Type}, {"Weekday", type text}, {"MonthStart", type date}, {"WeekStart", type date}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

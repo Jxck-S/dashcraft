@@ -14,7 +14,9 @@ use pbi_dax::{
     evaluate_table, supported_functions,
 };
 use pbi_engine::{ColumnFilter, Engine, FilterContext, Value};
-use pbi_model::{Column, ColumnRef, DataType, Measure, Model, Relationship, Table};
+use pbi_model::{
+    Column, ColumnRef, DataType, Measure, Model, PropValue, RawObject, Relationship, Table,
+};
 
 fn model() -> Model {
     let mut product = Table::new("Product");
@@ -517,6 +519,52 @@ fn table_cases() -> Vec<(&'static str, Value)> {
             "VAR t = FILTER(ALL(Product[Color]), Product[Color] = \"Red\") RETURN CALCULATE([Total Qty], t)",
             i(5),
         ),
+        // ROLLUP: Red, Yellow, Orange, blank (P9) and the grand total.
+        (
+            "COUNTROWS(SUMMARIZE(Sales, ROLLUP(Product[Color]), \"Q\", SUM(Sales[Qty])))",
+            i(5),
+        ),
+        (
+            "MAXX(SUMMARIZE(Sales, ROLLUP(Product[Color]), \"Q\", SUM(Sales[Qty])), [Q])",
+            i(15),
+        ),
+        (
+            "COUNTROWS(SUMMARIZE(Sales, Product[Category], ROLLUP(Product[Color]), \"Q\", [Total Qty]))",
+            i(7),
+        ),
+        (
+            "MAXX(SUMMARIZE(Sales, Product[Category], ROLLUP(Product[Color]), \"Q\", [Total Qty]), [Q])",
+            i(10),
+        ),
+        (
+            "SUMX(FILTER(SUMMARIZE(Sales, Product[Category], ROLLUP(Product[Color]), \"Q\", [Total Qty]), ISBLANK(Product[Color])), [Q])",
+            i(19),
+        ),
+        // Desktop prunes group-by columns no result column needs, so its
+        // COUNTROWS of a plain ROLLUP SUMMARIZE counts grouping sets (2 here)
+        // while EVALUATE returns all five rows; a measure column keeps them.
+        (
+            "COUNTROWS(SUMMARIZE(Sales, ROLLUP(ROLLUPGROUP(Product[Category], Product[Color])), \"Q\", [Total Qty]))",
+            i(5),
+        ),
+        (
+            "COUNTROWS(FILTER(SUMMARIZE(Sales, ROLLUP(Product[Category], Product[Color]), \"Q\", [Total Qty], \"S\", ISSUBTOTAL(Product[Color])), [S]))",
+            i(4),
+        ),
+        (
+            "SUMX(FILTER(SUMMARIZE(Sales, ROLLUP(Product[Category], Product[Color]), \"Q\", [Total Qty], \"S\", ISSUBTOTAL(Product[Color])), [S]), [Q])",
+            i(30),
+        ),
+        (
+            "COUNTROWS(FILTER(SUMMARIZE(Sales, ROLLUP(Product[Category], Product[Color]), \"S\", ISSUBTOTAL(Product[Category])), [S]))",
+            i(1),
+        ),
+        (
+            "COUNTROWS(FILTER(SUMMARIZE(Sales, Product[Category], \"S\", ISSUBTOTAL(Product[Category])), [S])) + 0",
+            i(0),
+        ),
+        ("ISSUBTOTAL(Product[Color])", expect_error()),
+        ("COUNTROWS(ROLLUP(Product[Color]))", expect_error()),
     ]
 }
 
@@ -829,6 +877,32 @@ fn misc_cases() -> Vec<(&'static str, Value)> {
         ("NAMEOF(Sales[Qty], \"TABLE\")", expect_error()),
         ("NAMEOF([Qty])", expect_error()),
         ("NAMEOF(1)", expect_error()),
+        // ALLCROSSFILTERED removes the filters reaching the table, also
+        // those on the tables that filter it.
+        (
+            "CALCULATE(CALCULATE([Total Qty], ALLCROSSFILTERED(Sales)), Product[Color] = \"Red\")",
+            i(15),
+        ),
+        (
+            "CALCULATE(CALCULATE([Total Qty], ALLCROSSFILTERED(Product)), Product[Color] = \"Red\")",
+            i(15),
+        ),
+        (
+            "CALCULATE(CALCULATE([Total Qty], ALLCROSSFILTERED(Product)), Sales[Id] = 1)",
+            i(3),
+        ),
+        (
+            "CALCULATE([Total Qty], Product[Color] = \"Red\", ALLCROSSFILTERED(Sales))",
+            i(5),
+        ),
+        ("ALLCROSSFILTERED(Sales)", expect_error()),
+        // Without a detail rows expression: the measure's table.
+        ("COUNTROWS(DETAILROWS([Total Qty]))", i(6)),
+        (
+            "CALCULATE(COUNTROWS(DETAILROWS([Total Qty])), Product[Color] = \"Red\")",
+            i(2),
+        ),
+        ("COUNTROWS(DETAILROWS(Sales[Qty]))", expect_error()),
     ]
 }
 
@@ -952,6 +1026,38 @@ fn visual_cases() -> Vec<(&'static str, Value)> {
             "SUMX(VALUES(Product[Category]), CALCULATE(CALCULATE(COUNTROWS(ALLSELECTED(Product[Category])))))",
             i(9),
         ),
+        // NONVISUAL filters the rows, but ALLSELECTED does not restore it.
+        (
+            "MAXX(SUMMARIZECOLUMNS(Product[Category], NONVISUAL(TREATAS({\"Fruit\"}, Product[Category])), \"T\", CALCULATE([Total Qty], ALLSELECTED(Product[Category]))), [T])",
+            i(15),
+        ),
+        (
+            "MAXX(SUMMARIZECOLUMNS(Product[Category], TREATAS({\"Fruit\"}, Product[Category]), \"T\", CALCULATE([Total Qty], ALLSELECTED(Product[Category]))), [T])",
+            i(10),
+        ),
+        // NONVISUAL may only filter group-by columns (Desktop: "NONVISUAL
+        // function cannot be applied on non group-by columns.").
+        (
+            "COUNTROWS(SUMMARIZECOLUMNS(Product[Color], NONVISUAL(TREATAS({\"Fruit\"}, Product[Category])), \"Q\", [Total Qty]))",
+            expect_error(),
+        ),
+        (
+            "SUMX(SUMMARIZECOLUMNS(Product[Color], NONVISUAL(TREATAS({\"Fruit\"}, Product[Category])), \"Q\", [Total Qty]), [Q])",
+            expect_error(),
+        ),
+        (
+            "COUNTROWS(SUMMARIZECOLUMNS(Product[Color], NONVISUAL(FILTER(ALL(Product), Product[Color] = \"Red\")), \"Q\", [Total Qty]))",
+            expect_error(),
+        ),
+        (
+            "SUMX(SUMMARIZECOLUMNS(Product[Category], Product[Color], NONVISUAL(TREATAS({(\"Fruit\", \"Red\")}, Product[Category], Product[Color])), \"Q\", [Total Qty]), [Q])",
+            i(5),
+        ),
+        (
+            "SUMX(SUMMARIZECOLUMNS(Product[Color], TREATAS({\"Fruit\"}, Product[Category]), NONVISUAL(TREATAS({\"Red\"}, Product[Color])), \"Q\", [Total Qty]), [Q])",
+            i(5),
+        ),
+        ("COUNTROWS(NONVISUAL(Sales))", expect_error()),
     ]
 }
 
@@ -1113,6 +1219,99 @@ fn library_cases() -> Vec<(&'static str, Value)> {
             "DATEDIFF(DATE(2019, 7, 1), DATE(2021, 12, 31), DAY)",
             i(914),
         ),
+        // Data type tests.
+        ("ISNUMERIC(42)", b(true)),
+        ("ISNUMERIC(1.5)", b(true)),
+        ("ISNUMERIC(\"42\")", b(false)),
+        ("ISNUMERIC(BLANK())", b(false)),
+        ("ISSTRING(\"a\")", b(true)),
+        ("ISSTRING(1)", b(false)),
+        ("ISBOOLEAN(TRUE())", b(true)),
+        ("ISBOOLEAN(1)", b(false)),
+        ("ISINT64(42)", b(true)),
+        ("ISINT64(1.5)", b(false)),
+        ("ISINTEGER(7)", b(true)),
+        ("ISINTEGER(1.5)", b(false)),
+        ("ISDOUBLE(1.5)", b(true)),
+        ("ISDOUBLE(1)", b(false)),
+        ("ISCURRENCY(CURRENCY(4.2421))", b(true)),
+        ("ISCURRENCY(4.2421)", b(false)),
+        ("ISDECIMAL(CURRENCY(1))", b(true)),
+        ("ISDATETIME(DATE(2024, 1, 1))", b(true)),
+        ("ISDATETIME(\"2024-01-01\")", b(false)),
+        // Financial functions with exact results (Microsoft's examples).
+        ("SLN(30000, 7500, 10)", d(2250.0)),
+        ("DDB(2400, 300, 10, 1, 2)", d(480.0)),
+        ("DDB(2400, 300, 10, 1, 1.5)", d(360.0)),
+        ("VDB(2400, 300, 10, 0, 0.875, 1.5)", d(315.0)),
+        ("DOLLARDE(1.02, 16)", d(1.125)),
+        (
+            "TBILLPRICE(DATE(2008, 3, 31), DATE(2008, 6, 1), 0.09)",
+            d(98.45),
+        ),
+        (
+            "COUPNCD(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1)",
+            date(2011, 5, 15),
+        ),
+        (
+            "COUPPCD(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1)",
+            date(2010, 11, 15),
+        ),
+        (
+            "AMORLINC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 1, 0.15, 1)",
+            d(360.0),
+        ),
+        (
+            "AMORDEGRC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 1, 0.15, 1)",
+            d(776.0),
+        ),
+        // Invalid financial arguments.
+        (
+            "COUPNUM(DATE(2011, 1, 25), DATE(2011, 11, 15), 3)",
+            expect_error(),
+        ),
+        (
+            "COUPNUM(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 5)",
+            expect_error(),
+        ),
+        (
+            "COUPNUM(DATE(2011, 11, 15), DATE(2011, 1, 25), 2)",
+            expect_error(),
+        ),
+        (
+            "PRICE(DATE(2008, 2, 15), DATE(2017, 11, 15), -0.01, 0.065, 100, 2)",
+            expect_error(),
+        ),
+        ("DB(1000000, 100000, 6, 1, 13)", expect_error()),
+        // DDB rounds its period half away from zero, then checks it.
+        ("DDB(2400, 300, 10, 0.4)", expect_error()),
+        ("DDB(2400, 300, 10.5, 10.6)", expect_error()),
+        // NaN, infinite and mixed-sign arguments are errors in Desktop.
+        ("VDB(2400, 300, 10, 0 / 0, 3, 1.5)", expect_error()),
+        (
+            "CUMIPMT(0.09 / 12, 360, 125000, 0 / 0, 24, 1)",
+            expect_error(),
+        ),
+        ("ISPMT(0.1 / 12, 1, 1 / 0, 8000000)", expect_error()),
+        ("RRI(96, -5, 10)", expect_error()),
+        (
+            "AMORLINC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 0 / 0, 0.15, 1)",
+            expect_error(),
+        ),
+        // npery rounds half away from zero; below 1 is an error.
+        ("EFFECT(0.05, 0.4)", expect_error()),
+        ("EFFECT(0.05, 0.5)", d(0.050_000_000_000_000_044)),
+        ("EFFECT(0.05, 2.5)", d(0.050_837_962_962_962_724)),
+        ("NOMINAL(0.05, 2.5)", d(0.049_189_070_444_560_556)),
+        ("DOLLARDE(1.02, -1)", expect_error()),
+        (
+            "AMORLINC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 1, 0.15, 2)",
+            expect_error(),
+        ),
+        (
+            "XIRR({(DATE(2014, 1, 1), 100), (DATE(2014, 6, 1), 200)}, [Value2], [Value1])",
+            expect_error(),
+        ),
     ]
 }
 
@@ -1185,6 +1384,159 @@ fn library_approx_cases() -> Vec<(&'static str, f64)> {
         ("PV(0.05, 10, -129.5045749654566)", 1000.0),
         ("FV(0.05, 10, -100)", 1_257.789_253_554_883),
         ("NPER(0.05, -129.5045749654566, 1000)", 10.0),
+        // Microsoft's documented examples; full precision from an
+        // independent implementation of the documented formulas.
+        ("RATE(48, -200, 8000)", 0.007701472488202054),
+        ("IPMT(0.1 / 12, 1, 36, 8000)", -66.66666666666667),
+        ("IPMT(0.1, 3, 3, 8000)", -292.4471299093657),
+        ("PPMT(0.1 / 12, 1, 24, 2000)", -75.62318600836632),
+        ("PPMT(0.08, 10, 10, 200000)", -27598.053462421365),
+        ("ISPMT(0.1 / 12, 1, 36, 8000000)", -64814.81481481482),
+        (
+            "CUMIPMT(0.09 / 12, 360, 125000, 13, 24, 1)",
+            -11052.339583871804,
+        ),
+        ("CUMIPMT(0.09 / 12, 360, 125000, 1, 1, 0)", -937.5),
+        (
+            "CUMPRINC(0.09 / 12, 360, 125000, 13, 24, 1)",
+            -927.1534723780635,
+        ),
+        (
+            "CUMPRINC(0.09 / 12, 360, 125000, 1, 1, 0)",
+            -68.27827118097855,
+        ),
+        ("SYD(30000, 7500, 10, 1)", 4090.909090909091),
+        ("SYD(30000, 7500, 10, 10)", 409.09090909090907),
+        ("DB(1000000, 100000, 6, 1, 7)", 186083.33333333334),
+        ("DB(1000000, 100000, 6, 2, 7)", 259639.41666666666),
+        ("DB(1000000, 100000, 6, 7, 7)", 15845.098473848082),
+        ("DDB(2400, 300, 10 * 365, 1)", 1.3150684931506476),
+        ("DDB(2400, 300, 10, 10)", 22.122547200000156),
+        ("DDB(2400, 300, 10, 1.5)", 384.0),
+        ("DDB(2400, 300, 10.5, 10.4)", 58.32563693109921),
+        ("VDB(2400, 300, 10 * 365, 0, 1)", 1.3150684931506849),
+        ("VDB(2400, 300, 10 * 12, 6, 18)", 396.30605326475086),
+        ("VDB(2400, 300, 10 * 12, 6, 18, 1.5)", 311.80893665823413),
+        ("VDB(2400, 300, 10, 0, 10, 2, TRUE)", 2100.0),
+        ("EFFECT(0.0525, 4)", 0.053_542_667_370_758_41),
+        ("NOMINAL(0.053543, 4)", 0.052_500_319_868_356_016),
+        ("RRI(96, 10000, 11000)", 0.0009933073762913303),
+        ("PDURATION(0.025, 2000, 2200)", 3.8598661626226414),
+        ("PDURATION(0.025 / 12, 1000, 1200)", 87.60547641937576),
+        ("DOLLARFR(1.125, 16)", 1.02),
+        ("DOLLARFR(1.125, 32)", 1.04),
+        (
+            "COUPDAYBS(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1)",
+            71.0,
+        ),
+        ("COUPDAYBS(DATE(2011, 1, 25), DATE(2011, 11, 15), 2)", 70.0),
+        (
+            "COUPDAYS(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1)",
+            181.0,
+        ),
+        (
+            "COUPDAYSNC(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1)",
+            110.0,
+        ),
+        ("COUPNUM(DATE(2007, 1, 25), DATE(2008, 11, 15), 2, 1)", 4.0),
+        (
+            "ACCRINT(DATE(2007, 3, 1), DATE(2008, 8, 31), DATE(2008, 5, 1), 0.1, 1000, 2, 0)",
+            116.94444444444446,
+        ),
+        (
+            "ACCRINT(DATE(2007, 3, 1), DATE(2008, 8, 31), DATE(2008, 5, 1), 0.1, 1000, 2, 0, FALSE)",
+            66.94444444444446,
+        ),
+        (
+            "ACCRINTM(DATE(2008, 4, 1), DATE(2008, 6, 15), 0.1, 1000, 3)",
+            20.54794520547945,
+        ),
+        (
+            "DISC(DATE(2007, 1, 25), DATE(2007, 6, 15), 97.975, 100, 1)",
+            0.05242021276595759,
+        ),
+        (
+            "INTRATE(DATE(2008, 2, 15), DATE(2008, 5, 15), 1000000, 1014420, 2)",
+            0.05768,
+        ),
+        (
+            "PRICEDISC(DATE(2008, 2, 16), DATE(2008, 3, 1), 0.0525, 100, 2)",
+            99.79583333333333,
+        ),
+        (
+            "RECEIVED(DATE(2008, 2, 15), DATE(2008, 5, 15), 1000000, 0.0575, 2)",
+            1014584.6544071021,
+        ),
+        (
+            "YIELDDISC(DATE(2008, 2, 16), DATE(2008, 3, 1), 99.795, 100, 2)",
+            0.05282257198685834,
+        ),
+        (
+            "PRICEMAT(DATE(2008, 2, 15), DATE(2008, 4, 13), DATE(2007, 11, 11), 0.061, 0.061, 0)",
+            99.98449887555694,
+        ),
+        (
+            "YIELDMAT(DATE(2008, 3, 15), DATE(2008, 11, 3), DATE(2007, 11, 8), 0.0625, 100.0123, 0)",
+            0.06095433369153868,
+        ),
+        (
+            "TBILLEQ(DATE(2008, 3, 31), DATE(2008, 6, 1), 0.0914)",
+            0.09415149356594302,
+        ),
+        (
+            "TBILLYIELD(DATE(2008, 3, 31), DATE(2008, 6, 1), 98.45)",
+            0.09141696292534264,
+        ),
+        (
+            "PRICE(DATE(2008, 2, 15), DATE(2017, 11, 15), 0.0575, 0.065, 100, 2, 0)",
+            94.63436162132213,
+        ),
+        (
+            "YIELD(DATE(2008, 2, 15), DATE(2016, 11, 15), 0.0575, 95.04287, 100, 2, 0)",
+            0.0650000068807548,
+        ),
+        (
+            "DURATION(DATE(2018, 7, 1), DATE(2048, 1, 1), 0.08, 0.09, 2, 1)",
+            10.919145281591925,
+        ),
+        (
+            "MDURATION(DATE(2008, 1, 1), DATE(2016, 1, 1), 0.08, 0.09, 2, 1)",
+            5.735669813918838,
+        ),
+        (
+            "ODDFPRICE(DATE(2008, 11, 11), DATE(2021, 3, 1), DATE(2008, 10, 15), DATE(2009, 3, 1), 0.0785, 0.0625, 100, 2, 1)",
+            113.59771747407883,
+        ),
+        (
+            "ODDFYIELD(DATE(2008, 11, 11), DATE(2021, 3, 1), DATE(2008, 10, 15), DATE(2009, 3, 1), 0.0575, 84.5, 100, 2, 0)",
+            0.07724554159781749,
+        ),
+        (
+            "ODDLPRICE(DATE(2008, 2, 7), DATE(2008, 6, 15), DATE(2007, 10, 15), 0.0375, 0.0405, 100, 2, 0)",
+            99.87828601472134,
+        ),
+        (
+            "ODDLYIELD(DATE(2008, 4, 20), DATE(2008, 6, 15), DATE(2007, 12, 24), 0.0375, 99.875, 100, 2, 0)",
+            0.04519223562916916,
+        ),
+        (
+            "XNPV({(DATE(2014, 1, 1), -10000), (DATE(2014, 3, 1), 2750), (DATE(2014, 10, 30), 4250), (DATE(2015, 2, 15), 3250), (DATE(2015, 4, 1), 2750)}, [Value2], [Value1], 0.09)",
+            2089.50163605296,
+        ),
+        (
+            "XIRR({(DATE(2014, 1, 1), -10000), (DATE(2014, 3, 1), 2750), (DATE(2014, 10, 30), 4250), (DATE(2015, 2, 15), 3250), (DATE(2015, 4, 1), 2750)}, [Value2], [Value1])",
+            0.374_858_600_646_257_3,
+        ),
+        // Desktop's sign walk stops at a 1e-8 relative bracket, so the last
+        // digits depend on the guess.
+        (
+            "XIRR({(DATE(2014, 1, 1), -10000), (DATE(2014, 3, 1), 2750), (DATE(2014, 10, 30), 4250), (DATE(2015, 2, 15), 3250), (DATE(2015, 4, 1), 2750)}, [Value2], [Value1], -0.9)",
+            0.374_858_605_861_663_2,
+        ),
+        (
+            "XIRR({(DATE(2015, 1, 1), -100), (DATE(2016, 1, 1), 50)}, [Value2], [Value1])",
+            -0.500_000_001_490_116,
+        ),
         // Inside iterators and CALCULATE.
         (
             "SUMX(GENERATESERIES(1, 3), NORM.S.DIST([Value], TRUE))",
@@ -1398,9 +1750,14 @@ fn measure_cycles_and_errors() {
         DaxError::Argument { .. }
     ));
     assert!(matches!(
-        f.err("SUMMARIZECOLUMNS(Product[Color], NONVISUAL(TREATAS({\"Red\"}, Product[Color])), \"Q\", [Total Qty])"),
-        DaxError::UnsupportedFunction { .. }
+        f.err("NONVISUAL(TREATAS({\"Red\"}, Product[Color]))"),
+        DaxError::Argument { .. }
     ));
+    assert_eq!(
+        f.err("COUNTROWS(SUMMARIZECOLUMNS(Product[Color], NONVISUAL(TREATAS({\"Fruit\"}, Product[Category])), \"Q\", [Total Qty]))")
+            .to_string(),
+        "NONVISUAL function cannot be applied on non group-by columns."
+    );
     assert!(matches!(f.err("ALLSELECTED()"), DaxError::Argument { .. }));
     // An evaluation error in a later row wins over an earlier wrong-typed value.
     for f_name in ["SUMX", "AVERAGEX"] {
@@ -1587,6 +1944,46 @@ fn allselected_and_isinscope_follow_the_data_point_api() {
         .evaluate_query("EVALUATE ROW(\"T\", CALCULATE([Total Qty], ALLSELECTED()))")
         .unwrap();
     assert_eq!(tables[0].rows(), vec![vec![i(10)]]);
+}
+
+#[test]
+fn summarize_rollup_rows_and_issubtotal() {
+    let f = fx();
+    let q = "EVALUATE SUMMARIZE(Sales, Product[Category], ROLLUP(Product[Color]), \"Q\", [Total Qty], \"Sub\", ISSUBTOTAL(Product[Color])) ORDER BY [Sub], Product[Category], Product[Color]";
+    let t = &pbi_dax::evaluate_query(&f.engine.snapshot(), &f.model, q).unwrap()[0];
+    let names: Vec<String> = t.columns().iter().map(|c| c.qualified_name()).collect();
+    assert_eq!(
+        names,
+        ["Product[Category]", "Product[Color]", "[Q]", "[Sub]"]
+    );
+    assert_eq!(
+        t.rows(),
+        vec![
+            vec![Value::Blank, Value::Blank, i(4), b(false)],
+            vec![s("Fruit"), s("Red"), i(5), b(false)],
+            vec![s("Fruit"), s("Yellow"), i(5), b(false)],
+            vec![s("Veg"), s("Orange"), i(1), b(false)],
+            vec![Value::Blank, Value::Blank, i(4), b(true)],
+            vec![s("Fruit"), Value::Blank, i(10), b(true)],
+            vec![s("Veg"), Value::Blank, i(1), b(true)],
+        ]
+    );
+    // A filter on the base table restricts the subtotals too.
+    assert_eq!(
+        f.eval_in(
+            "CALCULATE(MAXX(SUMMARIZE(Sales, ROLLUP(Product[Color]), \"Q\", [Total Qty]), [Q]), Sales[Qty] < 5)",
+            &FilterContext::new()
+        ),
+        i(10)
+    );
+    assert!(matches!(
+        f.err("COUNTROWS(SUMMARIZE(Sales, ROLLUP(Product[Color]), ROLLUP(Product[Category])))"),
+        DaxError::Unsupported { .. }
+    ));
+    assert!(matches!(
+        f.err("COUNTROWS(SUMMARIZE(Sales, ROLLUP()))"),
+        DaxError::Argument { .. }
+    ));
 }
 
 #[test]
@@ -1899,6 +2296,16 @@ fn time_intelligence_cases() -> Vec<(&'static str, Value)> {
             "CONCATENATEX(Emp, PATH(Emp[Id], Emp[Parent]), \";\", Emp[Id], ASC)",
             s("1;1|2;1|2|3;1|4"),
         ),
+        // The week functions take a calendar (calendar-based time
+        // intelligence); a date column is an error.
+        ("COUNTROWS(DATESWTD('Date'[Date]))", expect_error()),
+        ("TOTALWTD([Amt], 'Date'[Date])", expect_error()),
+        ("STARTOFWEEK('Date'[Date])", expect_error()),
+        ("ENDOFWEEK('Date'[Date])", expect_error()),
+        ("COUNTROWS(PREVIOUSWEEK('Date'[Date]))", expect_error()),
+        ("COUNTROWS(NEXTWEEK('Date'[Date]))", expect_error()),
+        ("OPENINGBALANCEWEEK([Amt], 'Date'[Date])", expect_error()),
+        ("CLOSINGBALANCEWEEK([Amt], 'Date'[Date])", expect_error()),
     ]
 }
 
@@ -2014,6 +2421,115 @@ fn every_supported_function_is_tested() {
         .filter(|f| !elsewhere.contains(f) && !corpus.contains(&format!("{f}(")))
         .collect();
     assert!(missing.is_empty(), "functions without a test: {missing:?}");
+}
+
+/// `DETAILROWS` evaluates the measure's detail rows expression (or its
+/// table's default one) in the current filter context.
+#[test]
+fn detailrows_uses_the_detail_rows_definition() {
+    let mut f = fx();
+    let sales = f
+        .model
+        .tables
+        .iter_mut()
+        .find(|t| t.name == "Sales")
+        .unwrap();
+    let total = sales
+        .measures
+        .iter_mut()
+        .find(|m| m.name == "Total Qty")
+        .unwrap();
+    total.extra.insert(
+        "detailRowsDefinition".into(),
+        PropValue::Expression("FILTER(Sales, Sales[Qty] > 2)".into()),
+    );
+    sales.extra.insert(
+        "defaultDetailRowsDefinition".into(),
+        PropValue::Json(serde_json::json!({"expression": ["FILTER(Sales,", "Sales[Qty] = 1)"]})),
+    );
+    f.check(&[
+        ("COUNTROWS(DETAILROWS([Total Qty]))", i(3)),
+        (
+            "CALCULATE(COUNTROWS(DETAILROWS([Total Qty])), Product[Color] = \"Red\")",
+            i(1),
+        ),
+        // Measures without their own definition use the table's default.
+        ("COUNTROWS(DETAILROWS([Rows]))", i(1)),
+        (
+            "SUMX(VALUES(Product[Color]), COUNTROWS(DETAILROWS([Total Qty])))",
+            i(3),
+        ),
+    ]);
+}
+
+/// The week functions recognise a calendar of the model and report
+/// calendar-based time intelligence as unsupported, not as a wrong
+/// argument.
+#[test]
+fn week_functions_report_calendars_as_unsupported() {
+    let mut f = fx();
+    let sales = f
+        .model
+        .tables
+        .iter_mut()
+        .find(|t| t.name == "Sales")
+        .unwrap();
+    sales.extra.insert(
+        "calendar".into(),
+        PropValue::Object(Box::new(RawObject {
+            name: Some("Fiscal".into()),
+            ..RawObject::default()
+        })),
+    );
+    for src in [
+        "COUNTROWS(DATESWTD(Fiscal))",
+        "TOTALWTD([Total Qty], Fiscal)",
+        "STARTOFWEEK('fiscal')",
+        "CLOSINGBALANCEWEEK([Total Qty], Fiscal, TRUE())",
+    ] {
+        assert!(
+            matches!(f.err(src), DaxError::Unsupported { .. }),
+            "{src}: {:?}",
+            f.err(src)
+        );
+    }
+    assert!(matches!(
+        f.err("COUNTROWS(DATESWTD(Sales[Date]))"),
+        DaxError::Argument { .. }
+    ));
+}
+
+/// Functions that need a visual matrix, DMV views or a data source are not
+/// registered: they parse and fail as unsupported functions.
+#[test]
+fn unregistered_functions_are_unsupported() {
+    let f = fx();
+    for src in [
+        "RUNNINGSUM([Total Qty])",
+        "MOVINGAVERAGE([Total Qty], 2)",
+        "PREVIOUS([Total Qty])",
+        "NEXT([Total Qty])",
+        "FIRST([Total Qty])",
+        "LAST([Total Qty])",
+        "RANGE(1)",
+        "ISATLEVEL(Product[Color])",
+        "COLLAPSE([Total Qty], ROWS)",
+        "COLLAPSEALL([Total Qty], ROWS)",
+        "EXPAND([Total Qty], ROWS)",
+        "EXPANDALL([Total Qty], ROWS)",
+        "COUNTROWS(INFO.VIEW.TABLES())",
+        "TOCSV(Sales)",
+        "TOJSON(Sales)",
+        "COUNTROWS(TABLEOF([Total Qty]))",
+        "COUNTROWS(COLUMNSTATISTICS())",
+        "APPROXIMATEDISTINCTCOUNT(Sales[Qty])",
+    ] {
+        assert!(
+            matches!(f.err(src), DaxError::UnsupportedFunction { .. }),
+            "{src}: {:?}",
+            f.err(src)
+        );
+    }
 }
 
 #[test]

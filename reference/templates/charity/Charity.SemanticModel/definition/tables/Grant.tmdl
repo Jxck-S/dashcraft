@@ -1,0 +1,92 @@
+table Grant
+	lineageTag: 95e49282-d884-4341-9fe0-74be32f43909
+
+	column GrantKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 8dd38a59-ab1b-40ae-b8f5-8829a3f825cf
+		summarizeBy: sum
+		sourceColumn: GrantKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Funder
+		dataType: string
+		lineageTag: aa3c16d9-2a82-481f-98e9-dc087d2d95e3
+		summarizeBy: none
+		sourceColumn: Funder
+
+		annotation SummarizationSetBy = Automatic
+
+	column ProgrammeKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: c1898ed4-843f-4721-896a-90474d1b47fe
+		summarizeBy: sum
+		sourceColumn: ProgrammeKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column StageKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 186f0f58-09ca-4dc2-82b4-f07794f1bb44
+		summarizeBy: sum
+		sourceColumn: StageKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Amount
+		dataType: double
+		lineageTag: e82f33c2-95bc-432c-a135-f0297d22d304
+		summarizeBy: sum
+		sourceColumn: Amount
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Likelihood
+		dataType: double
+		lineageTag: 604d70ca-fb0b-4e3e-af7a-6156beb9c892
+		summarizeBy: none
+		sourceColumn: Likelihood
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Decision date'
+		dataType: dateTime
+		formatString: d MMM yyyy
+		lineageTag: 9ebdd647-0c66-40b9-b76f-ba9d43b1696d
+		summarizeBy: none
+		sourceColumn: Decision date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Restricted
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: ecb45ff0-2ac0-4084-9cc6-6c6bfd8ed6b1
+		summarizeBy: none
+		sourceColumn: Restricted
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Grant = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("fZRRb9sgFIX/SuTneuJeDI4ft0nVpLWbtFXaQ9QHMtPaCrEn7Cx/v+AYFwzuA1KIuJ/PPRzu4ZBBdpf9av9LfRTdaXffX7pajG3fmb+LeQEAIcT+MAsJ8pzwHJnZvAg1yOz57pDhNgbmxdiNQj7NnDInRU4qsxn15YahZvNNaNVfd0/6MoxeOZY0VY+lX19s1+9JXI6rctvToxR1f1VCmzZMF+Yf6nxAXPtgvr/3Adxsvspa6N2D6OSiwRKsQ7RyGijzREAgokwzYGYgXTN4DqYR4jOsqB+9HptXMcrwOnBee0xoYTkBn1N9zJn64o7DfQ5ynwP2xFPTDqOSzlbXEGfJhggNABADnAJgNCHBRCu4GrDHv+j2tRmvphkdGTulPHIEcgwcAfvFn+J0llrGOZ8MKYq0IxhwbKLupe6aVqlFiz1ia7jraElalUPoKNuqn6LqNPhRhbARi3swMR/+XbR/J5OlyNKWBq91yu0WosAEAW5z451gr+i7HEYtVewm+sNnndMwHtUWx8UdOE1wTNICzvSKHo2jR933pyAizM/6klNitAQAe/S3UONZ6KHxkwqufj2ELCVA2NN/tOxeWqnqeIaU6RkSXC7STYaNxz4a6Lh6+GiPfR6av/35uJFzlnr4kRA2TWRVy84PSDENMr5SASYexVL9/AY=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [GrantKey = _t, Funder = _t, ProgrammeKey = _t, StageKey = _t, Amount = _t, Likelihood = _t, #"Decision date" = _t, Restricted = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"GrantKey", Int64.Type}, {"Funder", type text}, {"ProgrammeKey", Int64.Type}, {"StageKey", Int64.Type}, {"Amount", type number}, {"Likelihood", type number}, {"Decision date", type date}, {"Restricted", type logical}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

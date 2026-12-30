@@ -86,7 +86,7 @@ Every screenshot is the real app on the synthetic Acme Outfitters example in thi
     <td width="50%" valign="top">
       <img src="docs/images/dashcraft-dax.png" alt="DAX query view: a SUMMARIZECOLUMNS query of total sales, order count and margin by region, and its five-row result" width="100%">
       <br>
-      <b>Query with DAX.</b> 299 DAX functions with filter and row context, calculation groups and many-to-many relationships; run <code>EVALUATE</code> queries in the DAX query view.
+      <b>Query with DAX.</b> 368 DAX functions with filter and row context, calculation groups and many-to-many relationships; run <code>EVALUATE</code> queries in the DAX query view.
     </td>
   </tr>
 </table>
@@ -139,7 +139,7 @@ flag in [docs/CLI.md](docs/CLI.md).
 - **Built to edit:** lossless TMDL, TMSL and PBIR readers and writers and undoable document
   commands, the groundwork for Power BI Desktop-style editing.
 - **Untrusted input:** parsers never panic, `unsafe` is denied, archives are capped and guarded
-  against zip-slip, 22 fuzz targets run nightly, and embedded scripts and custom visuals are never
+  against zip-slip, 29 fuzz targets run nightly, and embedded scripts and custom visuals are never
   executed ([docs/SECURITY.md](docs/SECURITY.md)).
 - **Deterministic and fast:** bundled fonts only, the same bytes on every OS; performance budgets
   checked by `cargo xtask perf` ([docs/perf.md](docs/perf.md)).
@@ -191,10 +191,13 @@ Installers for macOS, Windows and Linux are built by the release workflow
   and ribbon charts, cultures), v0.5.0 (the first Format pane slice and the column editor's
   data types, format presets and hidden toggle), v0.6.0 (the modeling core: new columns,
   measures and tables, Enter data, formats and KPIs, hierarchies, relationships, groups and
-  bins, auto date/time, Model and Table view editing) and v0.7.0 (advanced modeling and
+  bins, auto date/time, Model and Table view editing), v0.7.0 (advanced modeling and
   security: calculation groups, field and what-if parameters, roles, RLS and OLS,
-  perspectives, translations, synonyms, user-defined functions, model settings); later work
-  is in `dev` under `[Unreleased]` in the [CHANGELOG](CHANGELOG.md).
+  perspectives, translations, synonyms, user-defined functions, model settings) and v0.8.0
+  (ported from BIcraft: PBIX and PBIT writing with data, three-way merge, report templates,
+  Best Practice Analyzer rules, DashCraft's own visual types, more DAX and M functions,
+  faster DAX on large tables); later work is in `dev` under `[Unreleased]` in the
+  [CHANGELOG](CHANGELOG.md).
 - **Where it stands:** each area is scored 0–5 against Power BI Desktop in
   [docs/GAPS.md](docs/GAPS.md). The viewer scores 3–5 and the core modeling editors 4; report
   editing and the Power Query editor, 2–3.
@@ -217,8 +220,9 @@ Installers for macOS, Windows and Linux are built by the release workflow
 DashCraft is open source under either the [MIT License](LICENSE-MIT) or the
 [Apache License, Version 2.0](LICENSE-APACHE), at your option. Bundled assets: the Selawik and Carlito
 fonts (SIL OFL 1.1, unmodified) and Fluent UI System Icons (MIT); no Power BI icons, images or CSS.
-The XPress9, ABF and VertiPaq decoders are clean-room implementations; shipping PBIX data decoding
-in a release needs the legal review recorded in [ADR-0003](docs/adr/0003-vertipaq-xpress9-cleanroom.md).
+The XPress9, ABF and VertiPaq decoders are clean-room implementations, and the PBIX writers are ported
+with attribution; the open legal questions of [ADR-0003](docs/adr/0003-vertipaq-xpress9-cleanroom.md)
+are not cleared, and the owner accepts their risk ([ADR-0032](docs/adr/0032-legal-risk-acceptance.md)).
 Third-party attributions: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 DashCraft is an independent project, not affiliated with, endorsed or sponsored by Microsoft.

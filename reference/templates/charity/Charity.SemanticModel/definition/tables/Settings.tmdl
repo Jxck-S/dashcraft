@@ -1,0 +1,42 @@
+table Settings
+	isHidden
+	lineageTag: b9fa7ac8-126f-4421-9ea6-df63029cd166
+
+	column 'Giving year start month'
+		dataType: int64
+		formatString: 0
+		lineageTag: 672487a8-cb88-4066-aab8-49bc78b4c83b
+		summarizeBy: sum
+		sourceColumn: Giving year start month
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Decision horizon months'
+		dataType: int64
+		formatString: 0
+		lineageTag: a17b05b3-632c-489d-a4bc-750430efd0d3
+		summarizeBy: sum
+		sourceColumn: Decision horizon months
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Decision list rows'
+		dataType: int64
+		formatString: 0
+		lineageTag: ef60ba4d-2656-473e-97ea-da641ba67d81
+		summarizeBy: sum
+		sourceColumn: Decision list rows
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Settings = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45WMjRS0lEyAWILpdhYAA==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [#"Giving year start month" = _t, #"Decision horizon months" = _t, #"Decision list rows" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Giving year start month", Int64.Type}, {"Decision horizon months", Int64.Type}, {"Decision list rows", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

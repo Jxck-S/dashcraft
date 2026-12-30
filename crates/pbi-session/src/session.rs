@@ -29,7 +29,7 @@ use crate::edit::{
 use crate::error::SessionError;
 use crate::identifiers::{IdentifierGenerator, RandomIdentifiers, lineage_tags};
 use crate::options::{SessionLimits, SessionOptions};
-use crate::recalc::{Changes, recalculate, recompute_derived};
+use crate::recalc::{Changes, Stale, recalculate, recompute_derived, stale_since};
 use crate::removed::{DataPlan, RemovedData};
 use crate::report::{Recalculated, TableRefresh};
 use crate::security::{ActiveView, HiddenObjects, ViewAs, follow_roles};
@@ -1617,30 +1617,145 @@ impl Session {
         Ok(undo_dropped)
     }
 
+    /// What the edits since the embedded VertiPaq data was read made stale
+    /// in it for `model` ([`stale_since`]); nothing for other documents.
+    pub(crate) fn stale_since_read(&self, model: &Model) -> Stale {
+        if !self.is_pbix() {
+            return Stale::default();
+        }
+        let read = Arc::clone(
+            &self
+                .inner
+                .saved
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .opened,
+        );
+        read.document
+            .model
+            .as_ref()
+            .map(|read| stale_since(read, model))
+            .unwrap_or_default()
+    }
+
     /// Decodes one table of the embedded VertiPaq data (blocking).
+    ///
+    /// The backup stores the tables and columns under the names they had
+    /// when the document was read: the table is decoded under those (found
+    /// through the object ids of the model as read, so a table or column
+    /// renamed before its data was first loaded keeps its values) and
+    /// returned under the current names. Calculated columns created since
+    /// are not in it.
     pub(crate) fn decode_table(
         &self,
         table: &str,
     ) -> (Result<RecordBatch, String>, Vec<Diagnostic>) {
         let mut diagnostics = Vec::new();
-        let opened = self.opened();
+        let read = Arc::clone(
+            &self
+                .inner
+                .saved
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .opened,
+        );
         let model = self.base_model();
-        let result = match &opened.model_source {
+        let result = match &read.model_source {
             Some(ModelSource::Abf {
                 archive, storage, ..
-            }) => pbi_vertipaq::decode_table_with_diagnostics(
-                archive,
-                storage,
-                &model,
-                table,
-                &self.inner.limits.decode,
-                &mut diagnostics,
-            )
-            .map_err(|e| e.to_string()),
+            }) => {
+                let stored = stored_names(read.document.model.as_ref(), &model, table);
+                let (decode_model, decode_name) = match &stored {
+                    Some((t, _)) => (
+                        Model {
+                            tables: vec![t.clone()],
+                            ..Model::default()
+                        },
+                        t.name.as_str(),
+                    ),
+                    None => (model.as_ref().clone(), table),
+                };
+                pbi_vertipaq::decode_table_with_diagnostics(
+                    archive,
+                    storage,
+                    &decode_model,
+                    decode_name,
+                    &self.inner.limits.decode,
+                    &mut diagnostics,
+                )
+                .map_err(|e| e.to_string())
+                .and_then(|batch| match &stored {
+                    Some((_, names)) => with_current_names(batch, names).map_err(|e| e.to_string()),
+                    None => Ok(batch),
+                })
+            }
             _ => Err("the document has no embedded data".to_owned()),
         };
         (result, diagnostics)
     }
+}
+
+/// Model table `table` of `current` as the backup read into `read` stores
+/// it: its table and columns under their names in `read` (matched by object
+/// id), with the current columns, kinds and types, without the calculated
+/// columns created since (computed at the load: [`stale_since`]). Returns
+/// it with the current names of its columns; `None` when nothing was
+/// renamed or created since the read.
+fn stored_names(
+    read: Option<&Model>,
+    current: &Model,
+    table: &str,
+) -> Option<(pbi_model::Table, Vec<String>)> {
+    let read = read?;
+    let t = current.table(table)?;
+    let by_id = |id: ObjectId| id.is_assigned().then_some(id);
+    let read_table = by_id(t.id).and_then(|id| read.tables.iter().find(|r| r.id == id))?;
+    let mut stored = t.clone();
+    let mut changed = read_table.name != t.name;
+    stored.name.clone_from(&read_table.name);
+    let count = stored.columns.len();
+    stored.columns.retain(|c| {
+        !c.is_calculated()
+            || by_id(c.id).is_none_or(|id| read_table.columns.iter().any(|r| r.id == id))
+    });
+    changed |= stored.columns.len() != count;
+    let mut names = Vec::with_capacity(stored.columns.len());
+    for c in &mut stored.columns {
+        if !matches!(c.kind, ColumnKind::RowNumber) {
+            names.push(c.name.clone());
+        }
+        let Some(old) = by_id(c.id).and_then(|id| read_table.columns.iter().find(|r| r.id == id))
+        else {
+            continue;
+        };
+        if old.name != c.name {
+            changed = true;
+            c.name.clone_from(&old.name);
+        }
+    }
+    changed.then_some((stored, names))
+}
+
+/// `batch`, decoded from columns under their stored names, with their
+/// current `names`.
+fn with_current_names(
+    batch: RecordBatch,
+    names: &[String],
+) -> Result<RecordBatch, arrow::error::ArrowError> {
+    let fields: Vec<arrow::datatypes::Field> = batch
+        .schema()
+        .fields()
+        .iter()
+        .zip(names)
+        .map(|(f, name)| f.as_ref().clone().with_name(name))
+        .collect();
+    let options =
+        arrow::record_batch::RecordBatchOptions::new().with_row_count(Some(batch.num_rows()));
+    RecordBatch::try_new_with_options(
+        Arc::new(arrow::datatypes::Schema::new(fields)),
+        batch.columns().to_vec(),
+        &options,
+    )
 }
 
 fn limit_table_name(results: &[TableRefresh]) -> String {

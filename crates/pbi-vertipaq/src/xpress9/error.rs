@@ -1,8 +1,8 @@
 use thiserror::Error;
 
-/// Errors produced while decoding an XPress9-compressed PBIX `DataModel` stream.
+/// Errors produced while decoding or encoding an XPress9-compressed PBIX `DataModel` stream.
 ///
-/// Every malformed input yields one of these; the decoder never panics.
+/// Every malformed input yields one of these; the decoder and the encoder never panic.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum Xpress9Error {
@@ -75,8 +75,8 @@ pub enum Xpress9Error {
         /// The configured limit.
         limit: u64,
     },
-    /// Memory for the decoded output could not be reserved.
-    #[error("out of memory while reserving {0} bytes for decoded output")]
+    /// Memory for the decoded output (or the encoder's buffers) could not be reserved.
+    #[error("out of memory while reserving {0} bytes")]
     OutOfMemory(u64),
     /// The decoder was used again after it reported an error.
     #[error("XPress9 decoder is in a failed state after a previous error")]
@@ -94,6 +94,13 @@ pub enum Xpress9Error {
     /// Reading the underlying source failed.
     #[error("I/O error while reading the DataModel stream: {0}")]
     Io(#[from] std::io::Error),
+    /// An encoder parameter or call sequence is invalid.
+    #[error("invalid XPress9 encoder argument: {0}")]
+    InvalidArgument(&'static str),
+    /// The encoder reached a state that should be impossible (a bug, never caused by input
+    /// bytes); reported instead of panicking.
+    #[error("internal XPress9 encoder error: {0}")]
+    Internal(&'static str),
 }
 
 impl Xpress9Error {

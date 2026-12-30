@@ -1,0 +1,61 @@
+table 'Statement line'
+	lineageTag: dd84afe2-d1f9-40f8-ae8d-cd0083b08b9a
+
+	column Line
+		dataType: string
+		lineageTag: bd130e3d-a3c2-4af9-b533-c13b9d159007
+		summarizeBy: none
+		sourceColumn: Line
+		sortByColumn: 'Line order'
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Line order'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 106340b2-7613-4f1d-82d4-4667af0b5f39
+		summarizeBy: none
+		sourceColumn: Line order
+
+		annotation SummarizationSetBy = Automatic
+
+	column Kind
+		dataType: string
+		isHidden
+		lineageTag: 7c641ad5-edec-4f16-a497-0b6b2b9738b4
+		summarizeBy: none
+		sourceColumn: Kind
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Group code'
+		dataType: string
+		isHidden
+		lineageTag: 9a6f7bce-fa6a-4fb2-8c98-e8a79221939e
+		summarizeBy: none
+		sourceColumn: Group code
+
+		annotation SummarizationSetBy = Automatic
+
+	column AccountKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 48c0e464-713e-4701-9ca7-80d6ecac881b
+		summarizeBy: none
+		sourceColumn: AccountKey
+
+		annotation SummarizationSetBy = Automatic
+
+	partition 'Statement line' = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("bZJLasMwFEW3YjzOwB/1NyxJCh20NnYoBZOBqrw4okYyT7Lb5XQtXVlkyQRkC4M8OUfc+/SaJq5gBDFAvInTJDFni3Lozb/af5gziY+bJv7/c1+J8jQwHSnagbJGak7KmByEvjmp59SAI2czngXwzMeHL8WQ95pL4Zw84OTW2UqlI3m+xcm8AtuiXhV4oxqQ087RfnjHk2UaJoVGyjQXrZWygHTnSS8IvL1oS+cB+t7SJaCSQkA31fGCl/tqFbymHUVuW+aL3A5/8HHJTMuIXSi2s5QFpEcrFT0gnfpF8NuDUFYgXqSi/FxFqsDeRBZxHPrkoa+HiIpTpORZ/1AEa2UBK12+Fn7DPHiyGOUs+Lt2QDragZKEhGi3ajvoEcx8phWbHs9runt/dk2PVw==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Line = _t, #"Line order" = _t, Kind = _t, #"Group code" = _t, AccountKey = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Line", type text}, {"Line order", Int64.Type}, {"Kind", type text}, {"Group code", type text}, {"AccountKey", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,356 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-scatterchart
+  group clip 0,0 560x360
+    group .pbi-legend
+      text "Region" 0,16.4 Start 10pt #605E5C bold
+      path 52.2,6.1 9.6x9.6 fill #118DFF
+      text "East" 64.8,16.4 Start 10pt #605E5C
+      path 98.5,6.1 9.6x9.6 fill #12239E
+      text "West" 111.1,16.4 Start 10pt #605E5C
+      path 150.7,6.1 9.6x9.6 fill #E66C37
+      text "Central" 163.3,16.4 Start 10pt #605E5C
+      path 215.2,6.1 9.6x9.6 fill #6B007B
+      text "North" 227.8,16.4 Start 10pt #605E5C
+    line 29.4,318.1 548,318.1 stroke #C8C6C4 1 dash 1,4
+    text "20" 23.4,323 End 9pt #605E5C
+    line 29.4,273 548,273 stroke #C8C6C4 1 dash 1,4
+    text "40" 23.4,278 End 9pt #605E5C
+    line 29.4,228 548,228 stroke #C8C6C4 1 dash 1,4
+    text "60" 23.4,232.9 End 9pt #605E5C
+    line 29.4,182.9 548,182.9 stroke #C8C6C4 1 dash 1,4
+    text "80" 23.4,187.9 End 9pt #605E5C
+    line 29.4,137.8 548,137.8 stroke #C8C6C4 1 dash 1,4
+    text "100" 23.4,142.8 End 9pt #605E5C
+    line 29.4,92.8 548,92.8 stroke #C8C6C4 1 dash 1,4
+    text "120" 23.4,97.7 End 9pt #605E5C
+    line 29.4,47.7 548,47.7 stroke #C8C6C4 1 dash 1,4
+    text "140" 23.4,52.7 End 9pt #605E5C
+    line 29.4,47.7 29.4,318.1 stroke #C8C6C4 1 dash 1,4
+    text "0" 29.4,335 Middle 9pt #605E5C
+    line 133.1,47.7 133.1,318.1 stroke #C8C6C4 1 dash 1,4
+    text "50" 133.1,335 Middle 9pt #605E5C
+    line 236.8,47.7 236.8,318.1 stroke #C8C6C4 1 dash 1,4
+    text "100" 236.8,335 Middle 9pt #605E5C
+    line 340.6,47.7 340.6,318.1 stroke #C8C6C4 1 dash 1,4
+    text "150" 340.6,335 Middle 9pt #605E5C
+    line 444.3,47.7 444.3,318.1 stroke #C8C6C4 1 dash 1,4
+    text "200" 444.3,335 Middle 9pt #605E5C
+    line 548,47.7 548,318.1 stroke #C8C6C4 1 dash 1,4
+    text "250" 548,335 Middle 9pt #605E5C
+    text "Total Cost" 4,40.7 Start 9pt #605E5C
+    text "Total Amount" 288.7,353 Middle 9pt #605E5C
+    group clip 29.4,47.7 518.6x270.4
+      line 304.5,47.7 304.5,318.1 stroke #605E5C 1 dash 4,3
+      line 29.4,180.6 548,180.6 stroke #605E5C 1 dash 4,3
+      rect 363.8,132.6 24x24 r12 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 270.5,195.7 24x24 r12 fill #6B007B @0.7 stroke #4B0056 1
+      rect 258,170.9 24x24 r12 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 363.8,114.6 24x24 r12 fill #12239E @0.7 stroke #0D196F 1
+      rect 459.2,65 24x24 r12 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 336.9,143.8 24x24 r12 fill #6B007B @0.7 stroke #4B0056 1
+      rect 289.1,179.9 24x24 r12 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 361.8,143.8 24x24 r12 fill #12239E @0.7 stroke #0D196F 1
+      rect 222.8,195.7 24x24 r12 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 291.2,159.6 24x24 r12 fill #6B007B @0.7 stroke #4B0056 1
+      rect 241.4,197.9 24x24 r12 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 114.9,279 24x24 r12 fill #12239E @0.7 stroke #0D196F 1
+      rect 204.1,231.7 24x24 r12 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 303.7,179.9 24x24 r12 fill #6B007B @0.7 stroke #4B0056 1
+      rect 287.1,157.4 24x24 r12 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 191.7,222.7 24x24 r12 fill #12239E @0.7 stroke #0D196F 1
+      rect 309.9,157.4 24x24 r12 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 426.1,96.5 24x24 r12 fill #6B007B @0.7 stroke #4B0056 1
+      rect 204.1,234 24x24 r12 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 309.9,139.3 24x24 r12 fill #12239E @0.7 stroke #0D196F 1
+      rect 407.4,89.8 24x24 r12 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 494.5,42.5 24x24 r12 fill #6B007B @0.7 stroke #4B0056 1
+      rect 239.4,202.4 24x24 r12 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 312,166.4 24x24 r12 fill #12239E @0.7 stroke #0D196F 1
+      rect 380.4,132.6 24x24 r12 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 241.4,184.4 24x24 r12 fill #6B007B @0.7 stroke #4B0056 1
+      rect 191.7,220.5 24x24 r12 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 272.6,177.6 24x24 r12 fill #12239E @0.7 stroke #0D196F 1
+      rect 152.2,256.5 24x24 r12 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 251.8,204.7 24x24 r12 fill #6B007B @0.7 stroke #4B0056 1
+      rect 235.2,220.5 24x24 r12 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 349.3,121.3 24x24 r12 fill #12239E @0.7 stroke #0D196F 1
+      rect 256,184.4 24x24 r12 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 374.2,119.1 24x24 r12 fill #6B007B @0.7 stroke #4B0056 1
+      rect 250.3,189.5 22.8x22.8 r11.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 366.5,128.7 22.8x22.8 r11.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 269,191.7 22.8x22.8 r11.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 370.6,137.7 22.8x22.8 r11.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 341.6,124.2 22.8x22.8 r11.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 424.6,81.3 22.8x22.8 r11.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 291.8,167 22.8x22.8 r11.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 364.4,130.9 22.8x22.8 r11.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 308.4,171.5 22.8x22.8 r11.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 169.4,261.6 22.8x22.8 r11.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 246.2,182.7 22.8x22.8 r11.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 329.1,139.9 22.8x22.8 r11.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 86.4,293.1 22.8x22.8 r11.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 188.1,239.1 22.8x22.8 r11.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 298,180.5 22.8x22.8 r11.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 414.2,79.1 22.8x22.8 r11.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 198.5,214.3 22.8x22.8 r11.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 312.5,153.4 22.8x22.8 r11.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 424.6,92.6 22.8x22.8 r11.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 318.8,162.5 22.8x22.8 r11.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 289.7,187.2 22.8x22.8 r11.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 374.8,103.9 22.8x22.8 r11.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 242,191.7 22.8x22.8 r11.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 312.5,155.7 22.8x22.8 r11.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 258.6,194 22.8x22.8 r11.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 329.1,157.9 22.8x22.8 r11.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 194.3,245.8 22.8x22.8 r11.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 277.3,164.7 22.8x22.8 r11.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 244.1,191.7 22.8x22.8 r11.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 136.2,263.8 22.8x22.8 r11.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 246.2,203 22.8x22.8 r11.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 360.3,142.2 22.8x22.8 r11.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 354,115.1 22.8x22.8 r11.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 263.4,172.1 21.6x21.6 r10.8 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 377.5,111.3 21.6x21.6 r10.8 fill #6B007B @0.7 stroke #4B0056 1
+      rect 363,127 21.6x21.6 r10.8 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 255.1,196.9 21.6x21.6 r10.8 fill #12239E @0.7 stroke #0D196F 1
+      rect 346.4,149.6 21.6x21.6 r10.8 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 429.3,106.7 21.6x21.6 r10.8 fill #6B007B @0.7 stroke #4B0056 1
+      rect 379.6,104.5 21.6x21.6 r10.8 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 240.6,194.6 21.6x21.6 r10.8 fill #12239E @0.7 stroke #0D196F 1
+      rect 311.1,158.6 21.6x21.6 r10.8 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 381.6,124.8 21.6x21.6 r10.8 fill #6B007B @0.7 stroke #4B0056 1
+      rect 124.4,284.8 21.6x21.6 r10.8 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 209.5,201.4 21.6x21.6 r10.8 fill #12239E @0.7 stroke #0D196F 1
+      rect 304.9,151.8 21.6x21.6 r10.8 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 199.1,221.7 21.6x21.6 r10.8 fill #6B007B @0.7 stroke #4B0056 1
+      rect 184.6,237.4 21.6x21.6 r10.8 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 300.7,174.3 21.6x21.6 r10.8 fill #12239E @0.7 stroke #0D196F 1
+      rect 419,111.3 21.6x21.6 r10.8 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 325.6,136 21.6x21.6 r10.8 fill #6B007B @0.7 stroke #4B0056 1
+      rect 311.1,149.6 21.6x21.6 r10.8 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 412.7,95.5 21.6x21.6 r10.8 fill #12239E @0.7 stroke #0D196F 1
+      rect 294.5,174.3 21.6x21.6 r10.8 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 377.5,131.5 21.6x21.6 r10.8 fill #6B007B @0.7 stroke #4B0056 1
+      rect 329.8,165.3 21.6x21.6 r10.8 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 190.8,217.2 21.6x21.6 r10.8 fill #12239E @0.7 stroke #0D196F 1
+      rect 259.2,183.4 21.6x21.6 r10.8 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 331.8,147.3 21.6x21.6 r10.8 fill #6B007B @0.7 stroke #4B0056 1
+      rect 284.1,183.4 21.6x21.6 r10.8 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 157.6,264.5 21.6x21.6 r10.8 fill #12239E @0.7 stroke #0D196F 1
+      rect 253,176.6 21.6x21.6 r10.8 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 354.7,122.5 21.6x21.6 r10.8 fill #6B007B @0.7 stroke #4B0056 1
+      rect 132.7,262.2 21.6x21.6 r10.8 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 248.9,199.1 21.6x21.6 r10.8 fill #12239E @0.7 stroke #0D196F 1
+      rect 365,136 21.6x21.6 r10.8 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 359.5,143.5 20.2x20.2 r10.1 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 264.1,206.6 20.2x20.2 r10.1 fill #12239E @0.7 stroke #0D196F 1
+      rect 371.9,109.7 20.2x20.2 r10.1 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 471.5,57.9 20.2x20.2 r10.1 fill #6B007B @0.7 stroke #4B0056 1
+      rect 226.7,211.1 20.2x20.2 r10.1 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 307.6,170.5 20.2x20.2 r10.1 fill #12239E @0.7 stroke #0D196F 1
+      rect 382.3,132.2 20.2x20.2 r10.1 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 243.3,184 20.2x20.2 r10.1 fill #6B007B @0.7 stroke #4B0056 1
+      rect 187.3,222.3 20.2x20.2 r10.1 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 259.9,186.3 20.2x20.2 r10.1 fill #12239E @0.7 stroke #0D196F 1
+      rect 338.7,145.7 20.2x20.2 r10.1 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 216.4,226.8 20.2x20.2 r10.1 fill #6B007B @0.7 stroke #4B0056 1
+      rect 189.4,249.4 20.2x20.2 r10.1 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 293.1,154.7 20.2x20.2 r10.1 fill #12239E @0.7 stroke #0D196F 1
+      rect 197.7,220.1 20.2x20.2 r10.1 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 313.9,157 20.2x20.2 r10.1 fill #6B007B @0.7 stroke #4B0056 1
+      rect 307.6,168.3 20.2x20.2 r10.1 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 421.7,105.2 20.2x20.2 r10.1 fill #12239E @0.7 stroke #0D196F 1
+      rect 320.1,172.8 20.2x20.2 r10.1 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 419.6,82.6 20.2x20.2 r10.1 fill #6B007B @0.7 stroke #4B0056 1
+      rect 384.4,109.7 20.2x20.2 r10.1 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 257.8,193.1 20.2x20.2 r10.1 fill #12239E @0.7 stroke #0D196F 1
+      rect 332.5,154.7 20.2x20.2 r10.1 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 401,120.9 20.2x20.2 r10.1 fill #6B007B @0.7 stroke #4B0056 1
+      rect 137.5,247.1 20.2x20.2 r10.1 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 210.1,208.8 20.2x20.2 r10.1 fill #12239E @0.7 stroke #0D196F 1
+      rect 286.9,170.5 20.2x20.2 r10.1 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 374,125.5 20.2x20.2 r10.1 fill #6B007B @0.7 stroke #4B0056 1
+      rect 135.5,274.2 20.2x20.2 r10.1 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 241.2,217.8 20.2x20.2 r10.1 fill #12239E @0.7 stroke #0D196F 1
+      rect 353.3,118.7 20.2x20.2 r10.1 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 259.9,181.8 20.2x20.2 r10.1 fill #6B007B @0.7 stroke #4B0056 1
+      rect 253.7,193.1 20.2x20.2 r10.1 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 254.4,189.3 18.7x18.7 r9.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 372.7,124 18.7x18.7 r9.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 484.7,65.4 18.7x18.7 r9.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 256.5,207.3 18.7x18.7 r9.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 354,117.2 18.7x18.7 r9.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 441.1,72.1 18.7x18.7 r9.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 310.5,157.8 18.7x18.7 r9.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 260.7,193.8 18.7x18.7 r9.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 329.1,160 18.7x18.7 r9.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 190.1,250.1 18.7x18.7 r9.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 262.7,175.8 18.7x18.7 r9.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 219.2,207.3 18.7x18.7 r9.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 308.4,162.3 18.7x18.7 r9.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 198.4,234.4 18.7x18.7 r9.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 304.2,178 18.7x18.7 r9.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 293.9,189.3 18.7x18.7 r9.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 202.6,214.1 18.7x18.7 r9.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 318.8,151 18.7x18.7 r9.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 432.8,90.2 18.7x18.7 r9.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 204.7,232.1 18.7x18.7 r9.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 302.2,180.3 18.7x18.7 r9.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 391.4,96.9 18.7x18.7 r9.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 470.2,56.4 18.7x18.7 r9.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 208.8,218.6 18.7x18.7 r9.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 279.3,182.5 18.7x18.7 r9.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 347.8,148.7 18.7x18.7 r9.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 213,236.6 18.7x18.7 r9.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 167.3,232.1 18.7x18.7 r9.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 256.5,184.8 18.7x18.7 r9.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 354,133 18.7x18.7 r9.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 252.4,200.6 18.7x18.7 r9.4 fill #6B007B @0.7 stroke #4B0056 1
+      rect 242,214.1 18.7x18.7 r9.4 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 358.2,151 18.7x18.7 r9.4 fill #12239E @0.7 stroke #0D196F 1
+      rect 264.8,175.8 18.7x18.7 r9.4 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 267.7,172.1 17x17 r8.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 259.4,183.4 17x17 r8.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 371.5,122.6 17x17 r8.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 475.2,68.5 17x17 r8.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 361.1,142.8 17x17 r8.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 321.7,172.1 17x17 r8.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 398.4,95.5 17x17 r8.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 261.5,183.4 17x17 r8.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 330,149.6 17x17 r8.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 276,187.9 17x17 r8.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 141.2,275.8 17x17 r8.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 224.2,233 17x17 r8.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 315.5,147.3 17x17 r8.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 292.6,167.6 17x17 r8.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 191,235.2 17x17 r8.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 307.2,172.1 17x17 r8.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 423.3,109 17x17 r8.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 205.5,208.2 17x17 r8.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 317.5,147.3 17x17 r8.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 423.3,91 17x17 r8.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 309.2,167.6 17x17 r8.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 269.8,196.9 17x17 r8.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 348.6,156.3 17x17 r8.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 421.2,82 17x17 r8.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 280.2,172.1 17x17 r8.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 226.3,212.7 17x17 r8.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 300.9,174.4 17x17 r8.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 172.3,257.7 17x17 r8.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 263.6,210.4 17x17 r8.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 238.7,192.4 17x17 r8.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 139.1,260 17x17 r8.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 253.2,196.9 17x17 r8.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 371.5,133.8 17x17 r8.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 364.2,141.6 15x15 r7.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 270.8,204.7 15x15 r7.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 380.8,107.8 15x15 r7.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 360,125.8 15x15 r7.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 241.8,204.7 15x15 r7.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 326.8,159.6 15x15 r7.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 401.5,121.3 15x15 r7.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 349.7,159.6 15x15 r7.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 208.6,211.4 15x15 r7.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 279.1,177.6 15x15 r7.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 355.9,137.1 15x15 r7.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 107,292.6 15x15 r7.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 200.3,245.2 15x15 r7.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 301.9,152.9 15x15 r7.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 411.9,94.3 15x15 r7.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 194.1,229.5 15x15 r7.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 312.3,166.4 15x15 r7.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 428.5,103.3 15x15 r7.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 328.9,170.9 15x15 r7.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 306.1,152.9 15x15 r7.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 399.4,103.3 15x15 r7.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 275,184.4 15x15 r7.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 351.7,146.1 15x15 r7.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 297.8,184.4 15x15 r7.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 368.3,148.3 15x15 r7.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 229.3,200.2 15x15 r7.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 304,161.9 15x15 r7.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 264.6,193.4 15x15 r7.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 146.4,270 15x15 r7.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 250.1,213.7 15x15 r7.5 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 360,116.8 15x15 r7.5 fill #6B007B @0.7 stroke #4B0056 1
+      rect 140.1,256.5 15x15 r7.5 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 258.4,191.2 15x15 r7.5 fill #12239E @0.7 stroke #0D196F 1
+      rect 377.9,124.9 12.4x12.4 r6.2 fill #6B007B @0.7 stroke #4B0056 1
+      rect 367.6,138.4 12.4x12.4 r6.2 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 268,203.7 12.4x12.4 r6.2 fill #12239E @0.7 stroke #0D196F 1
+      rect 367.6,151.9 12.4x12.4 r6.2 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 458.8,64 12.4x12.4 r6.2 fill #6B007B @0.7 stroke #4B0056 1
+      rect 205.8,224 12.4x12.4 r6.2 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 280.4,185.7 12.4x12.4 r6.2 fill #12239E @0.7 stroke #0D196F 1
+      rect 351,149.7 12.4x12.4 r6.2 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 419.4,115.9 12.4x12.4 r6.2 fill #6B007B @0.7 stroke #4B0056 1
+      rect 158.1,239.8 12.4x12.4 r6.2 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 236.9,199.2 12.4x12.4 r6.2 fill #12239E @0.7 stroke #0D196F 1
+      rect 321.9,156.4 12.4x12.4 r6.2 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 207.8,230.8 12.4x12.4 r6.2 fill #6B007B @0.7 stroke #4B0056 1
+      rect 189.2,248.8 12.4x12.4 r6.2 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 301.2,188 12.4x12.4 r6.2 fill #12239E @0.7 stroke #0D196F 1
+      rect 207.8,212.8 12.4x12.4 r6.2 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 324,149.7 12.4x12.4 r6.2 fill #6B007B @0.7 stroke #4B0056 1
+      rect 315.7,160.9 12.4x12.4 r6.2 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 423.6,104.6 12.4x12.4 r6.2 fill #12239E @0.7 stroke #0D196F 1
+      rect 315.7,174.5 12.4x12.4 r6.2 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 407,127.1 12.4x12.4 r6.2 fill #6B007B @0.7 stroke #4B0056 1
+      rect 365.5,120.4 12.4x12.4 r6.2 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 230.7,208.2 12.4x12.4 r6.2 fill #12239E @0.7 stroke #0D196F 1
+      rect 301.2,172.2 12.4x12.4 r6.2 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 369.6,138.4 12.4x12.4 r6.2 fill #6B007B @0.7 stroke #4B0056 1
+      rect 317.8,176.7 12.4x12.4 r6.2 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 185,224 12.4x12.4 r6.2 fill #12239E @0.7 stroke #0D196F 1
+      rect 270.1,181.2 12.4x12.4 r6.2 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 365.5,129.4 12.4x12.4 r6.2 fill #6B007B @0.7 stroke #4B0056 1
+      rect 135.2,273.6 12.4x12.4 r6.2 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 247.3,215 12.4x12.4 r6.2 fill #12239E @0.7 stroke #0D196F 1
+      rect 363.4,151.9 12.4x12.4 r6.2 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 272.1,174.5 12.4x12.4 r6.2 fill #6B007B @0.7 stroke #4B0056 1
+      rect 150.9,285.8 6x6 r3 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 267,184.4 6x6 r3 fill #12239E @0.7 stroke #0D196F 1
+      rect 381.1,123.6 6x6 r3 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 489,65 6x6 r3 fill #6B007B @0.7 stroke #4B0056 1
+      rect 252.5,213.7 6x6 r3 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 341.7,166.4 6x6 r3 fill #12239E @0.7 stroke #0D196F 1
+      rect 420.5,87.5 6x6 r3 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 285.7,175.4 6x6 r3 fill #6B007B @0.7 stroke #4B0056 1
+      rect 229.7,215.9 6x6 r3 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 300.2,179.9 6x6 r3 fill #12239E @0.7 stroke #0D196F 1
+      rect 372.8,143.8 6x6 r3 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 242.1,229.5 6x6 r3 fill #6B007B @0.7 stroke #4B0056 1
+      rect 206.9,218.2 6x6 r3 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 304.4,166.4 6x6 r3 fill #12239E @0.7 stroke #0D196F 1
+      rect 200.7,236.2 6x6 r3 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 314.7,175.4 6x6 r3 fill #6B007B @0.7 stroke #4B0056 1
+      rect 306.4,186.6 6x6 r3 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 215.2,247.5 6x6 r3 fill #12239E @0.7 stroke #0D196F 1
+      rect 329.3,148.3 6x6 r3 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 435.1,92 6x6 r3 fill #6B007B @0.7 stroke #4B0056 1
+      rect 410.2,112.3 6x6 r3 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 289.9,191.2 6x6 r3 fill #12239E @0.7 stroke #0D196F 1
+      rect 370.8,150.6 6x6 r3 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 443.4,74 6x6 r3 fill #6B007B @0.7 stroke #4B0056 1
+      rect 179.9,238.5 6x6 r3 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 248.4,204.7 6x6 r3 fill #12239E @0.7 stroke #0D196F 1
+      rect 323,166.4 6x6 r3 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 192.4,252 6x6 r3 fill #6B007B @0.7 stroke #4B0056 1
+      rect 155,281.3 6x6 r3 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 252.5,191.2 6x6 r3 fill #12239E @0.7 stroke #0D196F 1
+      rect 358.3,134.8 6x6 r3 fill #E66C37 @0.7 stroke #A14C27 1
+      rect 260.8,200.2 6x6 r3 fill #6B007B @0.7 stroke #4B0056 1
+      rect 254.6,209.2 6x6 r3 fill #118DFF @0.7 stroke #0C63B3 1
+      rect 370.8,148.3 6x6 r3 fill #12239E @0.7 stroke #0D196F 1
+      text "7/11/2025" 491.5,60.6 End 9pt #252423
+      line 74.5,318.1 526.9,47.7 stroke #252423 1.5
+      text "R² = 0.95" 522.9,79.6 End 9pt #252423 bold
+      text "45%" 542,62.6 End 9pt #605E5C bold
+      text "2%" 35.4,62.6 Start 9pt #605E5C bold
+      text "47%" 35.4,313.1 Start 9pt #605E5C bold
+      text "6%" 542,313.1 End 9pt #605E5C bold
+    line 29.4,318.1 548,318.1 stroke #C8C6C4 1
+    line 29.4,47.7 29.4,318.1 stroke #C8C6C4 1

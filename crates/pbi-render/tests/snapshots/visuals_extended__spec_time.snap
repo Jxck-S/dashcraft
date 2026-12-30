@@ -1,0 +1,29 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-spec
+  group clip 0,0 560x260
+    line 33.4,232 552,232 stroke #C8C6C4 1 dash 1,4
+    line 33.4,188.8 552,188.8 stroke #C8C6C4 1 dash 1,4
+    line 33.4,145.6 552,145.6 stroke #C8C6C4 1 dash 1,4
+    line 33.4,102.4 552,102.4 stroke #C8C6C4 1 dash 1,4
+    line 33.4,59.2 552,59.2 stroke #C8C6C4 1 dash 1,4
+    line 33.4,16 552,16 stroke #C8C6C4 1 dash 1,4
+    group clip 32.4,15 520.6x218.1
+      path 33.4,33.3 518.6x198.8 fill #118DFF @0.4
+      path 33.4,33.3 518.6x170.3 stroke #118DFF 2
+      line 33.4,102.4 552,102.4 stroke #E66C37 2
+    group
+    text "0" 27.4,237 End 9pt #605E5C
+    text "50" 27.4,193.8 End 9pt #605E5C
+    text "100" 27.4,150.6 End 9pt #605E5C
+    text "150" 27.4,107.4 End 9pt #605E5C
+    text "200" 27.4,64.2 End 9pt #605E5C
+    text "250" 27.4,20.9 End 9pt #605E5C
+    line 33.4,232 552,232 stroke #C8C6C4 1
+    text "Jan 2025" 33.4,249 Middle 9pt #605E5C
+    text "Mar 2025" 135.7,249 Middle 9pt #605E5C
+    text "May 2025" 241.5,249 Middle 9pt #605E5C
+    text "Jul 2025" 347.3,249 Middle 9pt #605E5C
+    text "Sep 2025" 454.9,249 Middle 9pt #605E5C

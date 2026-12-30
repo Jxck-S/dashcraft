@@ -96,9 +96,12 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`doc.externalChanges`](#docexternalchanges) | The project files added, changed or removed on disk by other programs (Git, editors, Power BI Desktop) since the open or last save. | A |
 | [`doc.reload`](#docreload) | Rereads an open document from its files (e.g. after external changes), keeping its docId; drops its undo history, loaded data and canvas state. Unsaved edits require explicit discardChanges. | M |
 | [`doc.diff`](#docdiff) | Semantic diff of a document against its files on disk, another open document or a path: the objects added, removed and changed, with the differing properties. | A |
+| [`merge.file`](#mergefile) | Three-way merge of one PBIP file (.tmdl, model.bim, PBIR JSON) by object, as a git merge driver; lists the conflicts. | A W |
 | [`doc.recovery.list`](#docrecoverylist) | The recovery journals of unsaved edits left by documents that were not saved or closed (e.g. after a crash). |  |
 | [`doc.recovery.restore`](#docrecoveryrestore) | Reopens the document of a recovery journal and replays its unsaved edits; the result is unsaved until doc.save. |  |
 | [`doc.recovery.discard`](#docrecoverydiscard) | Deletes a recovery journal and the unsaved edits it holds. | W |
+| [`template.list`](#templatelist) | Lists the built-in report templates (ready-made PBIP projects on synthetic data) with their category, description and pages. | A |
+| [`template.apply`](#templateapply) | Writes a built-in report template as a PBIP project (TMDL model with synthetic data, PBIR report, theme) into a folder, and optionally opens it. | A W |
 | [`doc.inspect`](#docinspect) | The full model, reports and reader diagnostics: the `dashcraft inspect --json` schema (schemaVersion 1). | A |
 | [`model.tables`](#modeltables) | Every model table with its columns, measure names, partitions, hierarchies and loaded row count. | A |
 | [`model.measures`](#modelmeasures) | Every measure with its table, DAX, format string, description and display folder. | A |
@@ -204,6 +207,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`doc.save`](#docsave) | Saves the edits into the opened PBIP project, writing only changed files; files changed on disk since the open are a conflict unless overwrite. | M A W |
 | [`doc.saveAs`](#docsaveas) | Saves the document, edits included, as a new PBIP project from any format and continues editing there: later doc.save writes to it; imported data is not carried over. | M L A W |
 | [`doc.lint`](#doclint) | Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report. | A |
+| [`model.analyze`](#modelanalyze) | Runs Best Practice Analyzer rules (the 71 built-in rules and rule files) on the model as edited; rules the interpreter cannot evaluate are reported, not skipped. | A |
 | [`data.refresh`](#datarefresh) | Loads the data offline (PBIP cache, M partitions with the blob map, embedded PBIX data, calculated objects); per-table rows, time and status. | M L A |
 | [`data.tables`](#datatables) | Loaded rows, columns and last refresh status of every table, the derived columns and the local data cache. | A |
 | [`data.page`](#datapage) | One page of a table's rows (sorted, SQL-filtered), raw or formatted; loads the data on first use. | A |
@@ -266,6 +270,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`export.pdf`](#exportpdf) | Exports one, selected, or all report pages to a deterministic vector PDF (inline base64 or to outputPath); loads data on first use. | L A W |
 | [`convert.pbip`](#convertpbip) | Writes the document, unsaved edits included, as a PBIP project (TMDL + PBIR) into a folder; the open document keeps its source (doc.saveAs moves it). | L A W |
 | [`convert.pbit`](#convertpbit) | Writes a PBIT template (model schema and one report, no data), unsaved edits included. | L A W |
+| [`convert.pbix`](#convertpbix) | Writes a PBIX: an opened PBIX repacked with its edits, a PBIX built from scratch with the model and its loaded data (mode full), or a thin report live-connected to a model. | L A W |
 | [`text.parsePeople`](#textparsepeople) | Parses one people-picker cell (a Python-style list of dicts) into `First Last` names (the "Parse people field" transform). | A |
 | [`text.previewPeople`](#textpreviewpeople) | Parses every cell of a text column as a people list: outcome counts and distinct samples with their parsed form (before data.addDerivedColumn). | A |
 
@@ -592,6 +597,41 @@ Examples:
 - Against another open document: `{"docId":"d2","againstDocId":"d1"}`
 - Against another copy of the project: `{"docId":"d1","againstPath":"examples/acme-outfitters/AcmeOutfitters.pbip"}`
 
+### `merge.file`
+
+**Merge a project file by object.** Three-way merge of one PBIP file (.tmdl, model.bim, PBIR JSON) by object, as a git merge driver; lists the conflicts.
+
+_agent-safe, writes files; since 0.8.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `base` | string | The common ancestor's version (git's `%O`). |
+| `ours` | string | Our version (git's `%A`): the result keeps its order and layout. |
+| `theirs` | string | Their version (git's `%B`). |
+| `path` (optional) | string \| null | The file's name in the project (git's `%P`), which picks the format: `*.tmdl`, `*.bim`, PBIR `report.json`, `pages.json`, `page.json`, `visual.json`, `bookmarks.json`, `*.bookmark.json`. Default: `ours`. |
+| `out` (optional) | string \| null | Write the merged file here (conflicts included); without it the merged text is returned in `text`. |
+| `report` (optional) | string \| null | Write a JSON report of the merge and its conflicts here. |
+| `overwrite` (optional) | boolean | Replace an existing `out` or `report` file (a merge driver writes over `ours`). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `kind` | `"tmdl"` \| `"tmsl"` \| `"pbir"` | How the file was merged. |
+| `clean` | boolean | No conflicts: the merged file is final. |
+| `conflicts` | MergeConflictOut[] | The values both sides changed differently. The merged file keeps ours' value, with git's conflict markers around a TMDL expression or description. |
+| `equalsOurs` | boolean | The merged file is ours' byte for byte. |
+| `text`? | string \| null | The merged text, when no `out` was given. |
+| `out`? | string \| null | The written merged file. |
+| `report`? | string \| null | The written report. |
+
+Examples:
+
+- Merged text and conflicts, inline: `{"base":"target/tmp/merge/base.tmdl","ours":"target/tmp/merge/ours.tmdl","theirs":"target/tmp/merge/theirs.tmdl","path":"AcmeOutfitters.SemanticModel/definition/tables/Orders.tmdl"}`
+- As git's merge driver: over ours, with a report: `{"base":"target/tmp/merge/base.json","ours":"target/tmp/merge/ours.json","theirs":"target/tmp/merge/theirs.json","path":"Acme Outfitters - Overview.Report/definition/pages/pages.json","out":"target/tmp/merge/ours.json","report":"target/tmp/merge/report.json","overwrite":true}`
+
 ### `doc.recovery.list`
 
 **List recoverable edits.** The recovery journals of unsaved edits left by documents that were not saved or closed (e.g. after a crash).
@@ -665,6 +705,61 @@ Result:
 Examples:
 
 - Discard a journal: `{"recoveryId":"4f1c2a9e0b7d3e65-4242-1762898400000-0"}`
+
+### `template.list`
+
+**List report templates.** Lists the built-in report templates (ready-made PBIP projects on synthetic data) with their category, description and pages.
+
+_agent-safe; since 0.8.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `category` (optional) | string \| null | Only this category (`sales`, `finance`, `operations`, `people`, `public`; case-insensitive). |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `source` | TemplateSource | Where the templates come from. |
+| `templates` | TemplateInfo[] | Templates in gallery order. |
+
+Examples:
+
+- Every template: `{}`
+- One category: `{"category":"finance"}`
+
+### `template.apply`
+
+**New report from a template.** Writes a built-in report template as a PBIP project (TMDL model with synthetic data, PBIR report, theme) into a folder, and optionally opens it.
+
+_agent-safe, writes files; since 0.8.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | string | The template id from `template.list` (case-insensitive). |
+| `outDir` | string | Output folder (created if missing; must be empty unless `overwrite`). |
+| `overwrite` (optional) | boolean | Write into a non-empty folder (files with the same paths are replaced). |
+| `open` (optional) | boolean | Open the written project (as `doc.open` with its defaults) and return its summary in `document`. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | string | The template written. |
+| `outDir` | string | The output folder. |
+| `pbip` | string | The project's `.pbip` file, relative to `outDir`. |
+| `files` | string[] | Files written, relative to `outDir`. |
+| `bytes` | integer | Bytes written. |
+| `document`? | DocSummary \| null | The opened document, with `open`. |
+
+Examples:
+
+- To a new folder: `{"id":"retail","outDir":"target/tmp/retail"}`
+- Write and open: `{"id":"finance-pnl","outDir":"target/tmp/finance","open":true}`
 
 ## Inspect
 
@@ -1471,6 +1566,44 @@ Examples:
 
 - All rules: `{"docId":"d1"}`
 - Warnings and worse, no overlap rule: `{"docId":"d1","minSeverity":"warning","disable":["LINT016"]}`
+
+### `model.analyze`
+
+**Best Practice Analyzer.** Runs Best Practice Analyzer rules (the 71 built-in rules and rule files) on the model as edited; rules the interpreter cannot evaluate are reported, not skipped.
+
+_agent-safe; since 0.8.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `rules` (optional) | string[] | Rule files (Best Practice Analyzer JSON) to run, read under the path policy. A rule replaces an earlier one (built-in or from an earlier file) with the same id. |
+| `includeBuiltIn` (optional) | boolean \| null | Run the 71 built-in rules (default `true`). |
+| `minSeverity` (optional) | `"error"` \| `"warning"` \| `"info"` \| null | Run only rules of at least this severity (default `info`: all; rule severities 1, 2 and 3 and above are `info`, `warning` and `error`). |
+| `categories` (optional) | string[] | Run only rules of these categories (case-insensitive), e.g. `["Performance"]`. |
+| `ruleIds` (optional) | string[] | Run only these rule ids (case-insensitive). |
+| `maxFindings` (optional) | integer \| null | Most findings returned (default 10000, at most 100000); the rest are counted in `findingsOmitted`. |
+| `failOn` (optional) | `"error"` \| `"warning"` \| `"info"` \| null | `ok` is `false` for findings at or above this severity (default `error`), as `dashcraft analyze --fail-on`. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `schemaVersion` | integer |  |
+| `path` | string | The document path as given. |
+| `ok` | boolean | No finding at or above `failOn`. |
+| `summary` | AnalyzeSummaryOut | Counts of the analysis. |
+| `findings` | BpaFindingOut[] | Findings in rule order, then object order. |
+| `findingsOmitted` | integer | Findings left out by `maxFindings`. |
+| `rules` | RuleOutcomeOut[] | Every rule run, with its status. |
+| `invalidRules` | InvalidRuleOut[] | Rule file entries that could not be read (no ID, too long, not an object). |
+
+Examples:
+
+- Built-in rules: `{"docId":"d1"}`
+- Warnings and worse, performance rules only: `{"docId":"d1","minSeverity":"warning","categories":["Performance"]}`
+- Own rules instead of the built-in ones: `{"docId":"d1","rules":["rules/team-rules.json"],"includeBuiltIn":false,"failOn":"warning"}`
 
 ## Data
 
@@ -3592,6 +3725,41 @@ Result:
 Examples:
 
 - One report: `{"docId":"d1","outPath":"target/tmp/stores.pbit","report":"Acme Outfitters - Stores","overwrite":true}`
+
+### `convert.pbix`
+
+**Export a PBIX.** Writes a PBIX: an opened PBIX repacked with its edits, a PBIX built from scratch with the model and its loaded data (mode full), or a thin report live-connected to a model.
+
+_long-running, agent-safe, writes files; since 0.8.0._
+
+Parameters:
+
+| Field | Type | Description |
+|---|---|---|
+| `docId` | string | The document id from `doc.open` (`d1`, …). |
+| `outPath` | string | Output `.pbix` file. |
+| `mode` (optional) | `"repack"` \| `"thin"` \| `"full"` | `repack` (default; the document must be a PBIX), `full` or `thin`. |
+| `connection` (optional) | string \| null | Thin mode: the server, as Power BI Desktop's Analysis Services connector takes it: a workspace connection (`powerbi://…`), an `asazure://` server or a server name (`host:port`). |
+| `model` (optional) | string \| null | Thin mode: the semantic model's name. |
+| `report` (optional) | string \| null | The report to include (a PBIX holds one; exact name, default the first). |
+| `overwrite` (optional) | boolean | Replace an existing file. |
+
+Result:
+
+| Field | Type | Description |
+|---|---|---|
+| `outPath` | string |  |
+| `mode` | `"repack"` \| `"thin"` \| `"full"` | How `convert.pbix` gets its model. |
+| `report` | string | The report written. |
+| `omittedReports` | string[] | Reports left out (a PBIX holds one). |
+| `dataTables`? | string[] | Tables whose loaded data was encoded into the `DataModel` (`full`: every table; `repack`: tables new or changed since opening, and those whose calculated values an edit changed). |
+| `bytes` | integer |  |
+
+Examples:
+
+- Repack a PBIX after report edits: `{"docId":"d1","outPath":"target/tmp/edited.pbix","overwrite":true}`
+- A PBIX with data from a PBIP: `{"docId":"d1","outPath":"target/tmp/acme.pbix","mode":"full","overwrite":true}`
+- Thin report: `{"docId":"d1","outPath":"target/tmp/thin.pbix","mode":"thin","connection":"powerbi://api.powerbi.com/v1.0/myorg/Acme Analytics","model":"Acme Outfitters","overwrite":true}`
 
 ## Transform
 

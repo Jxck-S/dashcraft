@@ -1,0 +1,28 @@
+relationship c3059de5-9a6c-4b45-a29f-80669c7b9517
+	fromColumn: Production.Date
+	toColumn: Date.Date
+
+relationship 4986dcc0-48ca-49bc-9d61-dee78d217090
+	fromColumn: Production.LineKey
+	toColumn: Line.LineKey
+
+relationship 689b036e-5424-478d-b864-af252386f9fd
+	fromColumn: Production.ShiftKey
+	toColumn: Shift.ShiftKey
+
+relationship 1599cf76-f25d-4e84-9936-5fc08ca06d2b
+	fromColumn: Downtime.Date
+	toColumn: Date.Date
+
+relationship fe663a60-aac7-4870-a248-ed4db957152e
+	fromColumn: Downtime.LineKey
+	toColumn: Line.LineKey
+
+relationship db73526a-01c9-4c40-b86b-5b2ff95019e3
+	fromColumn: Downtime.ShiftKey
+	toColumn: Shift.ShiftKey
+
+relationship 405bf472-dfea-4ab7-bc2d-d8c8d498e785
+	fromColumn: Downtime.CauseKey
+	toColumn: Cause.CauseKey
+

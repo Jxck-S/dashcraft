@@ -5,15 +5,9 @@ name: Screen readers
 # (scripts/app-checks/screen-reader.mjs; docs/ci.md#screen-readers; ADR-0030). NVDA on Windows
 # gates the job; VoiceOver on macOS and Orca on Linux are informational (continue-on-error).
 # Narrator has no automation API: its evidence is the UI Automation tree (scripts/app-checks/uia.ps1).
+# Paused 2026-12-23: manual runs only (Run workflow). To resume, restore the pull_request and
+# schedule triggers (docs/ci.md#screen-readeryml-screen-readers-weekly-or-on-app-prs).
 on:
-  pull_request:
-    branches: [main, dev]
-    paths:
-      - '.github/workflows/screen-reader.yml'
-      - 'scripts/app-checks/screen-reader.mjs'
-      - 'app/src/**'
-  schedule:
-    - cron: '23 5 * * 1'
   workflow_dispatch:
 
 permissions:

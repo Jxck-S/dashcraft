@@ -1,0 +1,558 @@
+{
+  "model": {
+    "name": "Model",
+    "culture": "en-US",
+    "relationships": [
+      {
+        "name": "Sales_Customer",
+        "fromColumn": "CustomerKey",
+        "fromTable": "Sales",
+        "toColumn": "CustomerKey",
+        "toTable": "Customer"
+      },
+      {
+        "name": "Sales_Product",
+        "fromColumn": "ProductKey",
+        "fromTable": "Sales",
+        "toColumn": "ProductKey",
+        "toTable": "Product"
+      },
+      {
+        "name": "Sales_Date",
+        "fromColumn": "OrderDate",
+        "fromTable": "Sales",
+        "toColumn": "Date",
+        "toTable": "Date"
+      },
+      {
+        "name": "Sales_OrderDate_LocalDateTable",
+        "fromColumn": "OrderDate",
+        "fromTable": "Sales",
+        "joinOnDateBehavior": "datePartOnly",
+        "toColumn": "Date",
+        "toTable": "LocalDateTable_0001"
+      }
+    ],
+    "tables": [
+      {
+        "name": "Customer",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "CustomerKey",
+            "dataType": "int64",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[CustomerKey]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Name",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Name]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "City",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[City]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Segment",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Segment]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "IsActive",
+            "dataType": "boolean",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[IsActive]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "BirthDate",
+            "dataType": "dateTime",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[BirthDate]",
+            "type": "calculatedTableColumn"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Customer Count",
+            "expression": "DISTINCTCOUNT(Customer[CustomerKey])"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Customer",
+            "source": {
+              "expression": "DATATABLE(\"CustomerKey\", INTEGER, \"Name\", STRING, \"City\", STRING, \"Segment\", STRING, \"IsActive\", BOOLEAN, \"BirthDate\", DATETIME, {{1, \"Avery\", \"Lyon\", \"Retail\", TRUE, \"1980-04-02\"}, {2, \"Blake\", \"Nantes\", \"Retail\", TRUE, \"1991-11-23\"}, {3, \"Casey\", \"Lyon\", \"Wholesale\", FALSE, \"1975-07-30\"}, {4, \"Devon\", \"Lille\", \"Wholesale\", TRUE, \"1988-01-09\"}, {5, \"Emery\", \"Brest\", \"Online\", TRUE, \"2001-06-17\"}, {6, \"Finley\", \"Nantes\", \"Online\", FALSE, \"1969-12-05\"}})",
+              "type": "calculated"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Product",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "ProductKey",
+            "dataType": "int64",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[ProductKey]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Product",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Product]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Category",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Category]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "ListPrice",
+            "dataType": "decimal",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[ListPrice]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Weight",
+            "dataType": "double",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Weight]",
+            "type": "calculatedTableColumn"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Product",
+            "source": {
+              "expression": "DATATABLE(\"ProductKey\", INTEGER, \"Product\", STRING, \"Category\", STRING, \"ListPrice\", CURRENCY, \"Weight\", DOUBLE, {{10, \"Kettle\", \"Kitchen\", 39.90, 1.25}, {11, \"Toaster\", \"Kitchen\", 54.50, 2.1}, {12, \"Desk Lamp\", \"Office\", 24.00, 0.8}, {13, \"Notebook\", \"Office\", 3.75, 0.2}, {14, \"Tent\", \"Outdoor\", 189.00, 4.6}, {15, \"Lantern\", \"Outdoor\", 32.20, 0.65}})",
+              "type": "calculated"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Date",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "Date",
+            "dataType": "dateTime",
+            "isDataTypeInferred": true,
+            "isKey": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Date]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Year",
+            "dataType": "int64",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Year]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Month",
+            "dataType": "int64",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Month]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Month Name",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Month Name]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Quarter",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Quarter]",
+            "type": "calculatedTableColumn"
+          }
+        ],
+        "dataCategory": "Time",
+        "partitions": [
+          {
+            "name": "Date",
+            "source": {
+              "expression": "ADDCOLUMNS(CALENDAR(DATE(2024, 1, 1), DATE(2025, 12, 31)), \"Year\", YEAR([Date]), \"Month\", MONTH([Date]), \"Month Name\", FORMAT([Date], \"mmm\"), \"Quarter\", \"Q\" & QUARTER([Date]))",
+              "type": "calculated"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Sales",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "SalesKey",
+            "dataType": "int64",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[SalesKey]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "OrderDate",
+            "dataType": "dateTime",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[OrderDate]",
+            "type": "calculatedTableColumn",
+            "variations": [
+              {
+                "name": "Variation",
+                "annotations": [
+                  {
+                    "name": "VarNote",
+                    "value": "v"
+                  }
+                ],
+                "defaultHierarchy": {
+                  "hierarchy": "Date Hierarchy",
+                  "table": "LocalDateTable_0001"
+                },
+                "description": "auto date",
+                "isDefault": true,
+                "relationship": "Sales_OrderDate_LocalDateTable"
+              }
+            ]
+          },
+          {
+            "name": "CustomerKey",
+            "dataType": "int64",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[CustomerKey]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "ProductKey",
+            "dataType": "int64",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[ProductKey]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Quantity",
+            "dataType": "int64",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Quantity]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "UnitPrice",
+            "dataType": "decimal",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[UnitPrice]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Discount",
+            "dataType": "double",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Discount]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Channel",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Channel]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "IsReturn",
+            "dataType": "boolean",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[IsReturn]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Line Amount",
+            "dataType": "decimal",
+            "expression": "Sales[Quantity] * Sales[UnitPrice] * (1 - Sales[Discount])",
+            "isDataTypeInferred": true,
+            "type": "calculated"
+          }
+        ],
+        "measures": [
+          {
+            "name": "Total Sales",
+            "expression": "SUM(Sales[Line Amount])"
+          },
+          {
+            "name": "Order Count",
+            "expression": "COUNTROWS(Sales)"
+          },
+          {
+            "name": "Total Quantity",
+            "expression": "SUM(Sales[Quantity])"
+          },
+          {
+            "name": "Average Price",
+            "expression": "AVERAGE(Sales[UnitPrice])"
+          },
+          {
+            "name": "Sales LY",
+            "expression": "CALCULATE([Total Sales], SAMEPERIODLASTYEAR('Date'[Date]))"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Sales",
+            "source": {
+              "expression": "DATATABLE(\"SalesKey\", INTEGER, \"OrderDate\", DATETIME, \"CustomerKey\", INTEGER, \"ProductKey\", INTEGER, \"Quantity\", INTEGER, \"UnitPrice\", CURRENCY, \"Discount\", DOUBLE, \"Channel\", STRING, \"IsReturn\", BOOLEAN, {{1, \"2024-01-05\", 1, 10, 2, 39.90, 0, \"Store\", FALSE}, {2, \"2024-01-19\", 2, 12, 1, 24.00, 0.1, \"Web\", FALSE}, {3, \"2024-02-11\", 3, 14, 1, 189.00, 0, \"Store\", FALSE}, {4, \"2024-03-02\", 4, 13, 10, 3.75, 0.05, \"Web\", FALSE}, {5, \"2024-03-28\", 5, 11, 1, 54.50, 0, \"Web\", TRUE}, {6, \"2024-05-14\", 1, 15, 3, 32.20, 0, \"Store\", FALSE}, {7, \"2024-07-07\", 6, 10, 1, 39.90, 0.2, \"Phone\", FALSE}, {8, \"2024-09-21\", 2, 14, 2, 179.00, 0, \"Web\", FALSE}, {9, \"2024-11-30\", 3, 12, 4, 24.00, 0.15, \"Store\", FALSE}, {10, \"2025-01-08\", 4, 11, 2, 54.50, 0, \"Phone\", FALSE}, {11, \"2025-02-17\", 5, 13, 20, 3.50, 0.1, \"Web\", FALSE}, {12, \"2025-04-03\", 1, 14, 1, 189.00, 0, \"Store\", TRUE}, {13, \"2025-06-26\", 6, 15, 2, 32.20, 0, \"Web\", FALSE}, {14, \"2025-08-12\", 2, 10, 1, 41.00, 0, \"Store\", FALSE}, {15, \"2025-10-01\", 3, 11, 1, 52.00, 0.05, \"Phone\", FALSE}, {16, \"2025-12-20\", 4, 12, 3, 24.00, 0, \"Web\", FALSE}})",
+              "type": "calculated"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Top Products",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "ProductKey",
+            "dataType": "int64",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[ProductKey]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Product",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Product]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "ListPrice",
+            "dataType": "decimal",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[ListPrice]",
+            "type": "calculatedTableColumn"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Top Products",
+            "source": {
+              "expression": "SELECTCOLUMNS(TOPN(3, 'Product', 'Product'[ListPrice], DESC), \"ProductKey\", 'Product'[ProductKey], \"Product\", 'Product'[Product], \"ListPrice\", 'Product'[ListPrice])",
+              "type": "calculated"
+            }
+          }
+        ]
+      },
+      {
+        "name": "LocalDateTable_0001",
+        "annotations": [
+          {
+            "name": "__PBI_LocalDateTable",
+            "value": "true"
+          }
+        ],
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "Date",
+            "dataCategory": "PaddedDateTableDates",
+            "dataType": "dateTime",
+            "isDataTypeInferred": true,
+            "isHidden": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Date]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "Year",
+            "dataCategory": "Years",
+            "dataType": "int64",
+            "expression": "YEAR([Date])",
+            "isDataTypeInferred": true,
+            "isHidden": true,
+            "type": "calculated"
+          },
+          {
+            "name": "MonthNo",
+            "dataCategory": "MonthOfYear",
+            "dataType": "int64",
+            "expression": "MONTH([Date])",
+            "isDataTypeInferred": true,
+            "isHidden": true,
+            "type": "calculated"
+          },
+          {
+            "name": "Month",
+            "dataCategory": "Months",
+            "dataType": "string",
+            "expression": "FORMAT([Date], \"MMMM\")",
+            "isDataTypeInferred": true,
+            "isHidden": true,
+            "sortByColumn": "MonthNo",
+            "type": "calculated"
+          },
+          {
+            "name": "QuarterNo",
+            "dataCategory": "QuarterOfYear",
+            "dataType": "int64",
+            "expression": "INT(([MonthNo] + 2) / 3)",
+            "isDataTypeInferred": true,
+            "isHidden": true,
+            "type": "calculated"
+          },
+          {
+            "name": "Quarter",
+            "dataCategory": "Quarters",
+            "dataType": "string",
+            "expression": "\"Qtr \" & [QuarterNo]",
+            "isDataTypeInferred": true,
+            "isHidden": true,
+            "sortByColumn": "QuarterNo",
+            "type": "calculated"
+          },
+          {
+            "name": "Day",
+            "dataCategory": "DayOfMonth",
+            "dataType": "int64",
+            "expression": "DAY([Date])",
+            "isDataTypeInferred": true,
+            "isHidden": true,
+            "type": "calculated"
+          }
+        ],
+        "hierarchies": [
+          {
+            "name": "Date Hierarchy",
+            "description": "dates",
+            "levels": [
+              {
+                "name": "Year",
+                "column": "Year",
+                "description": "year level",
+                "ordinal": 0
+              },
+              {
+                "name": "Quarter",
+                "column": "Quarter",
+                "ordinal": 1
+              },
+              {
+                "name": "Month",
+                "column": "Month",
+                "ordinal": 2
+              },
+              {
+                "name": "Day",
+                "column": "Day",
+                "ordinal": 3
+              }
+            ]
+          }
+        ],
+        "isHidden": true,
+        "partitions": [
+          {
+            "name": "LocalDateTable_0001",
+            "source": {
+              "expression": "CALENDAR(DATE(YEAR(MIN('Sales'[OrderDate])), 1, 1), DATE(YEAR(MAX('Sales'[OrderDate])), 12, 31))",
+              "type": "calculated"
+            }
+          }
+        ],
+        "showAsVariationsOnly": true
+      }
+    ]
+  }
+}

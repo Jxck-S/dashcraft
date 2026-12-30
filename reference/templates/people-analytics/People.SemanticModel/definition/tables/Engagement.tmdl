@@ -1,0 +1,81 @@
+table Engagement
+	lineageTag: f04f582d-4165-49d6-a6a6-76f1699333cb
+
+	measure Engagement = DIVIDE(SUMX(Engagement, Engagement[Score] * Engagement[Respondents]), SUM(Engagement[Respondents]))
+		formatString: 0
+		displayFolder: Engagement
+		lineageTag: 6e275418-a383-437f-8446-a8c227943d52
+
+	measure 'Engagement latest' = VAR w = CALCULATE(MAX(Engagement[Survey month]), REMOVEFILTERS(Month)) RETURN CALCULATE([Engagement], REMOVEFILTERS(Month), Engagement[Survey month] = w)
+		formatString: 0.0
+		displayFolder: Engagement
+		lineageTag: c10ce567-2797-4876-9ab7-ead33a5adddf
+
+	measure 'Engagement year ago' = VAR w = CALCULATE(MAX(Engagement[Survey month]), REMOVEFILTERS(Month)) VAR w0 = EDATE(w, -12) RETURN CALCULATE([Engagement], REMOVEFILTERS(Month), Engagement[Survey month] = w0)
+		formatString: 0.0
+		displayFolder: Engagement
+		lineageTag: 95c91934-596a-4e95-970b-8204854b7305
+
+	measure 'Spark min' = VAR w = CALCULATE(MAX(Engagement[Survey month]), REMOVEFILTERS(Month)) VAR t = ADDCOLUMNS(FILTER(ALL(Engagement[Survey month]), Engagement[Survey month] > EDATE(w, -27)), "e", CALCULATE([Engagement], REMOVEFILTERS(Month))) RETURN FLOOR(MINX(t, [e]) - 1, 1)
+		formatString: 0
+		isHidden
+		displayFolder: Axes
+		lineageTag: 88823040-c183-4986-8e40-98eadeb722a5
+
+	measure 'Spark max' = VAR w = CALCULATE(MAX(Engagement[Survey month]), REMOVEFILTERS(Month)) VAR t = ADDCOLUMNS(FILTER(ALL(Engagement[Survey month]), Engagement[Survey month] > EDATE(w, -27)), "e", CALCULATE([Engagement], REMOVEFILTERS(Month))) RETURN CEILING(MAXX(t, [e]) + 1, 1)
+		formatString: 0
+		isHidden
+		displayFolder: Axes
+		lineageTag: 9941e3ce-5ccc-4ee7-ba3b-15d7bfbba9fa
+
+	column 'Survey month'
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 106ecfe4-0ff8-41ec-988b-957f444e8958
+		summarizeBy: none
+		sourceColumn: Survey month
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column DeptKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: f044c700-7e50-4fd4-8080-2048e4db0f9c
+		summarizeBy: none
+		sourceColumn: DeptKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Score
+		dataType: double
+		lineageTag: 81fe4712-d2a1-4a7c-98ba-043e36bd4e34
+		summarizeBy: none
+		sourceColumn: Score
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column Respondents
+		dataType: int64
+		formatString: 0
+		lineageTag: e58108d2-2aba-469b-b684-0fdfbb06fdc5
+		summarizeBy: sum
+		sourceColumn: Respondents
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Engagement = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("dZVBsoQgDETv4nqkICEJnmVq7n+NLwn1JQQXSpVPpJvQ8fs9IEM9SzlzOT5HvwTTdQ+XHL/PguG+uCYdOGLsz+W+EUVYO2yJ+7DB1Ffu72COkFVWF1Ai7AsKJMX/oujMMFni1L9/YcTDEpv0gM2SYtrMNlP9liMkW7mvgBAxm24VscFqqyRZbdFkqyouWSIHE676a8T6/LJKloi7L8mpvmB1RroriBGbM1euB45y0eqrOV+gvjByVUzKpUT8HEGJcLjST0DEw1VdXbXJlc2GzWwx3KMD04a7ZNHwteHDF9mBChgtPeqMI67P4vOuuHCNk0gRs+05vUgfFasOsw8Y6TkuBSIHk+4rxj5hlwVwg6vF4G32cCbOGfuModVsI12mCM6YXOuQ4Ixczey1iNE0z/2O14S94XEW2+qLXMWuF+FitrV3tAnPGTNXJVLr7gnXHW+zKwsRRVyfP8hutvpqS+dgnzHrarDBYlhb/bT2kjH0PZF9xnSJFiFaQdA1B/YJQ9uVDabnL4MbZcMXu97BPmHjmN7Sfn8=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [#"Survey month" = _t, DeptKey = _t, Score = _t, Respondents = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Survey month", type date}, {"DeptKey", Int64.Type}, {"Score", type number}, {"Respondents", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,49 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-dumbbellchart
+  group clip 0,0 480x260
+    group .pbi-legend
+      path 0,6.1 9.6x9.6 fill #118DFF
+      text "Total Cost" 12.6,16.4 Start 10pt #605E5C
+      path 81.8,6.1 9.6x9.6 fill #12239E
+      text "Total Amount" 94.4,16.4 Start 10pt #605E5C
+    line 88.3,29.7 88.3,236 stroke #C8C6C4 1 dash 1,4
+    text "4K" 88.3,253 Middle 9pt #605E5C
+    line 203.9,29.7 203.9,236 stroke #C8C6C4 1 dash 1,4
+    text "6K" 203.9,253 Middle 9pt #605E5C
+    line 319.5,29.7 319.5,236 stroke #C8C6C4 1 dash 1,4
+    text "8K" 319.5,253 Middle 9pt #605E5C
+    line 435,29.7 435,236 stroke #C8C6C4 1 dash 1,4
+    text "10K" 435,253 Middle 9pt #605E5C
+    line 148.7,50.4 337,50.4 stroke #C8C6C4 2
+    rect 142.7,44.4 12x12 r6 fill #118DFF
+    rect 331,44.4 12x12 r6 fill #12239E
+    text "5.05K" 138.7,55.3 End 9pt #605E5C
+    text "8.3K" 347,55.3 Start 9pt #605E5C
+    text "Boots" 41.3,55.3 End 9pt #252423
+    line 138.5,91.6 319.2,91.6 stroke #C8C6C4 2
+    rect 132.5,85.6 12x12 r6 fill #118DFF
+    rect 313.2,85.6 12x12 r6 fill #12239E
+    text "4.87K" 128.5,96.6 End 9pt #605E5C
+    text "8K" 329.2,96.6 Start 9pt #605E5C
+    text "Jackets" 41.3,96.6 End 9pt #252423
+    line 120,132.9 284.3,132.9 stroke #C8C6C4 2
+    rect 114,126.9 12x12 r6 fill #118DFF
+    rect 278.3,126.9 12x12 r6 fill #12239E
+    text "4.55K" 110,137.9 End 9pt #605E5C
+    text "7.39K" 294.3,137.9 Start 9pt #605E5C
+    text "Packs" 41.3,137.9 End 9pt #252423
+    line 146,174.1 331.1,174.1 stroke #C8C6C4 2
+    rect 140,168.1 12x12 r6 fill #118DFF
+    rect 325.1,168.1 12x12 r6 fill #12239E
+    text "5K" 136,179.1 End 9pt #605E5C
+    text "8.2K" 341.1,179.1 Start 9pt #605E5C
+    text "Stoves" 41.3,179.1 End 9pt #252423
+    line 137,215.4 313.3,215.4 stroke #C8C6C4 2
+    rect 131,209.4 12x12 r6 fill #118DFF
+    rect 307.3,209.4 12x12 r6 fill #12239E
+    text "4.84K" 127,220.4 End 9pt #605E5C
+    text "7.89K" 323.3,220.4 Start 9pt #605E5C
+    text "Tents" 41.3,220.4 End 9pt #252423

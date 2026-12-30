@@ -1,14 +1,17 @@
 //! `export.table`, `export.visualData`, `export.model`, `convert.pbip`,
-//! `convert.pbit`.
+//! `convert.pbit`, `convert.pbix`.
 
 use std::path::{Component, Path, PathBuf};
 
-use pbi_core::{pbip_files, pbit_bytes};
+use pbi_core::{
+    CoreError, ModelData, OpenedDocument, PbixMode, TableValues, pbip_files, pbit_bytes,
+    pbix_output_with_data, pbix_tables_needing_data,
+};
 use pbi_model::{Model, names_eq};
 use pbi_render::query::VisualTable;
 use pbi_session::{
     CsvExportOptions, MarkdownOptions, ModelDocOptions, ParquetCompression, ParquetExportOptions,
-    TableStatus, model_doc, model_to_markdown, value_to_json,
+    RefreshReport, TableStatus, model_doc, model_to_markdown, value_to_json,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -669,36 +672,7 @@ impl Command for ConvertPbit {
         let out = check_output(ws.policy(), &p.out_path, p.overwrite)?;
         let entry = doc(ws, &p.doc_id)?;
         let mut opened = entry.session().edited_opened()?;
-        let names: Vec<String> = opened
-            .document
-            .reports
-            .iter()
-            .map(|r| r.name.clone())
-            .collect();
-        if names.is_empty() {
-            return Err(OpError::no_document("the document has no report to export"));
-        }
-        if opened.document.reports.len() != opened.report_sources.len() {
-            return Err(OpError::internal(
-                "reports and report sources are not aligned",
-            ));
-        }
-        let index = match &p.report {
-            Some(name) => names
-                .iter()
-                .position(|r| names_eq(r, name))
-                .ok_or_else(|| {
-                    OpError::not_found(format!("no report named '{name}'"))
-                        .with_data(serde_json::json!({ "reports": names }))
-                })?,
-            None => 0,
-        };
-        if index > 0 {
-            let report = opened.document.reports.remove(index);
-            opened.document.reports.insert(0, report);
-            let source = opened.report_sources.remove(index);
-            opened.report_sources.insert(0, source);
-        }
+        let (names, index) = front_report(&mut opened, p.report.as_deref())?;
         let overwrite = p.overwrite;
         let shown = out.path().to_string_lossy().into_owned();
         let bytes = tokio::task::spawn_blocking(move || {
@@ -712,6 +686,267 @@ impl Command for ConvertPbit {
             out_path: shown,
             omitted_reports: names.into_iter().filter(|n| *n != report).collect(),
             report,
+            bytes,
+        })
+    }
+}
+
+/// Moves the report named `name` (default the first) to the front, since a
+/// single-file package holds one report; returns all report names and the
+/// chosen index.
+fn front_report(
+    opened: &mut OpenedDocument,
+    name: Option<&str>,
+) -> Result<(Vec<String>, usize), OpError> {
+    let names: Vec<String> = opened
+        .document
+        .reports
+        .iter()
+        .map(|r| r.name.clone())
+        .collect();
+    if names.is_empty() {
+        return Err(OpError::no_document("the document has no report to export"));
+    }
+    if opened.document.reports.len() != opened.report_sources.len() {
+        return Err(OpError::internal(
+            "reports and report sources are not aligned",
+        ));
+    }
+    let index = match name {
+        Some(name) => names
+            .iter()
+            .position(|r| names_eq(r, name))
+            .ok_or_else(|| {
+                OpError::not_found(format!("no report named '{name}'"))
+                    .with_data(serde_json::json!({ "reports": names }))
+            })?,
+        None => 0,
+    };
+    if index > 0 {
+        let report = opened.document.reports.remove(index);
+        opened.document.reports.insert(0, report);
+        let source = opened.report_sources.remove(index);
+        opened.report_sources.insert(0, source);
+    }
+    Ok((names, index))
+}
+
+/// Why a PBIX with data cannot be written: the tables whose data is not
+/// loaded, with the first refresh failure among them.
+fn unloaded_message(unloaded: &[&String], refreshed: Option<&RefreshReport>) -> String {
+    let names = unloaded
+        .iter()
+        .map(|n| format!("'{n}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let failure = unloaded.iter().find_map(|name| {
+        match refreshed.and_then(|r| r.table(name)).map(|t| &t.status) {
+            Some(TableStatus::Error { message, hint, .. }) => Some(match hint {
+                Some(hint) => format!(" ('{name}': {message}; {hint})"),
+                None => format!(" ('{name}': {message})"),
+            }),
+            _ => None,
+        }
+    });
+    let what = if unloaded.len() == 1 {
+        "table"
+    } else {
+        "tables"
+    };
+    format!(
+        "the data of {what} {names} is not loaded{}; load it with data.refresh before writing a PBIX with data",
+        failure.unwrap_or_default()
+    )
+}
+
+/// `convert.pbix`.
+#[derive(Debug)]
+pub struct ConvertPbix;
+
+/// How `convert.pbix` gets its model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PbixModeParam {
+    /// Repack an opened PBIX: the report as it is now, the original
+    /// `DataModel` (or live connection) and other parts. Model edits are
+    /// written into the `DataModel`; new or changed tables and columns take
+    /// the data loaded in the session (loaded first when it is not).
+    #[default]
+    Repack,
+    /// A thin report live-connected to a semantic model (`connection` and
+    /// `model`); no model or data in the file.
+    Thin,
+    /// A PBIX with the semantic model and its loaded data, built from
+    /// scratch (any document with a local model: PBIP, PBIT, PBIX, …). The
+    /// data is loaded (refreshed) first when it is not.
+    Full,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConvertPbixParams {
+    /// The document id from `doc.open` (`d1`, …).
+    pub doc_id: String,
+    /// Output `.pbix` file.
+    pub out_path: PathBuf,
+    /// `repack` (default; the document must be a PBIX), `full` or `thin`.
+    #[serde(default)]
+    pub mode: PbixModeParam,
+    /// Thin mode: the server, as Power BI Desktop's Analysis Services
+    /// connector takes it: a workspace connection (`powerbi://…`), an
+    /// `asazure://` server or a server name (`host:port`).
+    #[serde(default)]
+    pub connection: Option<String>,
+    /// Thin mode: the semantic model's name.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// The report to include (a PBIX holds one; exact name, default the
+    /// first).
+    #[serde(default)]
+    pub report: Option<String>,
+    /// Replace an existing file.
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ConvertPbixOut {
+    pub out_path: String,
+    pub mode: PbixModeParam,
+    /// The report written.
+    pub report: String,
+    /// Reports left out (a PBIX holds one).
+    pub omitted_reports: Vec<String>,
+    /// Tables whose loaded data was encoded into the `DataModel` (`full`:
+    /// every table; `repack`: tables new or changed since opening, and those
+    /// whose calculated values an edit changed).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub data_tables: Vec<String>,
+    pub bytes: u64,
+}
+
+impl Command for ConvertPbix {
+    type Params = ConvertPbixParams;
+    type Output = ConvertPbixOut;
+
+    fn meta() -> CommandMeta {
+        CommandMeta {
+            id: "convert.pbix",
+            title: "Export a PBIX",
+            summary: "Writes a PBIX: an opened PBIX repacked with its edits, a PBIX built from scratch with the model and its loaded data (mode full), or a thin report live-connected to a model.",
+            category: Category::Convert,
+            long_running: true,
+            writes_files: true,
+            examples: &[
+                (
+                    "Repack a PBIX after report edits",
+                    r#"{"docId": "d1", "outPath": "target/tmp/edited.pbix", "overwrite": true}"#,
+                ),
+                (
+                    "A PBIX with data from a PBIP",
+                    r#"{"docId": "d1", "outPath": "target/tmp/acme.pbix", "mode": "full", "overwrite": true}"#,
+                ),
+                (
+                    "Thin report",
+                    r#"{"docId": "d1", "outPath": "target/tmp/thin.pbix", "mode": "thin", "connection": "powerbi://api.powerbi.com/v1.0/myorg/Acme Analytics", "model": "Acme Outfitters", "overwrite": true}"#,
+                ),
+            ],
+            since: super::SINCE_0_8_0,
+            ..BASE
+        }
+    }
+
+    async fn run(ws: &Workspace, p: Self::Params, ctx: &Ctx) -> Result<Self::Output, OpError> {
+        let mode = match (p.mode, p.connection, p.model) {
+            (PbixModeParam::Repack, None, None) => PbixMode::Repack,
+            (PbixModeParam::Full, None, None) => PbixMode::Full,
+            (PbixModeParam::Repack | PbixModeParam::Full, ..) => {
+                return Err(OpError::invalid_params(
+                    "`connection` and `model` apply only to mode `thin`",
+                ));
+            }
+            (PbixModeParam::Thin, Some(connection), Some(model)) => {
+                PbixMode::Thin { connection, model }
+            }
+            (PbixModeParam::Thin, ..) => {
+                return Err(OpError::invalid_params(
+                    "mode `thin` needs `connection` (a powerbi:// workspace, an asazure:// server or a server name) and `model` (the semantic model name)",
+                ));
+            }
+        };
+        let out = check_output(ws.policy(), &p.out_path, p.overwrite)?;
+        let entry = doc(ws, &p.doc_id)?;
+        let mut opened = entry.session().edited_opened()?;
+        let (names, index) = front_report(&mut opened, p.report.as_deref())?;
+        if mode == PbixMode::Full && opened.document.model.is_none() {
+            return Err(OpError::unsupported(
+                "mode `full` needs a document with a local semantic model (a live-connected report has none; write it with mode `repack` or `thin`)",
+            ));
+        }
+        let (opened, mode, needed) = tokio::task::spawn_blocking(move || {
+            let needed = pbix_tables_needing_data(&opened, &mode)?;
+            Ok::<_, OpError>((opened, mode, needed))
+        })
+        .await??;
+        let mut batches = Vec::with_capacity(needed.len());
+        if !needed.is_empty() {
+            let refreshed = entry.ensure_loaded(ctx).await?;
+            let session = entry.session();
+            if session.view_as().is_some() {
+                return Err(OpError::unsupported(
+                    "\"View as\" is active: a PBIX holds every row, so stop it first (security.viewAs with no roles)",
+                ));
+            }
+            let tables = session.tables();
+            let unloaded: Vec<&String> = needed
+                .iter()
+                .filter(|name| {
+                    !tables
+                        .iter()
+                        .find(|t| names_eq(&t.name, name))
+                        .is_some_and(|t| t.loaded)
+                })
+                .collect();
+            if !unloaded.is_empty() {
+                return Err(OpError::unsupported(unloaded_message(
+                    &unloaded,
+                    refreshed.as_ref(),
+                )));
+            }
+            for name in &needed {
+                batches.push((name.clone(), session.table_batch(name)?));
+            }
+        }
+        let overwrite = p.overwrite;
+        let shown = out.path().to_string_lossy().into_owned();
+        let (bytes, data_tables) = tokio::task::spawn_blocking(move || {
+            let table = |name: &str| -> Result<TableValues, CoreError> {
+                let (name, batch) = batches
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .or_else(|| batches.iter().find(|(n, _)| names_eq(n, name)))
+                    .ok_or_else(|| CoreError::Save(format!("no loaded data for table '{name}'")))?;
+                TableValues::from_batch(name.clone(), batch)
+                    .map_err(|e| CoreError::Save(format!("table '{name}': {e}")))
+            };
+            let data = ModelData {
+                table: &table,
+                now: None,
+            };
+            let data = (!needed.is_empty()).then_some(&data);
+            let written = pbix_output_with_data(&opened, &mode, data)?;
+            out.write_bytes(overwrite, &written.bytes)?;
+            Ok::<_, OpError>((written.bytes.len() as u64, written.data_tables))
+        })
+        .await??;
+        let report = names.get(index).cloned().unwrap_or_default();
+        Ok(ConvertPbixOut {
+            out_path: shown,
+            mode: p.mode,
+            omitted_reports: names.into_iter().filter(|n| *n != report).collect(),
+            report,
+            data_tables,
             bytes,
         })
     }

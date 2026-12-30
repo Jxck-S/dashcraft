@@ -1,0 +1,215 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-lineareachart
+  group clip 0,0 640x300
+    line 29.4,276 628,276 stroke #C8C6C4 1 dash 1,4
+    text "0" 23.4,281 End 9pt #605E5C
+    line 29.4,225.6 628,225.6 stroke #C8C6C4 1 dash 1,4
+    text "50" 23.4,230.6 End 9pt #605E5C
+    line 29.4,175.2 628,175.2 stroke #C8C6C4 1 dash 1,4
+    text "100" 23.4,180.2 End 9pt #605E5C
+    line 29.4,124.8 628,124.8 stroke #C8C6C4 1 dash 1,4
+    text "150" 23.4,129.8 End 9pt #605E5C
+    line 29.4,74.4 628,74.4 stroke #C8C6C4 1 dash 1,4
+    text "200" 23.4,79.3 End 9pt #605E5C
+    line 29.4,24 628,24 stroke #C8C6C4 1 dash 1,4
+    text "250" 23.4,28.9 End 9pt #605E5C
+    line 29.4,276 29.4,279 stroke #C8C6C4 1
+    text "Jan 2025" 29.4,293 Middle 9pt #605E5C
+    line 147.5,276 147.5,279 stroke #C8C6C4 1
+    text "Mar 2025" 147.5,293 Middle 9pt #605E5C
+    line 269.6,276 269.6,279 stroke #C8C6C4 1
+    text "May 2025" 269.6,293 Middle 9pt #605E5C
+    line 391.8,276 391.8,279 stroke #C8C6C4 1
+    text "Jul 2025" 391.8,293 Middle 9pt #605E5C
+    line 515.9,276 515.9,279 stroke #C8C6C4 1
+    text "Sep 2025" 515.9,293 Middle 9pt #605E5C
+    line 29.4,276 628,276 stroke #C8C6C4 1
+    group clip 23.4,18 610.6x264.1
+      path 66.2,50.2 1.9x34.3 fill #D64554 @0.3
+      path 82.2,51.2 1.9x33.3 fill #D64554 @0.3
+      path 88.3,55.2 2.3x29.2 fill #D64554 @0.3
+      path 98.4,56.2 1.6x28.2 fill #D64554 @0.3
+      path 104.6,61.3 1.8x23.2 fill #D64554 @0.3
+      path 114.7,64.3 1.1x20.2 fill #D64554 @0.3
+      path 121,71.4 1x13.1 fill #D64554 @0.3
+      path 127.3,78.4 0.5x6 fill #D64554 @0.3
+      path 131.2,76.4 0.5x8.1 fill #D64554 @0.3
+      path 187.5,83.5 0.1x1 fill #D64554 @0.3
+      path 307.6,83.5 0.1x1 fill #D64554 @0.3
+      path 323.5,80.4 0.2x4 fill #D64554 @0.3
+      path 329.6,81.4 0.2x3 fill #D64554 @0.3
+      path 339.4,77.4 0.4x7.1 fill #D64554 @0.3
+      path 345.5,78.4 0.5x6 fill #D64554 @0.3
+      path 351.6,80.4 0.3x4 fill #D64554 @0.3
+      path 355.4,75.4 0.5x9.1 fill #D64554 @0.3
+      path 361.5,78.4 0.5x6 fill #D64554 @0.3
+      path 367.6,81.4 0.2x3 fill #D64554 @0.3
+      path 371.5,77.4 0.4x7.1 fill #D64554 @0.3
+      path 377.6,80.4 0.3x4 fill #D64554 @0.3
+      path 387.6,81.4 0.9x3 fill #D64554 @0.3
+      path 410.2,44.1 2.3x40.3 fill #D64554 @0.3
+      path 426.7,57.2 1.6x27.2 fill #D64554 @0.3
+      path 443.4,73.4 0.6x11.1 fill #D64554 @0.3
+      path 449.7,81.4 0.2x3 fill #D64554 @0.3
+      path 29.4,165.8 1.9x49.7 fill #D64554 @0.3
+      path 31.3,107.7 3.8x58.2 fill #1AAB40 @0.3
+      path 35,145 1.3x14.5 fill #D64554 @0.3
+      path 36.4,109.7 5x65.5 fill #1AAB40 @0.3
+      path 41.3,154.6 0.2x2.5 fill #D64554 @0.3
+      path 41.5,103.6 9.6x71.6 fill #1AAB40 @0.3
+      path 51.2,145 1x10.5 fill #D64554 @0.3
+      path 52.1,50.2 59.2x125 fill #1AAB40 @0.3
+      path 111.4,164.2 0.3x5 fill #D64554 @0.3
+      path 111.7,64.3 21.5x110.9 fill #1AAB40 @0.3
+      path 133.2,170.7 0.9x16.6 fill #D64554 @0.3
+      path 134.1,84.5 21.3x90.7 fill #1AAB40 @0.3
+      path 155.4,145 0.6x7.2 fill #D64554 @0.3
+      path 156,108.7 5.4x66.5 fill #1AAB40 @0.3
+      path 161.4,154.1 0.3x5 fill #D64554 @0.3
+      path 161.7,107.7 5.7x67.6 fill #1AAB40 @0.3
+      path 167.4,164.4 0.2x3.8 fill #D64554 @0.3
+      path 167.7,116.7 3.1x47.7 fill #1AAB40 @0.3
+      path 170.8,145 2.8x32.3 fill #D64554 @0.3
+      path 173.6,125.8 3.2x48.9 fill #1AAB40 @0.3
+      path 176.9,149.7 1.8x26.5 fill #D64554 @0.3
+      path 178.6,125.8 4.3x49.4 fill #1AAB40 @0.3
+      path 182.9,160.2 1.6x25.1 fill #D64554 @0.3
+      path 184.5,83.5 4.6x84.6 fill #1AAB40 @0.3
+      path 189.1,168 1.4x26.3 fill #D64554 @0.3
+      path 190.5,142.9 1.8x27.6 fill #1AAB40 @0.3
+      path 192.3,145.5 3.2x47.9 fill #D64554 @0.3
+      path 195.5,142.9 2.9x32.3 fill #1AAB40 @0.3
+      path 198.3,156 3x46.4 fill #D64554 @0.3
+      path 201.4,99.6 3.3x62.4 fill #1AAB40 @0.3
+      path 204.7,162 2.6x48.5 fill #D64554 @0.3
+      path 207.3,107.7 3.9x58.9 fill #1AAB40 @0.3
+      path 211.2,145 1.7x18.7 fill #D64554 @0.3
+      path 212.8,163.7 1x11.5 fill #1AAB40 @0.3
+      path 213.9,152.6 4.2x65 fill #D64554 @0.3
+      path 218.1,113.7 2.3x43 fill #1AAB40 @0.3
+      path 220.4,156.7 3.6x67.9 fill #D64554 @0.3
+      path 223.9,120.8 2.8x42.6 fill #1AAB40 @0.3
+      path 226.7,145 7.9x83.7 fill #D64554 @0.3
+      path 234.7,124.8 1.5x27.8 fill #1AAB40 @0.3
+      path 236.1,152.6 4.4x82.1 fill #D64554 @0.3
+      path 240.5,130.8 2x30 fill #1AAB40 @0.3
+      path 242.4,145 3.8x43.4 fill #D64554 @0.3
+      path 246.2,135.9 2.4x36.2 fill #1AAB40 @0.3
+      path 248.6,147.8 2.4x37.5 fill #D64554 @0.3
+      path 251.1,132.9 0.9x16.7 fill #1AAB40 @0.3
+      path 251.9,149.6 4.8x93.2 fill #D64554 @0.3
+      path 256.8,136.9 1.5x22.5 fill #1AAB40 @0.3
+      path 258.2,145 4.3x48.4 fill #D64554 @0.3
+      path 262.5,140.9 2x30 fill #1AAB40 @0.3
+      path 264.5,146.9 2.8x42.4 fill #D64554 @0.3
+      path 267.3,136.9 3.4x38.3 fill #1AAB40 @0.3
+      path 270.7,158.6 2.3x34.8 fill #D64554 @0.3
+      path 273,139.9 1.2x18.6 fill #1AAB40 @0.3
+      path 274.2,145 4.4x50.4 fill #D64554 @0.3
+      path 278.6,142.9 1.8x27.5 fill #1AAB40 @0.3
+      path 280.4,146.6 2.9x44.7 fill #D64554 @0.3
+      path 283.3,137.9 3.4x37.3 fill #1AAB40 @0.3
+      path 286.7,158.6 2.3x34.8 fill #D64554 @0.3
+      path 289,86.5 4.2x81 fill #1AAB40 @0.3
+      path 293.2,167.5 1.4x27.9 fill #D64554 @0.3
+      path 294.6,140.9 1.9x29.7 fill #1AAB40 @0.3
+      path 296.5,147.1 2.8x42.3 fill #D64554 @0.3
+      path 299.3,135.9 3.5x39.3 fill #1AAB40 @0.3
+      path 302.8,159.2 2.1x32.2 fill #D64554 @0.3
+      path 304.9,83.5 4.4x85.2 fill #1AAB40 @0.3
+      path 309.2,168.6 1.2x23.7 fill #D64554 @0.3
+      path 310.5,138.9 2.1x32.3 fill #1AAB40 @0.3
+      path 312.6,147.8 2.5x38.5 fill #D64554 @0.3
+      path 315.1,132.9 3.8x42.3 fill #1AAB40 @0.3
+      path 318.9,160 1.8x27.3 fill #D64554 @0.3
+      path 320.7,80.4 4.6x89.7 fill #1AAB40 @0.3
+      path 325.4,170.1 0.9x18.2 fill #D64554 @0.3
+      path 326.3,81.4 8.7x93.8 fill #1AAB40 @0.3
+      path 335.1,160.7 1.5x23.6 fill #D64554 @0.3
+      path 336.6,77.4 4.8x93.5 fill #1AAB40 @0.3
+      path 341.4,170.9 0.8x15.4 fill #D64554 @0.3
+      path 342.2,75.4 15.3x99.8 fill #1AAB40 @0.3
+      path 357.5,171.4 0.7x13.9 fill #D64554 @0.3
+      path 358.2,77.4 15.3x97.8 fill #1AAB40 @0.3
+      path 373.5,170.9 0.8x15.4 fill #D64554 @0.3
+      path 374.3,44.1 59.1x131.1 fill #1AAB40 @0.3
+      path 433.4,152.1 1x15.1 fill #D64554 @0.3
+      path 434.4,115.7 5.1x59.5 fill #1AAB40 @0.3
+      path 439.5,162.7 0.8x12.5 fill #D64554 @0.3
+      path 440.3,73.4 5.3x98.4 fill #1AAB40 @0.3
+      path 445.6,171.8 0.7x12.5 fill #D64554 @0.3
+      path 446.3,81.4 8.7x93.8 fill #1AAB40 @0.3
+      path 454.9,158.5 2.2x33.9 fill #D64554 @0.3
+      path 457.1,90.5 4x74.9 fill #1AAB40 @0.3
+      path 461.2,165.4 1.9x36 fill #D64554 @0.3
+      path 463.1,99.6 4.6x69.2 fill #1AAB40 @0.3
+      path 467.7,145 0.6x7.2 fill #D64554 @0.3
+      path 468.3,107.7 5.4x67.6 fill #1AAB40 @0.3
+      path 473.7,154.1 0.3x5 fill #D64554 @0.3
+      path 474,107.7 2.7x51.3 fill #1AAB40 @0.3
+      path 476.8,158.9 3.2x59.6 fill #D64554 @0.3
+      path 480,116.7 3.1x47.7 fill #1AAB40 @0.3
+      path 483.1,145 2.8x31.3 fill #D64554 @0.3
+      path 485.9,124.8 3.3x50.2 fill #1AAB40 @0.3
+      path 489.2,150.1 1.6x25.1 fill #D64554 @0.3
+      path 490.8,123.8 4.4x51.4 fill #1AAB40 @0.3
+      path 495.3,160.7 1.5x22.6 fill #D64554 @0.3
+      path 496.7,131.9 1.9x28.8 fill #1AAB40 @0.3
+      path 498.6,145 4x46.4 fill #D64554 @0.3
+      path 502.7,139.9 2.1x31.4 fill #1AAB40 @0.3
+      path 504.7,146.4 2.9x43.9 fill #D64554 @0.3
+      path 507.6,138.9 3.2x36.3 fill #1AAB40 @0.3
+      path 510.8,157.3 2.6x40.1 fill #D64554 @0.3
+      path 513.4,146 0.7x11.3 fill #1AAB40 @0.3
+      path 514.2,145 5.1x59.5 fill #D64554 @0.3
+      path 519.3,152 1.1x16.2 fill #1AAB40 @0.3
+      path 520.3,145 4x57.5 fill #D64554 @0.3
+      path 524.4,151.8 2.1x23.4 fill #1AAB40 @0.3
+      path 526.5,154.8 3.5x53.7 fill #D64554 @0.3
+      path 530,103.6 3x57 fill #1AAB40 @0.3
+      path 532.9,160.7 2.8x52.9 fill #D64554 @0.3
+      path 535.7,161.1 0.3x5 fill #1AAB40 @0.3
+      path 536,145 5.1x65.5 fill #D64554 @0.3
+      path 541.1,162.8 1.1x12.4 fill #1AAB40 @0.3
+      path 542.2,153.4 4x62.2 fill #D64554 @0.3
+      path 546.3,109.7 2.6x48.7 fill #1AAB40 @0.3
+      path 548.8,158.4 3.2x61.2 fill #D64554 @0.3
+      path 552,113.7 3.4x51.2 fill #1AAB40 @0.3
+      path 555.3,145 2.1x23.4 fill #D64554 @0.3
+      path 557.5,168.3 0.6x6.9 fill #1AAB40 @0.3
+      path 558.1,152.6 4.3x65.9 fill #D64554 @0.3
+      path 562.4,112.7 2.3x44.7 fill #1AAB40 @0.3
+      path 564.8,157.4 3.3x64.2 fill #D64554 @0.3
+      path 568.1,114.7 3.2x49.7 fill #1AAB40 @0.3
+      path 571.3,145 2.2x23.7 fill #D64554 @0.3
+      path 573.5,168.6 0.6x6.6 fill #1AAB40 @0.3
+      path 574.1,152.7 4.3x65.9 fill #D64554 @0.3
+      path 578.4,111.7 2.4x46.1 fill #1AAB40 @0.3
+      path 580.8,157.8 3.3x62.8 fill #D64554 @0.3
+      path 584,113.7 3.3x51 fill #1AAB40 @0.3
+      path 587.4,145 2x21.4 fill #D64554 @0.3
+      path 589.4,114.7 4.3x60.5 fill #1AAB40 @0.3
+      path 593.7,153.2 0.6x9.9 fill #D64554 @0.3
+      path 594.3,109.7 2.5x48.9 fill #1AAB40 @0.3
+      path 596.9,158.5 3.1x60 fill #D64554 @0.3
+      path 599.9,110.7 3.6x54.7 fill #1AAB40 @0.3
+      path 603.5,145 1.7x17.6 fill #D64554 @0.3
+      path 605.1,111.7 4.7x63.5 fill #1AAB40 @0.3
+      path 609.8,153.9 0.4x6.2 fill #D64554 @0.3
+      path 610.2,105.6 9.4x69.6 fill #1AAB40 @0.3
+      path 619.6,145 1.2x13.2 fill #D64554 @0.3
+      path 620.9,108.7 5.1x66.5 fill #1AAB40 @0.3
+      path 625.9,154.6 0.2x2.5 fill #D64554 @0.3
+      path 626.1,102.6 1.9x52 fill #1AAB40 @0.3
+      path 29.4,145 598.6x30.2 stroke #7CC0FF 1.2
+      path 29.4,44.1 486.5x198.6 stroke #118DFF 2
+      path 515.9,102.6 112.1x119 stroke #118DFF 2 dash 6,4
+      line 29.4,84.5 628,84.5 stroke #D64554 1.5 dash 6,4
+      text "190" 626,79.4 End 9pt #605E5C
+      line 515.9,24 515.9,276 stroke #605E5C 1 dash 4,3
+      text "Forecast" 519.9,36.9 Start 9pt #605E5C
+    text "230" 411.8,35.1 Middle 9pt #252423
+    text "33" 253.6,261.7 Middle 9pt #252423

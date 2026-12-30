@@ -1,0 +1,52 @@
+table Department
+	lineageTag: 99262a1a-8770-4c28-b6f1-9a7cdd78a065
+
+	column DeptKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: f908ebc1-acd0-4693-b8aa-eb6259dd8bde
+		summarizeBy: none
+		sourceColumn: DeptKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Department
+		dataType: string
+		lineageTag: e7774645-0daf-4cba-8fd4-3d947b739cc2
+		summarizeBy: none
+		sourceColumn: Department
+		sortByColumn: Order
+
+		annotation SummarizationSetBy = Automatic
+
+	column Order
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: d48e7535-5390-43af-a80e-42de56cad415
+		summarizeBy: none
+		sourceColumn: Order
+
+		annotation SummarizationSetBy = Automatic
+
+	column Phrase
+		dataType: string
+		isHidden
+		lineageTag: 34166204-cc4b-48b0-8d54-11e55ce99811
+		summarizeBy: none
+		sourceColumn: Phrase
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Department = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("XY07CgMxDESvYlxvk/8BQtImkNK4ELayGHZlY3vvH01YyKfSvDcScs5u7GAvMiZhrklGJRj+Mn5wdqvuvLSeZ64mUGVluPDjsLlT+6CJm07k9s5o9kq3wpV6yoIaIn8Edg6q7jXHJXRNoLIS2qPyNQlJwH/QcyW0J9xyLhMbkmgozklUQZd/7f0L", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [DeptKey = _t, Department = _t, Order = _t, Phrase = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"DeptKey", Int64.Type}, {"Department", type text}, {"Order", Int64.Type}, {"Phrase", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

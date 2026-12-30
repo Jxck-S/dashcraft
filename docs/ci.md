@@ -331,14 +331,19 @@ is where real bugs show up.
 | Target | Code under test | Invariants beyond "no panic" |
 |---|---|---|
 | `xpress9` | `pbi_vertipaq::xpress9` (`fuzz_decompress`, one-shot and streaming decoders) | output within `Limits::SMALL`; streaming == one-shot; uncompressed ABF passes through |
+| `xpress9_encode` | `pbi_vertipaq::xpress9::fuzz_compress` (encoder session, one-shot `compress`, `DataModel` writer; parameters, seed and input split from the first bytes) | each output decodes back to the input under `Limits::SMALL` |
 | `abf` | `pbi_vertipaq::fuzz_abf` (ABF container, `metadata.sqlitedb`) | |
 | `vertipaq` | `pbi_vertipaq::fuzz_vertipaq` (IDF, dictionaries, Huffman, whole pipeline) | |
+| `metadata_write` | `pbi_vertipaq::fuzz_metadata_write`: the `metadata.sqlitedb` writer on an untrusted base database (`read_tables`, `read_tmsl`, `apply` and `structural` of the read-back model), or a TMSL model written as a fresh database (`fresh_with_data`) | |
+| `datamodel_edit` | `pbi_vertipaq::fuzz_datamodel_edit`: the `DataModel` editor on an untrusted part or ABF backup (open, stored column values and sort order, a write of the unchanged model and of the model without its first table) | |
+| `spec_visual` | `pbi_render::fuzz_spec_visual`: the spec chart (`dashcraftSpec`) on untrusted spec text, laid out (or its refusal drawn) over synthetic rows at ordinary, empty, huge, NaN and negative sizes | |
 | `tmdl` | `pbi_tmdl` parser, loader, both writers (NUL-separated files) | CST re-emits the input; `load(write(m)) == m` |
 | `tmsl` | `pbi_tmsl` read/write (UTF-8/UTF-16) | `to_json(read(x))` equals `x` (key order and exponent spelling aside); written bytes read back to the same model and re-write identically |
 | `pbir_layout` | `read_legacy_layout`, `legacy_to_report_ast` | outer layout re-serializes identically |
 | `pbir_json` | typed PBIR files, `read_pbir`, `to_report_ast`, `write_pbir` | typed round-trip identical; `write_pbir` keeps files; AST stable after write + read |
 | `m_parse` | M lexer, parser, printer | spans valid; `parse(print(parse(x))) == parse(x)`; printing is a fixed point |
 | `m_eval` | `pbi_m::Engine` with tiny limits and `NoBlobResolver` (NUL-separated shared queries) | no `MError::Internal` |
+| `m_xml` | `Xml.Document` and `Xml.Tables` on arbitrary bytes (a binary value, so the encoding is sniffed) under tight limits and `NoBlobResolver` | no `MError::Internal`; no DTD or external entity is read |
 | `enter_data` | `pbi_core::enter_data`: `EnterData::parse` of M text (Desktop's Create Table query: compressed rows, `type table`, `Changed Type`), `check_values`, `to_m`, `table` | a recognized table with a valid shape writes M that is recognized as the same content |
 | `dax_parse` | `pbi_dax::syntax` expression/query/function parsers, printers, visitor | spans valid and nested; compact and pretty printer round-trip |
 | `dax_service` | `pbi_dax::service` diagnostics (both source kinds, a small and an unknown model), signature help, hover and completion at every offset of a short text (64 spread offsets of a long one); the first byte is the completion limit | spans inside the text on char boundaries; at most `MAX_DIAGNOSTICS` diagnostics; at most the requested completion items, none empty |
@@ -346,6 +351,8 @@ is where real bugs show up.
 | `tmdl_service` | `pbi_tmdl::service::diagnostics` over NUL-separated files (the first named `model.tmdl`, so references resolve) | at most `MAX_DIAGNOSTICS` diagnostics; each names an input file and its range lies inside that file on char boundaries; 1-based lines and columns; no empty suggestion; the same result on a second run |
 | `zip_container` | `ZipContainer` with `Limits::strict()`: raw ZIPs, or `arbitrary`-built archives with hostile names | only normalized relative paths; sorted and unique; sizes within limits; reads return the declared size; escaping lookups fail |
 | `detect` | `pbi_core::detect::detect_bytes` | |
+| `pbix_check` | `pbi_pbix::fuzz_check`: the loader-rule checker over hostile packages, the `[Content_Types].xml` parser and the part-name decoder; raw archives, or `arbitrary`-built packages with Desktop's part names, escaping names and UTF-8 or UTF-16LE bodies | |
+| `bpa_rules` | `pbi_core::lint::bpa` (`parse_rules`, `analyze`): Best Practice Analyzer rule files (JSON), or one Dynamic LINQ rule expression in a scope picked by the input, over a small model with a measure, columns, a relationship, a role, a perspective and a calculation group | never panics (no stack overflow on deep expressions, bounded work); every rule read yields exactly one outcome; findings never exceed `maxFindings` and the counts add up |
 | `open_bytes` | `pbi_core::open_bytes` (strict limits), `inspect_json`, `pbip_files`, `pbit_bytes` | a PBIT written from an opened document opens again |
 | `linguistic` | `pbi_model::Culture` Q&A linguistic schema (synonyms): the metadata text read as a typed view, synonyms set on up to five objects, renames and deletes | never panics; an edit of editable metadata keeps it editable and leaves the object with the requested synonyms; an edit that changes nothing leaves the text byte-identical; XML or broken metadata is never edited |
 | `people` | `pbi_session::transforms::people` | unparsed text is the trimmed input; names trimmed and non-empty |
@@ -384,7 +391,7 @@ sets `-timeout=60 -rss_limit_mb=2048`.
 - `fuzz/corpus/` and `fuzz/artifacts/` are gitignored.
 - `fuzz/dictionaries/`: `m.dict` (keywords and the `pbi-m` library names),
   `dax.dict` (keywords and the `pbi-dax` function names), `tmdl.dict` and
-  `json.dict` (TMSL/PBIR keys and edge-case literals). `fuzz/run.sh` maps
+  `json.dict` (TMSL/PBIR keys and edge-case literals; also used for the spec chart). `fuzz/run.sh` maps
   targets to them. Refresh the function lists when the libraries grow.
 
 ### Triage a crash
@@ -405,10 +412,18 @@ sets `-timeout=60 -rss_limit_mb=2048`.
 
 ## `screen-reader.yml`: screen readers, weekly or on app PRs
 
+**Paused since 2026-12-23.** The workflow runs only through **Run workflow**. No pull request or
+schedule starts it, and no milestone waits on it. Before the pause, NVDA passed, but Orca and
+VoiceOver failed after a runner-image change, not a DashCraft change. To resume, restore these
+triggers in the workflow:
+- a pull request to `main` or `dev` that touches `app/src/**`, the workflow or its script;
+- `cron: '23 5 * * 1'`.
+
+Then fix or re-baseline the Orca and VoiceOver steps.
+
 The screen-reader smoke tests of [ADR-0015](adr/0015-accessibility-target.md) (A6 in the
 [accessibility notes](accessibility/)) run in CI, so they need no person and nothing installed on a
-developer machine. Triggers: a pull request to `main` or `dev` that touches `app/src/**`, the workflow or
-its script; Mondays at 05:23 UTC; **Run workflow**.
+developer machine. While paused, the only trigger is **Run workflow**.
 
 | Job | Runs on | Screen reader | Gate |
 |---|---|---|---|

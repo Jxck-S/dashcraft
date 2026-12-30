@@ -1,0 +1,686 @@
+table Performance
+	lineageTag: 3a5beeaf-5d66-4fee-ba2c-4c6c1033598e
+
+	measure Spend = SUM(Performance[Spend amount])
+		formatString: €#,0
+		displayFolder: Marketing
+		lineageTag: 4d5c6662-234f-4f89-8f4d-8da59f6c4685
+
+	measure Impressions = SUM(Performance[Impression count])
+		formatString: #,0
+		displayFolder: Marketing
+		lineageTag: 594d658b-1055-4ad7-aceb-0c1b2a575634
+
+	measure Clicks = SUM(Performance[Click count])
+		formatString: #,0
+		displayFolder: Marketing
+		lineageTag: 6eb306ca-5c4f-4490-b3f8-cbc14d000c7c
+
+	measure Leads = SUM(Performance[Lead count])
+		formatString: #,0
+		displayFolder: Marketing
+		lineageTag: f6bf2597-f446-477d-bc32-12160c52c12f
+
+	measure MQLs = SUM(Performance[MQL count])
+		formatString: #,0
+		displayFolder: Marketing
+		lineageTag: 7f1e075e-97a8-495f-bce9-9b87ee8de989
+
+	measure SQLs = SUM(Performance[SQL count])
+		formatString: #,0
+		displayFolder: Marketing
+		lineageTag: 59af8721-3d73-41a0-b662-b5e8a7206db7
+
+	measure Customers = SUM(Performance[Customer count])
+		formatString: #,0
+		displayFolder: Marketing
+		lineageTag: 56eb2f70-d9c2-4c81-8f6e-e87db3f1d9b1
+
+	measure Pipeline = SUM(Performance[Pipeline amount])
+		formatString: €#,0
+		displayFolder: Marketing
+		lineageTag: 67e7406a-b39c-4ce7-a9fd-cc4d4052df6a
+
+	measure Revenue = SUM(Performance[Revenue amount])
+		formatString: €#,0
+		displayFolder: Marketing
+		lineageTag: 7975d996-07ad-4f73-93cd-2b7b3b0fcf7a
+
+	measure 'First touch' = SUM(Performance[First touch revenue])
+		formatString: €#,0
+		displayFolder: Marketing
+		lineageTag: 42223ceb-a572-4fb6-b8c0-b2006aee64da
+
+	measure 'Last touch' = SUM(Performance[Last touch revenue])
+		formatString: €#,0
+		displayFolder: Marketing
+		lineageTag: e442d9ce-512e-4abb-959f-496352e1aa75
+
+	measure ROAS = DIVIDE([Revenue], [Spend])
+		formatString: 0.0
+		displayFolder: Marketing
+		lineageTag: 3dc30528-7b04-43aa-9f63-0ad5dfa7e1b1
+
+	measure CAC = DIVIDE([Spend], [Customers])
+		formatString: €#,0
+		displayFolder: Marketing
+		lineageTag: 37bf2301-5a9d-4ebf-9a57-9ef2ff41a574
+
+	measure CTR = DIVIDE([Clicks], [Impressions])
+		formatString: 0.0%
+		displayFolder: Marketing
+		lineageTag: 3fa34710-2e61-47e7-a306-340c6ac43eec
+
+	measure 'Spend YTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Spend], REMOVEFILTERS(Month), Month[Year] = YEAR(last), Month[MonthNo] <= MONTH(last))
+		formatString: €#,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 0edf0420-61c9-4011-9183-993eeb2af7d1
+
+	measure 'Spend PYTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Spend], REMOVEFILTERS(Month), Month[Year] = YEAR(last) - 1, Month[MonthNo] <= MONTH(last))
+		formatString: €#,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 2756f6f2-e213-42a9-ae48-6697d47ef1bf
+
+	measure 'Pipeline YTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Pipeline], REMOVEFILTERS(Month), Month[Year] = YEAR(last), Month[MonthNo] <= MONTH(last))
+		formatString: €#,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 8b8b13b4-e04e-49ab-9da9-a7df6cdb2fa4
+
+	measure 'Pipeline PYTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Pipeline], REMOVEFILTERS(Month), Month[Year] = YEAR(last) - 1, Month[MonthNo] <= MONTH(last))
+		formatString: €#,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: dcfbede9-34c0-4eec-bc62-313d964d32d5
+
+	measure 'Revenue YTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Revenue], REMOVEFILTERS(Month), Month[Year] = YEAR(last), Month[MonthNo] <= MONTH(last))
+		formatString: €#,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 0b996241-d586-44e3-a163-86a66ad02165
+
+	measure 'Revenue PYTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Revenue], REMOVEFILTERS(Month), Month[Year] = YEAR(last) - 1, Month[MonthNo] <= MONTH(last))
+		formatString: €#,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 99cb8882-d559-4748-9b68-e47ba74a9e4b
+
+	measure 'Customers YTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Customers], REMOVEFILTERS(Month), Month[Year] = YEAR(last), Month[MonthNo] <= MONTH(last))
+		formatString: #,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: aa60d100-af8b-49c7-922a-0816e6efe2ed
+
+	measure 'Customers PYTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Customers], REMOVEFILTERS(Month), Month[Year] = YEAR(last) - 1, Month[MonthNo] <= MONTH(last))
+		formatString: #,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 2180c579-1dc8-491f-83a3-13db6b8d5ef9
+
+	measure 'Impressions YTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Impressions], REMOVEFILTERS(Month), Month[Year] = YEAR(last), Month[MonthNo] <= MONTH(last))
+		formatString: #,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 9c226882-9be1-42b5-a119-323f53d57cd1
+
+	measure 'Impressions PYTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Impressions], REMOVEFILTERS(Month), Month[Year] = YEAR(last) - 1, Month[MonthNo] <= MONTH(last))
+		formatString: #,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: f0b20f6a-d6de-434d-bbe3-90a3cf109cad
+
+	measure 'Clicks YTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Clicks], REMOVEFILTERS(Month), Month[Year] = YEAR(last), Month[MonthNo] <= MONTH(last))
+		formatString: #,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: e93b7930-9156-41ea-80c4-ab4bf25c57de
+
+	measure 'Clicks PYTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Clicks], REMOVEFILTERS(Month), Month[Year] = YEAR(last) - 1, Month[MonthNo] <= MONTH(last))
+		formatString: #,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 4635e9aa-bc3a-4e0b-9be0-196b7572c6dd
+
+	measure 'Leads YTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Leads], REMOVEFILTERS(Month), Month[Year] = YEAR(last), Month[MonthNo] <= MONTH(last))
+		formatString: #,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 27a5b7b4-027a-4dc1-910f-03bb1794dcf4
+
+	measure 'Leads PYTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Leads], REMOVEFILTERS(Month), Month[Year] = YEAR(last) - 1, Month[MonthNo] <= MONTH(last))
+		formatString: #,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 04de8a55-aa88-48b9-9474-0ea990402af3
+
+	measure 'MQLs YTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([MQLs], REMOVEFILTERS(Month), Month[Year] = YEAR(last), Month[MonthNo] <= MONTH(last))
+		formatString: #,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: fefb835f-55a6-4c65-96f0-a1e5dc86c100
+
+	measure 'MQLs PYTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([MQLs], REMOVEFILTERS(Month), Month[Year] = YEAR(last) - 1, Month[MonthNo] <= MONTH(last))
+		formatString: #,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: d8708285-6d2b-4ef1-8a05-4d836ff27304
+
+	measure 'SQLs YTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([SQLs], REMOVEFILTERS(Month), Month[Year] = YEAR(last), Month[MonthNo] <= MONTH(last))
+		formatString: #,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: d9aa2dc3-210a-4a65-8827-71a444325512
+
+	measure 'SQLs PYTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([SQLs], REMOVEFILTERS(Month), Month[Year] = YEAR(last) - 1, Month[MonthNo] <= MONTH(last))
+		formatString: #,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 70c45605-18dd-4706-a6dd-265d402aa899
+
+	measure 'ROAS YTD' = DIVIDE([Revenue YTD], [Spend YTD])
+		formatString: 0.0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 8e585cc5-d0ab-405e-90a2-6cb538db5856
+
+	measure 'ROAS PYTD' = DIVIDE([Revenue PYTD], [Spend PYTD])
+		formatString: 0.0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 4e055385-f373-424a-8436-88090c5543b1
+
+	measure 'CAC YTD' = DIVIDE([Spend YTD], [Customers YTD])
+		formatString: €#,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 88548307-cb02-47c2-bdc2-41ec753a9876
+
+	measure 'CAC PYTD' = DIVIDE([Spend PYTD], [Customers PYTD])
+		formatString: €#,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: beae8df9-cf95-4bec-aef8-149c6d5a971d
+
+	measure 'Spend k' = [Spend] / 1000
+		formatString: #,0
+		displayFolder: Chart
+		lineageTag: 8f59cf0d-ece3-42ad-a420-207a6beac5bb
+
+	measure 'Revenue k' = [Revenue] / 1000
+		formatString: #,0
+		displayFolder: Chart
+		lineageTag: ee5e506e-0395-47d0-8356-d9bda72020ed
+
+	measure 'CAC k' = [CAC] / 1000
+		formatString: #,0.0
+		displayFolder: Chart
+		lineageTag: 2cac2fdb-5de1-4c5f-b7e1-a1b117705429
+
+	measure 'First touch k' = ROUND([First touch] / 1000, 0)
+		formatString: #,0
+		displayFolder: Chart
+		lineageTag: ee7ddf33-2f2b-4784-a5d7-99d80ff6b1d2
+
+	measure 'Last touch k' = ROUND([Last touch] / 1000, 0)
+		formatString: #,0
+		displayFolder: Chart
+		lineageTag: e44af5ca-272d-414a-8128-78fd7aebc245
+
+	measure 'Spend share' = DIVIDE([Spend], CALCULATE([Spend], ALLSELECTED(Channel)))
+		formatString: 0%
+		displayFolder: Chart
+		lineageTag: 2715b679-de45-47fc-9434-0bc15b99d48d
+
+	measure 'Spend rank' = [Spend] + MAX(Campaign[CampaignKey]) / 1000
+		formatString: #,0
+		isHidden
+		displayFolder: Chart
+		lineageTag: 45644e79-e976-4bfb-901e-85fd0fe707f6
+
+	measure 'Cohort conversion' = DIVIDE(SUM('Lead cohort'[Customers to date]), SUM('Lead cohort'[Cohort leads]))
+		formatString: 0.0%
+		displayFolder: Cohorts
+		lineageTag: f5b78a41-6742-4c31-b834-8e65df08bfcd
+
+	measure 'Spend text' = FORMAT([Spend YTD] / 1000000, "€#,0.0M", "en-US")
+		displayFolder: Display
+		lineageTag: 24bf5cee-1515-4cac-a234-9c053ca9d38e
+
+	measure 'Pipeline text' = FORMAT([Pipeline YTD] / 1000000, "€#,0.0M", "en-US")
+		displayFolder: Display
+		lineageTag: 73871da5-ddcd-4242-bd8c-3db355ab155a
+
+	measure 'Revenue text' = FORMAT([Revenue YTD] / 1000000, "€#,0.0M", "en-US")
+		displayFolder: Display
+		lineageTag: 9b43081f-92f8-4782-b3ae-f1ab34fcc3a1
+
+	measure 'ROAS text' = FORMAT([ROAS YTD], "0.0", "en-US") & "×"
+		displayFolder: Display
+		lineageTag: 58024ca0-bd49-4e16-add0-f702269380f0
+
+	measure 'CAC text' = FORMAT([CAC YTD] / 1000, "€#,0.0K", "en-US")
+		displayFolder: Display
+		lineageTag: e714395a-259f-4236-85b9-f2721322622b
+
+	measure 'Impressions text' = VAR v = [Impressions YTD] RETURN IF(v >= 1000000, FORMAT(v / 1000000, "#,0.0", "en-US") & "M", FORMAT(v, "#,0", "en-US"))
+		displayFolder: Display
+		lineageTag: a5210af0-0ea5-4030-b3bc-e9c533efaac7
+
+	measure 'Clicks text' = VAR v = [Clicks YTD] RETURN IF(v >= 1000000, FORMAT(v / 1000000, "#,0.0", "en-US") & "M", FORMAT(v, "#,0", "en-US"))
+		displayFolder: Display
+		lineageTag: 40d0dba2-a93f-4245-a3c8-af3489957e54
+
+	measure 'Leads text' = VAR v = [Leads YTD] RETURN IF(v >= 1000000, FORMAT(v / 1000000, "#,0.0", "en-US") & "M", FORMAT(v, "#,0", "en-US"))
+		displayFolder: Display
+		lineageTag: 0fb5e29b-af36-4c9f-aa65-534837ddceb6
+
+	measure 'MQLs text' = VAR v = [MQLs YTD] RETURN IF(v >= 1000000, FORMAT(v / 1000000, "#,0.0", "en-US") & "M", FORMAT(v, "#,0", "en-US"))
+		displayFolder: Display
+		lineageTag: b8940e22-c3f0-48d5-ac59-19217175c9b4
+
+	measure 'SQLs text' = VAR v = [SQLs YTD] RETURN IF(v >= 1000000, FORMAT(v / 1000000, "#,0.0", "en-US") & "M", FORMAT(v, "#,0", "en-US"))
+		displayFolder: Display
+		lineageTag: 25697c00-f0f6-4eb0-8212-ffd6b57a7c5a
+
+	measure 'Customers text' = VAR v = [Customers YTD] RETURN IF(v >= 1000000, FORMAT(v / 1000000, "#,0.0", "en-US") & "M", FORMAT(v, "#,0", "en-US"))
+		displayFolder: Display
+		lineageTag: d5de6b2a-de89-4783-881c-d9d98791e68e
+
+	measure 'CTR text' = FORMAT(DIVIDE([Clicks YTD], [Impressions YTD]), "0.0%", "en-US") & " click-through"
+		displayFolder: Display
+		lineageTag: 730d2b51-859a-4d4c-8f29-6a3d50ddcbb4
+
+	measure 'Lead rate text' = FORMAT(DIVIDE([Leads YTD], [Clicks YTD]), "0.0%", "en-US") & " of clicks"
+		displayFolder: Display
+		lineageTag: f9dde4b9-12b5-4825-81a7-8a8183e779c8
+
+	measure 'MQL rate text' = FORMAT(DIVIDE([MQLs YTD], [Leads YTD]), "0%", "en-US") & " of leads"
+		displayFolder: Display
+		lineageTag: 682d5bc0-6de2-4194-90f0-0196333a6afb
+
+	measure 'SQL rate text' = FORMAT(DIVIDE([SQLs YTD], [MQLs YTD]), "0%", "en-US") & " of MQLs"
+		displayFolder: Display
+		lineageTag: 418d4d2b-74f0-4381-8d9f-97c7382068bd
+
+	measure 'Win rate text' = FORMAT(DIVIDE([Customers YTD], [SQLs YTD]), "0%", "en-US") & " of SQLs"
+		displayFolder: Display
+		lineageTag: a880c386-4d32-458e-89e4-7f6d50340502
+
+	measure 'Funnel subtitle' = FORMAT(DIVIDE([Customers YTD], [Leads YTD]), "0.0%", "en-US") & " of this year’s leads have become customers so far"
+		displayFolder: Display
+		lineageTag: c82e67b4-0177-476d-92c9-c54aa126d45c
+
+	measure 'Spend chg good' = VAR d = DIVIDE([Spend YTD] - [Spend PYTD], [Spend PYTD]) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0%;−0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: e57a4c39-2608-458d-9935-f6e6d995ae62
+
+	measure 'Spend chg bad' = VAR d = DIVIDE([Spend YTD] - [Spend PYTD], [Spend PYTD]) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0%;−0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: e5af56f0-3da9-4a45-82e8-af825532eb48
+
+	measure 'Spend chg flat' = VAR d = DIVIDE([Spend YTD] - [Spend PYTD], [Spend PYTD]) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: aa535643-c205-46c1-acef-e7a8e624477a
+
+	measure 'Pipeline chg good' = VAR d = DIVIDE([Pipeline YTD] - [Pipeline PYTD], [Pipeline PYTD]) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0%;−0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 5c3537d4-4e01-49ff-8be9-bde6ed9a9e6c
+
+	measure 'Pipeline chg bad' = VAR d = DIVIDE([Pipeline YTD] - [Pipeline PYTD], [Pipeline PYTD]) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0%;−0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 0063adca-a022-4760-bdde-ece1a6b42e36
+
+	measure 'Pipeline chg flat' = VAR d = DIVIDE([Pipeline YTD] - [Pipeline PYTD], [Pipeline PYTD]) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: bac158de-b482-48d8-ab9b-38f4be209ae5
+
+	measure 'Revenue chg good' = VAR d = DIVIDE([Revenue YTD] - [Revenue PYTD], [Revenue PYTD]) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0%;−0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: c64662b5-9784-4424-b074-cbffad822b3d
+
+	measure 'Revenue chg bad' = VAR d = DIVIDE([Revenue YTD] - [Revenue PYTD], [Revenue PYTD]) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0%;−0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 9f8d5c47-d539-4ae5-862d-60af643115ee
+
+	measure 'Revenue chg flat' = VAR d = DIVIDE([Revenue YTD] - [Revenue PYTD], [Revenue PYTD]) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 18a2d41d-db5d-428e-aa49-9e03f423498f
+
+	measure 'ROAS chg good' = VAR d = [ROAS YTD] - [ROAS PYTD] VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 63274a31-b54f-4d7f-b29f-590c3128d948
+
+	measure 'ROAS chg bad' = VAR d = [ROAS YTD] - [ROAS PYTD] VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 09035c4a-90aa-4145-a70d-15e6dd00ca7a
+
+	measure 'ROAS chg flat' = VAR d = [ROAS YTD] - [ROAS PYTD] VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 8c9d6aa5-e70c-4225-a276-0f4d775a78b2
+
+	measure 'CAC chg good' = VAR d = DIVIDE([CAC YTD] - [CAC PYTD], [CAC PYTD]) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0%;−0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: b4bcc088-376f-44fe-a7f6-0ece770a665e
+
+	measure 'CAC chg bad' = VAR d = DIVIDE([CAC YTD] - [CAC PYTD], [CAC PYTD]) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0%;−0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: f4902ff8-5e80-4e28-ad0b-f87b23a237a4
+
+	measure 'CAC chg flat' = VAR d = DIVIDE([CAC YTD] - [CAC PYTD], [CAC PYTD]) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: fe332b4d-b95e-4e6d-b68d-d62b2dcb7a6b
+
+	measure 'CTR chg good' = VAR d = (DIVIDE([Clicks YTD], [Impressions YTD]) - DIVIDE([Clicks PYTD], [Impressions PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: df640342-5973-4f5b-87af-f147b9cc000d
+
+	measure 'CTR chg bad' = VAR d = (DIVIDE([Clicks YTD], [Impressions YTD]) - DIVIDE([Clicks PYTD], [Impressions PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 9513f93f-67e0-4212-8ee3-68879b05e25d
+
+	measure 'CTR chg flat' = VAR d = (DIVIDE([Clicks YTD], [Impressions YTD]) - DIVIDE([Clicks PYTD], [Impressions PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 803db142-c0da-4e45-931f-559bae11b1c6
+
+	measure 'Lead rate chg good' = VAR d = (DIVIDE([Leads YTD], [Clicks YTD]) - DIVIDE([Leads PYTD], [Clicks PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: deb63a0e-bee6-4f50-b40b-023172390437
+
+	measure 'Lead rate chg bad' = VAR d = (DIVIDE([Leads YTD], [Clicks YTD]) - DIVIDE([Leads PYTD], [Clicks PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 53ccbf2e-dbe5-48da-849e-ea6e05f2ff83
+
+	measure 'Lead rate chg flat' = VAR d = (DIVIDE([Leads YTD], [Clicks YTD]) - DIVIDE([Leads PYTD], [Clicks PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: ca5fec37-d0f0-43ea-a9e4-93a0df2a0d70
+
+	measure 'MQL rate chg good' = VAR d = (DIVIDE([MQLs YTD], [Leads YTD]) - DIVIDE([MQLs PYTD], [Leads PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: cce9701e-9c10-447b-a89d-070896813a0a
+
+	measure 'MQL rate chg bad' = VAR d = (DIVIDE([MQLs YTD], [Leads YTD]) - DIVIDE([MQLs PYTD], [Leads PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 64da2be0-6ee7-4675-801f-cedb19ebf4db
+
+	measure 'MQL rate chg flat' = VAR d = (DIVIDE([MQLs YTD], [Leads YTD]) - DIVIDE([MQLs PYTD], [Leads PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: c4ad8d29-6622-4cd3-b9d6-c71cce750294
+
+	measure 'SQL rate chg good' = VAR d = (DIVIDE([SQLs YTD], [MQLs YTD]) - DIVIDE([SQLs PYTD], [MQLs PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: b3532878-a072-4088-bd73-42f8648be8a7
+
+	measure 'SQL rate chg bad' = VAR d = (DIVIDE([SQLs YTD], [MQLs YTD]) - DIVIDE([SQLs PYTD], [MQLs PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: caa7b157-48d8-462f-9937-96b4de1a9169
+
+	measure 'SQL rate chg flat' = VAR d = (DIVIDE([SQLs YTD], [MQLs YTD]) - DIVIDE([SQLs PYTD], [MQLs PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 62c19033-8244-4aa7-83c9-c751affc2798
+
+	measure 'Win rate chg good' = VAR d = (DIVIDE([Customers YTD], [SQLs YTD]) - DIVIDE([Customers PYTD], [SQLs PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: ee201ea6-42e3-4836-b2c2-af8fa9e9328d
+
+	measure 'Win rate chg bad' = VAR d = (DIVIDE([Customers YTD], [SQLs YTD]) - DIVIDE([Customers PYTD], [SQLs PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0;−0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 7cfb77cd-8603-4846-a879-74591c19895d
+
+	measure 'Win rate chg flat' = VAR d = (DIVIDE([Customers YTD], [SQLs YTD]) - DIVIDE([Customers PYTD], [SQLs PYTD])) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & " pt", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 86763759-df8c-471c-9979-8f570f6d94bd
+
+	measure 'Spend chg any' = [Spend chg good] & [Spend chg bad] & [Spend chg flat]
+		displayFolder: Display
+		lineageTag: 221e03b1-4c9b-43d2-a862-1041cdf92640
+
+	measure 'ROAS subtitle' = "Revenue per euro spent · blended " & FORMAT(DIVIDE(CALCULATE([Revenue], ALLSELECTED(Channel)), CALCULATE([Spend], ALLSELECTED(Channel))), "0.0", "en-US") & "×"
+		displayFolder: Display
+		lineageTag: 91bbbede-4eea-4238-8890-6a210a709391
+
+	measure Mover = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) VAR t = ADDCOLUMNS(ALL(Channel[Channel]), "now", CALCULATE([Spend], REMOVEFILTERS(Month), Month[Month] > EDATE(last, -3), Month[Month] <= last) / CALCULATE([Spend], REMOVEFILTERS(Month), REMOVEFILTERS(Channel), Month[Month] > EDATE(last, -3), Month[Month] <= last), "then", CALCULATE([Spend], REMOVEFILTERS(Month), Month[Month] > EDATE(last, -15), Month[Month] <= EDATE(last, -12)) / CALCULATE([Spend], REMOVEFILTERS(Month), REMOVEFILTERS(Channel), Month[Month] > EDATE(last, -15), Month[Month] <= EDATE(last, -12))) VAR best = TOPN(1, t, [now] - [then], DESC, Channel[Channel], ASC) RETURN MAXX(best, Channel[Channel])
+		displayFolder: Mix
+		lineageTag: 46696d80-5741-41af-ab3b-817d314730b4
+
+	measure 'Mix standfirst' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) VAR t = ADDCOLUMNS(ALL(Channel[Channel]), "now", CALCULATE([Spend], REMOVEFILTERS(Month), Month[Month] > EDATE(last, -3), Month[Month] <= last) / CALCULATE([Spend], REMOVEFILTERS(Month), REMOVEFILTERS(Channel), Month[Month] > EDATE(last, -3), Month[Month] <= last), "then", CALCULATE([Spend], REMOVEFILTERS(Month), Month[Month] > EDATE(last, -15), Month[Month] <= EDATE(last, -12)) / CALCULATE([Spend], REMOVEFILTERS(Month), REMOVEFILTERS(Channel), Month[Month] > EDATE(last, -15), Month[Month] <= EDATE(last, -12))) VAR best = TOPN(1, t, [now] - [then], DESC, Channel[Channel], ASC) VAR ch = MAXX(best, Channel[Channel]) VAR ft = CALCULATE([First touch], REMOVEFILTERS(Month), Month[Year] = YEAR(last), Channel[Channel] = ch) VAR lt = CALCULATE([Last touch], REMOVEFILTERS(Month), Month[Year] = YEAR(last), Channel[Channel] = ch) RETURN ch & " took " & FORMAT(MAXX(best, [now]), "0%", "en-US") & " of spend in the last three months, up from " & FORMAT(MAXX(best, [then]), "0%", "en-US") & " a year earlier; it opens " & FORMAT(DIVIDE(ft, lt), "0.0", "en-US") & " times as much revenue as it closes."
+		displayFolder: Display
+		lineageTag: a4ffe8bf-1fc7-4bee-9878-cde85f37ab47
+
+	measure 'Mover share' = VAR ch = [Mover] RETURN DIVIDE(CALCULATE([Spend], REMOVEFILTERS(Channel), Channel[Channel] = ch), CALCULATE([Spend], REMOVEFILTERS(Channel)))
+		formatString: 0%
+		displayFolder: Mix
+		lineageTag: 3b802f74-ae55-45a4-83c2-d9d91dac597c
+
+	measure 'Others share' = VAR n = COUNTROWS(ALL(Channel[Channel])) RETURN IF(NOT ISBLANK([Mover share]), DIVIDE(1 - [Mover share], n - 1))
+		formatString: 0%
+		displayFolder: Mix
+		lineageTag: dade9c85-7b38-44d4-9e7b-4d5f1358a7f2
+
+	measure 'Year text' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN FORMAT(YEAR(last), "0")
+		displayFolder: Display
+		lineageTag: 65e1b18d-f6e8-4521-887b-2bc4a2bbb317
+
+	measure 'Prior year text' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN FORMAT(YEAR(last) - 1, "0")
+		displayFolder: Display
+		lineageTag: a454366c-66c3-4366-a4b1-62c43471100f
+
+	measure 'YTD label' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN YEAR(last) & " to date"
+		displayFolder: Display
+		lineageTag: f0b1f346-8b68-469d-83ee-a87be3eb853a
+
+	measure 'Kicker YTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN UPPER("Marketing · all channels · " & IF(MONTH(last) = 1, FORMAT(last, "mmmm", "en-US") & " " & YEAR(last) & " against " & FORMAT(last, "mmmm", "en-US") & " " & (YEAR(last) - 1), "January to " & FORMAT(last, "mmmm", "en-US") & " " & YEAR(last) & " against the same months of " & (YEAR(last) - 1)))
+		displayFolder: Display
+		lineageTag: f88b7e81-a48d-4a0e-b9ef-ec6c9b30f268
+
+	measure 'Kicker range' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) VAR first = CALCULATE(MIN(Performance[Month]), REMOVEFILTERS()) RETURN UPPER("Marketing · all channels · " & FORMAT(first, "mmmm", "en-US") & " " & YEAR(first) & " to " & FORMAT(last, "mmmm", "en-US") & " " & YEAR(last))
+		displayFolder: Display
+		lineageTag: 1d01f1ab-54ce-4ec6-b77a-2521af590f32
+
+	measure 'Quarter to date' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN YEAR(last) & " Q" & QUARTER(last) & " to date"
+		displayFolder: Display
+		lineageTag: ff755e60-29df-49e8-a2a9-01a033add2fb
+
+	measure 'First touch YTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([First touch], REMOVEFILTERS(Month), Month[Year] = YEAR(last), Month[MonthNo] <= MONTH(last))
+		formatString: €#,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: f37a874e-b022-40f2-89c9-912b15a0ede3
+
+	measure 'Last touch YTD' = VAR last = CALCULATE(MAX(Performance[Month]), REMOVEFILTERS()) RETURN CALCULATE([Last touch], REMOVEFILTERS(Month), Month[Year] = YEAR(last), Month[MonthNo] <= MONTH(last))
+		formatString: €#,0
+		isHidden
+		displayFolder: Year to date
+		lineageTag: 56e15b8b-1da9-4784-9041-d92260fb68fe
+
+	measure 'Spend YTD k' = [Spend YTD] / 1000
+		formatString: #,0
+		displayFolder: Chart
+		lineageTag: 38073eb8-f189-4819-8076-e4ec6d080999
+
+	measure 'Revenue YTD k' = [Revenue YTD] / 1000
+		formatString: #,0
+		displayFolder: Chart
+		lineageTag: 746d19d8-6651-46ab-b4dc-defb3de181f5
+
+	measure 'CAC YTD k' = [CAC YTD] / 1000
+		formatString: #,0.0
+		displayFolder: Chart
+		lineageTag: 2d5aeb50-4c1f-4d9f-96b9-5540e858878a
+
+	measure 'First touch YTD k' = ROUND([First touch YTD] / 1000, 0)
+		formatString: #,0
+		displayFolder: Chart
+		lineageTag: 50212781-b87c-4a67-9ad1-8774d4295f51
+
+	measure 'Last touch YTD k' = ROUND([Last touch YTD] / 1000, 0)
+		formatString: #,0
+		displayFolder: Chart
+		lineageTag: f873386c-8c49-48ea-964f-e04f22eca24d
+
+	measure 'ROAS YTD c' = [ROAS YTD]
+		formatString: 0.0
+		displayFolder: Chart
+		lineageTag: b2cdfedb-6d45-4b55-a6e4-d16a0681b2b2
+
+	measure 'Spend YTD rank' = IF(NOT ISBLANK([Spend YTD]), [Spend YTD] + MAX(Campaign[CampaignKey]) / 1000)
+		formatString: #,0
+		isHidden
+		displayFolder: Chart
+		lineageTag: 111c390a-434d-4212-a852-2f93d53d55d8
+
+	column CampaignKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: ff085df7-4700-41f0-9e4d-7327bf91b9d3
+		summarizeBy: none
+		sourceColumn: CampaignKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Month
+		dataType: dateTime
+		isHidden
+		formatString: Long Date
+		lineageTag: d83e901b-d9cb-4d8b-a0ec-b019f01dd8ca
+		summarizeBy: none
+		sourceColumn: Month
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column 'Spend amount'
+		dataType: double
+		isHidden
+		lineageTag: 6746f645-fc08-4bf6-afad-409dbd1abc22
+		summarizeBy: none
+		sourceColumn: Spend amount
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Impression count'
+		dataType: double
+		isHidden
+		lineageTag: ebabdd23-e2cb-44bc-9a35-8e8dd1260792
+		summarizeBy: none
+		sourceColumn: Impression count
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Click count'
+		dataType: double
+		isHidden
+		lineageTag: 5bc55cea-fbe5-42da-9a38-5a1c8fb6c0d4
+		summarizeBy: none
+		sourceColumn: Click count
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Lead count'
+		dataType: double
+		isHidden
+		lineageTag: 4b59097c-80b3-4831-aade-466b459a1aa7
+		summarizeBy: none
+		sourceColumn: Lead count
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'MQL count'
+		dataType: double
+		isHidden
+		lineageTag: 7f746f8b-dcba-4e8c-beca-5a7d78b4460e
+		summarizeBy: none
+		sourceColumn: MQL count
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'SQL count'
+		dataType: double
+		isHidden
+		lineageTag: af18bd00-fa14-4d5a-9928-b168e7d41b6d
+		summarizeBy: none
+		sourceColumn: SQL count
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Customer count'
+		dataType: double
+		isHidden
+		lineageTag: 50657c44-a9eb-4008-85ea-6f87a81ed1f6
+		summarizeBy: none
+		sourceColumn: Customer count
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Pipeline amount'
+		dataType: double
+		isHidden
+		lineageTag: 398c9ae1-e5c7-42b7-ba11-e4ee761afcbe
+		summarizeBy: none
+		sourceColumn: Pipeline amount
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Revenue amount'
+		dataType: double
+		isHidden
+		lineageTag: bd293baf-7b1d-4c35-a34f-54ab4348f667
+		summarizeBy: none
+		sourceColumn: Revenue amount
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'First touch revenue'
+		dataType: double
+		isHidden
+		lineageTag: 37ef30de-70a5-4c3b-82d0-440927b02764
+		summarizeBy: none
+		sourceColumn: First touch revenue
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Last touch revenue'
+		dataType: double
+		isHidden
+		lineageTag: 30540818-087d-427c-8a89-f963884064c5
+		summarizeBy: none
+		sourceColumn: Last touch revenue
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Performance = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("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", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [CampaignKey = _t, Month = _t, #"Spend amount" = _t, #"Impression count" = _t, #"Click count" = _t, #"Lead count" = _t, #"MQL count" = _t, #"SQL count" = _t, #"Customer count" = _t, #"Pipeline amount" = _t, #"Revenue amount" = _t, #"First touch revenue" = _t, #"Last touch revenue" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"CampaignKey", Int64.Type}, {"Month", type date}, {"Spend amount", type number}, {"Impression count", type number}, {"Click count", type number}, {"Lead count", type number}, {"MQL count", type number}, {"SQL count", type number}, {"Customer count", type number}, {"Pipeline amount", type number}, {"Revenue amount", type number}, {"First touch revenue", type number}, {"Last touch revenue", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

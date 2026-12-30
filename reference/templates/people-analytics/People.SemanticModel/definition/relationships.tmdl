@@ -1,0 +1,16 @@
+relationship d9b4a04b-55fb-4d11-ac2d-c2c7b47b6d11
+	fromColumn: Employee.DeptKey
+	toColumn: Department.DeptKey
+
+relationship 0de44017-04d8-4efe-b649-32357a6afdbd
+	fromColumn: Employee.ReasonKey
+	toColumn: Reason.ReasonKey
+
+relationship 020c802b-0783-40b9-be61-ce3a7c31429f
+	fromColumn: Engagement.DeptKey
+	toColumn: Department.DeptKey
+
+relationship f2aecb84-67af-4171-9556-4a888de43c15
+	fromColumn: Engagement.'Survey month'
+	toColumn: Month.Month
+

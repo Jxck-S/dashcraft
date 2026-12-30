@@ -1,0 +1,1 @@
+RegEx.IsMatch(Name, "^[A-Z]") and not IsHidden and DataType = "Double"

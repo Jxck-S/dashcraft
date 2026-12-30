@@ -1,0 +1,23 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-sankeydiagram
+  group clip 0,0 400x240
+    path 142.7,21.3 114.7x67.2 fill #12239E @0.4
+    path 142.7,88.5 114.7x122.6 fill #E66C37 @0.4
+    path 269.3,43.7 114.7x61.1 fill #6B007B @0.4
+    path 269.3,70.1 114.7x141 fill #E044A7 @0.4
+    path 16,124.3 114.7x21.3 fill #118DFF @0.4
+    path 16,145.7 114.7x70.4 fill #118DFF @0.4
+    path 16,4 241.3x17.3 fill #12239E @0.4
+    path 16,16.3 114.7x113.1 fill #118DFF @0.4
+    rect 130.7,31.3 12x179.8 fill #118DFF
+    rect 257.3,9 12x69.5 fill #12239E
+    rect 257.3,88.5 12x122.6 fill #E66C37
+    rect 384,43.7 12x16.3 fill #6B007B
+    rect 384,70.1 12x106.2 fill #E044A7
+    rect 4,4 12x110.3 fill #744EC2
+    rect 4,124.3 12x16.3 fill #D9B300
+    rect 4,150.7 12x65.4 fill #D64550
+    text "1 link in a cycle not drawn" 4,233 Start 9pt #605E5C

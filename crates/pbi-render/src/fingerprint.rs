@@ -84,6 +84,7 @@ impl Fingerprint {
             table,
             matrix,
             slicer,
+            decomp,
             truncated,
             warnings,
             culture,
@@ -131,7 +132,7 @@ impl Fingerprint {
             None => 0u8.hash(h),
         }
         truncated.hash(h);
-        self.add(warnings).add(culture)
+        self.add(decomp).add(warnings).add(culture)
     }
 
     /// The fingerprint, or `None` if a value could not be hashed.

@@ -14,13 +14,20 @@
 //! - `slicer`, `table`, `matrix` — slicers and grids
 //! - `charts/**` — pie/donut, bar/column, line/area, scatter, funnel,
 //!   gauge, treemap, waterfall, axes, legends, labels
+//! - `decomp`, `key_influencers`, `gantt` — the decomposition tree, the
+//!   key influencers frame and the Gantt chart
+//! - `extended/**` — DashCraft's own visual types (`dashcraft…`)
 
 pub mod button;
 pub mod cache;
 pub mod card;
 pub mod charts;
 pub mod common;
+pub mod decomp;
+pub mod extended;
+pub mod gantt;
 pub mod image_visual;
+pub mod key_influencers;
 pub mod matrix;
 pub mod navigator;
 pub mod page;
@@ -84,6 +91,10 @@ pub fn render_visual(ctx: &VisualCtx<'_>) -> Option<Group> {
         "slicer" | "advancedSlicerVisual" => slicer::render(ctx),
         "tableEx" | "table" => table::render(ctx),
         "pivotTable" | "matrix" => matrix::render(ctx),
+        "decompositionTreeVisual" => decomp::render(ctx),
+        "keyDriversVisual" => key_influencers::render(ctx),
+        t if gantt::handles(t) => gantt::render(ctx),
+        t if extended::handles(t) => extended::render(ctx),
         t if charts::handles(t) => charts::render(ctx),
         _ => placeholder::render(ctx),
     }

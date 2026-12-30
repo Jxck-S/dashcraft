@@ -132,6 +132,25 @@ export interface AiStatusOut {
   settings: AiSettings
 }
 
+/** Counts of the analysis. */
+export interface AnalyzeSummaryOut {
+  /** Rules run (after the filters). */
+  rules: number
+  /** Rules evaluated on every object in their scope. */
+  evaluated: number
+  /** Rules evaluated on some objects only (see `reason`). */
+  partial: number
+  /** Rules not evaluated: an unsupported construct, property or scope (see `reason`). */
+  unsupported: number
+  /** Rules not run: the model's compatibility level is below the rule's. */
+  skipped: number
+  /** Findings, including those left out by `maxFindings`. */
+  findings: number
+  errors: number
+  warnings: number
+  infos: number
+}
+
 export interface ApiKeyClearParams {
   /** Provider id. */
   provider: string
@@ -291,6 +310,28 @@ export interface BoundFieldOut {
   table?: string | null
   field?: string | null
   isMeasure: boolean
+}
+
+/** One rule violation. */
+export interface BpaFindingOut {
+  /** The rule id, e.g. `AVOID_FLOATING_POINT_DATA_TYPES`. */
+  ruleId: string
+  ruleName: string
+  category: string
+  /** `error`, `warning` or `info`. */
+  severity: string
+  /** The rule's severity as in the rule file (1-5). */
+  severityLevel: number
+  /** The rule's description (what is wrong and how to fix it). */
+  description: string
+  /** The object's kind (`Measure`, `Data Column`, `Relationship`, …). */
+  objectType: string
+  /** The object, in DAX syntax where there is one (`'Sales'[Amount]`, `[Total]`). */
+  object: string
+  /** The object's own name. */
+  name: string
+  /** The table the object belongs to. */
+  table?: string | null
 }
 
 /** Schema summary of a PBIP local data cache (`.pbi/cache.abf`). */
@@ -1380,6 +1421,46 @@ export interface ConvertPbitParams {
   outPath: string
   /**
    * The report to include (a PBIT holds one; exact name, default the
+   * first).
+   */
+  report?: string | null
+  /** Replace an existing file. */
+  overwrite?: boolean
+}
+
+export interface ConvertPbixOut {
+  outPath: string
+  mode: PbixModeParam
+  /** The report written. */
+  report: string
+  /** Reports left out (a PBIX holds one). */
+  omittedReports: string[]
+  /**
+   * Tables whose loaded data was encoded into the `DataModel` (`full`:
+   * every table; `repack`: tables new or changed since opening, and those
+   * whose calculated values an edit changed).
+   */
+  dataTables?: string[]
+  bytes: number
+}
+
+export interface ConvertPbixParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /** Output `.pbix` file. */
+  outPath: string
+  /** `repack` (default; the document must be a PBIX), `full` or `thin`. */
+  mode?: PbixModeParam
+  /**
+   * Thin mode: the server, as Power BI Desktop's Analysis Services
+   * connector takes it: a workspace connection (`powerbi://…`), an
+   * `asazure://` server or a server name (`host:port`).
+   */
+  connection?: string | null
+  /** Thin mode: the semantic model's name. */
+  model?: string | null
+  /**
+   * The report to include (a PBIX holds one; exact name, default the
    * first).
    */
   report?: string | null
@@ -4373,6 +4454,15 @@ export interface Inspect {
   connector?: ConnectorOut | null
 }
 
+/** A rule file entry that is not a usable rule. */
+export interface InvalidRuleOut {
+  /** The rule file. */
+  source: string
+  /** 0-based position in the file's rule list. */
+  index: number
+  reason: string
+}
+
 /**
  * Structure found while detecting (paths relative to the input folder,
  * the `.pbip` folder or the archive root).
@@ -5100,6 +5190,126 @@ export interface MemberPositionOut {
   position: PositionOut
 }
 
+/** One value both sides changed in different ways. */
+export interface MergeConflictOut {
+  /**
+   * The object: `table Sales / measure Total` (TMDL),
+   * `model.tables[Sales].measures[Total]` (JSON); empty at the top.
+   */
+  path: string
+  /**
+   * The property, e.g. `expression`; `object` when one side deleted the
+   * object and the other changed it.
+   */
+  property: string
+  /**
+   * The three values (JSON values in JSON files, text in TMDL; long ones
+   * summarized); `null` where a side has none.
+   */
+  base: JsonValue
+  ours: JsonValue
+  theirs: JsonValue
+}
+
+/** How the file was merged. */
+export type MergeFileKind = 'tmdl' | 'tmsl' | 'pbir'
+
+export interface MergeFileOut {
+  kind: MergeFileKind
+  /** No conflicts: the merged file is final. */
+  clean: boolean
+  /**
+   * The values both sides changed differently. The merged file keeps
+   * ours' value, with git's conflict markers around a TMDL expression or
+   * description.
+   */
+  conflicts: MergeConflictOut[]
+  /** The merged file is ours' byte for byte. */
+  equalsOurs: boolean
+  /** The merged text, when no `out` was given. */
+  text?: string | null
+  /** The written merged file. */
+  out?: string | null
+  /** The written report. */
+  report?: string | null
+}
+
+export interface MergeFileParams {
+  /** The common ancestor's version (git's `%O`). */
+  base: string
+  /** Our version (git's `%A`): the result keeps its order and layout. */
+  ours: string
+  /** Their version (git's `%B`). */
+  theirs: string
+  /**
+   * The file's name in the project (git's `%P`), which picks the format:
+   * `*.tmdl`, `*.bim`, PBIR `report.json`, `pages.json`, `page.json`,
+   * `visual.json`, `bookmarks.json`, `*.bookmark.json`. Default: `ours`.
+   */
+  path?: string | null
+  /**
+   * Write the merged file here (conflicts included); without it the
+   * merged text is returned in `text`.
+   */
+  out?: string | null
+  /** Write a JSON report of the merge and its conflicts here. */
+  report?: string | null
+  /**
+   * Replace an existing `out` or `report` file (a merge driver writes
+   * over `ours`).
+   */
+  overwrite?: boolean
+}
+
+/** The `analyze --json` report (`schemaVersion` 1) plus `ok`. */
+export interface ModelAnalyzeOut {
+  schemaVersion: number
+  /** The document path as given. */
+  path: string
+  /** No finding at or above `failOn`. */
+  ok: boolean
+  summary: AnalyzeSummaryOut
+  /** Findings in rule order, then object order. */
+  findings: BpaFindingOut[]
+  /** Findings left out by `maxFindings`. */
+  findingsOmitted: number
+  /** Every rule run, with its status. */
+  rules: RuleOutcomeOut[]
+  /** Rule file entries that could not be read (no ID, too long, not an object). */
+  invalidRules: InvalidRuleOut[]
+}
+
+export interface ModelAnalyzeParams {
+  /** The document id from `doc.open` (`d1`, …). */
+  docId: string
+  /**
+   * Rule files (Best Practice Analyzer JSON) to run, read under the path policy. A rule
+   * replaces an earlier one (built-in or from an earlier file) with the same id.
+   */
+  rules?: string[]
+  /** Run the 71 built-in rules (default `true`). */
+  includeBuiltIn?: boolean | null
+  /**
+   * Run only rules of at least this severity (default `info`: all; rule severities 1, 2 and
+   * 3 and above are `info`, `warning` and `error`).
+   */
+  minSeverity?: SeverityParam | null
+  /** Run only rules of these categories (case-insensitive), e.g. `["Performance"]`. */
+  categories?: string[]
+  /** Run only these rule ids (case-insensitive). */
+  ruleIds?: string[]
+  /**
+   * Most findings returned (default 10000, at most 100000); the rest are counted in
+   * `findingsOmitted`.
+   */
+  maxFindings?: number | null
+  /**
+   * `ok` is `false` for findings at or above this severity (default `error`), as
+   * `dashcraft analyze --fail-on`.
+   */
+  failOn?: SeverityParam | null
+}
+
 export interface ModelCulturesOut {
   /** The model's default culture (`culture` of the model), if set. */
   defaultCulture?: string | null
@@ -5679,6 +5889,9 @@ export interface PathParams {
   /** File or folder. */
   path: string
 }
+
+/** How `convert.pbix` gets its model. */
+export type PbixModeParam = 'repack' | 'thin' | 'full'
 
 export interface PeoplePreviewOut {
   /** Table name (model spelling). */
@@ -6704,6 +6917,29 @@ export type RuleJoin = 'and' | 'or'
 /** A comparison of a filter rule. */
 export type RuleOperator = 'equals' | 'notEquals' | 'greaterThan' | 'greaterThanOrEqual' | 'lessThan' | 'lessThanOrEqual' | 'in' | 'notIn' | 'contains' | 'isBlank' | 'isNotBlank'
 
+/** How one rule went. */
+export interface RuleOutcomeOut {
+  ruleId: string
+  ruleName: string
+  category: string
+  /** `error`, `warning` or `info`. */
+  severity: string
+  severityLevel: number
+  /** `built-in` or the rule file it came from. */
+  source: string
+  /** `evaluated`, `partial`, `unsupported` or `skipped`. */
+  status: string
+  /** Objects the rule was evaluated on. */
+  objects: number
+  findings: number
+  /** Why the rule is `partial`, `unsupported` or `skipped`. */
+  reason?: string | null
+  /** The rule's expression, when it is `partial` or `unsupported`. */
+  expression?: string | null
+  /** The rule's `FixExpression`, reported as is (never applied). */
+  fixExpression?: string | null
+}
+
 /** A value of a filter rule. */
 export type RuleValue = string | number | boolean
 
@@ -7326,6 +7562,83 @@ export interface TableUpdateOut {
    * when none).
    */
   removedColumns?: string[]
+}
+
+export interface TemplateApplyOut {
+  /** The template written. */
+  id: string
+  /** The output folder. */
+  outDir: string
+  /** The project's `.pbip` file, relative to `outDir`. */
+  pbip: string
+  /** Files written, relative to `outDir`. */
+  files: string[]
+  /** Bytes written. */
+  bytes: number
+  /** The opened document, with `open`. */
+  document?: DocSummary | null
+}
+
+export interface TemplateApplyParams {
+  /** The template id from `template.list` (case-insensitive). */
+  id: string
+  /**
+   * Output folder (created if missing; must be empty unless
+   * `overwrite`).
+   */
+  outDir: string
+  /**
+   * Write into a non-empty folder (files with the same paths are
+   * replaced).
+   */
+  overwrite?: boolean
+  /**
+   * Open the written project (as `doc.open` with its defaults) and
+   * return its summary in `document`.
+   */
+  open?: boolean
+}
+
+/** A built-in report template. */
+export interface TemplateInfo {
+  /** The id to pass to `template.apply` (`retail`, `finance-pnl`, …). */
+  id: string
+  /** Category id: `sales`, `finance`, `operations`, `people` or `public`. */
+  category: string
+  /** Category, for people (`Sales and marketing`, …). */
+  categoryName: string
+  /** Template name, for people. */
+  name: string
+  /** What the report shows, in a sentence or two. */
+  description: string
+  /** Page names, in order. */
+  pages: string[]
+  /** The day the synthetic data runs to (ISO date). */
+  asOf: string
+  /** The project's `.pbip` file, relative to the output folder. */
+  pbip: string
+}
+
+export interface TemplateListOut {
+  source: TemplateSource
+  /** Templates in gallery order. */
+  templates: TemplateInfo[]
+}
+
+export interface TemplateListParams {
+  /**
+   * Only this category (`sales`, `finance`, `operations`, `people`,
+   * `public`; case-insensitive).
+   */
+  category?: string | null
+}
+
+/** Where the templates come from. */
+export interface TemplateSource {
+  /** The project they were ported from. */
+  project: string
+  /** Its commit. */
+  commit: string
 }
 
 /**
@@ -8341,12 +8654,18 @@ export interface OpsCommands {
   'doc.reload': { params: DocReloadParams; output: DocReloadOut }
   /** Semantic diff of a document against its files on disk, another open document or a path: the objects added, removed and changed, with the differing properties. */
   'doc.diff': { params: DocDiffParams; output: DocDiffOut }
+  /** Three-way merge of one PBIP file (.tmdl, model.bim, PBIR JSON) by object, as a git merge driver; lists the conflicts. */
+  'merge.file': { params: MergeFileParams; output: MergeFileOut }
   /** The recovery journals of unsaved edits left by documents that were not saved or closed (e.g. after a crash). */
   'doc.recovery.list': { params: NoParams; output: RecoveryListOut }
   /** Reopens the document of a recovery journal and replays its unsaved edits; the result is unsaved until doc.save. */
   'doc.recovery.restore': { params: RecoveryIdParams; output: RecoveryRestoreOut }
   /** Deletes a recovery journal and the unsaved edits it holds. */
   'doc.recovery.discard': { params: RecoveryIdParams; output: RecoveryDiscardOut }
+  /** Lists the built-in report templates (ready-made PBIP projects on synthetic data) with their category, description and pages. */
+  'template.list': { params: TemplateListParams; output: TemplateListOut }
+  /** Writes a built-in report template as a PBIP project (TMDL model with synthetic data, PBIR report, theme) into a folder, and optionally opens it. */
+  'template.apply': { params: TemplateApplyParams; output: TemplateApplyOut }
   /** The full model, reports and reader diagnostics: the `dashcraft inspect --json` schema (schemaVersion 1). */
   'doc.inspect': { params: DocInspectParams; output: Inspect }
   /** Every model table with its columns, measure names, partitions, hierarchies and loaded row count. */
@@ -8557,6 +8876,8 @@ export interface OpsCommands {
   'doc.saveAs': { params: DocumentSaveAsParams; output: DocumentSaveAsOut }
   /** Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report. */
   'doc.lint': { params: DocLintParams; output: LintOut }
+  /** Runs Best Practice Analyzer rules (the 71 built-in rules and rule files) on the model as edited; rules the interpreter cannot evaluate are reported, not skipped. */
+  'model.analyze': { params: ModelAnalyzeParams; output: ModelAnalyzeOut }
   /** Loads the data offline (PBIP cache, M partitions with the blob map, embedded PBIX data, calculated objects); per-table rows, time and status. */
   'data.refresh': { params: DataRefreshParams; output: RefreshOut }
   /** Loaded rows, columns and last refresh status of every table, the derived columns and the local data cache. */
@@ -8681,6 +9002,8 @@ export interface OpsCommands {
   'convert.pbip': { params: ConvertPbipParams; output: ConvertPbipOut }
   /** Writes a PBIT template (model schema and one report, no data), unsaved edits included. */
   'convert.pbit': { params: ConvertPbitParams; output: ConvertPbitOut }
+  /** Writes a PBIX: an opened PBIX repacked with its edits, a PBIX built from scratch with the model and its loaded data (mode full), or a thin report live-connected to a model. */
+  'convert.pbix': { params: ConvertPbixParams; output: ConvertPbixOut }
   /** Parses one people-picker cell (a Python-style list of dicts) into `First Last` names (the "Parse people field" transform). */
   'text.parsePeople': { params: ParsePeopleParams; output: ParsePeopleOut }
   /** Parses every cell of a text column as a people list: outcome counts and distinct samples with their parsed form (before data.addDerivedColumn). */
@@ -8722,9 +9045,12 @@ export const OPS_META = {
   'doc.externalChanges': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'doc.reload': { category: 'workspace', mutatesDocument: true, longRunning: false, agentSafe: false, writesFiles: false },
   'doc.diff': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'merge.file': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: true },
   'doc.recovery.list': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: false, writesFiles: false },
   'doc.recovery.restore': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: false, writesFiles: false },
   'doc.recovery.discard': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: false, writesFiles: true },
+  'template.list': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'template.apply': { category: 'workspace', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: true },
   'doc.inspect': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.tables': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'model.measures': { category: 'inspect', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
@@ -8830,6 +9156,7 @@ export const OPS_META = {
   'doc.save': { category: 'edit', mutatesDocument: true, longRunning: false, agentSafe: true, writesFiles: true },
   'doc.saveAs': { category: 'edit', mutatesDocument: true, longRunning: true, agentSafe: true, writesFiles: true },
   'doc.lint': { category: 'lint', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
+  'model.analyze': { category: 'lint', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'data.refresh': { category: 'data', mutatesDocument: true, longRunning: true, agentSafe: true, writesFiles: false },
   'data.tables': { category: 'data', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'data.page': { category: 'data', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
@@ -8892,6 +9219,7 @@ export const OPS_META = {
   'export.pdf': { category: 'export', mutatesDocument: false, longRunning: true, agentSafe: true, writesFiles: true },
   'convert.pbip': { category: 'convert', mutatesDocument: false, longRunning: true, agentSafe: true, writesFiles: true },
   'convert.pbit': { category: 'convert', mutatesDocument: false, longRunning: true, agentSafe: true, writesFiles: true },
+  'convert.pbix': { category: 'convert', mutatesDocument: false, longRunning: true, agentSafe: true, writesFiles: true },
   'text.parsePeople': { category: 'transform', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'text.previewPeople': { category: 'transform', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
   'ai.status': { category: 'ai', mutatesDocument: false, longRunning: false, agentSafe: true, writesFiles: false },
@@ -8936,12 +9264,18 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     docReload: (params: DocReloadParams, options?: O) => run('doc.reload', params, options),
     /** Semantic diff of a document against its files on disk, another open document or a path: the objects added, removed and changed, with the differing properties. */
     docDiff: (params: DocDiffParams, options?: O) => run('doc.diff', params, options),
+    /** Three-way merge of one PBIP file (.tmdl, model.bim, PBIR JSON) by object, as a git merge driver; lists the conflicts. */
+    mergeFile: (params: MergeFileParams, options?: O) => run('merge.file', params, options),
     /** The recovery journals of unsaved edits left by documents that were not saved or closed (e.g. after a crash). */
     docRecoveryList: (params: NoParams = {}, options?: O) => run('doc.recovery.list', params, options),
     /** Reopens the document of a recovery journal and replays its unsaved edits; the result is unsaved until doc.save. */
     docRecoveryRestore: (params: RecoveryIdParams, options?: O) => run('doc.recovery.restore', params, options),
     /** Deletes a recovery journal and the unsaved edits it holds. */
     docRecoveryDiscard: (params: RecoveryIdParams, options?: O) => run('doc.recovery.discard', params, options),
+    /** Lists the built-in report templates (ready-made PBIP projects on synthetic data) with their category, description and pages. */
+    templateList: (params: TemplateListParams = {}, options?: O) => run('template.list', params, options),
+    /** Writes a built-in report template as a PBIP project (TMDL model with synthetic data, PBIR report, theme) into a folder, and optionally opens it. */
+    templateApply: (params: TemplateApplyParams, options?: O) => run('template.apply', params, options),
     /** The full model, reports and reader diagnostics: the `dashcraft inspect --json` schema (schemaVersion 1). */
     docInspect: (params: DocInspectParams, options?: O) => run('doc.inspect', params, options),
     /** Every model table with its columns, measure names, partitions, hierarchies and loaded row count. */
@@ -9152,6 +9486,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     docSaveAs: (params: DocumentSaveAsParams, options?: O) => run('doc.saveAs', params, options),
     /** Broken-reference and model checks (visual fields, queryRefs, filters, DAX/M, relationships and filter paths, sort-by columns, layout) of the document as edited, as the `lint --json` report. */
     docLint: (params: DocLintParams, options?: O) => run('doc.lint', params, options),
+    /** Runs Best Practice Analyzer rules (the 71 built-in rules and rule files) on the model as edited; rules the interpreter cannot evaluate are reported, not skipped. */
+    modelAnalyze: (params: ModelAnalyzeParams, options?: O) => run('model.analyze', params, options),
     /** Loads the data offline (PBIP cache, M partitions with the blob map, embedded PBIX data, calculated objects); per-table rows, time and status. */
     dataRefresh: (params: DataRefreshParams, options?: O) => run('data.refresh', params, options),
     /** Loaded rows, columns and last refresh status of every table, the derived columns and the local data cache. */
@@ -9276,6 +9612,8 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     convertPbip: (params: ConvertPbipParams, options?: O) => run('convert.pbip', params, options),
     /** Writes a PBIT template (model schema and one report, no data), unsaved edits included. */
     convertPbit: (params: ConvertPbitParams, options?: O) => run('convert.pbit', params, options),
+    /** Writes a PBIX: an opened PBIX repacked with its edits, a PBIX built from scratch with the model and its loaded data (mode full), or a thin report live-connected to a model. */
+    convertPbix: (params: ConvertPbixParams, options?: O) => run('convert.pbix', params, options),
     /** Parses one people-picker cell (a Python-style list of dicts) into `First Last` names (the "Parse people field" transform). */
     textParsePeople: (params: ParsePeopleParams, options?: O) => run('text.parsePeople', params, options),
     /** Parses every cell of a text column as a people list: outcome counts and distinct samples with their parsed form (before data.addDerivedColumn). */

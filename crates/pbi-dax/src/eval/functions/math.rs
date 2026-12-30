@@ -133,6 +133,34 @@ pub(super) fn num_or(
     }
 }
 
+/// Like [`num`], but `NaN` and infinities (`0/0`, `1/0`) are the
+/// "too large or too small" error, as in Power BI's financial functions.
+pub(super) fn finite(i: &Interp<'_>, env: &Env, f: &str, args: &[Expr], n: usize) -> Result<f64> {
+    let x = num(i, env, f, args, n)?;
+    if x.is_finite() {
+        Ok(x)
+    } else {
+        Err(too_large(f))
+    }
+}
+
+/// Like [`num_or`], but a non-finite number is an error (see [`finite`]).
+pub(super) fn finite_or(
+    i: &Interp<'_>,
+    env: &Env,
+    f: &str,
+    args: &[Expr],
+    n: usize,
+    default: f64,
+) -> Result<f64> {
+    let x = num_or(i, env, args, n, default)?;
+    if x.is_finite() {
+        Ok(x)
+    } else {
+        Err(too_large(f))
+    }
+}
+
 /// Truth value of argument `n` (BLANK → FALSE).
 pub(super) fn flag(i: &Interp<'_>, env: &Env, f: &str, args: &[Expr], n: usize) -> Result<bool> {
     ops::is_true(&i.scalar(env, arg(f, args, n)?)?)

@@ -1,0 +1,25 @@
+table Targets
+	isHidden
+	lineageTag: 8705d5f3-2454-44e9-ab6b-ca3ed33a91f2
+
+	column 'Peak alert share'
+		dataType: double
+		lineageTag: 249d58a9-18dc-4ffa-96dc-d06a836a5e50
+		summarizeBy: sum
+		sourceColumn: Peak alert share
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Targets = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45WMtCzVIqNBQA=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [#"Peak alert share" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Peak alert share", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

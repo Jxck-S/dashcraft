@@ -1,0 +1,59 @@
+table Slot
+	isHidden
+	lineageTag: 9eae1f8e-9160-4f6a-8f9b-aed2d21f4eea
+
+	column SlotKey
+		dataType: int64
+		formatString: 0
+		lineageTag: eba621dd-53b8-4545-936d-3b7ccccbf549
+		summarizeBy: sum
+		sourceColumn: SlotKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Day
+		dataType: int64
+		formatString: 0
+		lineageTag: 7d30bcab-8768-4f40-8b19-11695efc70db
+		summarizeBy: sum
+		sourceColumn: Day
+
+		annotation SummarizationSetBy = Automatic
+
+	column Hour
+		dataType: int64
+		formatString: 0
+		lineageTag: 66f02ef3-1654-4877-a08e-8ebcff41c379
+		summarizeBy: sum
+		sourceColumn: Hour
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Day name'
+		dataType: string
+		lineageTag: bacfd0d1-0af6-495f-85df-19e4c00087fa
+		summarizeBy: none
+		sourceColumn: Day name
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Day short'
+		dataType: string
+		lineageTag: 1d377340-5b9c-4413-b537-b5a2e8b534a0
+		summarizeBy: none
+		sourceColumn: Day short
+		sortByColumn: Day
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Slot = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("ddgxThxBFIThuxATUK+7X3dfwJkjW3KACJBAwgmWsDfw7b3LvJrEVQFipL8Qq089yyyPj3cPd/fn19df7y/Pf4+Lu6f7xztUgIpRMVRsFZuKvWJXcVQcKmbFVHFWnCquikvFXXFLBPJAG51IUglkgnQCoSClQCpIKxALUgvkgvQCwSDFQDJIMxANUi2oFlItqBb6bJ2HS6oF1UKqRa8ze5t8v7z+PvL16sijMnTOSqHzrNx0XpW7zrvykLnxbkud+aqnzlF56dwqb52pBs3WTjbt1ugGDdcIBy3XKAdN10gHbddpB43XiQet16kHzdfJB+3X6Rfar9MvtF8/z5326/QL7ddXndnbr//x+vLOwfX6GOwawAwG387DDXhbNDfgT3c3aDUYbtBrkG4wajDdIGuw3GDWYLsBJeEox0npLJOWcJhJTDjNpCYcZ5ITzjPpCQeaBIUTTYrCkSZJ4UyTpuFMk6bhTOd5Pp3ppGk408nj+3mTvl0+eBe9XY7eqsP0Xj1MH9Wb6Vmtmz6rD9NX9TR9V5+6Lz6VLdP5p22bTj8YwHUCGsFFQRjCRUIYw0VDGMRFRBjFRUUYxkVGGMdNRxjITUgYyU3JMJKbkmEk93kWjeSmZBjJnXUSby/hy8fPo14vjjqrQtZVNWTdVZuqeODzf9eZT1BDZ/6JSZ15f02d+XuXzqPy1plkeND9RIPuZEPoTjhoOVAOmg6kg7YD7aDxQDxoPVAPmg/kg/YD/UL7gX6h/XAeO+0H+oX2C364vH3/9vzn8nEMrpc14OM53IDPL+EGfP9ubsCj3d1g1GC4QVZMN5g1mG6warDcYNdgm0GjJBxlOymdZaMlHGYjJpxmoyYcZyMlnGejJxxoIyicaKMoHGkjKZxpp2k4007TcKb9PJ/OtNM0nGnnu+vny7jUB+zrRWUePeiclUPnWbnpvCp3nXflIfPg/4dSZ366njrzo8fSmU9eW2eqQbONk027Db5uaLhBOGi5QTloukE6aLukHTReEg9aL6kHzZfkg/ZL+oX2S/qF9svz3Gm/pF/87/f0Dw==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [SlotKey = _t, Day = _t, Hour = _t, #"Day name" = _t, #"Day short" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"SlotKey", Int64.Type}, {"Day", Int64.Type}, {"Hour", Int64.Type}, {"Day name", type text}, {"Day short", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

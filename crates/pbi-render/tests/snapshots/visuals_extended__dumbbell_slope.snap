@@ -1,0 +1,33 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-dumbbellchart
+  group clip 0,0 360x300
+    group .pbi-legend
+      path 0,6.1 9.6x9.6 fill #118DFF
+      text "Total Cost" 12.6,16.4 Start 10pt #605E5C
+      path 81.8,6.1 9.6x9.6 fill #12239E
+      text "Total Amount" 94.4,16.4 Start 10pt #605E5C
+    line 82,31.7 82,294 stroke #C8C6C4 1
+    line 278,31.7 278,294 stroke #C8C6C4 1
+    line 82,241.5 278,86.5 stroke #C8C6C4 2
+    rect 78,237.5 8x8 r4 fill #118DFF
+    text "Central 6.4K" 74,246.4 End 9pt #605E5C
+    rect 274,82.5 8x8 r4 fill #12239E
+    text "10.5K Central" 286,91.5 Start 9pt #605E5C
+    line 82,288 278,171 stroke #C8C6C4 2
+    rect 78,284 8x8 r4 fill #118DFF
+    text "East 5.16K" 74,292.9 End 9pt #605E5C
+    rect 274,167 8x8 r4 fill #12239E
+    text "8.28K East" 286,176 Start 9pt #605E5C
+    line 82,219.3 278,46.4 stroke #C8C6C4 2
+    rect 78,215.3 8x8 r4 fill #118DFF
+    text "North 7K" 74,224.2 End 9pt #605E5C
+    rect 274,42.4 8x8 r4 fill #12239E
+    text "11.6K North" 286,51.4 Start 9pt #605E5C
+    line 82,266.1 278,130.8 stroke #C8C6C4 2
+    rect 78,262.1 8x8 r4 fill #118DFF
+    text "West 5.75K" 74,271.1 End 9pt #605E5C
+    rect 274,126.8 8x8 r4 fill #12239E
+    text "9.36K West" 286,135.7 Start 9pt #605E5C

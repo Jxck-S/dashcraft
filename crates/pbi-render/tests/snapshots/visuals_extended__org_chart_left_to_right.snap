@@ -1,0 +1,35 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-orgchart
+  group clip 0,0 640x360
+    line 162,162.4 188.3,162.4 stroke #C8C6C4 1
+    line 188.3,74.4 188.3,250.4 stroke #C8C6C4 1
+    line 188.3,74.4 214.7,74.4 stroke #C8C6C4 1
+    line 188.3,250.4 214.7,250.4 stroke #C8C6C4 1
+    line 372.7,74.4 399,74.4 stroke #C8C6C4 1
+    line 399,39.2 399,109.6 stroke #C8C6C4 1
+    line 399,39.2 425.3,39.2 stroke #C8C6C4 1
+    line 399,109.6 425.3,109.6 stroke #C8C6C4 1
+    line 372.7,250.4 399,250.4 stroke #C8C6C4 1
+    line 399,180 399,320.8 stroke #C8C6C4 1
+    line 399,180 425.3,180 stroke #C8C6C4 1
+    line 399,250.4 425.3,250.4 stroke #C8C6C4 1
+    line 399,320.8 425.3,320.8 stroke #C8C6C4 1
+    rect 4,140.4 158x44 fill #118DFF
+    text "Avery Stone" 83,167.9 Middle 10pt #FFFFFF
+    rect 214.7,52.4 158x44 fill #118DFF
+    text "Blake Rivers" 293.7,79.9 Middle 10pt #FFFFFF
+    rect 425.3,17.2 158x44 fill #118DFF
+    text "Drew Hart" 504.3,44.7 Middle 10pt #FFFFFF
+    rect 425.3,87.6 158x44 fill #118DFF
+    text "Emery Lane" 504.3,115.1 Middle 10pt #FFFFFF
+    rect 214.7,228.4 158x44 fill #118DFF
+    text "Casey Moore" 293.7,255.9 Middle 10pt #FFFFFF
+    rect 425.3,158 158x44 fill #118DFF
+    text "Finley Park" 504.3,185.5 Middle 10pt #FFFFFF
+    rect 425.3,228.4 158x44 fill #118DFF
+    text "Gray Ellis" 504.3,255.9 Middle 10pt #FFFFFF
+    rect 425.3,298.8 158x44 fill #118DFF
+    text "Harper Quinn" 504.3,326.3 Middle 10pt #FFFFFF

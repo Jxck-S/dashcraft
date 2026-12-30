@@ -1,0 +1,282 @@
+{
+  "model": {
+    "name": "Model",
+    "culture": "en-US",
+    "dataSources": [
+      {
+        "name": "SQL/srv;db",
+        "annotations": [
+          {
+            "name": "DsNote",
+            "value": "ds"
+          },
+          {
+            "name": "Ds2",
+            "value": "x"
+          }
+        ],
+        "connectionDetails": {
+          "address": {
+            "database": "db",
+            "server": "srv"
+          },
+          "authentication": null,
+          "protocol": "tds",
+          "query": null
+        },
+        "description": "structured ds 2",
+        "type": "structured"
+      },
+      {
+        "name": "LegacyDS",
+        "description": "legacy ds",
+        "impersonationMode": "impersonateServiceAccount",
+        "maxConnections": 4,
+        "timeout": 60
+      }
+    ],
+    "defaultPowerBIDataSourceVersion": "powerBI_V3",
+    "expressions": [
+      {
+        "name": "RangeStart",
+        "expression": "#datetime(2024, 1, 1, 0, 0, 0) meta [IsParameterQuery=true, Type=\"DateTime\", IsParameterQueryRequired=true]",
+        "kind": "m"
+      },
+      {
+        "name": "RangeEnd",
+        "description": "end",
+        "expression": "#datetime(2025, 1, 1, 0, 0, 0) meta [IsParameterQuery=true, Type=\"DateTime\", IsParameterQueryRequired=true]",
+        "kind": "m"
+      }
+    ],
+    "functions": [
+      {
+        "name": "DoubleIt",
+        "annotations": [
+          {
+            "name": "FnNote",
+            "value": "f2"
+          }
+        ],
+        "description": "triples",
+        "expression": "(x) => x * 3"
+      },
+      {
+        "name": "AddOne",
+        "expression": "(x) => x + 1",
+        "isHidden": true,
+        "lineageTag": "55555555-5555-4555-8555-555555555555"
+      }
+    ],
+    "relationships": [
+      {
+        "name": "rel1",
+        "annotations": [
+          {
+            "name": "RelNote",
+            "value": "r"
+          }
+        ],
+        "fromColumn": "A",
+        "fromTable": "Imp",
+        "toColumn": "V",
+        "toTable": "Calc"
+      }
+    ],
+    "tables": [
+      {
+        "name": "Imp",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "A",
+            "annotations": [
+              {
+                "name": "SummarizationSetBy",
+                "value": "Automatic"
+              }
+            ],
+            "changedProperties": [
+              {
+                "property": "Name"
+              },
+              {
+                "property": "IsHidden"
+              }
+            ],
+            "dataType": "int64",
+            "sourceColumn": "A"
+          },
+          {
+            "name": "B",
+            "dataType": "string",
+            "sourceColumn": "B"
+          },
+          {
+            "name": "C",
+            "dataType": "double",
+            "expression": "[A] * 1.5",
+            "type": "calculated"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Imp-1",
+            "annotations": [
+              {
+                "name": "PartNote",
+                "value": "p"
+              }
+            ],
+            "description": "m part",
+            "mode": "import",
+            "source": {
+              "expression": [
+                "let",
+                "    Source = #table({\"A\", \"B\"}, {{1, \"x\"}})",
+                "in",
+                "    Source"
+              ],
+              "type": "m"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Legacy",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "X",
+            "dataType": "int64",
+            "sourceColumn": "X"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Legacy",
+            "dataView": "full",
+            "source": {
+              "dataSource": "LegacyDS",
+              "query": "SELECT 1 AS X",
+              "type": "query"
+            }
+          }
+        ]
+      },
+      {
+        "name": "Inc",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "D",
+            "dataType": "dateTime",
+            "sourceColumn": "D"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "2024",
+            "mode": "import",
+            "source": {
+              "end": "2025-01-01T00:00:00",
+              "granularity": "year",
+              "refreshBookmark": "bm1",
+              "start": "2024-01-01T00:00:00",
+              "type": "policyRange"
+            }
+          },
+          {
+            "name": "2025Q1",
+            "mode": "import",
+            "source": {
+              "end": "2025-04-01T00:00:00",
+              "granularity": "quarter",
+              "start": "2025-01-01T00:00:00",
+              "type": "policyRange"
+            }
+          }
+        ],
+        "refreshPolicy": {
+          "incrementalGranularity": "day",
+          "incrementalPeriods": 12,
+          "incrementalPeriodsOffset": -2,
+          "policyType": "basic",
+          "rollingWindowGranularity": "year",
+          "rollingWindowPeriods": 2,
+          "sourceExpression": "let\n    Source = #table({\"D\"}, {}),\n    F = Table.SelectRows(Source, each [D] >= RangeStart and [D] < RangeEnd)\nin\n    F"
+        }
+      },
+      {
+        "name": "Calc",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "V",
+            "dataType": "int64",
+            "isNameInferred": true,
+            "sourceColumn": "[V]",
+            "type": "calculatedTableColumn"
+          },
+          {
+            "name": "W",
+            "dataType": "int64",
+            "isDataTypeInferred": true,
+            "sourceColumn": "[Value]",
+            "type": "calculatedTableColumn"
+          }
+        ],
+        "measures": [
+          {
+            "name": "M1",
+            "dataCategory": "Uncategorized",
+            "expression": "1",
+            "lineageTag": "33333333-3333-4333-8333-333333333333",
+            "sourceLineageTag": "src"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Calc",
+            "source": {
+              "expression": "SELECTCOLUMNS(GENERATESERIES(1, 3), \"V\", [Value], \"Value\", [Value])",
+              "type": "calculated"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

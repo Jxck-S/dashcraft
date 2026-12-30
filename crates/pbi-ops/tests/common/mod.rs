@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use pbi_ops::{CallerKind, Ctx, OpError, Registry, Workspace};
 use serde_json::{Value, json};
 
+pub mod values;
+
 /// `$DASHCRAFT_REFERENCE`, else `<workspace>/reference`.
 pub fn reference_root() -> PathBuf {
     std::env::var_os("DASHCRAFT_REFERENCE")

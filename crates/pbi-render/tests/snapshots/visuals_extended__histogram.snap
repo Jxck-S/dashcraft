@@ -1,0 +1,50 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-histogram
+  group clip 0,0 480x280
+    line 22.9,238.1 468,238.1 stroke #C8C6C4 1 dash 1,4
+    text "0" 16.9,243 End 9pt #605E5C
+    line 22.9,200.4 468,200.4 stroke #C8C6C4 1 dash 1,4
+    text "10" 16.9,205.4 End 9pt #605E5C
+    line 22.9,162.7 468,162.7 stroke #C8C6C4 1 dash 1,4
+    text "20" 16.9,167.7 End 9pt #605E5C
+    line 22.9,125 468,125 stroke #C8C6C4 1 dash 1,4
+    text "30" 16.9,130 End 9pt #605E5C
+    line 22.9,87.3 468,87.3 stroke #C8C6C4 1 dash 1,4
+    text "40" 16.9,92.3 End 9pt #605E5C
+    line 22.9,49.7 468,49.7 stroke #C8C6C4 1 dash 1,4
+    text "50" 16.9,54.6 End 9pt #605E5C
+    line 22.9,12 468,12 stroke #C8C6C4 1 dash 1,4
+    text "60" 16.9,16.9 End 9pt #605E5C
+    text "100" 174.3,255 Middle 9pt #605E5C
+    text "200" 400.2,255 Middle 9pt #605E5C
+    text "3" 41.5,223.8 Middle 9pt #605E5C
+    text "14" 78.6,182.3 Middle 9pt #605E5C
+    text "14" 115.7,182.3 Middle 9pt #605E5C
+    text "30" 152.7,122 Middle 9pt #605E5C
+    text "43" 189.8,73 Middle 9pt #605E5C
+    text "38" 226.9,91.9 Middle 9pt #605E5C
+    text "52" 264,39.1 Middle 9pt #605E5C
+    text "33" 301.1,110.7 Middle 9pt #605E5C
+    text "37" 338.2,95.7 Middle 9pt #605E5C
+    text "24" 375.3,144.6 Middle 9pt #605E5C
+    text "6" 412.4,212.5 Middle 9pt #605E5C
+    text "6" 449.5,212.5 Middle 9pt #605E5C
+    group clip 22.9,12 445.1x226.1
+      rect 23.4,226.8 36.1x11.3 fill #118DFF
+      rect 60.5,185.3 36.1x52.8 fill #118DFF
+      rect 97.6,185.3 36.1x52.8 fill #118DFF
+      rect 134.7,125 36.1x113 fill #118DFF
+      rect 171.8,76 36.1x162 fill #118DFF
+      rect 208.9,94.9 36.1x143.2 fill #118DFF
+      rect 246,42.1 36.1x196 fill #118DFF
+      rect 283.1,113.7 36.1x124.4 fill #118DFF
+      rect 320.1,98.7 36.1x139.4 fill #118DFF
+      rect 357.2,147.6 36.1x90.4 fill #118DFF
+      rect 394.3,215.5 36.1x22.6 fill #118DFF
+      rect 431.4,215.5 36.1x22.6 fill #118DFF
+      path 22.9,72.3 445.1x156.2 stroke #0B5CA6 1.5
+    line 22.9,238.1 468,238.1 stroke #C8C6C4 1
+    text "Amount" 245.5,273 Middle 9pt #605E5C

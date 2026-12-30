@@ -1,0 +1,1 @@
+RegEx.IsMatch(Name, "(?:[a-z0-9_\u4e00-\u4fff]){1000}") or RegEx.IsMatch(Name, "[a-c]{1000}[d-f]{1000}")

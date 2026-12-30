@@ -57,19 +57,26 @@
 //! the same operators ([`ops::arith`]), without a row context per row.
 //! Bare `[Name]` must not name a measure (that would be a context
 //! transition).
+//!
+//! `SUMX`/`AVERAGEX` first try a typed scan ([`Columnar::sum_numbers`]):
+//! the same operators on numbers ([`ops::arith_num`]), morsels of rows on
+//! scoped threads ([`pbi_engine::scan`]) whose totals merge in row order, so
+//! the result does not depend on the number of threads. Text values, a
+//! boolean as the iterated value and saturating integer sums go back to
+//! the row-by-row path, which decides them exactly as before.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use pbi_engine::{Agg, EncodedColumn, FilterContext, RowSet, Value, ValueKey};
+use pbi_engine::{Agg, EncodedColumn, FilterContext, RowSet, Value, ValueKey, scan};
 use pbi_model::ColumnRef;
 use pbi_model::names::{name_key, names_eq};
 
-use super::context::{Env, VarScope};
-use super::error::{MAX_EVAL_DEPTH, Result};
+use super::context::{Cancel, Env, VarScope};
+use super::error::{DaxError, MAX_EVAL_DEPTH, Result};
 use super::interp::Interp;
-use super::ops;
+use super::ops::{self, NumAcc};
 use super::table::{Rows, VirtualTable};
 use crate::syntax::{BinaryOp, Expr, ExprKind, Number, UnaryOp};
 
@@ -446,6 +453,91 @@ impl Columnar {
         Ok(())
     }
 
+    /// The `SUMX`/`AVERAGEX` totals of the expression over the rows, from a
+    /// typed scan: morsels of rows in parallel ([`scan::ordered`]), each
+    /// summed in row order, merged in row order (the same bits on any number
+    /// of threads; on one morsel, the bits of [`Columnar::for_each`]).
+    /// `Ok(None)` when [`Columnar::for_each`] must decide instead: a text
+    /// value (parsed or rejected there), a boolean as the value itself (a
+    /// type error there), an integer sum that would saturate, or a scan
+    /// worker that panicked.
+    pub(crate) fn sum_numbers(&self, i: &Interp<'_>) -> Result<Option<NumAcc>> {
+        /// One morsel's totals.
+        enum Part {
+            Done(NumAcc),
+            Cancelled,
+            Unsupported,
+        }
+        let cancel = i.cancel_signal();
+        let rows = self.rows.universe();
+        // Threads by the rows selected (a sparse scan stays serial), the
+        // morsel cut by the table's rows (the same bits either way).
+        let threads = scan::threads_for(self.rows.count(), std::mem::size_of::<NumAcc>());
+        let parts = scan::ordered(
+            rows,
+            threads,
+            |range| {
+                if cancel.is_some_and(Cancel::is_cancelled) {
+                    return Part::Cancelled;
+                }
+                let mut acc = NumAcc::default();
+                for row in self.rows.iter_range(range) {
+                    match self.num_at(&self.expr, Some(row), true) {
+                        Some(Some(n)) if acc.add_num(n) => {}
+                        Some(None) => {}
+                        _ => return Part::Unsupported,
+                    }
+                }
+                Part::Done(acc)
+            },
+            |p| !matches!(p, Part::Done(_)),
+        );
+        let Some(parts) = parts else {
+            return Ok(None);
+        };
+        let mut acc = NumAcc::default();
+        for part in parts {
+            match part {
+                Part::Done(p) if acc.merge(&p) => {}
+                Part::Cancelled => return Err(DaxError::Cancelled),
+                _ => return Ok(None),
+            }
+        }
+        if self.blank_row {
+            match self.num_at(&self.expr, None, true) {
+                Some(Some(n)) if acc.add_num(n) => {}
+                Some(None) => {}
+                _ => return Ok(None),
+            }
+        }
+        Ok(Some(acc))
+    }
+
+    /// Typed value of `e` at `row` (`None`: the blank row), BLANK as `None`;
+    /// the outer `None` when the typed scan does not apply (see
+    /// [`Columnar::sum_numbers`]). `top`: `e` is the whole expression.
+    fn num_at(&self, e: &RowExpr, row: Option<usize>, top: bool) -> Option<Option<ops::Num>> {
+        match e {
+            RowExpr::Const(v) => operand(v, top),
+            RowExpr::Column(c) => match (row, self.columns.get(*c).and_then(Option::as_ref)) {
+                (Some(r), Some(enc)) => operand(enc.value_at(r)?, top),
+                _ => Some(None),
+            },
+            RowExpr::Unary(op, inner) => {
+                let v = self.num_at(inner, row, false)?;
+                Some(match op {
+                    UnaryOp::Plus => v,
+                    _ => ops::negate_num(v),
+                })
+            }
+            RowExpr::Binary(op, lhs, rhs) => {
+                let l = self.num_at(lhs, row, false)?;
+                let r = self.num_at(rhs, row, false)?;
+                ops::arith_num(*op, l, r).ok()
+            }
+        }
+    }
+
     /// Value of `e` at `row` (`None`: the blank row).
     fn eval<'s>(&'s self, e: &'s RowExpr, row: Option<usize>) -> Result<Cow<'s, Value>> {
         Ok(match e {
@@ -470,6 +562,15 @@ impl Columnar {
             }
         })
     }
+}
+
+/// `v` as a typed operand (BLANK as `None`); `None` for text, and for a
+/// boolean as the whole expression.
+fn operand(v: &Value, top: bool) -> Option<Option<ops::Num>> {
+    if top && matches!(v, Value::Boolean(_)) {
+        return None;
+    }
+    ops::plain_num(v)
 }
 
 /// Compiles `e` (see [`Columnar`]); `refs` collects the referenced column

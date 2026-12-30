@@ -876,6 +876,66 @@
       "query": "EVALUATE ROW(\"v\", VAR t = FILTER(ALL(Product[Color]), Product[Color] = \"Red\") RETURN CALCULATE([Total Qty], t))"
     },
     {
+      "id": "table/b0f9e5d4",
+      "expr": "COUNTROWS(SUMMARIZE(Sales, ROLLUP(Product[Color]), \"Q\", SUM(Sales[Qty])))",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(SUMMARIZE(Sales, ROLLUP(Product[Color]), \"Q\", SUM(Sales[Qty]))))"
+    },
+    {
+      "id": "table/0d0eae52",
+      "expr": "MAXX(SUMMARIZE(Sales, ROLLUP(Product[Color]), \"Q\", SUM(Sales[Qty])), [Q])",
+      "query": "EVALUATE ROW(\"v\", MAXX(SUMMARIZE(Sales, ROLLUP(Product[Color]), \"Q\", SUM(Sales[Qty])), [Q]))"
+    },
+    {
+      "id": "table/c66aebbf",
+      "expr": "COUNTROWS(SUMMARIZE(Sales, Product[Category], ROLLUP(Product[Color]), \"Q\", [Total Qty]))",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(SUMMARIZE(Sales, Product[Category], ROLLUP(Product[Color]), \"Q\", [Total Qty])))"
+    },
+    {
+      "id": "table/22fbd10e",
+      "expr": "MAXX(SUMMARIZE(Sales, Product[Category], ROLLUP(Product[Color]), \"Q\", [Total Qty]), [Q])",
+      "query": "EVALUATE ROW(\"v\", MAXX(SUMMARIZE(Sales, Product[Category], ROLLUP(Product[Color]), \"Q\", [Total Qty]), [Q]))"
+    },
+    {
+      "id": "table/30c77067",
+      "expr": "SUMX(FILTER(SUMMARIZE(Sales, Product[Category], ROLLUP(Product[Color]), \"Q\", [Total Qty]), ISBLANK(Product[Color])), [Q])",
+      "query": "EVALUATE ROW(\"v\", SUMX(FILTER(SUMMARIZE(Sales, Product[Category], ROLLUP(Product[Color]), \"Q\", [Total Qty]), ISBLANK(Product[Color])), [Q]))"
+    },
+    {
+      "id": "table/c173f61e",
+      "expr": "COUNTROWS(SUMMARIZE(Sales, ROLLUP(ROLLUPGROUP(Product[Category], Product[Color])), \"Q\", [Total Qty]))",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(SUMMARIZE(Sales, ROLLUP(ROLLUPGROUP(Product[Category], Product[Color])), \"Q\", [Total Qty])))"
+    },
+    {
+      "id": "table/26215612",
+      "expr": "COUNTROWS(FILTER(SUMMARIZE(Sales, ROLLUP(Product[Category], Product[Color]), \"Q\", [Total Qty], \"S\", ISSUBTOTAL(Product[Color])), [S]))",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(FILTER(SUMMARIZE(Sales, ROLLUP(Product[Category], Product[Color]), \"Q\", [Total Qty], \"S\", ISSUBTOTAL(Product[Color])), [S])))"
+    },
+    {
+      "id": "table/ec67bb2b",
+      "expr": "SUMX(FILTER(SUMMARIZE(Sales, ROLLUP(Product[Category], Product[Color]), \"Q\", [Total Qty], \"S\", ISSUBTOTAL(Product[Color])), [S]), [Q])",
+      "query": "EVALUATE ROW(\"v\", SUMX(FILTER(SUMMARIZE(Sales, ROLLUP(Product[Category], Product[Color]), \"Q\", [Total Qty], \"S\", ISSUBTOTAL(Product[Color])), [S]), [Q]))"
+    },
+    {
+      "id": "table/fe9541af",
+      "expr": "COUNTROWS(FILTER(SUMMARIZE(Sales, ROLLUP(Product[Category], Product[Color]), \"S\", ISSUBTOTAL(Product[Category])), [S]))",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(FILTER(SUMMARIZE(Sales, ROLLUP(Product[Category], Product[Color]), \"S\", ISSUBTOTAL(Product[Category])), [S])))"
+    },
+    {
+      "id": "table/429debeb",
+      "expr": "COUNTROWS(FILTER(SUMMARIZE(Sales, Product[Category], \"S\", ISSUBTOTAL(Product[Category])), [S])) + 0",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(FILTER(SUMMARIZE(Sales, Product[Category], \"S\", ISSUBTOTAL(Product[Category])), [S])) + 0)"
+    },
+    {
+      "id": "table/8442b66f",
+      "expr": "ISSUBTOTAL(Product[Color])",
+      "query": "EVALUATE ROW(\"v\", ISSUBTOTAL(Product[Color]))"
+    },
+    {
+      "id": "table/6e778b40",
+      "expr": "COUNTROWS(ROLLUP(Product[Color]))",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(ROLLUP(Product[Color])))"
+    },
+    {
       "id": "date-more/8f75e9e4",
       "expr": "EOMONTH(DATE(2024, 1, 15), 1)",
       "query": "EVALUATE ROW(\"v\", EOMONTH(DATE(2024, 1, 15), 1))"
@@ -1599,6 +1659,46 @@
       "query": "EVALUATE ROW(\"v\", NAMEOF(1))"
     },
     {
+      "id": "misc/53d2fc3b",
+      "expr": "CALCULATE(CALCULATE([Total Qty], ALLCROSSFILTERED(Sales)), Product[Color] = \"Red\")",
+      "query": "EVALUATE ROW(\"v\", CALCULATE(CALCULATE([Total Qty], ALLCROSSFILTERED(Sales)), Product[Color] = \"Red\"))"
+    },
+    {
+      "id": "misc/1c19b4d8",
+      "expr": "CALCULATE(CALCULATE([Total Qty], ALLCROSSFILTERED(Product)), Product[Color] = \"Red\")",
+      "query": "EVALUATE ROW(\"v\", CALCULATE(CALCULATE([Total Qty], ALLCROSSFILTERED(Product)), Product[Color] = \"Red\"))"
+    },
+    {
+      "id": "misc/ce9e2093",
+      "expr": "CALCULATE(CALCULATE([Total Qty], ALLCROSSFILTERED(Product)), Sales[Id] = 1)",
+      "query": "EVALUATE ROW(\"v\", CALCULATE(CALCULATE([Total Qty], ALLCROSSFILTERED(Product)), Sales[Id] = 1))"
+    },
+    {
+      "id": "misc/e9bc4b07",
+      "expr": "CALCULATE([Total Qty], Product[Color] = \"Red\", ALLCROSSFILTERED(Sales))",
+      "query": "EVALUATE ROW(\"v\", CALCULATE([Total Qty], Product[Color] = \"Red\", ALLCROSSFILTERED(Sales)))"
+    },
+    {
+      "id": "misc/baedea70",
+      "expr": "ALLCROSSFILTERED(Sales)",
+      "query": "EVALUATE ROW(\"v\", ALLCROSSFILTERED(Sales))"
+    },
+    {
+      "id": "misc/a017c26f",
+      "expr": "COUNTROWS(DETAILROWS([Total Qty]))",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(DETAILROWS([Total Qty])))"
+    },
+    {
+      "id": "misc/4fe6c551",
+      "expr": "CALCULATE(COUNTROWS(DETAILROWS([Total Qty])), Product[Color] = \"Red\")",
+      "query": "EVALUATE ROW(\"v\", CALCULATE(COUNTROWS(DETAILROWS([Total Qty])), Product[Color] = \"Red\"))"
+    },
+    {
+      "id": "misc/3ec8c829",
+      "expr": "COUNTROWS(DETAILROWS(Sales[Qty]))",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(DETAILROWS(Sales[Qty])))"
+    },
+    {
       "id": "visual/c2ff4539",
       "expr": "MAXX(SUMMARIZECOLUMNS(Product[Category], TREATAS({\"Fruit\", \"Veg\"}, Product[Category]), \"Pct\", DIVIDE([Total Qty], CALCULATE([Total Qty], ALLSELECTED()))), [Pct])",
       "query": "EVALUATE ROW(\"v\", MAXX(SUMMARIZECOLUMNS(Product[Category], TREATAS({\"Fruit\", \"Veg\"}, Product[Category]), \"Pct\", DIVIDE([Total Qty], CALCULATE([Total Qty], ALLSELECTED()))), [Pct]))"
@@ -1762,6 +1862,46 @@
       "id": "visual/6cac5193",
       "expr": "SUMX(VALUES(Product[Category]), CALCULATE(CALCULATE(COUNTROWS(ALLSELECTED(Product[Category])))))",
       "query": "EVALUATE ROW(\"v\", SUMX(VALUES(Product[Category]), CALCULATE(CALCULATE(COUNTROWS(ALLSELECTED(Product[Category]))))))"
+    },
+    {
+      "id": "visual/451fe3dc",
+      "expr": "MAXX(SUMMARIZECOLUMNS(Product[Category], NONVISUAL(TREATAS({\"Fruit\"}, Product[Category])), \"T\", CALCULATE([Total Qty], ALLSELECTED(Product[Category]))), [T])",
+      "query": "EVALUATE ROW(\"v\", MAXX(SUMMARIZECOLUMNS(Product[Category], NONVISUAL(TREATAS({\"Fruit\"}, Product[Category])), \"T\", CALCULATE([Total Qty], ALLSELECTED(Product[Category]))), [T]))"
+    },
+    {
+      "id": "visual/1b374ca1",
+      "expr": "MAXX(SUMMARIZECOLUMNS(Product[Category], TREATAS({\"Fruit\"}, Product[Category]), \"T\", CALCULATE([Total Qty], ALLSELECTED(Product[Category]))), [T])",
+      "query": "EVALUATE ROW(\"v\", MAXX(SUMMARIZECOLUMNS(Product[Category], TREATAS({\"Fruit\"}, Product[Category]), \"T\", CALCULATE([Total Qty], ALLSELECTED(Product[Category]))), [T]))"
+    },
+    {
+      "id": "visual/37d0c70a",
+      "expr": "COUNTROWS(SUMMARIZECOLUMNS(Product[Color], NONVISUAL(TREATAS({\"Fruit\"}, Product[Category])), \"Q\", [Total Qty]))",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(SUMMARIZECOLUMNS(Product[Color], NONVISUAL(TREATAS({\"Fruit\"}, Product[Category])), \"Q\", [Total Qty])))"
+    },
+    {
+      "id": "visual/759f2dea",
+      "expr": "SUMX(SUMMARIZECOLUMNS(Product[Color], NONVISUAL(TREATAS({\"Fruit\"}, Product[Category])), \"Q\", [Total Qty]), [Q])",
+      "query": "EVALUATE ROW(\"v\", SUMX(SUMMARIZECOLUMNS(Product[Color], NONVISUAL(TREATAS({\"Fruit\"}, Product[Category])), \"Q\", [Total Qty]), [Q]))"
+    },
+    {
+      "id": "visual/f699bf5d",
+      "expr": "COUNTROWS(SUMMARIZECOLUMNS(Product[Color], NONVISUAL(FILTER(ALL(Product), Product[Color] = \"Red\")), \"Q\", [Total Qty]))",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(SUMMARIZECOLUMNS(Product[Color], NONVISUAL(FILTER(ALL(Product), Product[Color] = \"Red\")), \"Q\", [Total Qty])))"
+    },
+    {
+      "id": "visual/e310c63d",
+      "expr": "SUMX(SUMMARIZECOLUMNS(Product[Category], Product[Color], NONVISUAL(TREATAS({(\"Fruit\", \"Red\")}, Product[Category], Product[Color])), \"Q\", [Total Qty]), [Q])",
+      "query": "EVALUATE ROW(\"v\", SUMX(SUMMARIZECOLUMNS(Product[Category], Product[Color], NONVISUAL(TREATAS({(\"Fruit\", \"Red\")}, Product[Category], Product[Color])), \"Q\", [Total Qty]), [Q]))"
+    },
+    {
+      "id": "visual/9d3bb6ae",
+      "expr": "SUMX(SUMMARIZECOLUMNS(Product[Color], TREATAS({\"Fruit\"}, Product[Category]), NONVISUAL(TREATAS({\"Red\"}, Product[Color])), \"Q\", [Total Qty]), [Q])",
+      "query": "EVALUATE ROW(\"v\", SUMX(SUMMARIZECOLUMNS(Product[Color], TREATAS({\"Fruit\"}, Product[Category]), NONVISUAL(TREATAS({\"Red\"}, Product[Color])), \"Q\", [Total Qty]), [Q]))"
+    },
+    {
+      "id": "visual/0b80a1d1",
+      "expr": "COUNTROWS(NONVISUAL(Sales))",
+      "query": "EVALUATE ROW(\"v\", COUNTROWS(NONVISUAL(Sales)))"
     },
     {
       "id": "library/0a6ffbb1",
@@ -2282,6 +2422,246 @@
       "query": "EVALUATE ROW(\"v\", DATEDIFF(DATE(2019, 7, 1), DATE(2021, 12, 31), DAY))"
     },
     {
+      "id": "library/2ce86d4e",
+      "expr": "ISNUMERIC(42)",
+      "query": "EVALUATE ROW(\"v\", ISNUMERIC(42))"
+    },
+    {
+      "id": "library/9b913177",
+      "expr": "ISNUMERIC(1.5)",
+      "query": "EVALUATE ROW(\"v\", ISNUMERIC(1.5))"
+    },
+    {
+      "id": "library/09821db6",
+      "expr": "ISNUMERIC(\"42\")",
+      "query": "EVALUATE ROW(\"v\", ISNUMERIC(\"42\"))"
+    },
+    {
+      "id": "library/698edd2e",
+      "expr": "ISNUMERIC(BLANK())",
+      "query": "EVALUATE ROW(\"v\", ISNUMERIC(BLANK()))"
+    },
+    {
+      "id": "library/a187db68",
+      "expr": "ISSTRING(\"a\")",
+      "query": "EVALUATE ROW(\"v\", ISSTRING(\"a\"))"
+    },
+    {
+      "id": "library/f38fed44",
+      "expr": "ISSTRING(1)",
+      "query": "EVALUATE ROW(\"v\", ISSTRING(1))"
+    },
+    {
+      "id": "library/baa719b0",
+      "expr": "ISBOOLEAN(TRUE())",
+      "query": "EVALUATE ROW(\"v\", ISBOOLEAN(TRUE()))"
+    },
+    {
+      "id": "library/e44bd1a9",
+      "expr": "ISBOOLEAN(1)",
+      "query": "EVALUATE ROW(\"v\", ISBOOLEAN(1))"
+    },
+    {
+      "id": "library/871b1cdf",
+      "expr": "ISINT64(42)",
+      "query": "EVALUATE ROW(\"v\", ISINT64(42))"
+    },
+    {
+      "id": "library/dae314bb",
+      "expr": "ISINT64(1.5)",
+      "query": "EVALUATE ROW(\"v\", ISINT64(1.5))"
+    },
+    {
+      "id": "library/9dc03b35",
+      "expr": "ISINTEGER(7)",
+      "query": "EVALUATE ROW(\"v\", ISINTEGER(7))"
+    },
+    {
+      "id": "library/500f0e7f",
+      "expr": "ISINTEGER(1.5)",
+      "query": "EVALUATE ROW(\"v\", ISINTEGER(1.5))"
+    },
+    {
+      "id": "library/e9a6ef40",
+      "expr": "ISDOUBLE(1.5)",
+      "query": "EVALUATE ROW(\"v\", ISDOUBLE(1.5))"
+    },
+    {
+      "id": "library/7fe4f1c7",
+      "expr": "ISDOUBLE(1)",
+      "query": "EVALUATE ROW(\"v\", ISDOUBLE(1))"
+    },
+    {
+      "id": "library/929832e3",
+      "expr": "ISCURRENCY(CURRENCY(4.2421))",
+      "query": "EVALUATE ROW(\"v\", ISCURRENCY(CURRENCY(4.2421)))"
+    },
+    {
+      "id": "library/bdd740c4",
+      "expr": "ISCURRENCY(4.2421)",
+      "query": "EVALUATE ROW(\"v\", ISCURRENCY(4.2421))"
+    },
+    {
+      "id": "library/4e788287",
+      "expr": "ISDECIMAL(CURRENCY(1))",
+      "query": "EVALUATE ROW(\"v\", ISDECIMAL(CURRENCY(1)))"
+    },
+    {
+      "id": "library/822d096f",
+      "expr": "ISDATETIME(DATE(2024, 1, 1))",
+      "query": "EVALUATE ROW(\"v\", ISDATETIME(DATE(2024, 1, 1)))"
+    },
+    {
+      "id": "library/3ee03404",
+      "expr": "ISDATETIME(\"2024-01-01\")",
+      "query": "EVALUATE ROW(\"v\", ISDATETIME(\"2024-01-01\"))"
+    },
+    {
+      "id": "library/27abe7d3",
+      "expr": "SLN(30000, 7500, 10)",
+      "query": "EVALUATE ROW(\"v\", SLN(30000, 7500, 10))"
+    },
+    {
+      "id": "library/d9eddc1a",
+      "expr": "DDB(2400, 300, 10, 1, 2)",
+      "query": "EVALUATE ROW(\"v\", DDB(2400, 300, 10, 1, 2))"
+    },
+    {
+      "id": "library/afed10e2",
+      "expr": "DDB(2400, 300, 10, 1, 1.5)",
+      "query": "EVALUATE ROW(\"v\", DDB(2400, 300, 10, 1, 1.5))"
+    },
+    {
+      "id": "library/8ac53489",
+      "expr": "VDB(2400, 300, 10, 0, 0.875, 1.5)",
+      "query": "EVALUATE ROW(\"v\", VDB(2400, 300, 10, 0, 0.875, 1.5))"
+    },
+    {
+      "id": "library/6818e73e",
+      "expr": "DOLLARDE(1.02, 16)",
+      "query": "EVALUATE ROW(\"v\", DOLLARDE(1.02, 16))"
+    },
+    {
+      "id": "library/1f1f1a80",
+      "expr": "TBILLPRICE(DATE(2008, 3, 31), DATE(2008, 6, 1), 0.09)",
+      "query": "EVALUATE ROW(\"v\", TBILLPRICE(DATE(2008, 3, 31), DATE(2008, 6, 1), 0.09))"
+    },
+    {
+      "id": "library/5b5b9e1d",
+      "expr": "COUPNCD(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1)",
+      "query": "EVALUATE ROW(\"v\", COUPNCD(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1))"
+    },
+    {
+      "id": "library/eabe439a",
+      "expr": "COUPPCD(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1)",
+      "query": "EVALUATE ROW(\"v\", COUPPCD(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1))"
+    },
+    {
+      "id": "library/52c18609",
+      "expr": "AMORLINC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 1, 0.15, 1)",
+      "query": "EVALUATE ROW(\"v\", AMORLINC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 1, 0.15, 1))"
+    },
+    {
+      "id": "library/fd5714db",
+      "expr": "AMORDEGRC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 1, 0.15, 1)",
+      "query": "EVALUATE ROW(\"v\", AMORDEGRC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 1, 0.15, 1))"
+    },
+    {
+      "id": "library/19f895f0",
+      "expr": "COUPNUM(DATE(2011, 1, 25), DATE(2011, 11, 15), 3)",
+      "query": "EVALUATE ROW(\"v\", COUPNUM(DATE(2011, 1, 25), DATE(2011, 11, 15), 3))"
+    },
+    {
+      "id": "library/168b537a",
+      "expr": "COUPNUM(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 5)",
+      "query": "EVALUATE ROW(\"v\", COUPNUM(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 5))"
+    },
+    {
+      "id": "library/26b6c36e",
+      "expr": "COUPNUM(DATE(2011, 11, 15), DATE(2011, 1, 25), 2)",
+      "query": "EVALUATE ROW(\"v\", COUPNUM(DATE(2011, 11, 15), DATE(2011, 1, 25), 2))"
+    },
+    {
+      "id": "library/c913055d",
+      "expr": "PRICE(DATE(2008, 2, 15), DATE(2017, 11, 15), -0.01, 0.065, 100, 2)",
+      "query": "EVALUATE ROW(\"v\", PRICE(DATE(2008, 2, 15), DATE(2017, 11, 15), -0.01, 0.065, 100, 2))"
+    },
+    {
+      "id": "library/506c290a",
+      "expr": "DB(1000000, 100000, 6, 1, 13)",
+      "query": "EVALUATE ROW(\"v\", DB(1000000, 100000, 6, 1, 13))"
+    },
+    {
+      "id": "library/a02e60e7",
+      "expr": "DDB(2400, 300, 10, 0.4)",
+      "query": "EVALUATE ROW(\"v\", DDB(2400, 300, 10, 0.4))"
+    },
+    {
+      "id": "library/675d93bb",
+      "expr": "DDB(2400, 300, 10.5, 10.6)",
+      "query": "EVALUATE ROW(\"v\", DDB(2400, 300, 10.5, 10.6))"
+    },
+    {
+      "id": "library/9b110a5d",
+      "expr": "VDB(2400, 300, 10, 0 / 0, 3, 1.5)",
+      "query": "EVALUATE ROW(\"v\", VDB(2400, 300, 10, 0 / 0, 3, 1.5))"
+    },
+    {
+      "id": "library/4e290862",
+      "expr": "CUMIPMT(0.09 / 12, 360, 125000, 0 / 0, 24, 1)",
+      "query": "EVALUATE ROW(\"v\", CUMIPMT(0.09 / 12, 360, 125000, 0 / 0, 24, 1))"
+    },
+    {
+      "id": "library/a569497d",
+      "expr": "ISPMT(0.1 / 12, 1, 1 / 0, 8000000)",
+      "query": "EVALUATE ROW(\"v\", ISPMT(0.1 / 12, 1, 1 / 0, 8000000))"
+    },
+    {
+      "id": "library/b8055166",
+      "expr": "RRI(96, -5, 10)",
+      "query": "EVALUATE ROW(\"v\", RRI(96, -5, 10))"
+    },
+    {
+      "id": "library/6ac0d94c",
+      "expr": "AMORLINC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 0 / 0, 0.15, 1)",
+      "query": "EVALUATE ROW(\"v\", AMORLINC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 0 / 0, 0.15, 1))"
+    },
+    {
+      "id": "library/0c465c63",
+      "expr": "EFFECT(0.05, 0.4)",
+      "query": "EVALUATE ROW(\"v\", EFFECT(0.05, 0.4))"
+    },
+    {
+      "id": "library/0c6a054f",
+      "expr": "EFFECT(0.05, 0.5)",
+      "query": "EVALUATE ROW(\"v\", EFFECT(0.05, 0.5))"
+    },
+    {
+      "id": "library/7deb299f",
+      "expr": "EFFECT(0.05, 2.5)",
+      "query": "EVALUATE ROW(\"v\", EFFECT(0.05, 2.5))"
+    },
+    {
+      "id": "library/3f4fce9f",
+      "expr": "NOMINAL(0.05, 2.5)",
+      "query": "EVALUATE ROW(\"v\", NOMINAL(0.05, 2.5))"
+    },
+    {
+      "id": "library/9d452dfb",
+      "expr": "DOLLARDE(1.02, -1)",
+      "query": "EVALUATE ROW(\"v\", DOLLARDE(1.02, -1))"
+    },
+    {
+      "id": "library/b8722bfb",
+      "expr": "AMORLINC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 1, 0.15, 2)",
+      "query": "EVALUATE ROW(\"v\", AMORLINC(2400, DATE(2008, 8, 19), DATE(2008, 12, 31), 300, 1, 0.15, 2))"
+    },
+    {
+      "id": "library/12a3f491",
+      "expr": "XIRR({(DATE(2014, 1, 1), 100), (DATE(2014, 6, 1), 200)}, [Value2], [Value1])",
+      "query": "EVALUATE ROW(\"v\", XIRR({(DATE(2014, 1, 1), 100), (DATE(2014, 6, 1), 200)}, [Value2], [Value1]))"
+    },
+    {
       "id": "library-approx/76b124df",
       "expr": "SQRTPI(2)",
       "query": "EVALUATE ROW(\"v\", SQRTPI(2))"
@@ -2540,6 +2920,301 @@
       "id": "library-approx/108168aa",
       "expr": "NPER(0.05, -129.5045749654566, 1000)",
       "query": "EVALUATE ROW(\"v\", NPER(0.05, -129.5045749654566, 1000))"
+    },
+    {
+      "id": "library-approx/67a8fd46",
+      "expr": "RATE(48, -200, 8000)",
+      "query": "EVALUATE ROW(\"v\", RATE(48, -200, 8000))"
+    },
+    {
+      "id": "library-approx/88189d7e",
+      "expr": "IPMT(0.1 / 12, 1, 36, 8000)",
+      "query": "EVALUATE ROW(\"v\", IPMT(0.1 / 12, 1, 36, 8000))"
+    },
+    {
+      "id": "library-approx/606b5b47",
+      "expr": "IPMT(0.1, 3, 3, 8000)",
+      "query": "EVALUATE ROW(\"v\", IPMT(0.1, 3, 3, 8000))"
+    },
+    {
+      "id": "library-approx/e951fe34",
+      "expr": "PPMT(0.1 / 12, 1, 24, 2000)",
+      "query": "EVALUATE ROW(\"v\", PPMT(0.1 / 12, 1, 24, 2000))"
+    },
+    {
+      "id": "library-approx/f26502d7",
+      "expr": "PPMT(0.08, 10, 10, 200000)",
+      "query": "EVALUATE ROW(\"v\", PPMT(0.08, 10, 10, 200000))"
+    },
+    {
+      "id": "library-approx/c8441a57",
+      "expr": "ISPMT(0.1 / 12, 1, 36, 8000000)",
+      "query": "EVALUATE ROW(\"v\", ISPMT(0.1 / 12, 1, 36, 8000000))"
+    },
+    {
+      "id": "library-approx/25152779",
+      "expr": "CUMIPMT(0.09 / 12, 360, 125000, 13, 24, 1)",
+      "query": "EVALUATE ROW(\"v\", CUMIPMT(0.09 / 12, 360, 125000, 13, 24, 1))"
+    },
+    {
+      "id": "library-approx/f0f94fa9",
+      "expr": "CUMIPMT(0.09 / 12, 360, 125000, 1, 1, 0)",
+      "query": "EVALUATE ROW(\"v\", CUMIPMT(0.09 / 12, 360, 125000, 1, 1, 0))"
+    },
+    {
+      "id": "library-approx/f4897471",
+      "expr": "CUMPRINC(0.09 / 12, 360, 125000, 13, 24, 1)",
+      "query": "EVALUATE ROW(\"v\", CUMPRINC(0.09 / 12, 360, 125000, 13, 24, 1))"
+    },
+    {
+      "id": "library-approx/c2ea88b2",
+      "expr": "CUMPRINC(0.09 / 12, 360, 125000, 1, 1, 0)",
+      "query": "EVALUATE ROW(\"v\", CUMPRINC(0.09 / 12, 360, 125000, 1, 1, 0))"
+    },
+    {
+      "id": "library-approx/d4c2df0c",
+      "expr": "SYD(30000, 7500, 10, 1)",
+      "query": "EVALUATE ROW(\"v\", SYD(30000, 7500, 10, 1))"
+    },
+    {
+      "id": "library-approx/517c2289",
+      "expr": "SYD(30000, 7500, 10, 10)",
+      "query": "EVALUATE ROW(\"v\", SYD(30000, 7500, 10, 10))"
+    },
+    {
+      "id": "library-approx/cf39135b",
+      "expr": "DB(1000000, 100000, 6, 1, 7)",
+      "query": "EVALUATE ROW(\"v\", DB(1000000, 100000, 6, 1, 7))"
+    },
+    {
+      "id": "library-approx/35bd70f9",
+      "expr": "DB(1000000, 100000, 6, 2, 7)",
+      "query": "EVALUATE ROW(\"v\", DB(1000000, 100000, 6, 2, 7))"
+    },
+    {
+      "id": "library-approx/3717c1c4",
+      "expr": "DB(1000000, 100000, 6, 7, 7)",
+      "query": "EVALUATE ROW(\"v\", DB(1000000, 100000, 6, 7, 7))"
+    },
+    {
+      "id": "library-approx/9f418177",
+      "expr": "DDB(2400, 300, 10 * 365, 1)",
+      "query": "EVALUATE ROW(\"v\", DDB(2400, 300, 10 * 365, 1))"
+    },
+    {
+      "id": "library-approx/a187efa3",
+      "expr": "DDB(2400, 300, 10, 10)",
+      "query": "EVALUATE ROW(\"v\", DDB(2400, 300, 10, 10))"
+    },
+    {
+      "id": "library-approx/ba258b2f",
+      "expr": "DDB(2400, 300, 10, 1.5)",
+      "query": "EVALUATE ROW(\"v\", DDB(2400, 300, 10, 1.5))"
+    },
+    {
+      "id": "library-approx/71a27b3b",
+      "expr": "DDB(2400, 300, 10.5, 10.4)",
+      "query": "EVALUATE ROW(\"v\", DDB(2400, 300, 10.5, 10.4))"
+    },
+    {
+      "id": "library-approx/9049cb51",
+      "expr": "VDB(2400, 300, 10 * 365, 0, 1)",
+      "query": "EVALUATE ROW(\"v\", VDB(2400, 300, 10 * 365, 0, 1))"
+    },
+    {
+      "id": "library-approx/3cd09b5b",
+      "expr": "VDB(2400, 300, 10 * 12, 6, 18)",
+      "query": "EVALUATE ROW(\"v\", VDB(2400, 300, 10 * 12, 6, 18))"
+    },
+    {
+      "id": "library-approx/6cad39fc",
+      "expr": "VDB(2400, 300, 10 * 12, 6, 18, 1.5)",
+      "query": "EVALUATE ROW(\"v\", VDB(2400, 300, 10 * 12, 6, 18, 1.5))"
+    },
+    {
+      "id": "library-approx/c393cbea",
+      "expr": "VDB(2400, 300, 10, 0, 10, 2, TRUE)",
+      "query": "EVALUATE ROW(\"v\", VDB(2400, 300, 10, 0, 10, 2, TRUE))"
+    },
+    {
+      "id": "library-approx/837fd888",
+      "expr": "EFFECT(0.0525, 4)",
+      "query": "EVALUATE ROW(\"v\", EFFECT(0.0525, 4))"
+    },
+    {
+      "id": "library-approx/dd7e982a",
+      "expr": "NOMINAL(0.053543, 4)",
+      "query": "EVALUATE ROW(\"v\", NOMINAL(0.053543, 4))"
+    },
+    {
+      "id": "library-approx/58d2b135",
+      "expr": "RRI(96, 10000, 11000)",
+      "query": "EVALUATE ROW(\"v\", RRI(96, 10000, 11000))"
+    },
+    {
+      "id": "library-approx/38a53869",
+      "expr": "PDURATION(0.025, 2000, 2200)",
+      "query": "EVALUATE ROW(\"v\", PDURATION(0.025, 2000, 2200))"
+    },
+    {
+      "id": "library-approx/0e11e385",
+      "expr": "PDURATION(0.025 / 12, 1000, 1200)",
+      "query": "EVALUATE ROW(\"v\", PDURATION(0.025 / 12, 1000, 1200))"
+    },
+    {
+      "id": "library-approx/31b827e7",
+      "expr": "DOLLARFR(1.125, 16)",
+      "query": "EVALUATE ROW(\"v\", DOLLARFR(1.125, 16))"
+    },
+    {
+      "id": "library-approx/75f4db74",
+      "expr": "DOLLARFR(1.125, 32)",
+      "query": "EVALUATE ROW(\"v\", DOLLARFR(1.125, 32))"
+    },
+    {
+      "id": "library-approx/cccb4aff",
+      "expr": "COUPDAYBS(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1)",
+      "query": "EVALUATE ROW(\"v\", COUPDAYBS(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1))"
+    },
+    {
+      "id": "library-approx/93c7d317",
+      "expr": "COUPDAYBS(DATE(2011, 1, 25), DATE(2011, 11, 15), 2)",
+      "query": "EVALUATE ROW(\"v\", COUPDAYBS(DATE(2011, 1, 25), DATE(2011, 11, 15), 2))"
+    },
+    {
+      "id": "library-approx/9d8a307e",
+      "expr": "COUPDAYS(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1)",
+      "query": "EVALUATE ROW(\"v\", COUPDAYS(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1))"
+    },
+    {
+      "id": "library-approx/9febf7d2",
+      "expr": "COUPDAYSNC(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1)",
+      "query": "EVALUATE ROW(\"v\", COUPDAYSNC(DATE(2011, 1, 25), DATE(2011, 11, 15), 2, 1))"
+    },
+    {
+      "id": "library-approx/39b75791",
+      "expr": "COUPNUM(DATE(2007, 1, 25), DATE(2008, 11, 15), 2, 1)",
+      "query": "EVALUATE ROW(\"v\", COUPNUM(DATE(2007, 1, 25), DATE(2008, 11, 15), 2, 1))"
+    },
+    {
+      "id": "library-approx/648bd1f9",
+      "expr": "ACCRINT(DATE(2007, 3, 1), DATE(2008, 8, 31), DATE(2008, 5, 1), 0.1, 1000, 2, 0)",
+      "query": "EVALUATE ROW(\"v\", ACCRINT(DATE(2007, 3, 1), DATE(2008, 8, 31), DATE(2008, 5, 1), 0.1, 1000, 2, 0))"
+    },
+    {
+      "id": "library-approx/9c613d3f",
+      "expr": "ACCRINT(DATE(2007, 3, 1), DATE(2008, 8, 31), DATE(2008, 5, 1), 0.1, 1000, 2, 0, FALSE)",
+      "query": "EVALUATE ROW(\"v\", ACCRINT(DATE(2007, 3, 1), DATE(2008, 8, 31), DATE(2008, 5, 1), 0.1, 1000, 2, 0, FALSE))"
+    },
+    {
+      "id": "library-approx/8415ae80",
+      "expr": "ACCRINTM(DATE(2008, 4, 1), DATE(2008, 6, 15), 0.1, 1000, 3)",
+      "query": "EVALUATE ROW(\"v\", ACCRINTM(DATE(2008, 4, 1), DATE(2008, 6, 15), 0.1, 1000, 3))"
+    },
+    {
+      "id": "library-approx/a76311f8",
+      "expr": "DISC(DATE(2007, 1, 25), DATE(2007, 6, 15), 97.975, 100, 1)",
+      "query": "EVALUATE ROW(\"v\", DISC(DATE(2007, 1, 25), DATE(2007, 6, 15), 97.975, 100, 1))"
+    },
+    {
+      "id": "library-approx/e177edc0",
+      "expr": "INTRATE(DATE(2008, 2, 15), DATE(2008, 5, 15), 1000000, 1014420, 2)",
+      "query": "EVALUATE ROW(\"v\", INTRATE(DATE(2008, 2, 15), DATE(2008, 5, 15), 1000000, 1014420, 2))"
+    },
+    {
+      "id": "library-approx/adf74edb",
+      "expr": "PRICEDISC(DATE(2008, 2, 16), DATE(2008, 3, 1), 0.0525, 100, 2)",
+      "query": "EVALUATE ROW(\"v\", PRICEDISC(DATE(2008, 2, 16), DATE(2008, 3, 1), 0.0525, 100, 2))"
+    },
+    {
+      "id": "library-approx/7eddd8cd",
+      "expr": "RECEIVED(DATE(2008, 2, 15), DATE(2008, 5, 15), 1000000, 0.0575, 2)",
+      "query": "EVALUATE ROW(\"v\", RECEIVED(DATE(2008, 2, 15), DATE(2008, 5, 15), 1000000, 0.0575, 2))"
+    },
+    {
+      "id": "library-approx/32121bd5",
+      "expr": "YIELDDISC(DATE(2008, 2, 16), DATE(2008, 3, 1), 99.795, 100, 2)",
+      "query": "EVALUATE ROW(\"v\", YIELDDISC(DATE(2008, 2, 16), DATE(2008, 3, 1), 99.795, 100, 2))"
+    },
+    {
+      "id": "library-approx/18720cde",
+      "expr": "PRICEMAT(DATE(2008, 2, 15), DATE(2008, 4, 13), DATE(2007, 11, 11), 0.061, 0.061, 0)",
+      "query": "EVALUATE ROW(\"v\", PRICEMAT(DATE(2008, 2, 15), DATE(2008, 4, 13), DATE(2007, 11, 11), 0.061, 0.061, 0))"
+    },
+    {
+      "id": "library-approx/8903716a",
+      "expr": "YIELDMAT(DATE(2008, 3, 15), DATE(2008, 11, 3), DATE(2007, 11, 8), 0.0625, 100.0123, 0)",
+      "query": "EVALUATE ROW(\"v\", YIELDMAT(DATE(2008, 3, 15), DATE(2008, 11, 3), DATE(2007, 11, 8), 0.0625, 100.0123, 0))"
+    },
+    {
+      "id": "library-approx/90569d3c",
+      "expr": "TBILLEQ(DATE(2008, 3, 31), DATE(2008, 6, 1), 0.0914)",
+      "query": "EVALUATE ROW(\"v\", TBILLEQ(DATE(2008, 3, 31), DATE(2008, 6, 1), 0.0914))"
+    },
+    {
+      "id": "library-approx/66cd0275",
+      "expr": "TBILLYIELD(DATE(2008, 3, 31), DATE(2008, 6, 1), 98.45)",
+      "query": "EVALUATE ROW(\"v\", TBILLYIELD(DATE(2008, 3, 31), DATE(2008, 6, 1), 98.45))"
+    },
+    {
+      "id": "library-approx/92e4640b",
+      "expr": "PRICE(DATE(2008, 2, 15), DATE(2017, 11, 15), 0.0575, 0.065, 100, 2, 0)",
+      "query": "EVALUATE ROW(\"v\", PRICE(DATE(2008, 2, 15), DATE(2017, 11, 15), 0.0575, 0.065, 100, 2, 0))"
+    },
+    {
+      "id": "library-approx/aa594663",
+      "expr": "YIELD(DATE(2008, 2, 15), DATE(2016, 11, 15), 0.0575, 95.04287, 100, 2, 0)",
+      "query": "EVALUATE ROW(\"v\", YIELD(DATE(2008, 2, 15), DATE(2016, 11, 15), 0.0575, 95.04287, 100, 2, 0))"
+    },
+    {
+      "id": "library-approx/cf215d1b",
+      "expr": "DURATION(DATE(2018, 7, 1), DATE(2048, 1, 1), 0.08, 0.09, 2, 1)",
+      "query": "EVALUATE ROW(\"v\", DURATION(DATE(2018, 7, 1), DATE(2048, 1, 1), 0.08, 0.09, 2, 1))"
+    },
+    {
+      "id": "library-approx/4c8b71e7",
+      "expr": "MDURATION(DATE(2008, 1, 1), DATE(2016, 1, 1), 0.08, 0.09, 2, 1)",
+      "query": "EVALUATE ROW(\"v\", MDURATION(DATE(2008, 1, 1), DATE(2016, 1, 1), 0.08, 0.09, 2, 1))"
+    },
+    {
+      "id": "library-approx/83d0742a",
+      "expr": "ODDFPRICE(DATE(2008, 11, 11), DATE(2021, 3, 1), DATE(2008, 10, 15), DATE(2009, 3, 1), 0.0785, 0.0625, 100, 2, 1)",
+      "query": "EVALUATE ROW(\"v\", ODDFPRICE(DATE(2008, 11, 11), DATE(2021, 3, 1), DATE(2008, 10, 15), DATE(2009, 3, 1), 0.0785, 0.0625, 100, 2, 1))"
+    },
+    {
+      "id": "library-approx/84910330",
+      "expr": "ODDFYIELD(DATE(2008, 11, 11), DATE(2021, 3, 1), DATE(2008, 10, 15), DATE(2009, 3, 1), 0.0575, 84.5, 100, 2, 0)",
+      "query": "EVALUATE ROW(\"v\", ODDFYIELD(DATE(2008, 11, 11), DATE(2021, 3, 1), DATE(2008, 10, 15), DATE(2009, 3, 1), 0.0575, 84.5, 100, 2, 0))"
+    },
+    {
+      "id": "library-approx/071c22f7",
+      "expr": "ODDLPRICE(DATE(2008, 2, 7), DATE(2008, 6, 15), DATE(2007, 10, 15), 0.0375, 0.0405, 100, 2, 0)",
+      "query": "EVALUATE ROW(\"v\", ODDLPRICE(DATE(2008, 2, 7), DATE(2008, 6, 15), DATE(2007, 10, 15), 0.0375, 0.0405, 100, 2, 0))"
+    },
+    {
+      "id": "library-approx/4a636d48",
+      "expr": "ODDLYIELD(DATE(2008, 4, 20), DATE(2008, 6, 15), DATE(2007, 12, 24), 0.0375, 99.875, 100, 2, 0)",
+      "query": "EVALUATE ROW(\"v\", ODDLYIELD(DATE(2008, 4, 20), DATE(2008, 6, 15), DATE(2007, 12, 24), 0.0375, 99.875, 100, 2, 0))"
+    },
+    {
+      "id": "library-approx/02d45f7b",
+      "expr": "XNPV({(DATE(2014, 1, 1), -10000), (DATE(2014, 3, 1), 2750), (DATE(2014, 10, 30), 4250), (DATE(2015, 2, 15), 3250), (DATE(2015, 4, 1), 2750)}, [Value2], [Value1], 0.09)",
+      "query": "EVALUATE ROW(\"v\", XNPV({(DATE(2014, 1, 1), -10000), (DATE(2014, 3, 1), 2750), (DATE(2014, 10, 30), 4250), (DATE(2015, 2, 15), 3250), (DATE(2015, 4, 1), 2750)}, [Value2], [Value1], 0.09))"
+    },
+    {
+      "id": "library-approx/9584e6c1",
+      "expr": "XIRR({(DATE(2014, 1, 1), -10000), (DATE(2014, 3, 1), 2750), (DATE(2014, 10, 30), 4250), (DATE(2015, 2, 15), 3250), (DATE(2015, 4, 1), 2750)}, [Value2], [Value1])",
+      "query": "EVALUATE ROW(\"v\", XIRR({(DATE(2014, 1, 1), -10000), (DATE(2014, 3, 1), 2750), (DATE(2014, 10, 30), 4250), (DATE(2015, 2, 15), 3250), (DATE(2015, 4, 1), 2750)}, [Value2], [Value1]))"
+    },
+    {
+      "id": "library-approx/58c4fa3f",
+      "expr": "XIRR({(DATE(2014, 1, 1), -10000), (DATE(2014, 3, 1), 2750), (DATE(2014, 10, 30), 4250), (DATE(2015, 2, 15), 3250), (DATE(2015, 4, 1), 2750)}, [Value2], [Value1], -0.9)",
+      "query": "EVALUATE ROW(\"v\", XIRR({(DATE(2014, 1, 1), -10000), (DATE(2014, 3, 1), 2750), (DATE(2014, 10, 30), 4250), (DATE(2015, 2, 15), 3250), (DATE(2015, 4, 1), 2750)}, [Value2], [Value1], -0.9))"
+    },
+    {
+      "id": "library-approx/e02b5c92",
+      "expr": "XIRR({(DATE(2015, 1, 1), -100), (DATE(2016, 1, 1), 50)}, [Value2], [Value1])",
+      "query": "EVALUATE ROW(\"v\", XIRR({(DATE(2015, 1, 1), -100), (DATE(2016, 1, 1), 50)}, [Value2], [Value1]))"
     },
     {
       "id": "library-approx/b6472569",
@@ -2860,6 +3535,46 @@
       "id": "time-intelligence/3b7fb57e",
       "expr": "CONCATENATEX(Emp, PATH(Emp[Id], Emp[Parent]), \";\", Emp[Id], ASC)",
       "query": "EVALUATE CALCULATETABLE(ROW(\"v\", CONCATENATEX(Emp, PATH(Emp[Id], Emp[Parent]), \";\", Emp[Id], ASC)), 'Date'[Year] = 2024, 'Date'[Month] = 2)"
+    },
+    {
+      "id": "time-intelligence/0202dafb",
+      "expr": "COUNTROWS(DATESWTD('Date'[Date]))",
+      "query": "EVALUATE CALCULATETABLE(ROW(\"v\", COUNTROWS(DATESWTD('Date'[Date]))), 'Date'[Year] = 2024, 'Date'[Month] = 2)"
+    },
+    {
+      "id": "time-intelligence/fe1a6ac4",
+      "expr": "TOTALWTD([Amt], 'Date'[Date])",
+      "query": "EVALUATE CALCULATETABLE(ROW(\"v\", TOTALWTD([Amt], 'Date'[Date])), 'Date'[Year] = 2024, 'Date'[Month] = 2)"
+    },
+    {
+      "id": "time-intelligence/6dd27254",
+      "expr": "STARTOFWEEK('Date'[Date])",
+      "query": "EVALUATE CALCULATETABLE(ROW(\"v\", STARTOFWEEK('Date'[Date])), 'Date'[Year] = 2024, 'Date'[Month] = 2)"
+    },
+    {
+      "id": "time-intelligence/dbacd14d",
+      "expr": "ENDOFWEEK('Date'[Date])",
+      "query": "EVALUATE CALCULATETABLE(ROW(\"v\", ENDOFWEEK('Date'[Date])), 'Date'[Year] = 2024, 'Date'[Month] = 2)"
+    },
+    {
+      "id": "time-intelligence/fceea685",
+      "expr": "COUNTROWS(PREVIOUSWEEK('Date'[Date]))",
+      "query": "EVALUATE CALCULATETABLE(ROW(\"v\", COUNTROWS(PREVIOUSWEEK('Date'[Date]))), 'Date'[Year] = 2024, 'Date'[Month] = 2)"
+    },
+    {
+      "id": "time-intelligence/3f7cf937",
+      "expr": "COUNTROWS(NEXTWEEK('Date'[Date]))",
+      "query": "EVALUATE CALCULATETABLE(ROW(\"v\", COUNTROWS(NEXTWEEK('Date'[Date]))), 'Date'[Year] = 2024, 'Date'[Month] = 2)"
+    },
+    {
+      "id": "time-intelligence/1b5d1a28",
+      "expr": "OPENINGBALANCEWEEK([Amt], 'Date'[Date])",
+      "query": "EVALUATE CALCULATETABLE(ROW(\"v\", OPENINGBALANCEWEEK([Amt], 'Date'[Date])), 'Date'[Year] = 2024, 'Date'[Month] = 2)"
+    },
+    {
+      "id": "time-intelligence/fe905972",
+      "expr": "CLOSINGBALANCEWEEK([Amt], 'Date'[Date])",
+      "query": "EVALUATE CALCULATETABLE(ROW(\"v\", CLOSINGBALANCEWEEK([Amt], 'Date'[Date])), 'Date'[Year] = 2024, 'Date'[Month] = 2)"
     },
     {
       "id": "time-intelligence/ad438bcb",

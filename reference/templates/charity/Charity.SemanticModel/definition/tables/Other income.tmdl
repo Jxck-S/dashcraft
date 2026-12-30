@@ -1,0 +1,45 @@
+table 'Other income'
+	lineageTag: 00d5edc3-d66f-4830-8d04-9d8ddc2899e2
+
+	column Month
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 0fee5cd2-6e98-4bb8-82ee-24e029f56b90
+		summarizeBy: none
+		sourceColumn: Month
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column SourceKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 831b0da4-eb6b-490c-a245-86c23304cfd2
+		summarizeBy: sum
+		sourceColumn: SourceKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Amount
+		dataType: double
+		lineageTag: 2d251351-1fcd-44a5-82a7-2e7a3f89b8e0
+		summarizeBy: sum
+		sourceColumn: Amount
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition 'Other income' = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("dZPBEcIwDAR7yRtmLFmW5VqY9N8G2HlYFy4PPt5ZdBLH53NoUXuLvoscr2N+opRynK8b0Unb2Kj93rdEnqcRAUKaYtoZmtJAqW6pdmVoZVMDZDybpTEVhJbGDGdoSh2zeTpbZWRFK5i6b0m8MKT/3xdbUg2GVjw86tjS7XIjDYJlpSRnMHKtJIBSE8Q6Q5cFv1EuHXleRg7nvHGOjRsgpBFdjKH7rR0aZ0LRyiYBKDXOa2XougFu1PhG7eHWDp2b7SHoshCl0nkYQ+R6wcOlwoWCkAqnt9jjcaNcOfK8/qsNBF4DUrXzCw==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Month = _t, SourceKey = _t, Amount = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Month", type date}, {"SourceKey", Int64.Type}, {"Amount", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

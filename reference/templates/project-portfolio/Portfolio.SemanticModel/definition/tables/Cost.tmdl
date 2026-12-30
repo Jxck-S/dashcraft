@@ -1,0 +1,56 @@
+table Cost
+	lineageTag: 17b5bd24-5994-4912-aaf4-a2d79f761f49
+
+	column Month
+		dataType: dateTime
+		isHidden
+		formatString: Long Date
+		lineageTag: a42d2a1a-b5c4-46ad-a7f2-01c57537ca32
+		summarizeBy: none
+		sourceColumn: Month
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column ProjectKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: e525fab2-8792-4b96-972b-f7e9316333bb
+		summarizeBy: sum
+		sourceColumn: ProjectKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Planned cost'
+		dataType: double
+		lineageTag: 7cd6dc82-0161-4a32-961e-df98c2235bdb
+		summarizeBy: sum
+		sourceColumn: Planned cost
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Actual cost'
+		dataType: double
+		lineageTag: 690ddc52-e0a6-4477-a73b-03fbcaaf725f
+		summarizeBy: sum
+		sourceColumn: Actual cost
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Cost = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("dZhtbqQhCMfvMp+7ibwJnqXp/a+xiDN9MNBkuzOJ/yr8QIR+f79w4Pw3wP+9vl77R8mG7e9Exvj6+fpo8NEsBeH9XYRwJg09GgDfR+IL4NQk4iQiAZ3xZSHm0ySJWHGeL2IwkmgmkfhWsdMwFUgibUULIR9n3XEwkFYSrc5wJAJ7RDBaBIiQbAJoWMKcM2uwxqRGA/1nAkpEbBCR1mhsjS73Kk6bF0F+JGsOo/0pTFIjgYeInxVfSFRqJEKEQw0OZGKrkTgiZeIwCP3UEoijWXPt0wyWjRqHax933nIqfuJwWwQmIjUOl29LaVmNQ0b0WdXfm5MZp9UmSjU+FKv8jqEt5RqgrbG4bKEB5BohijVW2zx0yOQaoNCA8tHoHLPGJzQIdtjPm701+zg5ns1FuQxyEWTPPgHKnpkiNeHJgJauy/c3w30C8cItmWNdBYAfCU+F5Z/iqUWV4JaIk9u7yHRRBbglU2BsNgpzSOV38KPfs70L6qr4QgJLji3Gs8LLu8yhuVp90F22MOaL/UGXPZqeEVITO3OpiZ3BVqZRC0R1q3ANnZXplrhpa29PfgEbpiERnfsMRB5UmYZk8cDYha8rYo+EQKNQelUYXJmGBHnZOZCadLx2AUdWmWZbcOJoinb2qDLNSGqxyEwr8Rneme60YE/iUYlvCdkpnf4iYFOnt4T9mbT3XcBKfEv8WuqWsG/XFOmQyFsy7vd7dbu4z5V4toXBn4NKPHskTo4r8cylItGTE6axEU+rSGJpQrwTAsxNYdRwYqmGGZOhIomlQRxXx7sjrUhCwru32geuXEE+SEKiEK8JeWnFiiRLxBeai50PqkmYLa1JmF1Nq1RZpVWusGsoLEIgawfKo45aQxFZ6Q3GcWBwU2NPPdPICO+bRlMPLBonnVFjF0DTQYRkCq14YGA12Xnt4pWHaiiyLX7QVTKwelRDkZFUGnEya7SkRngB00eifi0oHgLGhsaKZ9ZWtDpeqK/kXY9mGXO8JwjSPDnr/Lo3rdEO2Wy62nUaxBU32t8e0ArkaGRR/+pcW9TsvKyo6Zn9qOmZSaRVqSjTahOLZg4Zp7zw6R/wioMmjSBxJPckaIrIefO9FsanN/9NYQ2Nondw+9PsgjyyZov2WXbnN7Qak9GMIPmsGqzL3Bqsy+MarAtawyv+8+UdEDS5xk1LGp8xo51yjUnDKxpJ9Mp+yq40s8LRsJxGxAucNrzyPl52tUnuy56GV3ap8TimBS/tZxgZ1LTfoVneNMcI5fNa0+zAmWrYq1Zgxmto+PX5DEjGQO/KMJoO/Ki8l3jPWj4eUOP3tVfj+GVRkynZqyZTMpiGCUUb4vcunsaVp/JfJhQXGCVq9RjYTe4xbkycp3/3ZrPhEZVW9vjkWvSxpaERk43/yYF7GLFMPmb0LP74bWoMqDXu8qEWuQtDrXIXyQZiXCE0pbhKMptnMzR+kzj61DGNG4gxnPjbffqpvvTEjOMp9UfpOSMQjj9Kzx+/TY0BDcTsQwMxY3j9/PwH", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Month = _t, ProjectKey = _t, #"Planned cost" = _t, #"Actual cost" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Month", type date}, {"ProjectKey", Int64.Type}, {"Planned cost", type number}, {"Actual cost", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

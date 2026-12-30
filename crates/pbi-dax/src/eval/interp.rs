@@ -201,6 +201,11 @@ impl<'a> Interp<'a> {
         }
     }
 
+    /// The cancellation signal, for work done on other threads.
+    pub(crate) fn cancel_signal(&self) -> Option<&Cancel> {
+        self.cancel.as_ref()
+    }
+
     // ---- evaluation --------------------------------------------------------
 
     pub fn eval(&self, env: &Env, e: &Expr) -> Result<Val> {
@@ -781,6 +786,9 @@ impl<'a> Interp<'a> {
             return;
         }
         for (i, col) in t.columns.iter().enumerate() {
+            if frame.rolled.as_ref().is_some_and(|r| r.contains(&i)) {
+                continue;
+            }
             if let Some(lin) = &col.lineage
                 && self
                     .snapshot

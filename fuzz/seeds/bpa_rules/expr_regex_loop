@@ -1,0 +1,2 @@
+
+Model.AllColumns.Any(RegEx.IsMatch("aaaaaaaaaa".Replace("a", "aaaaaaaaaaaaaaaa").Replace("a", "aaaaaaaaaaaaaaaa").Replace("a", "aaaaaaaaaaaaaaaa"), "a{1000}b"))

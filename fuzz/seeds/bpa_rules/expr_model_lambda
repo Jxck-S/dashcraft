@@ -1,0 +1,2 @@
+
+Tables.Where(it.Measures.Any(Expression.Contains("ALL("))).Select(Name).Count() > 0 && GetAnnotation("Note") == "x"

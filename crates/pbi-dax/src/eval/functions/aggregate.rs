@@ -5,7 +5,6 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use pbi_engine::value::DECIMAL_FACTOR;
 use pbi_engine::{Agg, Value};
 
 use super::{Builtin, arg, arity, opt_arg, scalar_fn};
@@ -13,7 +12,7 @@ use crate::eval::context::Env;
 use crate::eval::error::{DaxError, Result};
 use crate::eval::fast::Columnar;
 use crate::eval::interp::{Interp, Val};
-use crate::eval::ops;
+use crate::eval::ops::{self, NumAcc};
 use crate::eval::table::RowPos;
 use crate::syntax::{Expr, ExprKind};
 
@@ -217,6 +216,9 @@ fn accumulate(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str) -> Result<NumAc
     let table = i.iter_table(env, arg(f, args, 0)?)?;
     let expr = arg(f, args, 1)?;
     if let Some(columnar) = Columnar::compile(i, &table, expr) {
+        if let Some(totals) = columnar.sum_numbers(i)? {
+            return Ok(totals);
+        }
         let mut wrong_type = None;
         columnar.for_each(i, |v| {
             if wrong_type.is_none()
@@ -244,72 +246,6 @@ fn accumulate(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str) -> Result<NumAc
     match wrong_type {
         Some(e) => Err(e),
         None => Ok(acc),
-    }
-}
-
-/// Numeric accumulator with DAX result typing.
-#[derive(Default)]
-struct NumAcc {
-    int: i128,
-    dec: i128,
-    real: f64,
-    has_dec: bool,
-    has_real: bool,
-    count: u64,
-}
-
-impl NumAcc {
-    fn add(&mut self, f: &str, v: &Value) -> Result<()> {
-        match v {
-            Value::Blank => return Ok(()),
-            Value::Integer(x) => self.int = self.int.saturating_add(i128::from(*x)),
-            Value::Decimal(d) => {
-                self.has_dec = true;
-                self.dec = self.dec.saturating_add(*d);
-            }
-            Value::Double(d) => {
-                self.has_real = true;
-                self.real += d;
-            }
-            Value::DateTime(_) => {
-                self.has_real = true;
-                self.real += ops::to_f64(v)?.unwrap_or(0.0);
-            }
-            Value::Boolean(_) | Value::String(_) => return Err(ops::wrong_type(f, v)),
-        }
-        self.count += 1;
-        Ok(())
-    }
-
-    fn total_f64(&self) -> f64 {
-        self.real + self.int as f64 + self.dec as f64 / DECIMAL_FACTOR as f64
-    }
-
-    fn sum(&self) -> Value {
-        if self.count == 0 {
-            Value::Blank
-        } else if self.has_real {
-            Value::Double(self.total_f64())
-        } else if self.has_dec {
-            match self
-                .int
-                .checked_mul(DECIMAL_FACTOR)
-                .and_then(|x| x.checked_add(self.dec))
-            {
-                Some(d) => Value::Decimal(d),
-                None => Value::Double(self.total_f64()),
-            }
-        } else {
-            i64::try_from(self.int).map_or(Value::Double(self.int as f64), Value::Integer)
-        }
-    }
-
-    fn average(&self) -> Value {
-        if self.count == 0 {
-            Value::Blank
-        } else {
-            Value::Double(self.total_f64() / self.count as f64)
-        }
     }
 }
 

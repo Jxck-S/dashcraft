@@ -1,0 +1,33 @@
+table Agent
+	lineageTag: 067683ab-b1c6-4d4f-a2b4-3bc65e5a52d6
+
+	column AgentKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 1aa6156c-59ba-4fb4-929c-ab2e684eacfa
+		summarizeBy: sum
+		sourceColumn: AgentKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Agent
+		dataType: string
+		lineageTag: ba187ae5-98c3-479f-901d-1132a8a3e965
+		summarizeBy: none
+		sourceColumn: Agent
+		sortByColumn: AgentKey
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Agent = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("Jcg7CsJAFAXQrVxeHcT4t1Tj/wuKzZBiitEEkhkYjXtyHdlYLrzyHGMklUQWtY0Wl57kiZEBYxkbH3DUGDJWRRXaPzKdESdzP9yUY3JdlS/c1RN64+oSV/WU3kb3tThpzBi75h1wVs/pvXcfPNVpn3EI3hZ4cPIO", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [AgentKey = _t, Agent = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"AgentKey", Int64.Type}, {"Agent", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,33 @@
+table 'Income source'
+	lineageTag: f80fca68-78a3-4c9f-87c0-fe0cfa71e148
+
+	column IncomeKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: d29aeed5-2583-455d-8e25-5a71a6c43e51
+		summarizeBy: none
+		sourceColumn: IncomeKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Income source'
+		dataType: string
+		lineageTag: c3217e28-9123-493b-ab94-505ab1fce91d
+		summarizeBy: none
+		sourceColumn: Income source
+		sortByColumn: IncomeKey
+
+		annotation SummarizationSetBy = Automatic
+
+	partition 'Income source' = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("Jcg9CoAwDAbQq8g3d/HnBgou3qBkCFJslkTaLN7eQMf3csaMhMOUXUw7KGUsMWdj9cE1eJWHbykjtoi9chP/pl7tBdEP", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [IncomeKey = _t, #"Income source" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"IncomeKey", Int64.Type}, {"Income source", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

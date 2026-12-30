@@ -1,0 +1,32 @@
+table DC
+	lineageTag: 7785a552-3604-4e38-bfbd-14f980b103e2
+
+	column DCKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 468b3cec-7aab-4d42-b859-1dd9f0da6a52
+		summarizeBy: none
+		sourceColumn: DCKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column DC
+		dataType: string
+		lineageTag: 9e1f1b34-d9a4-4a0b-ab74-cb411952e141
+		summarizeBy: none
+		sourceColumn: DC
+
+		annotation SummarizationSetBy = Automatic
+
+	partition DC = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("ATcAyP9bWyIxIiwiTHlvbiBEQyJdLFsiMiIsIlJvdHRlcmRhbSBEQyJdLFsiMyIsIk1pbGFuIERDIl1d", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [DCKey = _t, DC = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"DCKey", Int64.Type}, {"DC", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

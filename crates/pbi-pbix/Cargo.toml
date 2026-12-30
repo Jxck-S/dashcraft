@@ -1,0 +1,16 @@
+[package]
+name = "pbi-pbix"
+description = "PBIX and PBIT package writer (part layout, content types, loader-rule checks)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+zip = { workspace = true }

@@ -1,0 +1,1 @@
+{"name":"Model","culture":"en-US","tables":[{"name":"T","columns":[{"name":"A","dataType":"string","sourceColumn":"A"}],"partitions":[{"name":"T","source":{"type":"m","expression":"let Source = 1 in Source"}}],"measures":[{"name":"M","expression":"COUNTROWS(T)"}]}]}

@@ -37,25 +37,25 @@ publishing). Only behaviour is described here: no text, code, icons or images ar
 
 ## Current baseline
 
-What exists through `v0.7.0` and the work recorded through 2026-12-22, from [GAPS.md](GAPS.md)
+What exists through `v0.8.0` and the work recorded through 2026-12-29, from [GAPS.md](GAPS.md)
 (targeted status refresh; 0 = nothing, 5 = complete and verified) and the
 [CHANGELOG](../CHANGELOG.md). The GAPS averages below match the area scores currently recorded
 there; this table is an orientation, not a claim that every remaining gap has been re-scored.
 
 | Area | What exists | GAPS avg |
 |---|---|---|
-| File formats | Content detection and safe containers; PBIP, PBIX, PBIT, TMDL, TMSL, PBIR and legacy readers/writers; bookmarks and report-level measures are read and used; PBIP save and PBIT export. No PBIX writer; remaining format gaps are tracked in GAPS | 3.5 |
-| M | Full grammar and lazy evaluator, 387 library names (384 of Desktop's 941 functions), offline `AzureStorage.Blobs` via the blob map, `.xlsx` ingestion and Applied Steps preview; other external sources remain unsupported by policy | 3.4 |
-| DAX | Parser, printer and evaluator with filter/row context, context transition and BLANK; 299 catalogued functions, calculation groups, security functions and Desktop differential tests (2,259 cases, ADR-0011); remaining parity gaps are tracked in GAPS | 3.8 |
-| Engine | Arrow store and DataFusion 55.3 SQL; filter propagation, limited many-to-many relationships, RLS "View as", calculation groups, cancellable refresh and memory caps; object-level security and incremental refresh remain open | 3.4 |
-| Visuals | 29 visual types across charts, cards, grids, maps and ribbon charts; images and conditional formatting are supported. Visual-formatting and render-fidelity gaps remain; no Power BI golden images are committed | 2.5 |
+| File formats | Content detection and safe containers; PBIP, PBIX, PBIT, TMDL, TMSL, PBIR and legacy readers/writers; bookmarks and report-level measures are read and used; PBIP save, PBIT export and PBIX writing (a repack, a thin report, or a PBIX with new data that Desktop opens; BIcraft port); remaining format gaps are tracked in GAPS | 3.6 |
+| M | Full grammar and lazy evaluator, 637 library names (493 of Desktop's 941 functions), offline `AzureStorage.Blobs` via the blob map, `.xlsx` ingestion and Applied Steps preview; other external sources remain unsupported by policy | 3.5 |
+| DAX | Parser, printer and evaluator with filter/row context, context transition and BLANK; 368 catalogued functions, calculation groups, security functions and Desktop differential tests (2,408 cases, ADR-0011); remaining parity gaps are tracked in GAPS | 3.9 |
+| Engine | Arrow store and DataFusion 55.3 SQL; filter propagation, limited many-to-many relationships, RLS "View as" and object-level security, calculation groups, cancellable refresh and memory caps, parallel scans of large tables; incremental refresh remains open | 4.1 |
+| Visuals | 29 visual types across charts, cards, grids, maps and ribbon charts, plus the decomposition tree, a Gantt chart, a key influencers frame and 14 DashCraft visual types (BIcraft port); images and conditional formatting are supported. Visual-formatting and render-fidelity gaps remain; no Power BI golden images are committed | 2.5 |
 | Interactions | Cross-filter and highlight, drill and drillthrough, report-page tooltips, bookmarks, synced and range slicers, visual menus, and reading-state persistence; known fidelity limits and M20 filter-pane editing remain | 3.4 |
 | Rendering fidelity | Deterministic SVG, PNG and vector PDF with bundled fonts, snapshots of every Acme page, and all 39 expected card values asserted; no Power BI golden images are committed | 3.2 |
-| Performance | `cargo xtask perf` budgets with baseline scenarios and additional edit, refresh, DAX-scale and relationship-validation scenarios; see [perf.md](perf.md) for what is and is not in the baseline | 4.6 |
-| Registry, MCP, AI | `pbi-ops` with 183 core commands plus 9 opt-in AI commands; CLI, RPC, MCP and app adapters; undoable model/report editing and save commands. Broader editing and agent-client verification remain | 3.4 |
-| App UX | Desktop-style shell and interactive Report/Table/Model/DAX/TMDL views; report pages and visuals are editable, and the modeling editors of M10 and M11 (calculation groups, parameters, roles, perspectives, translations, synonyms, functions) are complete. Most of the Format pane and Power Query editing remain | 2.3 |
+| Performance | `cargo xtask perf` budgets with baseline scenarios and additional edit, refresh, DAX-scale and relationship-validation scenarios; see [perf.md](perf.md) for what is and is not in the baseline | 4.8 |
+| Registry, MCP, AI | `pbi-ops` with 188 core commands plus 9 opt-in AI commands; CLI, RPC, MCP and app adapters; undoable model/report editing and save commands. Broader editing and agent-client verification remain | 3.4 |
+| App UX | Desktop-style shell and interactive Report/Table/Model/DAX/TMDL views; report pages and visuals are editable, and the modeling editors of M10 and M11 (calculation groups, parameters, roles, perspectives, translations, synonyms, functions) are complete. Most of the Format pane and Power Query editing remain | 2.7 |
 | Platform and packaging | CI on macOS, Windows, Linux; dmg, msi, nsis, AppImage, deb; unsigned; no auto-update | 2.7 |
-| Security and fuzzing | No `unsafe`, bounded readers and containers, 22 fuzz targets, `cargo-deny` and hardened CI; the legal review of ADR-0003 and further security gaps remain | 3.3 |
+| Security and fuzzing | No `unsafe`, bounded readers and containers, 22 fuzz targets, `cargo-deny` and hardened CI; further security gaps remain (the ADR-0003 legal questions are risk-accepted in ADR-0032) | 3.7 |
 
 The M6 editing foundation is exposed through the registry and app: model edits, undo/redo,
 revisioned state, PBIP save and Save As, plus report-page and visual authoring. M10 (modeling
@@ -262,7 +262,7 @@ graph TD
 | M28 | AI-assisted editing (optional) | DAX and M writing, descriptions, page suggestions, narratives and provider-assisted Q&A on `pbi-ai`, with consent and review | L | M12, M14, M20, M23; ADR-0027 | Owner-supplied provider accounts (real-provider criterion) |
 | M29 | Custom visuals sandbox (optional) | Run `.pbiviz` visuals in an OS-sandboxed out-of-process host when the user allows it | XL | M21; ADR-0024 | Owner decision on ADR-0024 |
 | M30 | Online integration (optional) | Network connectors, remote models, publish and download, opt-in | XL | M16, M26; ADR-0025, ADR-0026 | ADR decisions; a test tenant with synthetic content |
-| M31 | Verification and 1.0 | Ground truth, goldens, differential suites, perf at scale, fuzzing, independent accessibility audit, signing, update installs, 1.0 | L | M8, M15, M17, M22, M23, M25, M26 | Windows with Desktop (GT-1 to GT-6), signing certificates, legal review, trademark search |
+| M31 | Verification and 1.0 | Ground truth, goldens, differential suites, perf at scale, fuzzing, independent accessibility audit, signing, update installs, 1.0 | L | M8, M15, M17, M22, M23, M25, M26 | Windows with Desktop (GT-1 to GT-6), signing certificates |
 
 ## New ADRs required
 
@@ -350,7 +350,7 @@ below are proposals; [perf.md](perf.md) rules apply (targets describe what users
 | P15 | `query-profile-100k` (column profile over 100k rows) | M14 | 300 / 1000 |
 | P16 | `xlsx-100k` (load a 100k-row sheet) | M16 | 1000 / 3000 |
 | P17 | `import-csv-10m` (10M rows into compressed storage) | M17 | 20000 / 60000 |
-| P18 | `dax-measures-10m` (P04 at 10M rows) | M17 | 200 / 1000 |
+| P18 | `dax-measures-10m` (P04 at 10M rows) | M17 | 200 / 400 |
 | P19 | `page-cold-10m` (first render of an Acme-shaped page over 10M fact rows) | M17 | 1000 / 3000 |
 | P20 | `cache-open-10m` (reopen from the local data cache) | M17 | 2000 / 6000 |
 | P21 | `canvas-drag-frame` (move a visual, one frame, in the webview) | M18 | 16 / 33 |
@@ -426,6 +426,18 @@ built-in visual descriptors are original. Every milestone runs the staged-file s
 section 8.
 
 ## Explicit non-goals
+
+> **Changed by [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md) (2026-12-23).** These
+> rows are now in scope:
+> - DirectQuery and live connections;
+> - query folding;
+> - an XMLA endpoint;
+> - service features through DashCraft's own server or the Power BI service;
+> - a web app;
+> - writing PBIX.
+>
+> R/Python execution, custom connectors, telemetry and Microsoft branding remain non-goals. The
+> work is planned in [PORTING-BICRAFT.md](PORTING-BICRAFT.md).
 
 | Non-goal | Reason |
 |---|---|
@@ -867,7 +879,7 @@ optional language server.
     errors (and no warnings) on the 136 DAX expressions of Acme and the committed samples.
     `NAMEOF` added to the evaluator on the way (matched against Desktop 2.159).
   - [x] M7.1b (2026-11-07) a function catalog with DashCraft-written descriptions (all 299
-    functions), argument-count diagnostics checked against Desktop (929 probes, suite
+    functions), argument-count diagnostics checked against Desktop (1,171 probes, suite
     `dax-arity`), signature help and hover; the `dax.signatureHelp` and `dax.hover` commands.
   - [x] M7.1c (2026-11-07) completion (`pbi_dax::service::complete`, the `dax.complete`
     command): functions, tables, columns, measures, variables in scope, a query's `DEFINE`s and
@@ -2649,7 +2661,7 @@ canvas), copy formatting with the format painter, and see each change rendered.
 **Tests.** Descriptor coverage tests against the inventory; behaviour tests per family; PBIR
 round-trips; app tests of the editors.
 
-**Status.** Slice 1 (PR #152): catalog of 101 descriptors for the 13 Acme visual types, all implemented and behaviour-tested; `report.visual.{formatCatalog,setProperty,resetProperty}`; editable Visual and General tabs; A1–A5 checked on Windows ([m19-format-pane.md](accessibility/m19-format-pane.md)); perf P24. Open: other visual types, page and report format, per-category settings, M19.4, M19.5, A6, criterion 4 (GT-6).
+**Status.** Slice 1 (PR #152): catalog of 101 descriptors for the 13 Acme visual types, all implemented and behaviour-tested (the BIcraft port's wave 6b adds 220 for DashCraft's own 14 visual types: 321 for 27 types); `report.visual.{formatCatalog,setProperty,resetProperty}`; editable Visual and General tabs; A1–A5 checked on Windows ([m19-format-pane.md](accessibility/m19-format-pane.md)); perf P24. Open: other visual types, page and report format, per-category settings, M19.4, M19.5, A6, criterion 4 (GT-6).
 
 **Depends on.** M18. **Blocked by.** GT-6 for criterion 4. **Size.** XL.
 
@@ -3125,6 +3137,10 @@ matrix must be refreshed); where Desktop stores label parts in each format.
 
 ## M27: PBIX writing (optional)
 
+> In scope and no longer optional under [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md):
+> port BIcraft's PBIX writer and encoders ([PORTING-BICRAFT.md](PORTING-BICRAFT.md) phase 2). The
+> legal-review item of ADR-0003 stays open for the owner.
+
 **Goal.** Find out, in gated stages, whether DashCraft can write PBIX files Desktop opens; keep it
 out of the default build and out of 1.0 unless affirmative legal clearance exists.
 
@@ -3152,7 +3168,9 @@ clearance: Save As PBIX of a project with its data.
 - [ ] **M27.8 Distribution gates.** Enabling the feature in any distributed build requires
   affirmative written legal clearance of the ADR-0003 UNVERIFIED rows and of encoding (a risk memo
   is not enough), an owner decision recorded in ADR-0023, and a security review; until then the
-  feature stays out of the default build and out of 1.0 acceptance.
+  feature stays out of the default build and out of 1.0 acceptance. *Superseded 2026-12-24 by
+  [ADR-0032](adr/0032-legal-risk-acceptance.md): the owner accepts the risk without clearance, and
+  PBIX writing ships in the default build (ADR-0031 took ADR-0023's place).*
 
 **Crates and layers.** `pbi-vertipaq` (encoders behind the feature), `pbi-core` (package),
 `pbi-ops` (`convert.pbix` behind the feature).
@@ -3310,6 +3328,10 @@ out-of-process host; the visuals API surface is large; security review effort.
 
 ## M30: Online integration (optional)
 
+> In scope and no longer optional under [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md),
+> which takes the place of ADR-0025 and ADR-0026. It is extended with an own DashCraft server and
+> Microsoft Fabric ([PORTING-BICRAFT.md](PORTING-BICRAFT.md) phases 3 and 4).
+
 **Goal.** If ADR-0025 and ADR-0026 are accepted, offer opt-in network data connectors and service
 integration (remote models, publish, download), with offline staying the default.
 
@@ -3406,9 +3428,10 @@ results are checked against Desktop and whose accessibility has been independent
   the implementing waves, with fixes.
 - [ ] **M31.9 Security.** `SECURITY.md`, an updated threat model, staged-file and secret scanning in
   CI, handle-based path confinement replacing check-then-use.
-- [ ] **M31.10 Legal and naming.** Legal review of the ADR-0003 UNVERIFIED rows for PBIX data
+- [x] **M31.10 Legal and naming.** Legal review of the ADR-0003 UNVERIFIED rows for PBIX data
   decoding and a trademark search for the name (the project licence, MIT, and the repository,
-  `github.com/Jxck-S/dashcraft`, are decided).
+  `github.com/Jxck-S/dashcraft`, are decided). Decided by [ADR-0032](adr/0032-legal-risk-acceptance.md)
+  (2026-12-24): the owner accepts both risks; nothing is cleared.
 - [ ] **M31.11 Signing and distribution.** Apple Developer ID signing and notarization, Windows
   code signing, Windows and Linux ARM64 builds, installing signed updates through the M24.11 plugin,
   upgrade tests.
@@ -3431,13 +3454,14 @@ results are checked against Desktop and whose accessibility has been independent
 4. No open finding of serious severity from the independent accessibility audit or the fuzzing
    sweep.
 5. Every GAPS area in scope averages at least 4, computed from the inventories.
-6. The release build contains no PBIX encoder unless M27.8's gate is recorded as passed.
+6. The release build contains no PBIX encoder unless M27.8's gate is recorded as passed (it is:
+   ADR-0032 records the owner's risk acceptance).
 
 **Tests.** The whole suite; release workflow dry runs; installer and update tests on each OS.
 
 **Depends on.** M8, M15, M17, M22, M23, M25, M26 (and through them every non-optional milestone).
 **Blocked by.** A Windows machine with Power BI Desktop (GT-1 to GT-6), signing certificates and
-secrets, the legal review and the trademark search. **Size.** L.
+secrets. **Size.** L.
 
 **Risks and unknowns.** Desktop releases monthly, so recordings age; certificate costs and
 timelines; legal outcomes may remove features from the release.

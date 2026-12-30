@@ -1,0 +1,69 @@
+table Priority
+	lineageTag: 959927e5-0ae9-427a-a10a-f9d609d281ad
+
+	column PriorityKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: cdbe404d-2e05-42fe-90a6-a30e441223b8
+		summarizeBy: sum
+		sourceColumn: PriorityKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Priority
+		dataType: string
+		lineageTag: 5978814f-5c58-48d7-bec8-8b29de4dced0
+		summarizeBy: none
+		sourceColumn: Priority
+		sortByColumn: PriorityKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Reply target min'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 5177f46b-d472-4b78-898b-f661ff400bc9
+		summarizeBy: sum
+		sourceColumn: Reply target min
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Resolution target h'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: f49dbf5d-b3ce-4707-acfa-9f94ba5d3260
+		summarizeBy: sum
+		sourceColumn: Resolution target h
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Reply target'
+		dataType: string
+		lineageTag: 45bc1172-091b-4bad-8b6c-dfd823893f43
+		summarizeBy: none
+		sourceColumn: Reply target
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Resolution target'
+		dataType: string
+		lineageTag: 50dc1b7f-9ca6-4212-8da0-1d3ea4d74c75
+		summarizeBy: none
+		sourceColumn: Resolution target
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Priority = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("LYw7CoAwEESvsmydwnzUHMFCxMYqpBAUFfyACuLt3ZE0w5vdx4TAmhW3mrpzGvdbWOcS7gfalh2FZo4qsIFpqFqmWajIJDw8QvVJspAsNce59auwcdmfaQeYTJxaR/Xx4OehlSYtKbY09O/FMX4=", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [PriorityKey = _t, Priority = _t, #"Reply target min" = _t, #"Resolution target h" = _t, #"Reply target" = _t, #"Resolution target" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"PriorityKey", Int64.Type}, {"Priority", type text}, {"Reply target min", Int64.Type}, {"Resolution target h", Int64.Type}, {"Reply target", type text}, {"Resolution target", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

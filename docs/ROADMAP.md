@@ -2,7 +2,7 @@
 
 Milestones M0–M5 and their work items. Fixtures and their expected values are described in [AGENTS.md §7](../AGENTS.md#fixtures-and-expected-values). Architecture decisions are in [`docs/adr/`](adr/).
 
-**Gate:** Phase 1 (Data Explorer) is tagged `v0.1.0` after M2, before Phase 2 (Report Renderer) work is merged. Phase 2 (M3–M4 plus M5 formats and docs) ships as `v0.2.0`, the work after it through DESKTOP-PLAN M6–M9 as `v0.3.0`, the next wave (Excel data, report authoring, the first M10 modeling editors) as `v0.4.0`, the first Format pane slice with the M10.3 column editor as `v0.5.0`, the completed M10 modeling core as `v0.6.0`, and the completed M11 advanced modeling and security as `v0.7.0` ([CHANGELOG](../CHANGELOG.md)).
+**Gate:** Phase 1 (Data Explorer) is tagged `v0.1.0` after M2, before Phase 2 (Report Renderer) work is merged. Phase 2 (M3–M4 plus M5 formats and docs) ships as `v0.2.0`, the work after it through DESKTOP-PLAN M6–M9 as `v0.3.0`, the next wave (Excel data, report authoring, the first M10 modeling editors) as `v0.4.0`, the first Format pane slice with the M10.3 column editor as `v0.5.0`, the completed M10 modeling core as `v0.6.0`, the completed M11 advanced modeling and security as `v0.7.0`, and Phases 1 and 2 of the BIcraft port (PBIX writing, merge, templates, Best Practice Analyzer, visuals, functions, engine scale) as `v0.8.0` ([CHANGELOG](../CHANGELOG.md)).
 
 Legend: `[x]` done, `[ ]` not done. Item IDs match the work-tracking IDs used in sessions.
 
@@ -17,8 +17,19 @@ Legend: `[x]` done, `[ ]` not done. Item IDs match the work-tracking IDs used in
 | v0.5.0 (2026-12-14) | The first [M19](DESKTOP-PLAN.md#m19-format-pane-and-visual-property-descriptors) Format pane slice (101 formatting properties for 13 visual types, editable Visual and General tabs); the M10.3 column editor (calculated-column data types, format presets, hidden); resvg/usvg 0.51, ureq 3.6, walkdir 3, read-fonts 0.46 | Released; installers unsigned |
 | v0.6.0 (2026-12-18) | [M10](DESKTOP-PLAN.md#m10-modeling-core) modeling core, complete: new columns, measures and tables from the formula bar, Enter data, Mark as date table, formats, dynamic format strings and KPIs, hierarchies and folders, the relationships editor with Autodetect, Model view layouts, groups and bins, auto date/time, Table view editing, dependency-aware delete and the linter after edits; 149 registry commands | Released; installers unsigned; M10's accessibility criterion deferred, GT-4/GT-6 recordings pending |
 | v0.7.0 (2026-12-22) | [M11](DESKTOP-PLAN.md#m11-advanced-modeling-and-security) advanced modeling and security, complete: calculation groups and items, field and what-if parameters, roles with DAX or rule filters, cross-table RLS and object-level security, perspectives, translations and cultures, Q&A synonyms, user-defined functions, model settings, self-referencing relationships decided from Desktop; 183 registry commands; Tauri 2.13.1, read-fonts 0.47, rusqlite 0.44 | Released; installers unsigned; M11's A6 screen-reader journeys are a follow-up |
-| Unreleased | Work in `dev` after v0.7.0 ([CHANGELOG.md](../CHANGELOG.md) `[Unreleased]`) | Not tagged yet |
+| v0.8.0 (2026-12-29) | [BIcraft port](#bicraft-port-and-platform-expansion-adr-0031) Phases 1 and 2 ([ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md)): PBIX and PBIT writing with data (XPress9 and VertiPaq encoders, ABF and `metadata.sqlitedb` writers; Desktop 2.161 opens the results), three-way merge and a git merge driver, 13 report templates, Microsoft's 71 Best Practice Analyzer rules, decomposition tree, Gantt, key influencers and 14 DashCraft visual types, 368 DAX and 493 M functions, parallel DAX scans; 188 registry commands; quick-xml 0.43, zbus 5.19.2 (RustSec fixes) | Released; installers unsigned; PBIX data paths ship under the owner's risk acceptance ([ADR-0032](adr/0032-legal-risk-acceptance.md)) |
+| Unreleased | Work in `dev` after v0.8.0 ([CHANGELOG.md](../CHANGELOG.md) `[Unreleased]`) | Not tagged yet |
 
+### In v0.8.0
+
+| Theme | What landed |
+|---|---|
+| PBIX and PBIT writing (waves 1, 2a, 2b) | XPress9 encoder and `DataModel` writer (Desktop's bytes on the committed samples); new `pbi-pbix`: PBIT, a PBIX repacked around its own `DataModel` (model edits and stale calculated values written again), a thin PBIX as an Analysis Services live connection; `convert.pbix` mode `full` builds a PBIX with new data (VertiPaq encoders, ABF and `metadata.sqlitedb` writers); Desktop 2.161 opens the full Acme Outfitters PBIX with all 649 ground-truth cases equivalent |
+| Merge and templates (waves 3, 4) | `merge.file` three-way merges TMDL, `model.bim` and PBIR files by object, `dashcraft merge-driver` for git; `template.list`/`template.apply` write 13 PBIP report templates on synthetic data |
+| Best Practice Analyzer (wave 5) | `model.analyze` and `dashcraft analyze`: Microsoft's 71 rules (bundled unmodified, MIT) and rule files in the same format, with severity, category and rule filters |
+| Visuals (waves 6a, 6b) | Decomposition tree, Gantt and a key influencers frame; 14 DashCraft visual types (`dashcraftSpec`, histogram, bullet, box and violin, dumbbell and slope, …) drawn natively, which Desktop shows as placeholders |
+| Functions (wave 7) | 69 DAX functions (299 → 368; 717 of 717 `dax-functions` cases equal to Desktop 2.161) and 102 M library functions (388 → 493) |
+| Engine scale (wave 8) | Parallel scans and a typed `SUMX`/`AVERAGEX` kernel for tables of 262,144 rows or more (P18, 10M rows: 417 → about 45 ms) |
 ### In v0.7.0
 
 | Theme | What landed |
@@ -181,7 +192,7 @@ for 1.0.
 - [ ] [M17](DESKTOP-PLAN.md#m17-data-engine-at-scale): data engine at scale (compressed multithreaded storage, 10M+ rows, data cache, incremental refresh, aggregations).
 - [ ] [M18](DESKTOP-PLAN.md#m18-report-authoring-canvas-pages-and-pbir-creation): report authoring: canvas, pages and PBIR creation.
 - [ ] [M19](DESKTOP-PLAN.md#m19-format-pane-and-visual-property-descriptors): Format pane and visual property descriptors.
-  - Slice 1 (in progress, not ticked): property catalog of 101 descriptors for 13 visual types (all 101 implemented, the visual header app-drawn; part of M19.1/M19.2), `report.visual.{formatCatalog,setProperty,resetProperty}`, editable Visual and General tabs (part of M19.3, no page or report formatting yet), behaviour tests per family (part of M19.6). Accessibility A1–A5 checked on Windows (`scripts/app-checks/format-pane-a11y.mjs`, [m19-format-pane.md](accessibility/m19-format-pane.md)); perf P24 `format-property-rerender`. Open: other visual types, page and report formatting, per-category colors, `fx` dialogs, format painter, the A6 screen-reader run, the Desktop-open check (GT-6).
+  - Slice 1 (in progress, not ticked): property catalog of 101 descriptors for 13 visual types (all 101 implemented; 321 for 27 types with DashCraft's own visual types, BIcraft port wave 6b; the visual header app-drawn; part of M19.1/M19.2), `report.visual.{formatCatalog,setProperty,resetProperty}`, editable Visual and General tabs (part of M19.3, no page or report formatting yet), behaviour tests per family (part of M19.6). Accessibility A1–A5 checked on Windows (`scripts/app-checks/format-pane-a11y.mjs`, [m19-format-pane.md](accessibility/m19-format-pane.md)); perf P24 `format-property-rerender`. Open: other visual types, page and report formatting, per-category colors, `fx` dialogs, format painter, the A6 screen-reader run, the Desktop-open check (GT-6).
 - [ ] [M20](DESKTOP-PLAN.md#m20-report-authoring-filters-interactions-bookmarks-themes-mobile): report authoring: filters, interactions, bookmarks, themes, mobile layout, visual calculations.
 - [ ] [M21](DESKTOP-PLAN.md#m21-standard-visuals-completeness): standard visuals completeness (ribbon chart, Analytics pane, small multiples, newer slicers, conditional formatting).
 - [ ] [M22](DESKTOP-PLAN.md#m22-maps-and-geodata): maps and geodata (offline).
@@ -189,17 +200,38 @@ for 1.0.
 - [ ] [M24](DESKTOP-PLAN.md#m24-desktop-shell-ribbon-settings-performance-analyzer-and-documents): Desktop shell (ribbon, Options, Performance analyzer, Optimize, documents, export, opt-in update checks).
 - [ ] [M25](DESKTOP-PLAN.md#m25-accessibility-and-localization): accessibility and localization.
 - [ ] [M26](DESKTOP-PLAN.md#m26-file-formats-and-desktop-interoperability): file formats and Desktop interoperability (output contract verified, PBIT parity, upgrades, sensitivity-label preservation).
-- [ ] [M27](DESKTOP-PLAN.md#m27-pbix-writing-optional): PBIX writing (optional, legal-gated, outside the default build).
+- [ ] [M27](DESKTOP-PLAN.md#m27-pbix-writing-optional): PBIX writing (in scope under [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md): ported from BIcraft; the owner accepts the risk of ADR-0003's legal questions in [ADR-0032](adr/0032-legal-risk-acceptance.md)).
 - [ ] [M28](DESKTOP-PLAN.md#m28-ai-assisted-editing-optional): AI-assisted editing (optional).
 - [ ] [M29](DESKTOP-PLAN.md#m29-custom-visuals-sandbox-optional): custom visuals sandbox (optional, ADR-gated).
-- [ ] [M30](DESKTOP-PLAN.md#m30-online-integration-optional): online integration: network connectors and the service (optional, ADR-gated).
+- [ ] [M30](DESKTOP-PLAN.md#m30-online-integration-optional): online integration: network connectors and the service (in scope under ADR-0031, extended with an own server and Microsoft Fabric).
 - [ ] [M31](DESKTOP-PLAN.md#m31-verification-and-10): verification and 1.0 (ground truth, goldens, differential suites, accessibility audit, signing, update installs).
+
+### BIcraft port and platform expansion ([ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md))
+
+Playbook: [PORTING-BICRAFT.md](PORTING-BICRAFT.md). Each phase runs in waves of one subsystem, with
+attribution from the first copied commit.
+
+- [x] Phase 0: ADR-0031 and the playbook.
+- [x] Phase 1: inventory at BIcraft `688fe94` (the baseline); the crate map's † rows confirmed or corrected; a "BIcraft parity" section in [GAPS.md](GAPS.md#13-bicraft-parity) (§13).
+- [x] Phase 2: formats and engines, in waves (released in `v0.8.0`):
+  - [x] 1. XPress9 encoder and `DataModel` writer in `pbi-vertipaq` (byte-identical to Microsoft's C encoder; Desktop's bytes on the committed samples).
+  - [x] 2. PBIX writer. Done (2a): new `pbi-pbix` (PBIT, a PBIX repacked around its own `DataModel`, thin PBIX; `convert.pbix`, `dashcraft convert --to pbix`). Done (2b, part 1): the VertiPaq encoders, the ABF writer and the `metadata.sqlitedb` writer in `pbi-vertipaq`. Done (2b, part 2): a PBIX built with new data (`pbi_vertipaq::datamodel` builder and editor; `convert.pbix` mode `full`, a repack writes model edits; `dashcraft convert --to pbix --full`); Desktop 2.161 opens the full Acme Outfitters PBIX with all 649 ground-truth cases equivalent. Desktop 2.161 also opens an edited repack and a thin PBIX (2026-12-24). Left open: rows in Desktop's compression order; adding or removing calculation items in a repack.
+  - [x] 3. Three-way merge (`merge.file`) and a git merge driver (`dashcraft merge-driver`).
+  - [x] 4. Report templates: 13 PBIP projects on synthetic data (`template.list`, `template.apply`). The app's File › New gallery comes with the egui app (Phase 3).
+  - [x] 5. Best Practice Analyzer: Microsoft's 71 rules and rule files in the same format (`model.analyze`, `dashcraft analyze`).
+  - [x] 6. Missing visuals: decomposition tree, key influencers, Gantt and BIcraft's own visuals as built-ins. Done (6a): the decomposition tree, the Gantt and a key influencers frame. Done (6b): BIcraft's own 14 visuals as DashCraft visual types (`dashcraftSpec`, `dashcraftHistogram`, …), which Power BI Desktop shows as placeholders; BIcraft's `bicraft…` ids are not read. Left: tooltips, highlights and cross-filtering on them.
+  - [x] 7. DAX and M function gaps. Done (M): 102 M library functions (493 of Desktop's 941), checked against Desktop 2.161. Done (DAX): 69 functions (299 → 368: Excel financial and securities functions, `IS*` tests, `ALLCROSSFILTERED`, `NONVISUAL`, `DETAILROWS`, `ROLLUP`/`ISSUBTOTAL`), 717 of 717 `dax-functions` cases equal to Desktop 2.161. Left: visual calculations, `INFO.VIEW.*`, calendar-based time intelligence (week functions).
+  - [x] 8. Engine scale, only with a measured gain: parallel scans and a typed `SUMX`/`AVERAGEX` kernel (P18, 10M rows: 417 → 44–48 ms, within its 200 ms target). Not ported, no measured gain yet: BIcraft's compressed columns, disk-spilled aggregations and process-wide memory limit (with M17 and its scenarios).
+- [ ] Phase 3: connectors (`pbi-net`, `pbi-auth`, `pbi-connect` and families), opt-in and user-initiated.
+- [ ] Phase 4: `dashcraft-server` (sign-in, access levels, embedding, Docker/Helm) and `pbi-cloud` (Fabric, Power BI service, OneLake, Microsoft Graph).
+- [ ] Phase 5: the egui app beside Tauri, a browser build, Tauri retired at the parity checklist (accessibility included).
+- [ ] Phase 6: packaging cleanup (same installers without Tauri, portable archives, server images).
 
 The items below predate the plan; each is annotated with the plan step that now owns it.
 
 - [ ] `m4-windows-groundtruth` (→ M31.1, ground-truth sessions GT-1 to GT-6): ground-truth sessions on a Windows machine with Power BI Desktop (**unblocked** 2026-11-05: Desktop 2.159; [ADR-0011](adr/0011-desktop-ground-truth.md), [reference/groundtruth](../reference/groundtruth/README.md)). Black-box only: no decompiling or debugging of Desktop binaries; screenshots and icons are never committed.
   - UI Automation dump of the ribbon tabs, groups, buttons, tooltips and positions, to check the Desktop-style shell (→ GT-1, M24.1).
-  - [x] DAX differential testing: curated and generated queries over the example model, the `functions.rs` cases and three MIT samples, compared between DashCraft and Desktop's local Analysis Services instance: 2,259 cases, 1 ledger entry (→ M13.5, GT-2). Still manual: the queries Desktop's visuals send (Performance analyzer export).
+  - [x] DAX differential testing: curated and generated queries over the example model, the `functions.rs` cases and three MIT samples, compared between DashCraft and Desktop's local Analysis Services instance: 2,408 cases, 1 ledger entry (→ M13.5, GT-2). Still manual: the queries Desktop's visuals send (Performance analyzer export).
   - More golden images: Desktop-rendered pages of the example's reports and of the visual types that only have synthetic tests (→ GT-3, M31.3; manual export steps in the ground-truth README).
   - More Desktop-saved fixtures (synthetic content only): a PBIR-Legacy PBIP, a real `.pbi/cache.abf`, a Power Pivot workbook, a DAX Studio VPAX, a Report Builder RDL (→ GT-4, M26.5, M31.4).
   - Desktop-canonical TMDL and PBIR output to validate the writers byte for byte (→ M26.1, GT-4).
@@ -218,7 +250,7 @@ The items below predate the plan; each is annotated with the plan step that now 
 - [ ] AI visuals and scatter play-axis animation (→ M23.2–M23.5, M21.8).
 - [x] Object-level security; RLS role filters that read other secured tables (→ M11.5, M11.4).
 - [ ] Fabric remote mode for `byConnection` reports (optional; device-code auth, credentials in the OS keychain) (→ M30.4).
-- Out of scope: DirectQuery live execution; publishing to the Power BI service in v1; writing PBIX; executing custom visuals, R/Python visuals or custom connectors (→ [non-goals](DESKTOP-PLAN.md#explicit-non-goals); writing PBIX is reconsidered only in the optional, legal-gated M27, custom visuals only in the optional, ADR-gated M29, publishing only in the optional M30.5).
+- Out of scope: executing custom visuals, R/Python visuals or custom connectors (→ [non-goals](DESKTOP-PLAN.md#explicit-non-goals); custom visuals only in the optional, ADR-gated M29). DirectQuery, publishing to the Power BI service and writing PBIX moved into scope with [ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md).
 
 ## v1 acceptance criteria
 
@@ -229,7 +261,7 @@ The items below predate the plan; each is annotated with the plan step that now 
 | 3 | `render --png` within SSIM tolerance of Power BI exports; card values match the expected values | Card values met: all 39 card values of the example's `expected.json` are asserted on the rendered pages. SSIM not verified yet: the per-region comparison (threshold 0.85, no exceptions) runs only against optional local golden images, and none are committed; render snapshots of every example page catch regressions ([details](VISUALS.md#render-verification)) |
 | 4 | TMDL and PBIR round-trips, XPress9 known-good blob, one test per DAX function | Met |
 | 5 | CI matrix with fmt, clippy `-D warnings`, tests; signed release artifacts | CI met ([docs/ci.md](ci.md)); release artifacts are unsigned until signing certificates exist |
-| 6 | No script execution, untrusted-input hardening, fuzzing, no telemetry | Met (22 `cargo-fuzz` targets, nightly) |
+| 6 | No script execution, untrusted-input hardening, fuzzing, no telemetry | Met (29 `cargo-fuzz` targets, nightly) |
 
 ## Acceptance values
 
@@ -241,7 +273,9 @@ synthetic Acme Outfitters example, computed independently of DashCraft's engines
 
 ## Open items needing a human decision
 
-- Legal review of the UNVERIFIED rows in [ADR-0003](adr/0003-vertipaq-xpress9-cleanroom.md) before a release ships PBIX data decoding.
+Decided 2026-12-24 ([ADR-0032](adr/0032-legal-risk-acceptance.md)): the legal review of the ADR-0003 UNVERIFIED rows and the trademark search are no longer open; the owner accepts their risk, and no clearance is claimed.
+
 - Code-signing material (Apple Developer ID, Windows code-signing certificate) for `m5-packaging`.
 - Listening by hand before the 1.0 audit (M31.8; [ADR-0030](adr/0030-screen-readers-in-ci.md)): CI runs the A6 journeys with NVDA (required), VoiceOver and Orca (informational), but Narrator has no automation interface, so a person runs them with all four screen readers before 1.0. No milestone waits for it.
-- A trademark search for the name DashCraft before the first public release ([ADR-0009](adr/0009-naming-dashcraft.md): other products already use the name; the decision is reversible).
+- Thin PBIX against the Power BI service: Desktop 2.161 opens a thin PBIX (`convert.pbix` with `mode: "thin"`) live-connected to an Analysis Services model with the same values, and for a `powerbi://` workspace asks for a Microsoft account; querying a model published in the service signed in is not checked. Needs someone with a service workspace (synthetic model only) to publish the Acme model and open a thin PBIX against it.
+- BIcraft's culture data (`locale`) is generated from Unicode CLDR 48 (Unicode License v3). Copying it into `pbi-locale`, whose tables are clean-room (ADR-0017), needs a decision; until then cultures are added clean-room only ([GAPS.md §13.2](GAPS.md#132-engines)).

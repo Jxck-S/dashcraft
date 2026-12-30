@@ -1,0 +1,32 @@
+table Department
+	lineageTag: 268d3ada-dedf-4399-9fae-23271677d72e
+
+	column DeptKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 095de22a-922b-4dc6-b510-9d71f837f36f
+		summarizeBy: sum
+		sourceColumn: DeptKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Department
+		dataType: string
+		lineageTag: a191ddd2-0b34-47cb-9387-b3a880d44721
+		summarizeBy: none
+		sourceColumn: Department
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Department = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("JYy7CoAwDAD/JYNTF59fIG4i6Fg6BAlSlLTU+P/GuN3dcN5DDQ42vOiG4Dw0akumghIT/6nVtFajcac8RUbeybxXn7GcJJEPK8O3e3JORSCEFw==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [DeptKey = _t, Department = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"DeptKey", Int64.Type}, {"Department", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

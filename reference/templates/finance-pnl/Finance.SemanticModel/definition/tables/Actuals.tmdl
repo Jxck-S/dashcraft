@@ -1,0 +1,326 @@
+table Actuals
+	lineageTag: 497e168b-5b26-452f-bfa2-b3128caf6fdc
+
+	measure Actual = SUM(Actuals[Amount])
+		formatString: #,0,;(#,0,);0
+		lineageTag: 70bf2db6-7cf5-4eee-8f3c-b6fc7ddd6f69
+
+	measure 'Budget amount' = SUM(Budget[Amount])
+		formatString: #,0,;(#,0,);0
+		lineageTag: c98365d1-7da7-48a5-a87f-0207e50d75ab
+
+	measure 'Budget to date' = VAR LastActual = CALCULATE(MAX(Actuals[Date]), ALL(Actuals)) RETURN CALCULATE([Budget amount], KEEPFILTERS('Date'[Date] <= EOMONTH(LastActual, 0)))
+		formatString: #,0,;(#,0,);0
+		lineageTag: 9b264f34-6bb8-4c44-89f0-4566ffae3250
+
+	measure Variance = [Actual] - [Budget to date]
+		formatString: +#,0,;−#,0,;0
+		lineageTag: e56e5dc1-0b64-4d81-b32e-07c4e8124af2
+
+	measure 'Variance %' = DIVIDE([Variance], ABS([Budget to date]))
+		formatString: +0.0%;−0.0%;0.0%
+		lineageTag: 73f38721-85ad-4c86-bee7-39fc654a74df
+
+	measure Revenue = CALCULATE([Actual], Account[Group code] = "REV")
+		formatString: #,0,;(#,0,);0
+		displayFolder: P&L lines
+		lineageTag: c779d488-32d5-4968-89b3-7851669516ed
+
+	measure EBITDA = CALCULATE([Actual], Account[Group code] <> "DNA")
+		formatString: #,0,;(#,0,);0
+		displayFolder: P&L lines
+		lineageTag: 2326275b-a831-4cc4-a787-4acc49f4f027
+
+	measure 'EBITDA margin' = DIVIDE([EBITDA], [Revenue])
+		formatString: 0.0%
+		displayFolder: P&L lines
+		lineageTag: 8820edf1-5162-4a4c-8b66-bd11491a4083
+
+	measure 'Operating cost' = -CALCULATE([Actual], Account[Group code] <> "REV")
+		formatString: #,0,;(#,0,);0
+		displayFolder: P&L lines
+		lineageTag: feb9b790-8c95-4640-b5f4-79175a5726d3
+
+	measure 'Operating cost budget' = -CALCULATE([Budget to date], Account[Group code] <> "REV")
+		formatString: #,0,;(#,0,);0
+		displayFolder: P&L lines
+		lineageTag: 4f414e24-a1f8-42f0-b91b-c9a8d02b1c54
+
+	measure 'Cost variance' = [Operating cost budget] - [Operating cost]
+		formatString: +#,0,;−#,0,;0
+		displayFolder: P&L lines
+		lineageTag: 0024aecc-7939-40d6-85d6-5d2015c314c0
+
+	measure 'Cost variance %' = DIVIDE([Cost variance], [Operating cost budget])
+		formatString: +0.0%;−0.0%;0.0%
+		displayFolder: P&L lines
+		lineageTag: 967ee930-42dc-4489-aa81-2de1a01a7574
+
+	measure 'Data year' = YEAR(CALCULATE(MAX(Actuals[Date]), ALL(Actuals)))
+		formatString: 0
+		displayFolder: Display
+		lineageTag: 6cfdbd4d-ca55-4e11-a648-f76888e27fc3
+
+	measure 'Close month' = FORMAT(CALCULATE(MAX(Actuals[Date]), ALL(Actuals)), "mmmm", "en-US")
+		displayFolder: Display
+		lineageTag: 95dbf7e3-e307-49d4-bde9-a425d2103e84
+
+	measure 'Masthead text' = UPPER("Monthly close  ·  fiscal year " & [Data year])
+		displayFolder: Display
+		lineageTag: 6b45a300-ed0a-4142-9e09-438764397b9e
+
+	measure 'Statement subtitle' = VAR l = CALCULATE(MAX(Actuals[Date]), ALL(Actuals)) VAR f = MINX(FILTER(ALL(Actuals[Date]), YEAR(Actuals[Date]) = YEAR(l)), Actuals[Date]) VAR m1 = FORMAT(f, "mmmm", "en-US") VAR m2 = FORMAT(l, "mmmm", "en-US") VAR m = IF(MONTH(f) = MONTH(l), m2, m1 & " to " & m2) RETURN UPPER(LEFT(m, 1)) & MID(m, 2, 40) & " " & [Data year] & " · € thousands"
+		displayFolder: Display
+		lineageTag: d41813a7-9ac2-4c05-a3ec-ba557c3c0235
+
+	measure 'Revenue budget' = CALCULATE([Budget to date], Account[Group code] = "REV")
+		formatString: #,0,;(#,0,);0
+		displayFolder: P&L lines
+		lineageTag: 60dca988-466b-435b-8f78-3b3269209a7a
+
+	measure 'EBITDA budget' = CALCULATE([Budget to date], Account[Group code] <> "DNA")
+		formatString: #,0,;(#,0,);0
+		displayFolder: P&L lines
+		lineageTag: 3e7bc7e7-af7d-4070-ba5e-964536fed961
+
+	measure 'EBITDA margin budget' = DIVIDE([EBITDA budget], [Revenue budget])
+		formatString: 0.0%
+		displayFolder: P&L lines
+		lineageTag: 7a65d7b9-9c40-4892-8607-8263e6ace863
+
+	measure 'EBITDA margin plan' = DIVIDE(CALCULATE([Budget amount], Account[Group code] <> "DNA"), CALCULATE([Budget amount], Account[Group code] = "REV"))
+		formatString: 0.0%
+		displayFolder: P&L lines
+		lineageTag: 3000b9fa-7f17-4a64-b459-ad2ba4448006
+
+	measure 'EBITDA YTD' = VAR LastActual = EOMONTH(CALCULATE(MAX(Actuals[Date]), ALL(Actuals)), 0) VAR d = MAX('Date'[Date]) RETURN IF(MIN('Date'[Date]) > LastActual, BLANK(), CALCULATE([EBITDA], FILTER(ALL('Date'), 'Date'[Year] = YEAR(d) && 'Date'[Date] <= d)))
+		formatString: #,0,;(#,0,);0
+		displayFolder: P&L lines
+		lineageTag: d31625fe-ad09-4873-a69d-7504d2a21b10
+
+	measure 'EBITDA plan YTD' = VAR d = MAX('Date'[Date]) RETURN CALCULATE(CALCULATE([Budget amount], Account[Group code] <> "DNA"), FILTER(ALL('Date'), 'Date'[Year] = YEAR(d) && 'Date'[Date] <= d))
+		formatString: #,0,;(#,0,);0
+		displayFolder: P&L lines
+		lineageTag: 1190a5e7-5a08-4a8d-ac89-80221a146015
+
+	measure 'Net result' = [Actual]
+		formatString: #,0,;(#,0,);0
+		displayFolder: P&L lines
+		lineageTag: ebd23eff-d7b9-40c4-99ec-7da1ae60cd26
+
+	measure 'Net result budget' = [Budget to date]
+		formatString: #,0,;(#,0,);0
+		displayFolder: P&L lines
+		lineageTag: f635019d-691a-4536-9847-38f63c4162a7
+
+	measure 'Abs variance' = ABS([Variance])
+		formatString: #,0,;(#,0,);0
+		displayFolder: Display
+		lineageTag: 29816952-3faa-46f5-bfaa-5fcf3c51e846
+
+	measure 'Variance k' = [Variance] / 1000
+		formatString: +#,0;−#,0;0
+		displayFolder: Chart
+		lineageTag: 2d73308a-e731-4183-a05b-cc5dc573da4b
+
+	measure 'Cost variance k' = [Cost variance] / 1000
+		formatString: +#,0;−#,0;0
+		displayFolder: Chart
+		lineageTag: fbaa2c0a-3573-4ac6-b1a7-c6ea1306cad3
+
+	measure 'EBITDA YTD k' = [EBITDA YTD] / 1000
+		formatString: #,0;(#,0);0
+		displayFolder: Chart
+		lineageTag: 362dbe7e-88dd-4fdb-867c-b896964d1f4f
+
+	measure 'EBITDA plan YTD k' = [EBITDA plan YTD] / 1000
+		formatString: #,0;(#,0);0
+		displayFolder: Chart
+		lineageTag: 55d68179-4927-420b-bad8-1d1e6aeaf24d
+
+	measure 'EBITDA gap text' = VAR a = CALCULATE([EBITDA], ALL('Date'[Month], 'Date'[MonthNo])) VAR b = CALCULATE([EBITDA budget], ALL('Date'[Month], 'Date'[MonthNo])) VAR g = a - b RETURN "€" & FORMAT(a / 1000, "#,0", "en-US") & "K by the end of " & [Close month] & ", €" & FORMAT(ABS(g) / 1000, "#,0", "en-US") & IF(g >= 0, "K ahead of", "K behind") & " budget · budget dashed"
+		displayFolder: Display
+		lineageTag: 50e5981b-97a6-4f69-8e6a-8c08de80af1a
+
+	measure 'Variance colour' = IF([Variance] < 0, "#C23B22", "#6B6964")
+		displayFolder: Display
+		lineageTag: 8bf3d409-4924-480f-afa7-e8c06011e8e6
+
+	measure 'Cost variance colour' = IF([Cost variance] < 0, "#C23B22", "#6B6964")
+		displayFolder: Display
+		lineageTag: 89f4add8-ebae-4847-9e49-2890fc53a0e7
+
+	measure 'Bridge base' = VAR k = SELECTEDVALUE('Bridge step'[Kind]) VAR g = SELECTEDVALUE('Bridge step'[Group order]) RETURN IF(k = "delta", CALCULATE([Actual], Account[Group order] <= g) / 1000)
+		formatString: #,0
+		displayFolder: Bridge
+		lineageTag: d007a65d-a858-4ecc-886e-d38ea9cd3326
+
+	measure 'Bridge cost' = VAR k = SELECTEDVALUE('Bridge step'[Kind]) VAR g = SELECTEDVALUE('Bridge step'[Group order]) RETURN IF(k = "delta", -CALCULATE([Actual], Account[Group order] = g) / 1000)
+		formatString: #,0
+		displayFolder: Bridge
+		lineageTag: 1c670351-4269-4ac0-bd19-f2d9ba4615ad
+
+	measure 'Bridge total' = VAR code = SELECTEDVALUE('Bridge step'[Code]) RETURN SWITCH(code, "REV", [Revenue], "EBITDA", [EBITDA], "NET", [Actual]) / 1000
+		formatString: #,0
+		displayFolder: Bridge
+		lineageTag: 9560e0e9-f8e6-4191-8a97-88b2f9609020
+
+	measure 'Revenue text' = FORMAT([Revenue] / 1000000, "€#,0.00M", "en-US")
+		displayFolder: Display
+		lineageTag: 593a419d-7ffb-4b0c-88eb-5ea8a5cd5ebb
+
+	measure 'EBITDA text' = FORMAT([EBITDA] / 1000000, "€#,0.00M", "en-US")
+		displayFolder: Display
+		lineageTag: e89c84a5-d719-43ca-8374-2ca62b77142d
+
+	measure 'EBITDA margin text' = FORMAT([EBITDA margin], "0.0%", "en-US")
+		displayFolder: Display
+		lineageTag: 9e7dc17d-38ac-4988-a3be-1e2f6382944a
+
+	measure 'Net result text' = FORMAT([Net result] / 1000000, "€#,0.00M", "en-US")
+		displayFolder: Display
+		lineageTag: 5871effc-ed50-4f1b-a786-97b6409b5508
+
+	measure 'Revenue var fav' = VAR d = DIVIDE([Revenue] - [Revenue budget], ABS([Revenue budget])) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0%;-0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 35330ddf-6914-47ad-98d2-5fd2cf010f64
+
+	measure 'Revenue var unf' = VAR d = DIVIDE([Revenue] - [Revenue budget], ABS([Revenue budget])) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0%;-0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 613889e8-e0c3-439b-aa45-972d23d1dcc8
+
+	measure 'Revenue var flat' = VAR d = DIVIDE([Revenue] - [Revenue budget], ABS([Revenue budget])) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 50124724-1aa0-4607-afa9-69cf55e5092c
+
+	measure 'EBITDA var fav' = VAR d = DIVIDE([EBITDA] - [EBITDA budget], ABS([EBITDA budget])) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0%;-0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 2c342ce8-a054-4236-85a7-52a69abe3889
+
+	measure 'EBITDA var unf' = VAR d = DIVIDE([EBITDA] - [EBITDA budget], ABS([EBITDA budget])) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0%;-0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 10bdd9c7-ea1f-48df-b4ad-7956a49c53cb
+
+	measure 'EBITDA var flat' = VAR d = DIVIDE([EBITDA] - [EBITDA budget], ABS([EBITDA budget])) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: db40b646-23ae-4ad2-bf34-4a8ccd23ca9b
+
+	measure 'Margin var fav' = VAR d = ([EBITDA margin] - [EBITDA margin budget]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0;-0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 36933f96-42ce-4e49-ba7b-2e8f2d86f84b
+
+	measure 'Margin var unf' = VAR d = ([EBITDA margin] - [EBITDA margin budget]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0;-0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 2f982630-6cd1-4492-acc2-91d9eac31d75
+
+	measure 'Margin var flat' = VAR d = ([EBITDA margin] - [EBITDA margin budget]) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0", "en-US") & " pp", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: fa4f7f50-e0ca-4fd5-a23f-c55940ff8b7c
+
+	measure 'Net var fav' = VAR d = DIVIDE([Net result] - [Net result budget], ABS([Net result budget])) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0.0%;-0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 76c17818-b36c-4308-84ec-282a5bd9ca9e
+
+	measure 'Net var unf' = VAR d = DIVIDE([Net result] - [Net result budget], ABS([Net result budget])) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0.0%;-0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 29aa3068-59df-47a2-9e4a-075428bf77ec
+
+	measure 'Net var flat' = VAR d = DIVIDE([Net result] - [Net result budget], ABS([Net result budget])) VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.001, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0.0%", "en-US") & "", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 517be331-ee79-43d8-ab09-74784e051de5
+
+	measure 'Cost standfirst' = VAR v = [Cost variance] VAR p = [Cost variance %] RETURN "By the end of " & [Close month] & ", operating costs are " & FORMAT(ABS(v) / 1000, "€#,0K", "en-US") & IF(v >= 0, " under", " over") & " budget, " & FORMAT(ABS(p), "0.0%", "en-US") & " of plan."
+		displayFolder: Display
+		lineageTag: 37aad074-1fac-4e56-95ed-b60fadd48384
+
+	measure 'Line actual' = VAR k = SELECTEDVALUE('Statement line'[Kind]) VAR g = SELECTEDVALUE('Statement line'[Group code]) VAR a = SELECTEDVALUE('Statement line'[AccountKey]) RETURN IF(NOT HASONEVALUE('Statement line'[Line]), [Actual], IF(k = "group", CALCULATE([Actual], Account[Group code] = g), CALCULATE([Actual], Account[AccountKey] = a)))
+		formatString: #,0,;(#,0,);0
+		displayFolder: Statement
+		lineageTag: cad59910-dda3-4010-9d00-1c2132866d74
+
+	measure 'Line budget' = VAR k = SELECTEDVALUE('Statement line'[Kind]) VAR g = SELECTEDVALUE('Statement line'[Group code]) VAR a = SELECTEDVALUE('Statement line'[AccountKey]) RETURN IF(NOT HASONEVALUE('Statement line'[Line]), [Budget to date], IF(k = "group", CALCULATE([Budget to date], Account[Group code] = g), CALCULATE([Budget to date], Account[AccountKey] = a)))
+		formatString: #,0,;(#,0,);0
+		displayFolder: Statement
+		lineageTag: bca65ef1-2a5a-48a1-91d4-5a9130def123
+
+	measure 'Line variance raw' = VAR k = SELECTEDVALUE('Statement line'[Kind]) VAR g = SELECTEDVALUE('Statement line'[Group code]) VAR a = SELECTEDVALUE('Statement line'[AccountKey]) RETURN IF(NOT HASONEVALUE('Statement line'[Line]), [Variance], IF(k = "group", CALCULATE([Variance], Account[Group code] = g), CALCULATE([Variance], Account[AccountKey] = a)))
+		formatString: +#,0,;−#,0,;0
+		displayFolder: Statement
+		lineageTag: b70f9ba9-68e6-48e7-956d-b8367a7fc0e0
+
+	measure 'Line variance' = VAR v = [Line variance raw] RETURN IF(ISBLANK(v), BLANK(), ROUND(v, -3))
+		formatString: +#,0,;−#,0,;0
+		displayFolder: Statement
+		lineageTag: fa344a91-5bb2-4810-9bbf-565f506f8029
+
+	measure 'Line variance %' = VAR p = DIVIDE([Line variance raw], ABS([Line budget])) RETURN IF(ISBLANK(p), BLANK(), ROUND(p, 3))
+		formatString: +0.0%;−0.0%;0.0%
+		displayFolder: Statement
+		lineageTag: 24b0d29c-a645-474b-85f5-24fb2f304124
+
+	measure 'Line ink' = IF(HASONEVALUE('Statement line'[Line]) && SELECTEDVALUE('Statement line'[Kind]) = "account", "#555555", "#161616")
+		displayFolder: Display
+		lineageTag: 113b9283-4ef5-4111-a11a-6caf441c957e
+
+	measure 'Line variance ink' = IF(ROUND([Line variance] / 1000, 0) < 0, "#C23B22", IF(HASONEVALUE('Statement line'[Line]) && SELECTEDVALUE('Statement line'[Kind]) = "account", "#555555", "#161616"))
+		displayFolder: Display
+		lineageTag: a5010764-d61f-464c-b145-e4b95cee0dd7
+
+	measure 'Line variance % ink' = IF(ROUND([Line variance %] * 1000, 0) < 0, "#C23B22", IF(HASONEVALUE('Statement line'[Line]) && SELECTEDVALUE('Statement line'[Kind]) = "account", "#555555", "#161616"))
+		displayFolder: Display
+		lineageTag: 5ba91b3e-9b7a-4703-9602-935bf624d3c3
+
+	column Date
+		dataType: dateTime
+		isHidden
+		formatString: Long Date
+		lineageTag: 50c9d9c6-e108-4ae2-99ad-079bd8c2fc07
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column AccountKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: ae0cc295-92f7-4470-a306-e7f716c8fd1d
+		summarizeBy: sum
+		sourceColumn: AccountKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column DeptKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: a6f9cf48-195c-468f-9b82-cae102a65488
+		summarizeBy: sum
+		sourceColumn: DeptKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Amount
+		dataType: double
+		isHidden
+		lineageTag: 72153534-399d-4008-bf64-72296f12e74d
+		summarizeBy: sum
+		sourceColumn: Amount
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Actuals = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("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", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Date = _t, AccountKey = _t, DeptKey = _t, Amount = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Date", type date}, {"AccountKey", Int64.Type}, {"DeptKey", Int64.Type}, {"Amount", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

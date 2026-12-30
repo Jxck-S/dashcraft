@@ -1,0 +1,112 @@
+table Date
+	lineageTag: e6614aa8-dfab-428d-8b5d-8020fab56511
+	dataCategory: Time
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: Long Date
+		lineageTag: 31e73f4b-ec72-404c-afda-0f836ed59c99
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Year
+		dataType: int64
+		formatString: 0
+		lineageTag: d97d7742-763b-4c1e-9a12-027ec465ad43
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = Automatic
+
+	column Quarter
+		dataType: string
+		lineageTag: 8626f76b-ffe6-4b5a-aa1f-4b31234b785d
+		summarizeBy: none
+		sourceColumn: Quarter
+
+		annotation SummarizationSetBy = Automatic
+
+	column MonthNo
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: d482ea2e-231b-4932-8e42-5aaaf58dd639
+		summarizeBy: none
+		sourceColumn: MonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column Month
+		dataType: string
+		lineageTag: 898995d8-505b-4606-8be4-78a402b70449
+		summarizeBy: none
+		sourceColumn: Month
+		sortByColumn: MonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column YearMonthNo
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: d9d07b14-885f-41d3-af24-60bd85ab6fc7
+		summarizeBy: none
+		sourceColumn: YearMonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column YearMonth
+		dataType: string
+		lineageTag: 810e668a-60dd-4621-8807-d29170fc03dd
+		summarizeBy: none
+		sourceColumn: YearMonth
+		sortByColumn: YearMonthNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column WeekdayNo
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: b31e193a-1ea3-4f02-b1c5-571858eb44a8
+		summarizeBy: none
+		sourceColumn: WeekdayNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column Weekday
+		dataType: string
+		lineageTag: a8c339ea-1de5-45de-a058-af33782a0267
+		summarizeBy: none
+		sourceColumn: Weekday
+		sortByColumn: WeekdayNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column MonthStart
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: e1d75be1-57ec-4e94-bac8-e3e3b333f3e1
+		summarizeBy: none
+		sourceColumn: MonthStart
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	partition Date = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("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", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Date = _t, Year = _t, Quarter = _t, MonthNo = _t, Month = _t, YearMonthNo = _t, YearMonth = _t, WeekdayNo = _t, Weekday = _t, MonthStart = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Date", type date}, {"Year", Int64.Type}, {"Quarter", type text}, {"MonthNo", Int64.Type}, {"Month", type text}, {"YearMonthNo", Int64.Type}, {"YearMonth", type text}, {"WeekdayNo", Int64.Type}, {"Weekday", type text}, {"MonthStart", type date}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

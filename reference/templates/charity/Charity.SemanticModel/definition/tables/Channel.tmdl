@@ -1,0 +1,431 @@
+table Channel
+	lineageTag: 5a55752b-af66-41ca-9f83-650c75d9597c
+
+	measure 'Latest date' = CALCULATE(MAX(Gift[Date]), ALL(Gift))
+		displayFolder: Period
+		lineageTag: 79c3a310-6201-43ff-b7d8-c70a478fedf7
+
+	measure 'GY start' = VAR ld = [Latest date] VAR sm = MAX(Settings[Giving year start month]) RETURN DATE(YEAR(ld) - IF(MONTH(ld) >= sm, 0, 1), sm, 1)
+		displayFolder: Period
+		lineageTag: 7ba56e6b-f040-4b24-9cc9-ddcd87c826c1
+
+	measure 'PY start' = EDATE([GY start], -12)
+		displayFolder: Period
+		lineageTag: b2655523-8a07-4c2a-b9d5-df6f436e8451
+
+	measure 'PY end' = EDATE([Latest date], -12)
+		displayFolder: Period
+		lineageTag: dd330502-8dca-4f3b-9e81-15cbf8f682f5
+
+	measure 'In giving year' = IF(MIN('Date'[Date]) <= [Latest date] && MAX('Date'[Date]) >= [GY start], 1, 0)
+		formatString: 0
+		displayFolder: Period
+		lineageTag: e8e827bf-9eed-4817-a63c-c0ac83b5208c
+
+	measure 'Horizon end' = EOMONTH([Latest date], MAX(Settings[Decision horizon months]))
+		displayFolder: Period
+		lineageTag: 0c36e59c-1389-4ff2-b5d4-e074ed51bc1e
+
+	measure Donations = SUM(Gift[Amount])
+		formatString: €#,0
+		displayFolder: Giving
+		lineageTag: 3782a435-91bc-45d9-a429-68740c40e2dc
+
+	measure 'Donations this year' = CALCULATE([Donations], DATESBETWEEN('Date'[Date], [GY start], [Latest date]))
+		formatString: €#,0
+		displayFolder: Giving
+		lineageTag: dbcfee0a-d820-4ac3-973a-5bd5d408b130
+
+	measure 'Donations last year' = CALCULATE([Donations], DATESBETWEEN('Date'[Date], [PY start], [PY end]))
+		formatString: €#,0
+		displayFolder: Giving
+		lineageTag: e73b925e-d9cb-41c7-8d61-ad6b42fa7cba
+
+	measure Gifts = COUNTROWS(Gift)
+		formatString: #,0
+		displayFolder: Giving
+		lineageTag: 8aa04d7f-8e9e-41de-a444-0ce16874921c
+
+	measure Donors = DISTINCTCOUNT(Gift[DonorKey])
+		formatString: #,0
+		displayFolder: Giving
+		lineageTag: 18d46c4f-6087-4d6c-808a-070cba40ed12
+
+	measure 'Donors this year' = CALCULATE([Donors], DATESBETWEEN('Date'[Date], [GY start], [Latest date]))
+		formatString: #,0
+		displayFolder: Giving
+		lineageTag: 3a91e893-1f91-4fc0-b396-2c634d19f0ea
+
+	measure Retention = VAR prior = CALCULATETABLE(VALUES(Gift[DonorKey]), DATESBETWEEN('Date'[Date], [PY start], [PY end])) VAR cur = CALCULATETABLE(VALUES(Gift[DonorKey]), DATESBETWEEN('Date'[Date], [GY start], [Latest date]), ALL(Channel)) RETURN DIVIDE(COUNTROWS(INTERSECT(prior, cur)), COUNTROWS(prior))
+		formatString: 0%
+		displayFolder: Giving
+		lineageTag: d954c631-9519-4481-8757-ac074d991dfc
+
+	measure 'Average one-off gift' = CALCULATE(DIVIDE([Donations], [Gifts]), DATESBETWEEN('Date'[Date], [GY start], [Latest date]), Gift[ChannelKey] <> 1, Gift[ChannelKey] <> 5)
+		formatString: €#,0
+		displayFolder: Giving
+		lineageTag: 0ef309e3-5791-4457-bcfd-72701c6f3133
+
+	measure 'Average gift' = CALCULATE(DIVIDE([Donations], [Gifts]), DATESBETWEEN('Date'[Date], [GY start], [Latest date]))
+		formatString: €#,0
+		displayFolder: Giving
+		lineageTag: a49596a7-54f8-4db8-b116-22326416e817
+
+	measure 'Online growth' = DIVIDE(CALCULATE([Donations this year], Gift[ChannelKey] = 2), CALCULATE([Donations last year], Gift[ChannelKey] = 2)) - 1
+		formatString: 0%
+		displayFolder: Giving
+		lineageTag: 0e11a23e-18d9-48a8-88b5-78ee9f8e64b1
+
+	measure 'Grants awarded' = VAR s = [GY start] VAR e = [Latest date] RETURN CALCULATE(SUM(Grant[Amount]), Grant[StageKey] = 4, Grant[Decision date] >= s, Grant[Decision date] <= e)
+		formatString: €#,0
+		displayFolder: Grants
+		lineageTag: 18d0c7b4-9fec-429b-9794-89c950a4ed58
+
+	measure 'Grant amount' = SUM(Grant[Amount])
+		formatString: €#,0
+		displayFolder: Grants
+		lineageTag: 2ad018fc-f260-41b3-8feb-6c1441d5e8df
+
+	measure 'Grant weighted' = SUMX(Grant, Grant[Amount] * Grant[Likelihood])
+		formatString: €#,0
+		displayFolder: Grants
+		lineageTag: e0e0735f-37fe-4e70-861d-b6cc76c4fba1
+
+	measure 'Pipeline open' = CALCULATE(SUM(Grant[Amount]), Grant[StageKey] <= 3)
+		formatString: €#,0
+		displayFolder: Grants
+		lineageTag: 57b0308f-b63b-4da9-9ec3-f5cbc64ca08a
+
+	measure 'Pipeline weighted' = CALCULATE([Grant weighted], Grant[StageKey] <= 3)
+		formatString: €#,0
+		displayFolder: Grants
+		lineageTag: d5c78b5f-305e-47bc-891e-d4c0f321486f
+
+	measure 'Other this year' = CALCULATE(SUM('Other income'[Amount]), DATESBETWEEN('Date'[Date], [GY start], [Latest date]))
+		formatString: €#,0
+		displayFolder: Income
+		lineageTag: d4b4ab80-f930-44c0-b185-65f4073d6708
+
+	measure Income = SWITCH(SELECTEDVALUE('Income source'[IncomeKey]), 1, [Donations this year], 2, [Grants awarded], 3, CALCULATE([Other this year], 'Other income'[SourceKey] = 1), 4, CALCULATE([Other this year], 'Other income'[SourceKey] = 2), [Donations this year] + [Grants awarded] + [Other this year])
+		formatString: €#,0
+		displayFolder: Income
+		lineageTag: 05fbe60b-439e-4a6a-ab5a-53dd2ad48c51
+
+	measure Restricted = SWITCH(SELECTEDVALUE('Income source'[IncomeKey]), 1, CALCULATE([Donations this year], Gift[Restricted] = TRUE()), 2, CALCULATE([Grants awarded], Grant[Restricted] = TRUE()), 3, 0, 4, 0, CALCULATE([Donations this year], Gift[Restricted] = TRUE()) + CALCULATE([Grants awarded], Grant[Restricted] = TRUE()))
+		formatString: €#,0
+		displayFolder: Income
+		lineageTag: f1fcaf3d-2722-45cd-a26a-d9f89a520efa
+
+	measure Unrestricted = [Income] - [Restricted]
+		formatString: €#,0
+		displayFolder: Income
+		lineageTag: 019a1801-1d33-40c8-8b45-0cb643b045d1
+
+	measure 'Unrestricted share' = DIVIDE([Unrestricted], [Income])
+		formatString: 0%
+		displayFolder: Income
+		lineageTag: b6edc1ac-cbb8-4626-8381-620d90e3ba98
+
+	measure 'Income k' = DIVIDE([Income], 1000)
+		formatString: #,0
+		displayFolder: Income
+		lineageTag: 26f29877-9176-4f20-b70b-418a392da450
+
+	measure 'Unrestricted k' = DIVIDE([Unrestricted], 1000)
+		formatString: #,0
+		displayFolder: Income
+		lineageTag: 601916b2-1968-4207-9b92-71398f5c48ef
+
+	measure 'Restricted k' = DIVIDE([Restricted], 1000)
+		formatString: #,0
+		displayFolder: Income
+		lineageTag: 0d87ce75-c522-49a1-a490-d347cc31ec13
+
+	measure 'Grant k' = DIVIDE([Grant amount], 1000)
+		formatString: #,0
+		displayFolder: Grants
+		lineageTag: 3e3b1176-8424-4a4c-83ee-e67b3c18828d
+
+	measure 'Grant weighted k' = DIVIDE(CALCULATE([Grant weighted], Grant[StageKey] <= 3), 1000)
+		formatString: #,0
+		displayFolder: Grants
+		lineageTag: 4c2b4f63-adb1-46c1-8228-15beb8f63dca
+
+	measure 'Donations k' = DIVIDE([Donations], 1000)
+		formatString: #,0.0
+		displayFolder: Giving
+		lineageTag: 5ea61eed-13e9-4bdd-bb87-4f67b167ef50
+
+	measure 'Monthly giving k' = CALCULATE([Donations k], Gift[ChannelKey] = 1)
+		formatString: #,0.0
+		displayFolder: Giving
+		lineageTag: e09078c3-e706-495c-922f-4ab0fecbbf72
+
+	measure 'Online k' = CALCULATE([Donations k], Gift[ChannelKey] = 2)
+		formatString: #,0.0
+		displayFolder: Giving
+		lineageTag: 348f1adb-693f-4ed3-9576-755f8a49d941
+
+	measure 'Events k' = CALCULATE([Donations k], Gift[ChannelKey] = 3)
+		formatString: #,0.0
+		displayFolder: Giving
+		lineageTag: f1265f0f-f53e-4645-8534-57e5cd3fc588
+
+	measure 'Mail appeals k' = CALCULATE([Donations k], Gift[ChannelKey] = 4)
+		formatString: #,0.0
+		displayFolder: Giving
+		lineageTag: 5e045396-42df-4ff8-a05b-81ef9e498d33
+
+	measure 'Major gifts k' = CALCULATE([Donations k], Gift[ChannelKey] = 5)
+		formatString: #,0.0
+		displayFolder: Giving
+		lineageTag: d7165f5b-60f1-4998-85e5-3d6f79fb4899
+
+	measure H1a = FORMAT([Donors this year], "#,0", "en-US") & " people gave " & (VAR x = [Donations this year] RETURN IF(x >= 1000000, "€" & FORMAT(x / 1000000, "0.00", "en-US") & "M", "€" & FORMAT(x / 1000, "#,0", "en-US") & "k")) & " this year."
+		displayFolder: Display
+		lineageTag: 4896e630-a1cb-42ab-9a51-6e7e0d7d66ca
+
+	measure H1b = " " & FORMAT([Retention], "0%", "en-US") & " of last year's donors gave again, and online giving " & IF([Online growth] >= 0, "grew ", "fell ") & FORMAT(ABS([Online growth]), "0%", "en-US") & "."
+		displayFolder: Display
+		lineageTag: 47491685-8b68-4a39-b194-efbf0145ea87
+
+	measure H2a = (VAR x = [Grants awarded] RETURN IF(x >= 1000000, "€" & FORMAT(x / 1000000, "0.00", "en-US") & "M", "€" & FORMAT(x / 1000, "#,0", "en-US") & "k")) & " in grants awarded this year, " & (VAR x = [Pipeline open] RETURN IF(x >= 1000000, "€" & FORMAT(x / 1000000, "0.00", "en-US") & "M", "€" & FORMAT(x / 1000, "#,0", "en-US") & "k")) & " still in play."
+		displayFolder: Display
+		lineageTag: 1c9dd1c6-40f6-4973-acbf-4a8df2808016
+
+	measure H2b = " " & FORMAT(CALCULATE([Unrestricted share], ALL('Income source')), "0%", "en-US") & " of all income can go where it is needed most."
+		displayFolder: Display
+		lineageTag: 9b54dfac-0e24-4a04-9241-870a69af9fc9
+
+	measure H1 = [H1a] & [H1b]
+		displayFolder: Display
+		lineageTag: e7956418-8685-46ff-ad63-4bf7a361cb47
+
+	measure H2 = [H2a] & [H2b]
+		displayFolder: Display
+		lineageTag: 1f1f09e7-00a2-45d3-933a-81f4f2523307
+
+	measure 'N donations' = VAR x = [Donations this year] RETURN IF(x >= 1000000, "€" & FORMAT(x / 1000000, "0.00", "en-US") & "M", "€" & FORMAT(x / 1000, "#,0", "en-US") & "k")
+		displayFolder: Display
+		lineageTag: 94cac9ff-008c-46f2-825b-bf1ff31833c5
+
+	measure 'N donations ctx' = FORMAT(DIVIDE([Donations this year], [Donations last year]) - 1, "+0%;−0%", "en-US") & " on last year"
+		displayFolder: Display
+		lineageTag: 60557555-2573-46a3-affb-5f817f030e53
+
+	measure 'N donors' = FORMAT([Donors this year], "#,0", "en-US")
+		displayFolder: Display
+		lineageTag: 120ee86d-9880-4dbc-9501-a7b8c2fc9e2e
+
+	measure 'N donors ctx' = VAR s = [GY start] VAR e = [Latest date] RETURN FORMAT(CALCULATE(COUNTROWS(Donor), Donor[First gift] >= s, Donor[First gift] <= e) + 0, "#,0", "en-US") & " gave for the first time"
+		displayFolder: Display
+		lineageTag: a350c014-e4d5-4209-9135-e0dd3fb283ee
+
+	measure 'N retention' = FORMAT([Retention], "0%", "en-US")
+		displayFolder: Display
+		lineageTag: 9a4b4841-68d6-44ba-9720-bda9071d55c3
+
+	measure 'N retention ctx' = "Monthly givers " & FORMAT(CALCULATE([Retention], Gift[ChannelKey] = 1), "0%", "en-US") & ", one-off donors " & FORMAT(CALCULATE([Retention], Gift[ChannelKey] IN {2, 3, 4}), "0%", "en-US")
+		displayFolder: Display
+		lineageTag: eaafa148-6541-4e94-ad6a-fb39c5bc4aef
+
+	measure 'N gift' = "€" & FORMAT([Average one-off gift], "0", "en-US")
+		displayFolder: Display
+		lineageTag: 549af887-7bdb-43d5-a964-faf885c9f6e5
+
+	measure 'N gift ctx' = "One-off gifts; monthly gifts average " & "€" & FORMAT(CALCULATE(DIVIDE([Donations], [Gifts]), DATESBETWEEN('Date'[Date], [GY start], [Latest date]), Gift[ChannelKey] = 1), "0", "en-US")
+		displayFolder: Display
+		lineageTag: a51a7b85-4682-486d-a1c6-ee6d01b4d2a0
+
+	measure 'N income' = VAR x = CALCULATE([Income], ALL('Income source')) RETURN IF(x >= 1000000, "€" & FORMAT(x / 1000000, "0.00", "en-US") & "M", "€" & FORMAT(x / 1000, "#,0", "en-US") & "k")
+		displayFolder: Display
+		lineageTag: 711fa202-874d-462b-9ae2-17fee0a721d3
+
+	measure 'N grants' = VAR x = [Grants awarded] RETURN IF(x >= 1000000, "€" & FORMAT(x / 1000000, "0.00", "en-US") & "M", "€" & FORMAT(x / 1000, "#,0", "en-US") & "k")
+		displayFolder: Display
+		lineageTag: 6af79541-2cdc-47c7-9134-fe631d900971
+
+	measure 'Grants awarded count' = VAR s = [GY start] VAR e = [Latest date] RETURN CALCULATE(COUNTROWS(Grant), Grant[StageKey] = 4, Grant[Decision date] >= s, Grant[Decision date] <= e) + 0
+		formatString: 0
+		displayFolder: Grants
+		lineageTag: 8f8e135a-4124-4a2e-b566-0ae02497fbcf
+
+	measure 'Funders awarded' = VAR s = [GY start] VAR e = [Latest date] RETURN CALCULATE(DISTINCTCOUNT(Grant[Funder]), Grant[StageKey] = 4, Grant[Decision date] >= s, Grant[Decision date] <= e) + 0
+		formatString: 0
+		displayFolder: Grants
+		lineageTag: a266ad94-3169-449f-b6a8-2be33a51f4f8
+
+	measure 'N grants ctx' = FORMAT([Grants awarded count], "0") & IF([Grants awarded count] = 1, " grant from ", " grants from ") & FORMAT([Funders awarded], "0") & IF([Funders awarded] = 1, " funder", " funders")
+		displayFolder: Display
+		lineageTag: 766015a0-490c-4ca4-b1be-115000dea200
+
+	measure 'N weighted' = VAR x = [Pipeline weighted] RETURN IF(x >= 1000000, "€" & FORMAT(x / 1000000, "0.00", "en-US") & "M", "€" & FORMAT(x / 1000, "#,0", "en-US") & "k")
+		displayFolder: Display
+		lineageTag: 132d3159-4228-4a01-8fb8-19ca8cf374cc
+
+	measure 'N unrestricted' = FORMAT(CALCULATE([Unrestricted share], ALL('Income source')), "0%", "en-US")
+		displayFolder: Display
+		lineageTag: 8d1e9d6d-7302-41fd-bdcf-25631222b9e9
+
+	measure 'Channel subtitle' = "This year, € thousands · monthly giving brings " & FORMAT(DIVIDE(CALCULATE([Donations this year], Gift[ChannelKey] = 1), [Donations this year]), "0%", "en-US") & " of it"
+		displayFolder: Display
+		lineageTag: cf49a3ac-eed0-406a-998e-c925be1a811d
+
+	measure 'Gift subtitle' = "Average gift this year · major gifts average " & "€" & FORMAT(CALCULATE(DIVIDE([Donations], [Gifts]), DATESBETWEEN('Date'[Date], [GY start], [Latest date]), ALL(Channel), Gift[ChannelKey] = 5), "#,0", "en-US") & ", not shown"
+		displayFolder: Display
+		lineageTag: eca9bf63-7c8e-4550-b0ec-d61c12ff89c5
+
+	measure 'Gift by channel' = CALCULATE(DIVIDE([Donations], [Gifts]), DATESBETWEEN('Date'[Date], [GY start], [Latest date]))
+		formatString: €#,0
+		displayFolder: Giving
+		lineageTag: 50ccab68-5cf4-4c8a-8b89-2dad20df81c7
+
+	measure 'Retention colour' = IF(SELECTEDVALUE(Channel[ChannelKey]) = 1, "#3F5E4C", "#C0532B")
+		displayFolder: Giving
+		lineageTag: 0257d44b-6d21-493f-8b88-ccb3ca1afbb6
+
+	measure 'Donors last year' = CALCULATE([Donors], DATESBETWEEN('Date'[Date], [PY start], [PY end]))
+		formatString: #,0
+		displayFolder: Giving
+		lineageTag: 0391fcad-5d83-4756-b61a-7636c1999588
+
+	measure 'One-off gift' = CALCULATE(DIVIDE([Donations], [Gifts]), Gift[ChannelKey] IN {2, 3, 4})
+		formatString: €#,0
+		displayFolder: Giving
+		lineageTag: b6a6ede6-01dc-4e57-b50c-6fc7d7bda6ec
+
+	measure 'Donations var good' = VAR d = (DIVIDE([Donations this year], [Donations last year]) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0;−0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: c9f2a7ee-01bd-4236-9dc4-b94346339e1c
+
+	measure 'Donations var bad' = VAR d = (DIVIDE([Donations this year], [Donations last year]) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0;−0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: d316186e-7343-4adf-b4ae-f22433096af7
+
+	measure 'Donations var flat' = VAR d = (DIVIDE([Donations this year], [Donations last year]) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 497b161d-34a8-4565-a26a-f29142e59de5
+
+	measure 'Donors var good' = VAR d = (DIVIDE([Donors this year], [Donors last year]) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0;−0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 8e2ff447-deb9-4ff2-a8f0-71ce354a3cb6
+
+	measure 'Donors var bad' = VAR d = (DIVIDE([Donors this year], [Donors last year]) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0;−0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: e003cb1e-d2b7-4fd4-8455-aac8503d807e
+
+	measure 'Donors var flat' = VAR d = (DIVIDE([Donors this year], [Donors last year]) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: e5465bd6-1781-4b14-a00f-478b88dd417b
+
+	measure 'Gift var good' = VAR d = (DIVIDE([Average one-off gift], CALCULATE(DIVIDE([Donations], [Gifts]), DATESBETWEEN('Date'[Date], [PY start], [PY end]), Gift[ChannelKey] IN {2, 3, 4})) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+0;−0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 5b99d8bb-1f93-4f4c-918c-bab8837eafde
+
+	measure 'Gift var bad' = VAR d = (DIVIDE([Average one-off gift], CALCULATE(DIVIDE([Donations], [Gifts]), DATESBETWEEN('Date'[Date], [PY start], [PY end]), Gift[ChannelKey] IN {2, 3, 4})) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+0;−0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: c8216321-8312-40e3-8111-23998c0e6284
+
+	measure 'Gift var flat' = VAR d = (DIVIDE([Average one-off gift], CALCULATE(DIVIDE([Donations], [Gifts]), DATESBETWEEN('Date'[Date], [PY start], [PY end]), Gift[ChannelKey] IN {2, 3, 4})) - 1) * 100 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "0", "en-US") & "%", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 4e56dad0-1f5c-4eed-9361-ad26b80a8d6c
+
+	measure 'Retention rest' = 1 - [Retention]
+		formatString: 0%
+		displayFolder: Giving
+		lineageTag: 7e5a0be3-b427-4f65-91bc-6a81e8c9f606
+
+	measure 'Income month k' = (SUM(Gift[Amount]) + SUM('Other income'[Amount]) + CALCULATE(SUM(Grant[Amount]), Grant[StageKey] = 4, TREATAS(VALUES('Date'[Date]), Grant[Decision date]))) / 1000
+		formatString: #,0
+		displayFolder: Income
+		lineageTag: d342ab02-dc7e-48af-bc44-dff40db14cc4
+
+	measure 'Awarded to date k' = VAR d = MAX('Date'[Date]) VAR s = [GY start] RETURN CALCULATE(SUM(Grant[Amount]), Grant[StageKey] = 4, Grant[Decision date] >= s, Grant[Decision date] <= d) / 1000
+		formatString: #,0
+		displayFolder: Grants
+		lineageTag: 639faae9-614a-4dd6-bd41-1415fbc6f052
+
+	measure 'Weighted share' = DIVIDE([Pipeline weighted], [Pipeline open])
+		formatString: 0%
+		displayFolder: Grants
+		lineageTag: c811a718-b83f-488e-a56f-b5e1eb7d6a6b
+
+	measure 'Weighted rest' = 1 - [Weighted share]
+		formatString: 0%
+		displayFolder: Grants
+		lineageTag: 9a90b8d3-7a38-44bd-a1a0-94e7ef44a51e
+
+	measure 'Unrestricted all' = CALCULATE([Unrestricted share], ALL('Income source'))
+		formatString: 0%
+		displayFolder: Income
+		lineageTag: cdd04b87-9aa2-4a1a-9093-80a60ae22c9e
+
+	measure 'Unrestricted rest' = 1 - [Unrestricted all]
+		formatString: 0%
+		displayFolder: Income
+		lineageTag: 80c97f15-1715-42bd-8d83-5e534c2bf74d
+
+	measure 'N weighted ctx' = FORMAT([Weighted share], "0%", "en-US") & " of the " & (VAR x = [Pipeline open] RETURN IF(x >= 1000000, "€" & FORMAT(x / 1000000, "0.00", "en-US") & "M", "€" & FORMAT(x / 1000, "#,0", "en-US") & "k")) & " asked"
+		displayFolder: Display
+		lineageTag: b1b22a15-bfe2-4149-a98c-7a0344ee1b1b
+
+	measure 'Stage label' = VAR k = SELECTEDVALUE(Grant[StageKey]) RETURN IF(ISBLANK([Grant amount]), BLANK(), IF(ISBLANK(k), "", UNICHAR(9679) & " " & LOOKUPVALUE(Stage[Stage], Stage[StageKey], k)))
+		displayFolder: Grants
+		lineageTag: 6ba9d186-c9c5-4825-81a7-839e72a51392
+
+	measure 'Pipeline k' = DIVIDE(CALCULATE([Grant amount], Grant[StageKey] <= 3) + [Grants awarded], 1000)
+		formatString: #,0
+		displayFolder: Grants
+		lineageTag: 2f6a7c7e-91ad-4d1e-8604-190a54913429
+
+	measure 'Decision shown' = VAR d = MAX(Grant[Decision date]) VAR k = MAX(Grant[GrantKey]) VAR he = [Horizon end] VAR n = MAX(Settings[Decision list rows]) VAR ahead = COUNTROWS(FILTER(ALL(Grant), Grant[StageKey] <= 3 && Grant[Decision date] <= he && (Grant[Decision date] < d || (Grant[Decision date] = d && Grant[GrantKey] < k)))) RETURN IF(NOT(ISBLANK(d)) && d <= he && ahead + 0 < n, 1, 0)
+		formatString: 0
+		displayFolder: Grants
+		lineageTag: fcd3e29a-7f5c-4ada-877e-e81a1d16bee0
+
+	measure 'Decisions subtitle' = VAR he = [Horizon end] VAR n = MAX(Settings[Decision list rows]) VAR cnt = COUNTROWS(FILTER(ALL(Grant), Grant[StageKey] <= 3 && Grant[Decision date] <= he)) + 0 RETURN "Open applications decided by the end of " & FORMAT(he, "mmmm yyyy", "en-US") & IF(cnt > n, ", the " & n & " earliest", ", the earliest first")
+		displayFolder: Display
+		lineageTag: fccb64e7-2749-4cf0-ad19-b7b22fdb743d
+
+	measure Kicker = "DONATIONS AND GRANTS · GIVING YEAR TO " & UPPER(FORMAT([Latest date], "d mmmm yyyy", "en-US"))
+		displayFolder: Display
+		lineageTag: 55db9a13-959a-4591-8123-593ad672d918
+
+	measure Footer = "Synthetic sample data: an invented charity, invented funders, no real donor · giving year " & FORMAT([GY start], "mmmm", "en-US") & " to " & FORMAT(EDATE([GY start], 11), "mmmm", "en-US") & " · retention: last year's donors who gave again this year"
+		displayFolder: Display
+		lineageTag: 3343c097-2ae3-4312-a8c4-158d7e57919c
+
+	measure 'Stage colour' = SWITCH(SELECTEDVALUE(Grant[StageKey]), 1, "#685C54", 2, "#3F6E8F", "#3F5E4C")
+		displayFolder: Grants
+		lineageTag: 7bdb234f-276f-4b05-9c1d-f5b9285984ec
+
+	column ChannelKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: fb1fc531-efb0-42f6-a493-f945cc3d766f
+		summarizeBy: sum
+		sourceColumn: ChannelKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Channel
+		dataType: string
+		lineageTag: 7a778753-7584-4059-aa3e-8e6739ff0c5e
+		summarizeBy: none
+		sourceColumn: Channel
+		sortByColumn: ChannelKey
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Channel = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("JYw7DoAgEAWvQram8XcES+MBCAUF4prNQpSQeHuXtZzJe+McDGBhy1xPek3ChpzAWwej6J0JOSpOgmuLXB/FuZ8CkgmlxEC/XFRe+ZbO0Yf+Aw==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [ChannelKey = _t, Channel = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"ChannelKey", Int64.Type}, {"Channel", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

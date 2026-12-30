@@ -1,0 +1,103 @@
+table Customer
+	lineageTag: 6988353f-18f5-4a70-b113-6acfd1b54cc3
+
+	column CustomerKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: e7eda9db-702c-48c5-beab-a351a67ade67
+		summarizeBy: sum
+		sourceColumn: CustomerKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Customer
+		dataType: string
+		lineageTag: 34ff67ae-8e85-4bd8-85e1-f4e597da5d16
+		summarizeBy: none
+		sourceColumn: Customer
+
+		annotation SummarizationSetBy = Automatic
+
+	column Plan
+		dataType: string
+		lineageTag: c5f5021e-204a-4eb8-922c-5656ff1f2d57
+		summarizeBy: none
+		sourceColumn: Plan
+
+		annotation SummarizationSetBy = Automatic
+
+	column Segment
+		dataType: string
+		lineageTag: d3633bc8-9aa1-40f0-a1d0-83fe3445fcc7
+		summarizeBy: none
+		sourceColumn: Segment
+
+		annotation SummarizationSetBy = Automatic
+
+	column Region
+		dataType: string
+		lineageTag: a2d84860-8b40-41e0-ba68-92e311532504
+		summarizeBy: none
+		sourceColumn: Region
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Signup month'
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 0e5e98dd-bfc1-49a5-9879-7f34fd8dbba6
+		summarizeBy: none
+		sourceColumn: Signup month
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Cohort
+		dataType: string
+		lineageTag: 31b5360c-7213-4b85-b5be-e77dc4a4f1a4
+		summarizeBy: none
+		sourceColumn: Cohort
+		sortByColumn: CohortNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column CohortNo
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 422ee02f-bd7c-43b5-908b-6e27887bd70e
+		summarizeBy: sum
+		sourceColumn: CohortNo
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Cohort quarter no' = YEAR(Customer[Signup month]) * 10 + QUARTER(Customer[Signup month])
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: f8c14b24-6474-496b-ae6f-1d3651ff7076
+		summarizeBy: none
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Cohort quarter' = YEAR(Customer[Signup month]) & " Q" & QUARTER(Customer[Signup month])
+		dataType: string
+		lineageTag: 17b98fba-9b1d-4987-b63c-1800427b0e26
+		summarizeBy: none
+		sortByColumn: 'Cohort quarter no'
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Customer = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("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", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [CustomerKey = _t, Customer = _t, Plan = _t, Segment = _t, Region = _t, #"Signup month" = _t, Cohort = _t, CohortNo = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"CustomerKey", Int64.Type}, {"Customer", type text}, {"Plan", type text}, {"Segment", type text}, {"Region", type text}, {"Signup month", type date}, {"Cohort", type text}, {"CohortNo", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

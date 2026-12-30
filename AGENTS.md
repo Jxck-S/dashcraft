@@ -30,6 +30,10 @@ reimplementation of Power BI Desktop ([ADR-0004](docs/adr/0004-desktop-ready-arc
   `v0.7.0` completes M11 (advanced modeling and security: calculation groups, field and what-if
   parameters, roles, RLS and OLS, perspectives, translations, synonyms, user-defined functions,
   model settings; 183 registry commands).
+  `v0.8.0` ports BIcraft where it was ahead (ADR-0031): PBIX and PBIT writing with data (XPress9
+  and VertiPaq encoders, ABF and `metadata.sqlitedb` writers), three-way merge, report templates,
+  Best Practice Analyzer rules, DashCraft's own visual types, 368 DAX and 493 M functions, and
+  parallel DAX scans (188 registry commands).
   Later work is under `[Unreleased]`. Details:
   [docs/ROADMAP.md](docs/ROADMAP.md), [CHANGELOG.md](CHANGELOG.md), [docs/GAPS.md](docs/GAPS.md).
 - Product name: **DashCraft** (§10, [ADR-0009](docs/adr/0009-naming-dashcraft.md),
@@ -48,46 +52,47 @@ reimplementation of Power BI Desktop ([ADR-0004](docs/adr/0004-desktop-ready-arc
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Milestones M0–M5, the "Next" list, open human decisions |
 | [docs/GAPS.md](docs/GAPS.md) | Gaps scorecard: what is missing, scored 0–5 per area |
 | [docs/DEVLOG.md](docs/DEVLOG.md) | What changed per wave, why, and the numbers |
-| [docs/adr/](docs/adr/README.md) | Decisions 0001–0015, 0017, 0021, 0029 and 0030; new decisions get a new ADR |
+| [docs/adr/](docs/adr/README.md) | Decisions 0001–0015, 0017, 0021 and 0029–0032; new decisions get a new ADR |
+| [docs/PORTING-BICRAFT.md](docs/PORTING-BICRAFT.md) | Playbook for porting BIcraft features (attribution, crate map, phases, per-wave checklist) |
 | [reference/README.md](reference/README.md) | Test fixtures: the synthetic Acme Outfitters example, the Microsoft samples, optional local data (§7) |
 
 ## 2. Layer map and where things live
 
 Dependencies point **down** only. `cargo xtask layers` (`xtask/src/layers.rs`) enforces it in CI:
-no upward edge, no unlisted same-layer edge, every crate in a layer, `pbi-model` and `pbi-locale` free
+no upward edge, no unlisted same-layer edge, every crate in a layer, `pbi-model`, `pbi-locale` and `pbi-pbix` free
 of workspace dependencies, UI-toolkit crates (`tauri*`, `wry`, `tao`, `specta*`, `egui*`, …) only
 in `dashcraft-app`, HTTP/TLS and keychain crates (`ureq`, `rustls`, `keyring`, …) only in `pbi-ai`
 and the crates that depend on it (`dashcraft-cli`, `dashcraft-app`).
 
 | Layer | Crates | Owns |
 |---|---|---|
-| L6 front ends | `dashcraft-cli` (binary `dashcraft`: `inspect`, `detect`, `open`, `convert`, `lint`, `refresh`, `measures`, `export`, `render`, `commands`, `run`, `serve`, `mcp`, `lsp`, `ai`), `dashcraft-app` (`app/src-tauri`, binary `dashcraft-app`; workspace member, not a default member) | Adapters only: argument parsing, IPC (`ops_execute` → the registry, app-only views), UI |
+| L6 front ends | `dashcraft-cli` (binary `dashcraft`: `inspect`, `detect`, `open`, `convert`, `lint`, `analyze`, `refresh`, `measures`, `export`, `render`, `commands`, `run`, `serve`, `mcp`, `lsp`, `ai`, `merge`, `merge-driver`), `dashcraft-app` (`app/src-tauri`, binary `dashcraft-app`; workspace member, not a default member) | Adapters only: argument parsing, IPC (`ops_execute` → the registry, app-only views), UI |
 | L5 operations | `pbi-ops` (command registry, MCP server; ADR-0007), `pbi-ai` (opt-in AI layer, `ai.*` commands; ADR-0008) | Every capability as a typed command; workspace of open documents; path policy; JSON-lines RPC; MCP |
 | L4 render | `pbi-render` | Theme, layout, text, semantic query → DataView, visuals → scene graph → SVG/PNG, golden-image comparison |
 | L3 session | `pbi-session` | Open → refresh (M / VertiPaq / `.pbi/cache.abf` → calculated columns → calculated tables → derived columns), CSV loading, query façade, exports. Breaks the dax ↔ engine cycle |
-| L2 DAX, readers | `pbi-dax`, `pbi-core` (allowed: `pbi-core` → `pbi-dax`) | DAX lexer, parser, evaluator (filter and row context, context transition, BLANK); content detection, safe containers (dir/ZIP caps, zip-slip guard), readers → `Document` (incl. VPAX, Power Pivot, RDL, mashups, extensions), PBIP/PBIT writers, linter |
+| L2 DAX, readers, package writer | `pbi-dax`, `pbi-core`, `pbi-pbix` (allowed: `pbi-core` → `pbi-dax`, `pbi-core` → `pbi-pbix`) | DAX lexer, parser, evaluator (filter and row context, context transition, BLANK); content detection, safe containers (dir/ZIP caps, zip-slip guard), readers → `Document` (incl. VPAX, Power Pivot, RDL, mashups, extensions), PBIP/PBIT/PBIX writers, linter; the PBIX and PBIT package writer and loader-rule checker (`pbi-pbix`) |
 | L1 formats, M, storage | `pbi-tmdl`, `pbi-tmsl`, `pbi-pbir`, `pbi-m`, `pbi-vertipaq`, `pbi-engine` | Lossless TMDL (lexer → CST → model, writer), TMSL (`model.bim`, PBIT `DataModelSchema` UTF-16LE), PBIR/PBIR-Legacy/PBIX `Layout` types, semantic-query expressions, themes; M lexer, parser, lazy evaluator (`BlobResolver`, `Clock` traits); XPress9, ABF, `metadata.sqlitedb`, VertiPaq IDF/dictionary/HIDX → Arrow; Arrow store, relationships, filter propagation, DataFusion, async + cancellation |
 | L0 model, locale | `pbi-model`, `pbi-locale` | TOM-like model, report AST, `ObjectId`s, `Document` + `Command`/undo; clean-room cultures, localized formatting, parsing, casing and collation |
 | tooling | `xtask` (`cargo xtask layers`, `cargo xtask perf`) | No crate may depend on it |
 
 Current edges: `cli → ops, ai, core, session, render, model`; `app → ops, ai, core, session, m,
 tmdl, model`; `ai → ops, session, dax, engine, model`; `ops → core, session, render, engine, locale, model`; `render → session, dax, engine, pbir, locale,
-model`; `session → core, m, dax, engine, vertipaq, model`; `core → tmdl, tmsl, pbir, vertipaq, dax,
-m, model`; `dax → engine, locale, model`; `engine, tmdl, tmsl, pbir, vertipaq → model`; `m → locale`; `model, locale → none`.
+model`; `session → core, m, dax, engine, vertipaq, model`; `core → tmdl, tmsl, pbir, pbix, vertipaq,
+dax, m, model`; `dax → engine, locale, model`; `engine, tmdl, tmsl, pbir, vertipaq → model`; `m → locale`; `model, locale, pbix → none`.
 Never add an upward or cyclic edge: put orchestration in `pbi-session` or `pbi-ops`. When an edge is
 intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` together.
 
 | Path | What |
 |---|---|
-| `crates/<crate>/` | Library crates above; `crates/pbi-dax/FUNCTIONS.md` (DAX coverage, checked by tests), `crates/pbi-core/src/lint/RULES.md` (23 lint rules), `crates/pbi-vertipaq/FORMAT-NOTES.md` and `REFERENCES.md` |
+| `crates/<crate>/` | Library crates above; `crates/pbi-dax/FUNCTIONS.md` (DAX coverage, checked by tests), `crates/pbi-core/src/lint/RULES.md` (23 lint rules and the Best Practice Analyzer), `crates/pbi-vertipaq/FORMAT-NOTES.md` and `REFERENCES.md` |
 | `app/` | Tauri 2 + Svelte 5 + TypeScript front end; [app/README.md](app/README.md), [app/docs/desktop-ui-reference.md](app/docs/desktop-ui-reference.md) (every Desktop element and what we do with it) |
 | `xtask/`, `perf/` | Repo automation; perf scenarios (`budgets.toml`), per-machine `baseline.json`, shared `harness.rs` |
-| `fuzz/` | Own Cargo workspace, 22 `cargo-fuzz` targets, seeds, dictionaries, `run.sh` |
-| `reference/` | Fixtures (`$DASHCRAFT_REFERENCE` overrides; §7): `examples/acme-outfitters/` (synthetic PBIP + CSV; its `blob-map.json` maps `AzureStorage.Blobs` URLs to the local CSVs), `samples/microsoft/` (MIT samples); `reference/README.md` says which test uses what |
+| `fuzz/` | Own Cargo workspace, 29 `cargo-fuzz` targets, seeds, dictionaries, `run.sh` |
+| `reference/` | Fixtures (`$DASHCRAFT_REFERENCE` overrides; §7): `examples/acme-outfitters/` (synthetic PBIP + CSV; its `blob-map.json` maps `AzureStorage.Blobs` URLs to the local CSVs), `samples/microsoft/` (MIT samples), `templates/` (the 13 built-in report templates, embedded by `pbi-ops`); `reference/README.md` says which test uses what |
 | `docs/` | `ARCHITECTURE`, `ROADMAP`, `GAPS`, `DEVLOG`, `CLI` (every flag and JSON schema), `COMMANDS` (generated), `USER-GUIDE`, `VISUALS` (per-visual support, render verification), `perf`, `ci` (CI, release, fuzzing), `packaging`, `MCP` (MCP server), `AI` (opt-in AI), `adr/`, `research/` (*Craft reviews) |
 | `FORMATS.md` | Format support matrix; update when a reader or data path changes |
 | `THIRD_PARTY_NOTICES.md`, `deny.toml` | Attribution for references and bundled assets (license inventory from `scripts/license-inventory.py`); `cargo-deny` license/advisory/source policy |
-| `scripts/` | License inventory, changelog section extraction for releases, icon generation, Linux packaging, `examples/` (generator and checker of the Acme Outfitters example), `fetch-samples.sh` (larger Microsoft samples) |
+| `scripts/` | License inventory, changelog section extraction for releases, icon generation, Linux packaging, `examples/` (generator and checker of the Acme Outfitters example), `templates/` (port script of the report templates), `fetch-samples.sh` (larger Microsoft samples) |
 
 ## 3. Golden rules
 
@@ -97,6 +102,10 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
    Don't read copyleft or unknown-licence sources. No disassembly, decompilation or debugging of
    Microsoft binaries. The storytold/ArtCraft (*Craft) repositories are inspiration for patterns
    only; the ones without a licence are strictly read-only: never copy or vendor from them.
+   [BIcraft](https://github.com/digorpeptra/BIcraft) (MIT OR Apache-2.0) is ported deliberately
+   under [ADR-0031](docs/adr/0031-bicraft-port-and-platform-expansion.md): follow
+   [docs/PORTING-BICRAFT.md](docs/PORTING-BICRAFT.md), with its notice in `THIRD_PARTY_NOTICES.md`
+   and a provenance header from the first commit that copies its code.
 2. **Never commit or describe real or internal reports or data.** Tests, fixtures, docs, examples,
    comments, snapshots and commit messages use only the synthetic Acme Outfitters example and
    licensed public samples (§7). No names, numbers, screenshots, storage URLs or observations
@@ -112,6 +121,8 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
 5. **Offline-first, no telemetry.** No network access in tests, in M (its only external path is the
    `BlobResolver`) or in any crate except `pbi-ai`. AI is strictly opt-in, with explicit user consent
    and nothing sent without it ([ADR-0008](docs/adr/0008-ai-layer.md) and [docs/AI.md](docs/AI.md)).
+   ADR-0031 adds connector, cloud and server crates: network only there, only when the user starts
+   it (or a server operator configures it), credentials in the keychain, never in tests.
 6. **Never execute embedded content**: scripts, R/Python visuals, `.pbiviz`, `.mez`, `.pqx`. Read
    metadata or list only. Web URL buttons are shown, never opened. `SecurityBindings` is opaque (DPAPI).
 7. **Never panic on untrusted input.** Parsers and decoders return `Result`, check lengths and
@@ -125,7 +136,8 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
    `Registry::execute`.
 9. **Respect the layers** (§2). UI-toolkit crates only in `dashcraft-app`; network and keychain crates
    (`ureq`, `keyring`) only in `pbi-ai` and the front ends that depend on it (`cargo xtask layers`
-   checks both rules).
+   checks both rules). ADR-0031 moves the UI to egui and adds network crates; each new crate's
+   allowance is added to `xtask/src/layers.rs` by the orchestrator when the crate lands.
 10. **Don't touch the root `Cargo.toml` `[workspace.dependencies]`** unless you are the orchestrator or
     the one agent designated for it in this wave; report the needed change instead. Crates take
     versions from there (`{ workspace = true }`; the app pins its Tauri crates in
@@ -163,9 +175,11 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
 - **Data engine** (ADR-0002): Arrow 59.2 + DataFusion 55.3. `pbi-dax` (formula engine) owns DAX
   semantics and asks `pbi-engine` (storage engine) for row sets, group-bys and aggregates over
   Arrow; DataFusion serves SQL (grid filters, `Session::sql`).
-- **XPress9 / VertiPaq** (ADR-0003): clean-room Rust decoders, no encoders; `pbixray` (MIT) and
-  Microsoft Open Specifications are references only. Shipping PBIX data decoding needs the legal
-  review of the UNVERIFIED rows.
+- **XPress9 / VertiPaq** (ADR-0003, ADR-0031): clean-room Rust decoders; the XPress9 encoder and
+  `DataModel` writer are ported from BIcraft (Microsoft's MIT encoder; ADR-0031 lifts "no
+  encoders"); `pbixray` (MIT) and Microsoft Open Specifications are references only. Releases
+  ship PBIX data decoding and encoding: the owner accepts the risk of the UNVERIFIED rows
+  (ADR-0032; not cleared, so never call them cleared).
 - **Renderer** (ADR-0005): semantic query → Power BI-shaped DataView → built-in Rust visuals →
   scene graph → SVG (app) and PNG via `resvg` (CLI, golden tests). DIN has no open
   metric-compatible font.
@@ -192,7 +206,8 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
   deviations and injectable identifiers.
 - **Accessibility** (ADR-0015): new and changed app surfaces target WCAG 2.2 AA with keyboard,
   focus, names, contrast, reduced-motion and platform/webview screen-reader checks; independent
-  audit before 1.0. The screen-reader runs are CI smoke tests through Guidepup (ADR-0030).
+  audit before 1.0. The screen-reader runs are CI smoke tests through Guidepup (ADR-0030); they are
+  **paused** (manual runs only, [docs/ci.md](docs/ci.md)), so no change waits on A6 for now.
 - **Cultures** (ADR-0017): the std-only layer-0 `pbi-locale` crate holds the culture tables and
   helpers for M, DAX and the renderer (`pbi-m`'s only workspace dependency); the model's or the
   call's culture applies, `en-US` by default, never the OS locale.
@@ -204,7 +219,13 @@ intended, change `xtask/src/layers.rs` and the graph in `docs/ARCHITECTURE.md` t
 - **Blob access**: offline only, through the `BlobResolver` trait and `blob-map.json`; real Azure
   access (SAS or az token from the OS keychain) may come later behind the same trait.
 - **Save formats**: PBIP via `save_as_pbip`, PBIT via `export_pbit` (`dashcraft convert`). Writing
-  PBIX is out of scope.
+  PBIX was out of scope; ADR-0031 brings it in (ported from BIcraft).
+- **BIcraft port and platform expansion** (ADR-0031, supersedes ADR-0001): port BIcraft where it
+  is ahead, with attribution from the first commit; the app moves to egui (Tauri stays until
+  parity, accessibility included); four modes from one registry: local (default), own
+  `dashcraft-server`, Microsoft Fabric, Power BI service and Microsoft services; network only
+  opt-in and user-initiated; embedded scripts still never run. Playbook:
+  [docs/PORTING-BICRAFT.md](docs/PORTING-BICRAFT.md).
 - **Toolchain**: Rust 1.99.1 pinned (`rust-toolchain.toml`), MSRV 1.94 (DataFusion), edition 2024.
 
 ## 5. Coding rules
@@ -331,6 +352,7 @@ the CLI takes `--blob-map`.
 | `reference/examples/acme-outfitters/` | yes | Synthetic "Acme Outfitters" retail example generated by `scripts/examples/gen_acme.py` (`scripts/examples/check_acme.py` checks DashCraft against it): `AcmeOutfitters.pbip` (TMDL model, three PBIR reports), CSV data, `blob-map.json`. The acceptance values (row counts, card values per page, calculation-group, RLS and filter cases) are in [EXPECTED.md](reference/examples/acme-outfitters/EXPECTED.md) and `expected.json` |
 | `reference/samples/microsoft/` | yes | Small MIT-licensed Microsoft sample PBIX/PBIT reports; source, hashes and what each exercises in [its README](reference/samples/microsoft/README.md) |
 | `reference/samples/downloads/` | no (gitignored) | Larger MIT Microsoft samples, fetched with `scripts/fetch-samples.sh` (SHA-256 verified) |
+| `reference/templates/` | yes | The 13 built-in report templates (PBIP projects on synthetic data, ported from BIcraft) that `template.apply` writes, embedded in `pbi-ops` at build time; manifest, row counts for `crates/pbi-ops/tests/templates.rs`, thumbnails ([README](reference/templates/README.md)) |
 | `reference/groundtruth/` | yes | Power BI Desktop ground truth ([README](reference/groundtruth/README.md), ADR-0011): DAX query corpora, Desktop's recorded results, the deviation ledger, the `dax-lab` fixture. Never commit screenshots or anything naming the recording machine |
 | `reference/golden/` | no (gitignored) | Optional Power BI PNG exports of the example's pages for the SSIM comparison: `golden/<example>/<report>/<page>.png`, e.g. `golden/acme-outfitters/Overview/Executive Summary.png`; none are committed |
 | `reference/private/` | no (gitignored) | Optional local files for your own experiments: never commit them and never cite them in tests, docs or commits (rule 2) |
@@ -344,7 +366,7 @@ instead of copying its numbers. A test that needs a gitignored file prints `SKIP
 
 1. Failing CI, failing tests, regressions (perf, golden, expected values, snapshots) on `main`.
 2. Items marked **blocked** in [docs/ROADMAP.md](docs/ROADMAP.md) that the user has just unblocked
-   (Windows ground truth, signing certificates, legal review).
+   (Windows ground truth, signing certificates).
 3. The lowest-scoring rows in [docs/GAPS.md](docs/GAPS.md) that line up with the ROADMAP "Next"
    list (and the known misses in [docs/perf.md](docs/perf.md)).
 4. New features.

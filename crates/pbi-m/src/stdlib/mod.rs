@@ -8,6 +8,7 @@
 
 pub(crate) mod args;
 mod binary;
+mod binary_format;
 pub(crate) mod convert;
 mod csv;
 pub(crate) mod datetime;
@@ -16,11 +17,15 @@ mod list;
 mod number;
 pub mod parquet;
 mod record;
+mod spatial;
 pub(crate) mod table;
 mod table_ops;
 mod table_rows;
 mod text;
+mod type_fns;
+mod uri;
 pub(crate) mod value_fns;
+mod xml;
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -107,7 +112,12 @@ pub(crate) fn library() -> &'static Library {
         parquet::register(&mut b);
         excel::register(&mut b);
         value_fns::register(&mut b);
+        type_fns::register(&mut b);
+        uri::register(&mut b);
         binary::register(&mut b);
+        binary_format::register(&mut b);
+        xml::register(&mut b);
+        spatial::register(&mut b);
         b.func(
             "AzureStorage.Blobs",
             &["account", "?options"],
@@ -176,6 +186,14 @@ const DATA_ACCESS_PREFIXES: &[&str] = &[
     "Extension.",
     "Cube.",
 ];
+
+/// Whether a library function reads an external data source (`Function.IsDataSource`): the
+/// data-access functions except the ones that parse a binary they are given.
+pub(crate) fn is_data_source_name(name: &str) -> bool {
+    const PARSERS: &[&str] = &["Excel.", "Xml.", "Pdf.", "Cube.", "Extension."];
+    DATA_ACCESS_PREFIXES.iter().any(|p| name.starts_with(p))
+        && !PARSERS.iter().any(|p| name.starts_with(p))
+}
 
 pub(crate) fn unknown_name(name: &str) -> MError {
     if name.starts_with("Python.") || name.starts_with("R.") {

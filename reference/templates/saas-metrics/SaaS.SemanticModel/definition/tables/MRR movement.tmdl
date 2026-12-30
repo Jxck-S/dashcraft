@@ -1,0 +1,125 @@
+table 'MRR movement'
+	lineageTag: 3cd3305d-fded-464c-a61f-f6e5746266e8
+
+	measure 'MRR change' = SUM('MRR movement'[Amount])
+		formatString: +€#,0;−€#,0;€0
+		lineageTag: 6782ff40-a7ea-4dea-9f54-b3b7f6d0974b
+
+	measure 'Expansion MRR' = CALCULATE([MRR change], 'Movement type'[Code] = "EXP")
+		formatString: +€#,0;−€#,0;€0
+		displayFolder: Movements
+		lineageTag: dff4f15d-8ca0-450f-ad1e-816876b13f0f
+
+	measure 'Contraction MRR' = CALCULATE([MRR change], 'Movement type'[Code] = "CON")
+		formatString: +€#,0;−€#,0;€0
+		displayFolder: Movements
+		lineageTag: d9964bb5-788a-4414-9766-4008eea6c458
+
+	measure 'Churned MRR' = CALCULATE([MRR change], 'Movement type'[Code] = "CHU")
+		formatString: +€#,0;−€#,0;€0
+		displayFolder: Movements
+		lineageTag: db95c24e-9bf5-478e-bd7c-d8e46daa3e59
+
+	measure 'Net revenue retention' = DIVIDE([Opening MRR] + [Expansion MRR] + [Contraction MRR] + [Churned MRR], [Opening MRR])
+		formatString: 0.0%
+		lineageTag: dd34ddbb-5348-4d42-bd88-441acc2dee76
+
+	measure 'Gross MRR churn %' = DIVIDE(-[Churned MRR], [Opening MRR])
+		formatString: 0.0%
+		lineageTag: 9fabe09f-783e-4a29-a231-ff1b96147668
+
+	measure 'New MRR' = CALCULATE([MRR change], 'Movement type'[Code] = "NEW")
+		formatString: +€#,0;−€#,0;€0
+		displayFolder: Movements
+		lineageTag: a4024df2-1573-45ed-933b-d75eb8c88e1f
+
+	measure 'MRR lost to churn' = -[Churned MRR]
+		formatString: €#,0
+		displayFolder: Movements
+		lineageTag: cb8bf531-624d-417f-ba48-181d1ac2b38f
+
+	measure 'Net new MRR' = VAR m = MAX('MRR snapshot'[Month]) RETURN CALCULATE([MRR change], REMOVEFILTERS('Date'), 'MRR movement'[Month] = m)
+		formatString: +€#,0;−€#,0;€0
+		displayFolder: Months
+		lineageTag: 8f029dae-ef76-49ea-8bd6-26e35068d3d4
+
+	measure 'Net new MRR PM' = VAR m = MAX('MRR snapshot'[Month]) RETURN CALCULATE([MRR change], REMOVEFILTERS('Date'), 'MRR movement'[Month] = EDATE(m, -1))
+		formatString: +€#,0;−€#,0;€0
+		displayFolder: Months
+		lineageTag: f9691fb5-232e-406d-ae7f-8689e7435321
+
+	measure 'Net new text' = FORMAT([Net new MRR] / 1000, "+€#,0.0K;−€#,0.0K", "en-US")
+		displayFolder: Display
+		lineageTag: f5a45e14-05ae-4c23-bd88-c6092c2379f3
+
+	measure 'Net new chg up' = VAR d = ([Net new MRR] - [Net new MRR PM]) / 1000 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r > 0, UNICHAR(9650) & " " & FORMAT(d, "+#,0.0;-#,0.0", "en-US") & "K", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: cb8d90a9-0353-4017-9dd9-742c089e0b58
+
+	measure 'Net new chg down' = VAR d = ([Net new MRR] - [Net new MRR PM]) / 1000 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r < 0, UNICHAR(9660) & " " & FORMAT(d, "+#,0.0;-#,0.0", "en-US") & "K", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 0a9272b6-dc08-4978-812f-b863cb670bc9
+
+	measure 'Net new chg flat' = VAR d = ([Net new MRR] - [Net new MRR PM]) / 1000 VAR r = IF(ISBLANK(d), BLANK(), ROUND(d / 0.1, 0)) RETURN IF(r = 0, "= " & FORMAT(0, "#,0.0", "en-US") & "K", UNICHAR(8203))
+		displayFolder: Display
+		lineageTag: 8bffb525-5987-4738-b2b0-ace836873086
+
+	measure 'MRR lost 12m' = VAR last = [Last data month] RETURN CALCULATE(-[Churned MRR], REMOVEFILTERS('Date'), 'MRR movement'[Month] > EDATE(last, -12), 'MRR movement'[Month] <= last)
+		formatString: €#,0
+		displayFolder: Movements
+		lineageTag: 484dec1a-663b-41d2-bb24-106922c13478
+
+	column Month
+		dataType: dateTime
+		isHidden
+		formatString: Long Date
+		lineageTag: 72dab1e7-bb7d-4e97-8232-c4f2e9015b42
+		summarizeBy: none
+		sourceColumn: Month
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column CustomerKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 48891e6a-57bc-4ce4-925f-92e3932fc5c5
+		summarizeBy: sum
+		sourceColumn: CustomerKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column TypeKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: ec7005b2-af2f-41e3-a323-08cb13d80990
+		summarizeBy: sum
+		sourceColumn: TypeKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Amount
+		dataType: double
+		isHidden
+		lineageTag: 4a1320db-5e3e-4795-b5f2-81f01da068aa
+		summarizeBy: sum
+		sourceColumn: Amount
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition 'MRR movement' = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("fZ1JkiMxrkTvkutfZpyHs7T1/a/xsxUKd1DxUmZVK0+QFAmCmOM///kpqfR/Kf/++/m/H/3f4+e//3eD02D53/+IbWP19/+/0m5w/MvpJBwzEL5nLG98jPokLPf/Up+U9V5ry8/11DdlDVPmcmJxqekT2wGrJ5ZrJGwGXxuQawo/JH+Q5vT8Ie39Q3Z/rqe9//8zaMJ+78CE1fb3lMdJvgnHm3DW8jzmcW/BzM+9G/fPrDucVxz3teu9PH+KSMuETZjvJfW8A7gMXqcynksS2NdzRVPH0mdA5wdaJuzSei+p9bhL3eDrRFd+7r3AFvdhnWDJ48koN9jXei5o33epJjjwff+YdbDDNvq/gVeFS/jLlW9OqitemBTg15LXeM77Ql8Tt7Lg8idv8oapLXLqk2fyLQU2XLl8X5B/ZdGPukVLjYycRkCv21zgN0nyNBq5ijOejJHvu96f/PbCXivucAVy030ebcDI7Zaj61jVDPC1Ha1tEJj5lhc1x9FrQM+tDrvVtVsDTqlb+ME9ykMHsWHZ4152Rf6YEvPxRrSAvmbuIMmMZrikL/Q18QLZmu/bX9t+ipV839PVn3f4BV7TjgIj39f4+EE1gK9FNRAARfc01fQUky/4RfyB3+R6jI9jWgF9MUAgzZH0832zDBZtTv25WyY+rnEP6MW3iRSE+xr3kWFdvsYbluVrDAwgtB2LbgG9fnFc9WPiTk9HkYRYx26mAL+2uixYtZSQ40dpbOkLbYynoC+3lOh1EA9ICMzxFFAv9H0Z6WcNEnwtgNeGgXQKaHpKEKORQUYAX3IPViS9ocI236rBoVPcUy69ea0CrMe2gypctl54UIOE/h4g8LvR/Jy3+orP5x7XBL8olw9wtOfJCqwLJr0FwzwU7R7Q6wXPoKRX3d9+aLf32EWvWgP0vihlwJtU9V6e8E1834S6BuyV3sMTvok7bbQU9m5ROoF4oPExA3px8wRLYUh1hIGnjIFDa6kBLpfKD0pp1YNX+6FBjA/yksjAq3oR985wJ6quTGpPrq/3m3govfsDXMQE913LZQEHtftK/JqBoEC05B8Ni25ZlgVZOy17S+CyNvN+mXBezdwNXNQKGGE5kr6GHgkmLmJ9Oopm6/fQBVeAL0ssP+Wi0NLr81kU2kp6ypEmQ7cmOMrWJI9BXWtNEwN3Cl2g7Jt0gSHXdNdzHh2WdV920qub1Fe46c3Ka3nex6abfvD1DOhlzcERSQyQLA8Dl6fIbdaZFzGHhEiD42WluH1FV0DLJcOes0o6xL3QVZBlO+H3SGOedHi3eJgT1I4mu7ekAbzul3oB32zxOggt0246BKnquVZ4yfstthq95F26+gnf3htLLbI/enhz2wZyiaWdQND3Wy7VDT6TXuxJAJ7vZP3em9IrqnntbzQMrOf8UOZKQF/SASxQgbM9ufYFvp1AYHJ1acQklLo14g4aSr/FwwZx1+3yAlda1yWexAC6w/DOd7/ztI+6iMfT0AN6mcygMhstHUa+b+KeLYHL8b4vNc3+fNK6L0xZGYYf1n3BpTueuu84ST/Fy30OAkt+rkrgBNPDw8JFGLqjA16VYXd5Bk+pLvAqcPrjvr+nr3QGtFyc/eB2gXnTmqvkCiz56RkPlPJONXCYDT3PFUj74z0Kx6oLtmlWK9rgFx5WtEFZHnId1bHg104d/IZlSdPOE5RdwyWD/B3yHY8EguEFX8L/xG/y/bBq/e6M/eWUZpK6Ao7cKVU5urzuJ3rqSSrEOvNm973hnZ1BUQafxpSDqMBuRmK4DfO+DfPwe7eAvs5xPt00Ak9t9R7YWjR4gOYziGTdQODMzyMyCHbpvC9SOZa0AnpZBaAFT+u5LcHQHbwhGlkX7UBv0vui9b6BNey9yaCDzWnPNeg6c8mAW/v5xE6FS8pxT3eA33MPiBFMXaZf87DB7PdlGofSsQP6mryDJ2duOwE3TK2rSBE4oa3DslYiy1HhJT12iWh1FUE+rKxpgVKKYU0Qo1tyiR7GcCS+eLMAC61Kju0dwKdj+ya978RYRKvHJcH5L92JtTMM3XXdwApbnXxmNYCXuFwQx7OLaNEZ6eUqFCZaQ68PHZMuVAdP/Zr0/u8AXm/ihoHtwlnwg3UT6XhlhrUBMm9tO1JAEAvuo5Tn4Pu+Db2Mp462pcCRkrYdYaz7aeMZzgNk5tZdglPa+eE1DQFXBNsHuEEgbt/CDgkKW/esDFBnt9Q/3ElpeOSa3I5ANrgsW29TJkm99TjNCTrAvu9pO2ILcez3fVnAmlsO2Q6Oia2LSsvW41Ug9LAVP5jAPLLCOj0eW2bY4XvYAX2dBLke9vRjvUDd3gsfphXQF/UJ38Sbnvo7UpzkMm1jPe/Thb+4sy4il2UD1kdWRss/Cn8nZfQUCiQn+TVPXOT2LoBr4oKvZ6Tjym8GJp3+Qj+tlPvWXejT9zU/iSvueH/qqD7MC748LpUSLBxBb6CZB/I8aeUKz/dJaxtitEmDj6dXdoSlCz72VIPPH0hfWhF9/zAi1nM0Qb264EugELHCBhW3fIOG7qGVEAOXK+cQaAc+UkJMzc8H2CjulxNe1gA/ac4OpS+kl2ugjERJMfbeZdo1Ja/8aoAZvDRZCSy/ugdxutNUYnaDeNFZKvkpbXNIUik4uKNynTa+S4uAWyS00CURegQQ+ifaSKw4heWI6JUIX7rPoLH9xqC0Vo5L7R3kbXbUDjdcV+xIBxgP6gr5ZtlZMLMgu9w3dMMblZUHc4SKckQvN+WE/JusF27irjgq2BaR2/GfIVB14W+NE4ZXLk1JYCxf8CODNEX02nPichHPBPLBaTqnRBW1ovEVYT2w/Ugv2BG/1J1F5Lr/E0JWWckni2SqUZIcQin2nJW3MgrJeuWtjE75eJIbA/PTlNbS2uGB2BF/pxJ3OlA9sKdDTuNLAKxGy7sFQAwUeU91/9vEnVESy0RWvG/wptzqogs8jl+uweWKnIf4SBG/tLkjGFQe+JGi7UM3npFdNz2lkj9lg7dCsq3ojuNVqA6xUfqfs2UaOJ4v+NJNFi0t4JTx7eEX7YvQw67Uyq0FkIrtlJuaaGWKHuRDQ9fot4hoxwt/wBc/ZlxcdfQQxLqzcvLG2dvzVALD1qBmE8M6Med4sXxs9ruceYwaQHd1UOJvneBc9+hy7OPOyGSrmc7czyFujDI/KX23bjQ/DuIrEEk/WkkyM8ovcUzTczZIGxbcBzjCDZ/5OZo7E7947lujXYWIld/ZwfWXnQdz4iKvikpQSrRc+PSaOQ8G3HsXevHZwB23Hx/FtnNSPv5AA3RixBbRZzqliAcJEAlOZZcMUo2ce3LobSvCl5sHT0zOydPc3BF/zT0KMLLg2aFOITsDZR/KstYuhZR0SqWZoGUmdEzi00UmgOZV7LvQael2bnqJuu1JiPlc8Dv+BYfZgweTBtf16xUcsxd+eYQTXZKQLIJrp5CxNq3boZiJ+L4ks3fwCWYlbrQWTSevvdmEyKSvKntjLxpejhGkve9Q2XgF+31NFmU0Z6VolKOAYEX4XRdD1HZ9ZDrzRYGJ/YlOZIhtFwPwed/W+Kgew4bRhNd/pB9M1xe5igwShC7yCNn+tPbhhErS04dDUJDOlZX8MKDwKhJDRPeC3zm/dGLDucrkXFT2RC6ZVu7cJ0r4C+SUDmp4klAc9ttv8h8qPWMV8jAoQeNXg8FfrsdmU/nPGFYI8UwnhFj8wyd4bUy76JGsEX3GtEWsi7DxwJ2QtGnumYiVtalT5kWG9N7sdIpasDhJZn4njc0ZE5Tgm5UTEWPLYjalPRS6wiEpAu7Q9DU4ChQ0s6yDRW+Z0ht6Ifem8xtyxd/V0fbYEQbbQ+QD/P8+Eufcglx0ksNxXhp6Kv5JKvR0RhB5q6ZrTSmkm+f6+buQJU/mcxGLz1tB8v2ULfFMZIO3Rbsm6kQlysZHJ35xogPlBV/wR5Jk4MaFznSNrUAVnZiSHSifNCvXgWpaneqAFrRoM6mZK9gstCy9I4s4xZkSZS0ilx8tqmvez1vUZwqGG654f5QtsSuepSrHG87tNKEjP3RE/BGSWZ/omdskWGYHFgMrKSL+bK9sQuTPQ0sXi2+vrs9atgRxZda3cMv9zKBTVbkPjVYe0heQ2Mo/1bgqDWGRT2FbGat0gZSnMFohVlSuwYZ83Qs9XXvhvIzSK6JEBC4LdyJCpfN0KsEmLla6wK/rf9GWy3hmcj0Eq+ORKN0N3Wfb6W6450qzSaTxbEc9OgVct4R1aVQh7DwbMN2L23UkKkxVU46+ibhAqMi0Eoo7ETH5cUyMfTkO9E4sp7FVWBBjBx7cKkmC+1sU+D+drRpd9QNpEDxI+U0RvQr6iNYZzHnRD3eBa33yguGjCsyjKzIAz9CFXrtSoIhVofmMQ8vTOWjoTcL4plXsfVDifFF0/cwk7hF+lwPBy23yCXVIRusiDs+Ud6mflZ3xD2XZQqk/THEvi9xwZvtoQAUr6leBF1Mh/z7ppHPoXVNo5c65acThTghIiQ7M14t42BkBh+mpwV2d0wiWZVonpMpd+OXraMhsoUYAx0e1PEf0kYov2v1QTuOuO1+SGHFD+FkjFygtC3fA0emMgys8Tcm2ReHnPCGfoKjVA3WZMdpx3QWd1inCH696bNdQyF3fI3rdIErVK4p7U/VCUXA657mpzYQyx9qgyd2apdKe6QXJK9PsUIseroiC04fDfH2iUc06h76aXNDECpVh0w+FtXPHTVPeSoOOA8WR6doakS9yLAvdT7MxDh6UahrcfRTKgKS3UkPVOLGTwrct09Na3Wrl8O54fuvli2A1J6Kcuwv+8CWG18LwwN9en9cssFN1CfeCK1zVwAjHlnuHXAklBHdR6rkpQ0u4Lx1CpG6M0h/aUpD1Qgt13XDYmFpcFQeNF3WwcdOGI29+fMJlVtpSwZXalCginRMFSYr7MsQ/iAPoJvVNi1+4uvoJH+EC3TRTd2xlw/e0R/jLPVXc+kisWxF9Z84QcZb4IhHi5gz1iAfkiF9RFFya1CZSaxr28jKxlaKyiFwPSqFLaJh/mbKNKwk3x47PhMQR8TM6HAcfTwUgDm5vPxUBlDYfYj2e6ISInGllOg9IMLvgdz8YsqYco6VL2vYXt3dAN4ysAO4mydOxwHhG9O1QJ5kXav2BE3qGsU/at+4OZ+XQbodml0V9ABpks1zo29feaXBnEi9ilFDPT1Z7d38eKjksiuyWibPLidMy+RtcXv/xBxrANVYV3tiuNIVCxGoPt+mhchk9eTpLt/G8aWqbFdTyTOHdoyWJ53aiEC7d8d1BLKP4bc00ueKzjQSPQqSMKjEsD8iTvPC3+3iS4TJcYIRrk624IEfjgss7bAjU9goSv7mavEFM7YLfBjz+9kUekQN9F4QTsd7YSStXnLLH0vwTfssI2jYFIkeh7mtTrolBEb2iSGSp5F1TsJFtG8OVdn06VkKqy5QqS/7tC34nG9BVmH6kadtdTk1dJUooqO505C6pzrQv4/EQxpU7Fglh0At+l0HRzBOf0QM+cwmC2J822ypym9uLDOQHiac2aekWT6jjK1w40XhxPLCT62P5rS0Vh//62C49p+T+Vjzxj5XrPYzvnYTXuu2qgcQuXCNuUVyO3xvH5SiRqYS4XB1EPvGlzhGGl1rk6+EWjag6KWbqCVQcHisZX3LFx8aCiEdxgGzQ4hwgyxPqP4tjYPns4aYBFASri6Z3QWMlplGM7Cxe3xH+6PcQqd0TGMr1iypuBzTGMFrIb7SDU4pm7g9/WZxYFgaV9pTtfsHUALP/PDvJe2K9w2cKmPApLQI6wRVX3baMx2nNjZzhis4V9LzEqlzkNhctUWVQUXiu90YdPNMPFFPWiD66wZuYkiGMyhRo1Pfe4bmjWMLklfSXA33qL4IbGfl338jUv6JyzFCNWVWIrC64AjVxVs6K8Dt7FSd3k1iqo77wtxtwLBrAmtumpqyqQoVKiQu9UqGhN0kNXdvHAsPz+gOtLtMQ9lImiNTVHAtNBg0g4ZjB0VAVl9qdiPHBNNyeb17gOceVBh2dK0kp6FXds3zg3E4NntTy1o2nqBOqo0rkOqoKKpUEqZ7VZZOUjVIddILe44EYr4uLKnHLXRS56LRDaIgYUuGdRtLLAZpGzFD8TtJxuus1OG+qAywQejXa6A4o+HKWK9QIv/NvwKsU8DFoZaHwEARQGL0SJxUbpSTe3De7Us/nMiAmFkefsvwGjW5fHVLrJU0FcbfQxltSbbbCvlessZ+fKM6s4Mum+1WVWQufqzBKHrNaC4ZWeoTPEpJIbBaHtKOqwMvGmZ32lwiWt4wqfqpiI5VEimMjhQfXG1w3lPRc+Ntk3IUGkEAs5KKoIcJx/IEHuHltUr+16hgFUztGATr4BZefj7QONRmXTgZ5MFWlcdQYoLoyribiCEUoBk/tXj6bYBkHVI5dQ1Pk1Ylcgi9DFVhVkKA2pH5mWocDbYNicaK10gZJi9UxgkVKl+GKu2L/xMLJXZAM9dRVcQC8/y7kmvQRqJ5I3xGxFHQyZKs8/egVDvAkVpKrv1GTtGpn/SZe6RV8/ZG8/UDm04hoeyiqInahIxiLVUVa51c6ZoTfXuFMo0s4nc9Mjfjbe4GmjwIBfSc60/m0kyP1gnvgnbFjl3jVrvyUSX7IVz/moK0bznZrHRJTqqu1Ws20e+NpNEZy8RxJCKP02xwpoG+puU0taWxC6XNDdZiXJ85subjpR0lZTMTqiiL0Qrw+zI4oVV0rNRtNrp7wuHJVSmXalQlCVYJruN6w0oaLTxOepVv/IbUrqSqJbIUgMrWBqqFUikwDRSB+A4mDyC36Ns6uBrGdrFhXLG3S8B0FaKTBT+d2EbG71pE5NsUtDaeW7OJ9sR9/k/tCjvxeSauaoYcxrt3ejQzVs1WNWScFX2qoOqJ82CpPfh8NvNJ1uatjQXp7busAj3pVp9PKD8tyGww6WBfxbEjBqKEEiJf3bHcaUTEV1WXU5Yw/HNttr3Hn7M8nr9JyOyoae34zu0KDULIjQilMwsFVvVCI393mE5yrF/pRSx6J8w/VhAguP39nElU1zSxkARglrU4u/FNdFayjrhVSzqsc7TPj6MrlKUgt2+zERe48CGpsVlXMcjpI1yfcCh6JopQj0beMXAtDPbjqtgcBqvsv+K2+kOq1F1rbI8KXfCJiiyck3iTWZ0TfkWMYvMlRf6Y5CnYdTYagU1MhzU7wmcjmDpuT5L7JC5XCtWS5B2rEBZdPJUPE9Zut3FSJcyRC6psoybmlOLjMiE0/S5+um0QrkTka4iq02Rk0r6ZSm5ZnojOxZlbwTCfJlx3Rx4dPvC/3RUBmkj+4L/xl/uxGprHde2TSpitOUDstzRUzGVldMYIGHv6mshbQfi7w8o3SwNLaCn55iz/eKGo503on+Oa0tRC2kp/osOX/b7gl0staofvrpooff6ABQlxp067GuNKmAbC25EaLT5z4yW781kh+FD6YEeHyDsE8+SlUcSQ6djcgTNDa5ILfGgYuTq0uBhi8zZGAitQ6d/paRPP3L/vEnRvfIjetYNclEeutpO+NNjfqo6KeC74UGOKY4iTuSodiuNDv1te5Bu6aPqFA/debazEG2bytho4ynXAloLVCsJykM9N3uOR0/3X1LKKXpNgL8YZ+UMFujrLpLa9OhcgQhGnxU5LUKbDJu055qM0fkySusGO9zk24Bc3GvZUDqg9au1s/DFqbP5BGi2vW9hO9mS3o+8jzwX0+6OSb/QLEd/Kut0Wz630hOeIPLM5MsHV+UNpbw2amIu4UJxUqdlg4s1xEFbdMugTyg5zfdRC13Nt/wLqomR6GkIy+aU/loi6Jjssu6gnhsQt+tPEXsZIFEm1qx2wmoYPihSuiH5XrkVj2NKKLHuoZ0SvDg2g38e+I6MPKv2nDt9SgLLDpw2aVdktO4Yyb6a+T0ZeGm5y3KBRG/cb8dt1SnVUbXCi5I/yoWRcHKQGcDO024Ju+ccfcFIKIpRF2hMUFqxDsTvaNluZGVJ3u3fRxLZp9OspIF8vtoDotbn6/lv7WFRK76TPxf+gGtUmzkHe1na0ZhA/0vqYIv9OXcF/dUiYTvMhblSL6Z4ugJu9oacgxIc+ZdsaJzBNZxs7RQiXHDXofRbSiQrcj/P6iDv221X7+jv02dyBCWiUqVLLC5fncZG0u/NiEUIfiKNuurRCMm3gm8l5myjppTlX++IN7gG2pS4cmD2ZP9C2atsNnW2lz3G+HFBp11KlkARiljZUPs3dyODlXuOCXcNVUivy6zd16SsOf3emNFKoYSSq4KVaBcemTbDIR291NB/6HD/H+jC6n6wpVFlIltGAEQHAF4ntHu7xwvCwnjadGOFSP+jR7csraJupB+o5Qn0ajsf3l2kXU/lJgIZiPY0f40TP1JpYbjNrod3vB6iDiDD/axPLHTqJ1WiR9HqDbk0UtcLu+x0Jlq93NVxodlvxcpRGXyc1FH7jr+qwJnrSdYORB79mt0pFaz+Oipmm9YNGHNkUtTM5MVFE7r5k+CK0uJdRaosv9VQ7/Vo7wZ862iTHHz7D6IbdEC7OkzPi7pA8l3LSB5tuOcPmT0UqIKuJPs7ZUaHRVleHS7OOmDN7uZNFBP7zao0nbWkNoEDeuFhx+Rbg+nI7+qjl+cVmDy6RJJDuqXdGb5nYDJLwJ8j/1TLzsnhitEyyWmMRwlSu/BPt5pNbiXXmXteC2Ots8UdZJl4eoUkZcd3+HAVlCF/z8Vq6oQ8XLJFxhXSZ3T2VqAdPRi6OdcYsFECHNlcg0sJts0pm4/f7GLV1oIgt2NV6lLd1k5d7Ezn4syIvyDyEr2v3TC+JuNN9wdAUPB71WdvGQUtOf3/eKtAPFi2CZHYVQl3Ns2nK3Y98ofEYiLtfKneOXKQuvy1lDMdU+vmVF9OErgCtzrIXJO3GqV97Je2xqO1x4dkyGE+o6PtwVhywIdr5aB1Oqu3d3Roawx2U3IpfxnXH0+iWS3OUyaSTz5BFZtOOzk10gWkWvKt19N7imtIEub8gmkTYXqcCilWG9oGtcDy2iSbOwr6PSbvub1p1+tdst90E/W86Mcjb2Fi6f45lFJ1yh4oTTU7qVDkx9iTPSSpZ3kgwhGasTr8idMTopsvokc600uXwZZ8BRMCUOa2muqu50onJ0IDu4ZPqsmhCuh6CBu6GH5sANh1ct/aTzlr8B49Nd7oY68AWVR2Hy5BtcZzc65FCYJBqG04oKeAUu+PPjmpGc4y+C5RSk1vsj+XtHnWAJJmpoNdL4ZjwMJ9dkcF4Nl/FmpF5fAn1DXoO6QVMb2TWPC5JYRg7fesxEr0NZm8gzhAJNbLuE3BLDJbJpEty+RXmGa2A37aqs/0m5XCPPLz6PkbFVl2Gr/rRpMu83je0vYFKGyXAbUfL6j5BgcjbE0R8oVjjodztHZOPS5f9qkEIybEUXZGVZ0Q3nXl/R/Q11PSXtqU3kRnGcEb4peP6BBrBzutK2V+uStOnV1dw4vbuBbZzdXwWkh3TU0NOdYBlNAzdHyuTEte8vb92QEZvxWGTEHi44wwXUPaPusVY34drVRrtiGxVXNig4Z3h+3dK2yEMtdP/8ndQysJ2eUVQthPr7twh7xybiesZWIlh8htK82/k9GuHSofGSuW3cwNFlnCdQbIZj+pt+mQzBRsk6w1/Waji4lK5M+yJTEM/TcXlKqxsDPlYYYalUteLSJBQr//CvvGZTjxcnW46CmUOmXKPjRkvOaMP3VXAnI9KwXudMx+nYdcJfref56Jti3CkHk7SeFXL2aHzZZIXMwbHKt41xp6zF1LqjeCbLHtFBv235LcDZrWsSt8no4vfdH3vBwR0BRgEQalho5SEA/Ev93/8H", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Month = _t, CustomerKey = _t, TypeKey = _t, Amount = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Month", type date}, {"CustomerKey", Int64.Type}, {"TypeKey", Int64.Type}, {"Amount", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

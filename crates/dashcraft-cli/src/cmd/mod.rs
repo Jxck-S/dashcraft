@@ -15,6 +15,7 @@
 //! to stderr through [`Context`] (honours `--quiet`).
 
 pub mod ai;
+pub mod analyze;
 pub mod commands;
 pub mod convert;
 pub mod detect;
@@ -24,6 +25,7 @@ pub mod lint;
 pub mod lsp;
 pub mod mcp;
 pub mod measures;
+pub mod merge;
 pub mod open;
 pub mod refresh;
 pub mod render;
@@ -48,6 +50,9 @@ pub enum Command {
     /// Check for broken references: visual fields, queryRefs, filters,
     /// DAX/M, relationships, interactions and layout (exit 2 on errors).
     Lint(lint::LintArgs),
+    /// Run the Best Practice Analyzer: the 71 built-in model rules and rule files
+    /// (--rules); unsupported rules are listed (exit 2 on errors).
+    Analyze(analyze::AnalyzeArgs),
     /// Load the data offline (M partitions with --blob-map, embedded PBIX
     /// data, calculated columns and tables) and print rows, time and status
     /// per table (exit 2 if a table fails).
@@ -79,6 +84,12 @@ pub enum Command {
     /// Store or delete an AI provider's API key in the OS keychain
     /// (`ai login`, `ai logout`); the `ai.*` commands run through `run`.
     Ai(ai::AiArgs),
+    /// Three-way merge of one project file by object (.tmdl, model.bim,
+    /// PBIR JSON); exit 0 clean, 1 conflicts (listed on stderr), 2 errors.
+    Merge(merge::MergeArgs),
+    /// git merge driver (`dashcraft merge-driver %O %A %B %P`): merges
+    /// into %A by object, else line by line with `git merge-file`.
+    MergeDriver(merge::MergeDriverArgs),
 }
 
 impl Command {
@@ -86,6 +97,9 @@ impl Command {
         match self {
             Command::Commands(args) => commands::run(args, ctx),
             Command::Run(_) => anyhow::bail!("internal error: `run` is dispatched by main"),
+            Command::Merge(_) | Command::MergeDriver(_) => {
+                anyhow::bail!("internal error: `merge` is dispatched by main")
+            }
             Command::Serve(args) => serve::run(args, ctx),
             Command::Mcp(args) => mcp::run(args, ctx),
             Command::Lsp(args) => lsp::run(args, ctx),
@@ -95,6 +109,7 @@ impl Command {
             Command::Open(args) => open::run(args, ctx),
             Command::Convert(args) => convert::run(args, ctx),
             Command::Lint(args) => lint::run(args, ctx),
+            Command::Analyze(args) => analyze::run(args, ctx),
             Command::Refresh(args) => refresh::run(args, ctx),
             Command::Measures(args) => measures::run(args, ctx),
             Command::Export(args) => export::run(args, ctx),

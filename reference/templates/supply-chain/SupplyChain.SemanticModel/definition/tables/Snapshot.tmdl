@@ -1,0 +1,26 @@
+table Snapshot
+	isHidden
+	lineageTag: d886f8ec-97a9-44f0-ac5b-2ce69c1745e1
+
+	column 'As of'
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: 22d374ac-fea6-47d1-9801-46e4e1edf6ea
+		summarizeBy: none
+		sourceColumn: As of
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	partition Snapshot = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45WMjIwMtM1NNQ1NlCKjQUA", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [#"As of" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"As of", type date}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

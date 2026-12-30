@@ -17,7 +17,9 @@
 //!
 //! The descriptors are DashCraft's own, written by hand from the PBIR
 //! formatting object names (clean-room rule): no generated or copied
-//! capability schema.
+//! capability schema. Those of DashCraft's own visual types
+//! ([`DASHCRAFT_TYPES`]) keep the formatting property names of the visuals
+//! they were ported from (ADR-0031).
 
 use serde_json::Value;
 
@@ -80,6 +82,12 @@ pub enum Family {
     TableHeaders,
     TableValues,
     Totals,
+    /// The marks and arrangement of DashCraft's own visual types (bins,
+    /// bands, boxes, trees, nodes, styles, orientation).
+    Layout,
+    /// Reference marks drawn over DashCraft's own visual types (trend
+    /// lines, quadrants, thresholds, bands between measures).
+    Analytics,
 }
 
 impl Family {
@@ -101,6 +109,8 @@ impl Family {
             Family::TableHeaders => "tableHeaders",
             Family::TableValues => "tableValues",
             Family::Totals => "totals",
+            Family::Layout => "layout",
+            Family::Analytics => "analytics",
         }
     }
 }
@@ -286,6 +296,23 @@ pub const CARD_TYPES: &[&str] = &["card"];
 pub const NEW_CARD_TYPES: &[&str] = &["cardVisual"];
 /// Tables and matrices.
 pub const GRID_TYPES: &[&str] = &["tableEx", "pivotTable"];
+/// DashCraft's own visual types (drawn by DashCraft only; ADR-0031).
+pub const DASHCRAFT_TYPES: &[&str] = &[
+    "dashcraftSpec",
+    "dashcraftHistogram",
+    "dashcraftBulletChart",
+    "dashcraftBoxPlot",
+    "dashcraftDumbbellChart",
+    "dashcraftOrgChart",
+    "dashcraftVennDiagram",
+    "dashcraftMarimekkoChart",
+    "dashcraftCalendarHeatmap",
+    "dashcraftSankeyDiagram",
+    "dashcraftScatterChart",
+    "dashcraftLineAreaChart",
+    "dashcraftWaterfallChart",
+    "dashcraftGaugeKpi",
+];
 /// Every visual type of this slice.
 pub const ALL_TYPES: &[&str] = &[
     "clusteredBarChart",
@@ -301,6 +328,20 @@ pub const ALL_TYPES: &[&str] = &[
     "cardVisual",
     "tableEx",
     "pivotTable",
+    "dashcraftSpec",
+    "dashcraftHistogram",
+    "dashcraftBulletChart",
+    "dashcraftBoxPlot",
+    "dashcraftDumbbellChart",
+    "dashcraftOrgChart",
+    "dashcraftVennDiagram",
+    "dashcraftMarimekkoChart",
+    "dashcraftCalendarHeatmap",
+    "dashcraftSankeyDiagram",
+    "dashcraftScatterChart",
+    "dashcraftLineAreaChart",
+    "dashcraftWaterfallChart",
+    "dashcraftGaugeKpi",
 ];
 
 /// Font families the renderer draws with a bundled font that matches them
@@ -1388,6 +1429,336 @@ const GRIDS: [PropertyDescriptor; 17] = [
     ),
 ];
 
+// ---------------------------------------------------------------------------
+// DashCraft's own visual types
+// ---------------------------------------------------------------------------
+
+const fn opt(value: &'static str, label: &'static str) -> EnumOption {
+    EnumOption {
+        value: EnumValue::Text(value),
+        label,
+    }
+}
+
+const fn num(min: f64, max: f64) -> ValueKind {
+    ValueKind::Number { min, max }
+}
+
+const fn int(min: f64, max: f64) -> ValueKind {
+    ValueKind::Integer { min, max }
+}
+
+const SANKEY_COLOR_BY: &[EnumOption] = &[
+    opt("source", "Source"),
+    opt("destination", "Destination"),
+    opt("fixed", "Fixed color"),
+];
+const ORIENTATIONS: &[EnumOption] = &[opt("vertical", "Vertical"), opt("horizontal", "Horizontal")];
+const WATERFALL_COLOR_BY: &[EnumOption] = &[
+    opt("sign", "Increase and decrease"),
+    opt("category", "Category"),
+];
+const WATERFALL_LABELS: &[EnumOption] = &[
+    opt("value", "Value"),
+    opt("percent", "Percent of the first bar"),
+    opt("both", "Value and percent"),
+];
+const GAUGE_STYLES: &[EnumOption] = &[
+    opt("arc", "Arc"),
+    opt("bullet", "Bullet"),
+    opt("kpi", "KPI"),
+];
+const GAUGE_COMPARE: &[EnumOption] = &[opt("target", "Target"), opt("previous", "Previous value")];
+const QUADRANT_AT: &[EnumOption] = &[opt("average", "Averages"), opt("value", "Fixed values")];
+const LINE_AXIS_TYPES: &[EnumOption] = &[opt("auto", "Automatic"), opt("category", "Categorical")];
+const LINE_LABELS: &[EnumOption] = &[
+    opt("last", "Last point"),
+    opt("minmax", "Lowest and highest"),
+    opt("all", "Every point"),
+    opt("none", "None"),
+];
+const THRESHOLD_SIDES: &[EnumOption] = &[opt("above", "Shade above"), opt("below", "Shade below")];
+
+/// Descriptor lists of DashCraft's own visual types, one per line:
+/// `section, object, property, label, family, kind, default` and an
+/// optional `if property = bool` requirement (implemented, in `objects`, on
+/// the Visual tab).
+macro_rules! own {
+    ($types:expr; $($section:literal, $object:literal, $property:literal, $label:literal, $family:ident, $kind:expr, $default:expr $(, if $req:literal = $val:literal)?;)*) => {
+        &[$(own!(@one $types, $section, $object, $property, $label, $family, $kind, $default $(, $req, $val)?)),*]
+    };
+    (@one $types:expr, $section:literal, $object:literal, $property:literal, $label:literal, $family:ident, $kind:expr, $default:expr) => {
+        d($section, $object, $property, $label, F::$family, $kind, $default, $types)
+    };
+    (@one $types:expr, $section:literal, $object:literal, $property:literal, $label:literal, $family:ident, $kind:expr, $default:expr, $req:literal, $val:literal) => {
+        d($section, $object, $property, $label, F::$family, $kind, $default, $types).requires($req, $val)
+    };
+}
+
+const DC_LEGEND: [PropertyDescriptor; 7] = legend(&[
+    "dashcraftSpec",
+    "dashcraftDumbbellChart",
+    "dashcraftVennDiagram",
+    "dashcraftMarimekkoChart",
+    "dashcraftScatterChart",
+    "dashcraftLineAreaChart",
+]);
+
+const DC_SPEC: &[PropertyDescriptor] = own! { &["dashcraftSpec"];
+    "Spec", "spec", "json", "Spec (JSON)", Layout, K::Text, Auto;
+};
+
+const DC_HISTOGRAM: &[PropertyDescriptor] = own! { &["dashcraftHistogram"];
+    "Bins", "bins", "count", "Number of bins", Layout, int(1.0, 200.0), N(10.0);
+    "Bins", "bins", "size", "Bin size (0: from the number of bins)", Layout, num(0.0, 1.0e15), N(0.0);
+    "Bins", "bins", "cumulative", "Cumulative", Layout, K::Bool, B(false);
+    "Bins", "bins", "density", "Density", Layout, K::Bool, B(false);
+    "Bins", "bins", "curve", "Density curve", Analytics, K::Bool, B(false);
+    "Colors", "colors", "fill", "Bars", Colors, K::Color, Auto;
+    "Colors", "colors", "curve", "Curve", Colors, K::Color, Auto;
+    "Axes", "axis", "title", "Titles", Axes, K::Bool, B(false);
+    "Axes", "axis", "start", "Start", Axes, AXIS_RANGE, Auto;
+    "Axes", "axis", "end", "End", Axes, AXIS_RANGE, Auto;
+    "Gridlines", "axis", "gridlines", "Show", Gridlines, K::Bool, B(true);
+    "Gridlines", "colors", "grid", "Color", Gridlines, K::Color, Auto;
+    "Data labels", "labels", "show", "Show", DataLabels, K::Bool, B(false);
+};
+
+const DC_BULLET: &[PropertyDescriptor] = own! { &["dashcraftBulletChart"];
+    "Layout", "style", "vertical", "Vertical", Layout, K::Bool, B(false);
+    "Bar", "bar", "thickness", "Thickness (% of the row)", Layout, num(5.0, 100.0), Auto;
+    "Bar", "colors", "value", "Color", Colors, K::Color, Auto;
+    "Target", "target", "length", "Length (% of the row)", Layout, num(10.0, 100.0), N(70.0);
+    "Target", "target", "width", "Width", Layout, num(1.0, 12.0), N(2.0);
+    "Target", "colors", "target", "Color", Colors, K::Color, Auto;
+    "Bands", "bands", "first", "First band (% of the target)", Layout, num(0.0, 1000.0), N(60.0);
+    "Bands", "bands", "second", "Second band (% of the target)", Layout, num(0.0, 1000.0), N(80.0);
+    "Bands", "bands", "third", "Third band (% of the target)", Layout, num(0.0, 1000.0), N(100.0);
+    "Bands", "bands", "color", "Color", Colors, K::Color, Auto;
+    "Bands", "bands", "opacity", "Opacity", Colors, PERCENT, N(30.0);
+    "Data labels", "labels", "show", "Show", DataLabels, K::Bool, B(false);
+};
+
+const DC_BOX: &[PropertyDescriptor] = own! { &["dashcraftBoxPlot"];
+    "Box", "box", "horizontal", "Horizontal", Layout, K::Bool, B(false);
+    "Box", "box", "violin", "Violin", Layout, K::Bool, B(false);
+    "Box", "box", "notch", "Notch", Layout, K::Bool, B(false);
+    "Box", "box", "mean", "Mean", Layout, K::Bool, B(true);
+    "Box", "box", "outliers", "Outliers", Layout, K::Bool, B(true);
+    "Colors", "colors", "fill", "Box", Colors, K::Color, Auto;
+    "Colors", "colors", "median", "Median", Colors, K::Color, Auto;
+    "Colors", "colors", "mean", "Mean", Colors, K::Color, Auto;
+    "Colors", "colors", "outliers", "Outliers", Colors, K::Color, Auto;
+    "Axes", "axis", "title", "Titles", Axes, K::Bool, B(false);
+    "Axes", "axis", "start", "Start", Axes, AXIS_RANGE, Auto;
+    "Axes", "axis", "end", "End", Axes, AXIS_RANGE, Auto;
+    "Gridlines", "axis", "gridlines", "Show", Gridlines, K::Bool, B(true);
+    "Gridlines", "colors", "grid", "Color", Gridlines, K::Color, Auto;
+};
+
+const DC_DUMBBELL: &[PropertyDescriptor] = own! { &["dashcraftDumbbellChart"];
+    "Layout", "style", "slope", "Slope chart", Layout, K::Bool, B(false);
+    "Colors", "colors", "start", "Start", Colors, K::Color, Auto;
+    "Colors", "colors", "end", "End", Colors, K::Color, Auto;
+    "Colors", "colors", "line", "Connector", Colors, K::Color, Auto;
+    "Axes", "axis", "start", "Start", Axes, AXIS_RANGE, Auto;
+    "Axes", "axis", "end", "End", Axes, AXIS_RANGE, Auto;
+    "Gridlines", "axis", "gridlines", "Show", Gridlines, K::Bool, B(true);
+    "Gridlines", "colors", "grid", "Color", Gridlines, K::Color, Auto;
+    "Data labels", "labels", "show", "Show", DataLabels, K::Bool, B(true);
+};
+
+const DC_ORG: &[PropertyDescriptor] = own! { &["dashcraftOrgChart"];
+    "Tree", "tree", "levels", "Levels shown (0: all)", Layout, int(0.0, 20.0), N(0.0);
+    "Tree", "tree", "compact", "Compact", Layout, K::Bool, B(true);
+    "Tree", "tree", "leftToRight", "Left to right", Layout, K::Bool, B(false);
+    "Nodes", "nodes", "fill", "Fill", Colors, K::Color, Auto;
+    "Nodes", "nodes", "fontColor", "Text color", Colors, K::Color, Auto;
+    "Nodes", "nodes", "fontSize", "Text size", Layout, num(6.0, 24.0), N(10.0);
+    "Nodes", "nodes", "showValues", "Values", DataLabels, K::Bool, B(true);
+    "Links", "links", "color", "Color", Colors, K::Color, Auto;
+    "Links", "links", "width", "Width", Layout, num(0.5, 10.0), N(1.0);
+};
+
+const DC_VENN: &[PropertyDescriptor] = own! { &["dashcraftVennDiagram"];
+    "Layout", "layout", "proportional", "Proportional (two sets)", Layout, K::Bool, B(false);
+    "Colors", "colors", "set1", "Set 1", Colors, K::Color, Auto;
+    "Colors", "colors", "set2", "Set 2", Colors, K::Color, Auto;
+    "Colors", "colors", "set3", "Set 3", Colors, K::Color, Auto;
+    "Colors", "colors", "set4", "Set 4", Colors, K::Color, Auto;
+    "Data labels", "labels", "show", "Show", DataLabels, K::Bool, B(true);
+    "Data labels", "labels", "fontSize", "Text size", DataLabels, num(8.0, 24.0), N(12.0), if "show" = true;
+};
+
+const DC_MEKKO: &[PropertyDescriptor] = own! { &["dashcraftMarimekkoChart"];
+    "Columns", "columns", "sort", "Widest first", Layout, K::Bool, B(false);
+    "Columns", "columns", "widthAxis", "Width shares", Layout, K::Bool, B(false);
+    "Colors", "colors", "default", "Every series", Colors, K::Color, Auto;
+    "Colors", "colors", "series1", "Series 1", Colors, K::Color, Auto;
+    "Colors", "colors", "series2", "Series 2", Colors, K::Color, Auto;
+    "Colors", "colors", "series3", "Series 3", Colors, K::Color, Auto;
+    "Colors", "colors", "series4", "Series 4", Colors, K::Color, Auto;
+    "Colors", "colors", "series5", "Series 5", Colors, K::Color, Auto;
+    "Colors", "colors", "series6", "Series 6", Colors, K::Color, Auto;
+    "Gridlines", "valueAxis", "gridlines", "Show", Gridlines, K::Bool, B(true);
+    "Gridlines", "valueAxis", "grid", "Color", Gridlines, K::Color, Auto, if "gridlines" = true;
+    "Data labels", "labels", "show", "Show", DataLabels, K::Bool, B(true);
+    "Data labels", "labels", "fontSize", "Text size", DataLabels, num(8.0, 20.0), N(9.0), if "show" = true;
+};
+
+const DC_CALENDAR: &[PropertyDescriptor] = own! { &["dashcraftCalendarHeatmap"];
+    "Range", "range", "fiscalStart", "First month of the year", Layout, int(1.0, 12.0), N(1.0);
+    "Range", "range", "sundayFirst", "Weeks start on Sunday", Layout, K::Bool, B(false);
+    "Range", "range", "weeksOnly", "Weeks with data only", Layout, K::Bool, B(false);
+    "Range", "range", "monthsOnly", "Months with data only", Layout, K::Bool, B(false);
+    "Colors", "colors", "low", "Lowest", Colors, K::Color, Auto;
+    "Colors", "colors", "high", "Highest", Colors, K::Color, Auto;
+    "Colors", "colors", "empty", "No data", Colors, K::Color, Auto;
+    "Legend", "legend", "show", "Show", Legend, K::Bool, B(true);
+};
+
+const DC_SANKEY: &[PropertyDescriptor] = own! { &["dashcraftSankeyDiagram"];
+    "Nodes", "nodes", "width", "Width", Layout, num(2.0, 60.0), N(12.0);
+    "Nodes", "nodes", "padding", "Spacing", Layout, num(0.0, 60.0), N(10.0);
+    "Links", "links", "colorBy", "Color by", Colors, K::Enum(SANKEY_COLOR_BY), T("source");
+    "Links", "links", "fill", "Fixed color", Colors, K::Color, Auto;
+    "Links", "links", "opacity", "Opacity", Colors, num(5.0, 100.0), N(40.0);
+    "Data labels", "labels", "show", "Show", DataLabels, K::Bool, B(true);
+    "Data labels", "labels", "fontSize", "Text size", DataLabels, num(8.0, 20.0), N(11.0), if "show" = true;
+    "Data labels", "labels", "color", "Color", DataLabels, K::Color, Auto, if "show" = true;
+};
+
+const DC_SCATTER: &[PropertyDescriptor] = own! { &["dashcraftScatterChart"];
+    "Markers", "markers", "size", "Size", Layout, num(2.0, 20.0), N(5.0);
+    "Markers", "markers", "border", "Border", Layout, K::Bool, B(true);
+    "Markers", "markers", "color", "Color", Colors, K::Color, Auto;
+    "Markers", "markers", "opacity", "Opacity", Colors, num(10.0, 100.0), N(70.0);
+    "X axis", "categoryAxis", "title", "Title", Axes, K::Bool, B(true);
+    "X axis", "categoryAxis", "start", "Start", Axes, AXIS_RANGE, Auto;
+    "X axis", "categoryAxis", "end", "End", Axes, AXIS_RANGE, Auto;
+    "Y axis", "valueAxis", "title", "Title", Axes, K::Bool, B(true);
+    "Y axis", "valueAxis", "start", "Start", Axes, AXIS_RANGE, Auto;
+    "Y axis", "valueAxis", "end", "End", Axes, AXIS_RANGE, Auto;
+    "Gridlines", "categoryAxis", "gridlines", "Vertical", Gridlines, K::Bool, B(true);
+    "Gridlines", "categoryAxis", "grid", "Vertical color", Gridlines, K::Color, Auto, if "gridlines" = true;
+    "Gridlines", "valueAxis", "gridlines", "Horizontal", Gridlines, K::Bool, B(true);
+    "Gridlines", "valueAxis", "grid", "Horizontal color", Gridlines, K::Color, Auto, if "gridlines" = true;
+    "Data labels", "labels", "show", "Show", DataLabels, K::Bool, B(false);
+    "Data labels", "labels", "count", "Most labels", DataLabels, int(1.0, 50.0), N(5.0), if "show" = true;
+    "Data labels", "labels", "fontSize", "Text size", DataLabels, num(6.0, 20.0), N(9.0), if "show" = true;
+    "Data labels", "labels", "color", "Color", DataLabels, K::Color, Auto, if "show" = true;
+    "Trend line", "trend", "show", "Show", Analytics, K::Bool, B(false);
+    "Trend line", "trend", "color", "Color", Analytics, K::Color, Auto, if "show" = true;
+    "Quadrants", "quadrants", "show", "Show", Analytics, K::Bool, B(false);
+    "Quadrants", "quadrants", "at", "Split at", Analytics, K::Enum(QUADRANT_AT), T("average"), if "show" = true;
+    "Quadrants", "quadrants", "x", "X value", Analytics, AXIS_RANGE, Auto, if "show" = true;
+    "Quadrants", "quadrants", "y", "Y value", Analytics, AXIS_RANGE, Auto, if "show" = true;
+    "Quadrants", "quadrants", "lineColor", "Line color", Analytics, K::Color, Auto, if "show" = true;
+    "Quadrants", "quadrants", "topRight", "Top right name", Analytics, K::Text, Auto, if "show" = true;
+    "Quadrants", "quadrants", "topLeft", "Top left name", Analytics, K::Text, Auto, if "show" = true;
+    "Quadrants", "quadrants", "bottomLeft", "Bottom left name", Analytics, K::Text, Auto, if "show" = true;
+    "Quadrants", "quadrants", "bottomRight", "Bottom right name", Analytics, K::Text, Auto, if "show" = true;
+};
+
+const DC_LINE_AREA: &[PropertyDescriptor] = own! { &["dashcraftLineAreaChart"];
+    "X axis", "axes", "type", "Type", Axes, K::Enum(LINE_AXIS_TYPES), T("auto");
+    "Y axis", "axes", "zero", "Start at zero", Axes, K::Bool, Auto;
+    "Y axis", "valueAxis", "start", "Start", Axes, AXIS_RANGE, Auto;
+    "Y axis", "valueAxis", "end", "End", Axes, AXIS_RANGE, Auto;
+    "Gridlines", "valueAxis", "gridlines", "Show", Gridlines, K::Bool, B(true);
+    "Gridlines", "valueAxis", "grid", "Color", Gridlines, K::Color, Auto, if "gridlines" = true;
+    "Lines", "lines", "width", "Width", Layout, num(0.5, 8.0), N(2.0);
+    "Lines", "lines", "markers", "Markers", Layout, K::Bool, B(false);
+    "Lines", "lines", "color", "Color", Colors, K::Color, Auto;
+    "Area", "area", "show", "Show", Layout, K::Bool, B(false);
+    "Area", "area", "stacked", "Stacked", Layout, K::Bool, B(false), if "show" = true;
+    "Area", "area", "percent", "100% stacked", Layout, K::Bool, B(false), if "stacked" = true;
+    "Area", "area", "fill", "Color", Colors, K::Color, Auto, if "show" = true;
+    "Area", "area", "opacity", "Opacity", Colors, PERCENT, N(25.0), if "show" = true;
+    "Series colors", "seriesColors", "series1", "Series 1", Colors, K::Color, Auto;
+    "Series colors", "seriesColors", "series2", "Series 2", Colors, K::Color, Auto;
+    "Series colors", "seriesColors", "series3", "Series 3", Colors, K::Color, Auto;
+    "Series colors", "seriesColors", "series4", "Series 4", Colors, K::Color, Auto;
+    "Series colors", "seriesColors", "series5", "Series 5", Colors, K::Color, Auto;
+    "Series colors", "seriesColors", "series6", "Series 6", Colors, K::Color, Auto;
+    "Series colors", "seriesColors", "series7", "Series 7", Colors, K::Color, Auto;
+    "Series colors", "seriesColors", "series8", "Series 8", Colors, K::Color, Auto;
+    "Series colors", "seriesColors", "series9", "Series 9", Colors, K::Color, Auto;
+    "Series colors", "seriesColors", "series10", "Series 10", Colors, K::Color, Auto;
+    "Series colors", "seriesColors", "series11", "Series 11", Colors, K::Color, Auto;
+    "Series colors", "seriesColors", "series12", "Series 12", Colors, K::Color, Auto;
+    "Data labels", "labels", "mode", "Points labelled", DataLabels, K::Enum(LINE_LABELS), T("last");
+    "Data labels", "labels", "endLabels", "Series names at the line ends", DataLabels, K::Bool, B(true);
+    "Data labels", "labels", "fontSize", "Text size", DataLabels, num(6.0, 20.0), N(9.0);
+    "Data labels", "labels", "color", "Color", DataLabels, K::Color, Auto;
+    "Band", "band", "show", "Show", Analytics, K::Bool, B(true);
+    "Band", "band", "up", "First above", Analytics, K::Color, Auto, if "show" = true;
+    "Band", "band", "down", "Second above", Analytics, K::Color, Auto, if "show" = true;
+    "Band", "band", "opacity", "Opacity", Analytics, num(5.0, 100.0), N(30.0), if "show" = true;
+    "Threshold 1", "threshold", "show", "Show", Analytics, K::Bool, B(false);
+    "Threshold 1", "threshold", "value", "Value", Analytics, AXIS_RANGE, N(0.0), if "show" = true;
+    "Threshold 1", "threshold", "side", "Side", Analytics, K::Enum(THRESHOLD_SIDES), T("above"), if "show" = true;
+    "Threshold 1", "threshold", "color", "Color", Analytics, K::Color, Auto, if "show" = true;
+    "Threshold 2", "threshold2", "show", "Show", Analytics, K::Bool, B(false);
+    "Threshold 2", "threshold2", "value", "Value", Analytics, AXIS_RANGE, N(0.0), if "show" = true;
+    "Threshold 2", "threshold2", "side", "Side", Analytics, K::Enum(THRESHOLD_SIDES), T("above"), if "show" = true;
+    "Threshold 2", "threshold2", "color", "Color", Analytics, K::Color, Auto, if "show" = true;
+    "Threshold 3", "threshold3", "show", "Show", Analytics, K::Bool, B(false);
+    "Threshold 3", "threshold3", "value", "Value", Analytics, AXIS_RANGE, N(0.0), if "show" = true;
+    "Threshold 3", "threshold3", "side", "Side", Analytics, K::Enum(THRESHOLD_SIDES), T("above"), if "show" = true;
+    "Threshold 3", "threshold3", "color", "Color", Analytics, K::Color, Auto, if "show" = true;
+    "Forecast", "forecast", "color", "Color", Analytics, K::Color, Auto;
+};
+
+const DC_WATERFALL: &[PropertyDescriptor] = own! { &["dashcraftWaterfallChart"];
+    "Layout", "waterfall", "orientation", "Orientation", Layout, K::Enum(ORIENTATIONS), T("vertical");
+    "Layout", "waterfall", "barWidth", "Bar width (%)", Layout, num(10.0, 100.0), N(60.0);
+    "Layout", "waterfall", "connectors", "Connectors", Layout, K::Bool, B(true);
+    "Layout", "waterfall", "showTotal", "Total", Layout, K::Bool, B(true);
+    "Layout", "waterfall", "subtotalEvery", "Subtotal every (0: none)", Layout, int(0.0, 100.0), N(0.0);
+    "Layout", "waterfall", "breakdown", "Break down by group", Layout, K::Bool, B(false);
+    "Colors", "waterfall", "colorBy", "Color by", Colors, K::Enum(WATERFALL_COLOR_BY), T("sign");
+    "Colors", "colors", "increase", "Increase", Colors, K::Color, Auto;
+    "Colors", "colors", "decrease", "Decrease", Colors, K::Color, Auto;
+    "Colors", "colors", "total", "Total", Colors, K::Color, Auto;
+    "Colors", "colors", "subtotal", "Subtotal", Colors, K::Color, Auto;
+    "Colors", "colors", "connector", "Connector", Colors, K::Color, Auto;
+    "Colors", "colors", "target", "Target", Colors, K::Color, Auto;
+    "Y axis", "valueAxis", "start", "Start", Axes, AXIS_RANGE, Auto;
+    "Y axis", "valueAxis", "end", "End", Axes, AXIS_RANGE, Auto;
+    "Gridlines", "valueAxis", "gridlines", "Show", Gridlines, K::Bool, B(true);
+    "Gridlines", "valueAxis", "grid", "Color", Gridlines, K::Color, Auto, if "gridlines" = true;
+    "Data labels", "labels", "show", "Show", DataLabels, K::Bool, B(true);
+    "Data labels", "labels", "mode", "Value", DataLabels, K::Enum(WATERFALL_LABELS), T("value"), if "show" = true;
+    "Data labels", "labels", "fontSize", "Text size", DataLabels, num(6.0, 20.0), N(9.0), if "show" = true;
+    "Data labels", "labels", "color", "Color", DataLabels, K::Color, Auto, if "show" = true;
+};
+
+const DC_GAUGE: &[PropertyDescriptor] = own! { &["dashcraftGaugeKpi"];
+    "Gauge", "gauge", "style", "Style", Layout, K::Enum(GAUGE_STYLES), T("arc");
+    "Gauge", "gauge", "compareTo", "Compare with", Layout, K::Enum(GAUGE_COMPARE), T("target");
+    "Gauge", "gauge", "lowerIsBetter", "Lower is better", Layout, K::Bool, B(false);
+    "Gauge", "gauge", "showTrend", "Trend", Layout, K::Bool, B(true);
+    "Gauge", "gauge", "needle", "Needle", Layout, K::Bool, B(false);
+    "Gauge", "gauge", "ticks", "Ticks", Layout, K::Bool, B(false);
+    "Range", "range", "min", "Minimum", Axes, AXIS_RANGE, Auto;
+    "Range", "range", "max", "Maximum", Axes, AXIS_RANGE, Auto;
+    "Range", "range", "target", "Target", Axes, AXIS_RANGE, Auto;
+    "Range", "range", "threshold1", "Threshold 1", Axes, AXIS_RANGE, Auto;
+    "Range", "range", "threshold2", "Threshold 2", Axes, AXIS_RANGE, Auto;
+    "Range", "range", "threshold3", "Threshold 3", Axes, AXIS_RANGE, Auto;
+    "Colors", "colors", "value", "Value", Colors, K::Color, Auto;
+    "Colors", "colors", "target", "Target", Colors, K::Color, Auto;
+    "Colors", "colors", "band1", "Band 1", Colors, K::Color, Auto;
+    "Colors", "colors", "band2", "Band 2", Colors, K::Color, Auto;
+    "Colors", "colors", "band3", "Band 3", Colors, K::Color, Auto;
+    "Colors", "colors", "band4", "Band 4", Colors, K::Color, Auto;
+    "Colors", "colors", "good", "Good", Colors, K::Color, Auto;
+    "Colors", "colors", "bad", "Bad", Colors, K::Color, Auto;
+    "Colors", "colors", "trend", "Trend", Colors, K::Color, Auto;
+    "Callout", "labels", "fontSize", "Text size", DataLabels, num(6.0, 60.0), Auto;
+};
+
 const fn concat<const LEN: usize>(parts: &[&[PropertyDescriptor]]) -> [PropertyDescriptor; LEN] {
     let mut out = [GENERAL[0]; LEN];
     let mut n = 0;
@@ -1414,7 +1785,22 @@ const TOTAL: usize = GENERAL.len()
     + VALUE_AXIS.len()
     + CARTESIAN.len()
     + CARDS.len()
-    + GRIDS.len();
+    + GRIDS.len()
+    + DC_LEGEND.len()
+    + DC_SPEC.len()
+    + DC_HISTOGRAM.len()
+    + DC_BULLET.len()
+    + DC_BOX.len()
+    + DC_DUMBBELL.len()
+    + DC_ORG.len()
+    + DC_VENN.len()
+    + DC_MEKKO.len()
+    + DC_CALENDAR.len()
+    + DC_SANKEY.len()
+    + DC_SCATTER.len()
+    + DC_LINE_AREA.len()
+    + DC_WATERFALL.len()
+    + DC_GAUGE.len();
 
 static CATALOG: [PropertyDescriptor; TOTAL] = concat(&[
     &GENERAL,
@@ -1426,6 +1812,21 @@ static CATALOG: [PropertyDescriptor; TOTAL] = concat(&[
     &LABELS_PIE,
     &CARDS,
     &GRIDS,
+    DC_SPEC,
+    DC_HISTOGRAM,
+    DC_BULLET,
+    DC_BOX,
+    DC_DUMBBELL,
+    DC_ORG,
+    DC_VENN,
+    DC_MEKKO,
+    DC_CALENDAR,
+    DC_SANKEY,
+    DC_SCATTER,
+    DC_LINE_AREA,
+    DC_WATERFALL,
+    DC_GAUGE,
+    &DC_LEGEND,
 ]);
 
 /// Every descriptor, in pane order (General first, then the Visual tab).

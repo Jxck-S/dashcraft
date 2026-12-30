@@ -171,6 +171,17 @@ pub(super) fn register(b: &mut Builder) {
     b.func("Duration.TotalHours", &["duration"], total_hours);
     b.func("Duration.TotalMinutes", &["duration"], total_minutes);
     b.func("Duration.TotalSeconds", &["duration"], total_seconds);
+    b.func("Duration.ToRecord", &["duration"], duration_to_record);
+    b.func(
+        "DateTime.FromFileTime",
+        &["fileTime"],
+        datetime_from_file_time,
+    );
+    b.func(
+        "DateTimeZone.FromFileTime",
+        &["fileTime"],
+        datetimezone_from_file_time,
+    );
     b.func("Date.ToText", &["date", "?options", "?culture"], to_text);
     b.func(
         "DateTime.ToText",
@@ -907,6 +918,58 @@ fn total_minutes(_: &Interp, args: &[Value]) -> Result<Value, MError> {
 
 fn total_seconds(_: &Interp, args: &[Value]) -> Result<Value, MError> {
     duration_part(args, |d| micros(d) / 1e6)
+}
+
+fn duration_to_record(_: &Interp, args: &[Value]) -> Result<Value, MError> {
+    let d = duration_arg(args)?.ok_or_else(|| convert_error(&Value::Null, "Duration"))?;
+    record_of(vec![
+        ("Days", num(d.num_days() as f64)),
+        ("Hours", num((d.num_hours() % 24) as f64)),
+        ("Minutes", num((d.num_minutes() % 60) as f64)),
+        ("Seconds", num((micros(d) / 1e6) % 60.0)),
+    ])
+}
+
+/// The instant of a Windows file time (100-nanosecond ticks since 1601-01-01 UTC) in the local
+/// time zone; `null` stays `null`. `target` names the type in the out-of-range error.
+fn file_time(
+    it: &Interp,
+    args: &[Value],
+    target: &str,
+) -> Result<Option<DateTime<FixedOffset>>, MError> {
+    // Ticks of 10000-01-01 UTC, the first file time .NET rejects (exact as a double).
+    const END_TICKS: f64 = 2_650_467_744_000_000_000.0;
+    let Some(n) = num_arg(args, 0)? else {
+        return Ok(None);
+    };
+    if n.fract() != 0.0 || !(-9.223_372_036_854_776e18..9.223_372_036_854_776e18).contains(&n) {
+        return Err(MError::expression(
+            "The number is out of range of a 64 bit integer value.",
+        ));
+    }
+    let out_of_range = || MError::data_format(format!("We couldn't convert to {target}."));
+    if !(0.0..END_TICKS).contains(&n) {
+        return Err(out_of_range());
+    }
+    let ticks = n as i64;
+    let utc = NaiveDate::from_ymd_opt(1601, 1, 1)
+        .and_then(|d| d.and_hms_opt(0, 0, 0))
+        .and_then(|epoch| epoch.checked_add_signed(TimeDelta::microseconds(ticks / 10)))
+        .and_then(|t| t.checked_add_signed(TimeDelta::nanoseconds((ticks % 10) * 100)))
+        .ok_or_else(out_of_range)?;
+    let local = it.local_offset.from_utc_datetime(&utc);
+    if local.naive_local().year() > 9999 {
+        return Err(out_of_range());
+    }
+    Ok(Some(local))
+}
+
+fn datetime_from_file_time(it: &Interp, args: &[Value]) -> Result<Value, MError> {
+    Ok(file_time(it, args, "DateTime")?.map_or(Value::Null, |t| Value::DateTime(t.naive_local())))
+}
+
+fn datetimezone_from_file_time(it: &Interp, args: &[Value]) -> Result<Value, MError> {
+    Ok(file_time(it, args, "DateTimeZone")?.map_or(Value::Null, Value::DateTimeZone))
 }
 
 fn has_preceding_day_number(chars: &[char], before: usize) -> bool {

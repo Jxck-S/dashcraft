@@ -2,6 +2,7 @@
 //! struct implementing [`Command`](crate::Command); [`catalog`] registers
 //! them in catalog order.
 
+pub mod analyze;
 pub mod auto_date_time;
 pub mod calc_group;
 pub mod canvas;
@@ -19,6 +20,7 @@ pub mod inspect;
 pub mod kpi;
 pub mod lint;
 pub mod m;
+pub mod merge;
 pub mod meta;
 pub mod model_settings;
 pub mod model_view;
@@ -31,6 +33,7 @@ pub mod report_edit;
 pub mod roles;
 pub mod security;
 pub mod synonyms;
+pub mod template;
 pub mod tmdl;
 pub mod transform;
 pub mod what_if;
@@ -61,6 +64,9 @@ pub const SINCE_0_6_0: &str = "0.6.0";
 
 /// Version that added the commands registered after 0.6.0.
 pub const SINCE_0_7_0: &str = "0.7.0";
+
+/// Version that added the commands registered after 0.7.0.
+pub const SINCE_0_8_0: &str = "0.8.0";
 
 /// Defaults of [`CommandMeta`]: agent-safe, read-only, quick.
 pub(crate) const BASE: CommandMeta = CommandMeta {
@@ -94,9 +100,12 @@ pub fn catalog() -> Registry {
         .with::<workspace::DocExternalChanges>()
         .with::<workspace::DocReload>()
         .with::<workspace::DocDiff>()
+        .with::<merge::MergeFile>()
         .with::<recovery::RecoveryList>()
         .with::<recovery::RecoveryRestore>()
         .with::<recovery::RecoveryDiscard>()
+        .with::<template::TemplateList>()
+        .with::<template::TemplateApply>()
         // inspect
         .with::<inspect::DocInspect>()
         .with::<inspect::ModelTables>()
@@ -205,6 +214,7 @@ pub fn catalog() -> Registry {
         .with::<edit::DocumentSaveAs>()
         // lint
         .with::<lint::DocLint>()
+        .with::<analyze::ModelAnalyze>()
         // data
         .with::<data::DataRefresh>()
         .with::<data::DataTables>()
@@ -273,6 +283,7 @@ pub fn catalog() -> Registry {
         .with::<pdf::ExportPdf>()
         .with::<export::ConvertPbip>()
         .with::<export::ConvertPbit>()
+        .with::<export::ConvertPbix>()
         // transform
         .with::<transform::TextParsePeople>()
         .with::<transform::TextPreviewPeople>()

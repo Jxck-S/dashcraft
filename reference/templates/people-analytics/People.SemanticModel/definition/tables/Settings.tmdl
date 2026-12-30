@@ -1,0 +1,45 @@
+table Settings
+	lineageTag: 217039e9-b5db-4f29-9fbe-43963dc8151f
+
+	column 'High attrition'
+		dataType: double
+		isHidden
+		lineageTag: c812504d-d1ce-4b9d-94d1-a7a52ead134c
+		summarizeBy: none
+		sourceColumn: High attrition
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column 'Smallest cell'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 2dab1cd3-d6b2-46e4-a37d-956161b4bb31
+		summarizeBy: none
+		sourceColumn: Smallest cell
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Smallest group'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 626befa1-c09e-4be9-8f55-59e097ea21c3
+		summarizeBy: none
+		sourceColumn: Smallest group
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Settings = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i45WMtAzMlXSUTI0ABKmSrGxAA==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [#"High attrition" = _t, #"Smallest cell" = _t, #"Smallest group" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"High attrition", type number}, {"Smallest cell", Int64.Type}, {"Smallest group", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

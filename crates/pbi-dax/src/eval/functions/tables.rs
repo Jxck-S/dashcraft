@@ -1,6 +1,6 @@
 //! Table functions: `FILTER`, `ALL`, `ALLSELECTED`, `VALUES`, `FILTERS`,
 //! `SUMMARIZE`, `SUMMARIZECOLUMNS` (with `ROLLUPADDISSUBTOTAL`/`ROLLUPGROUP`
-//! and `IGNORE`), `GROUPBY`/`CURRENTGROUP`, `SELECTCOLUMNS`, `ADDCOLUMNS`,
+//! `IGNORE` and `NONVISUAL`), `GROUPBY`/`CURRENTGROUP`, `SELECTCOLUMNS`, `ADDCOLUMNS`,
 //! `TOPN`, `GENERATE`, natural joins, set operations, constructors,
 //! `CALCULATETABLE`/`RELATEDTABLE` …
 
@@ -18,6 +18,7 @@ use super::{Builtin, arg, arity, name_arg, opt_arg, scalar_fn, table_fn};
 use crate::eval::context::{Env, RowFrame, Shadow, VarValue};
 use crate::eval::error::{DaxError, Result};
 use crate::eval::fast;
+use crate::eval::filters::FilterSpec;
 use crate::eval::interp::{Interp, Val};
 use crate::eval::ops;
 use crate::eval::table::{RowPos, VColumn, VirtualTable, group_positions};
@@ -61,7 +62,9 @@ pub(super) const BUILTINS: &[Builtin] = &[
     table_fn("CURRENTGROUP", currentgroup),
     table_fn("ROLLUPADDISSUBTOTAL", rollup_only),
     table_fn("ROLLUPGROUP", rollup_only),
+    table_fn("ROLLUP", rollup_in_summarize),
     scalar_fn("IGNORE", ignore),
+    table_fn("NONVISUAL", nonvisual),
 ];
 
 /// Variable holding the current group of `GROUPBY` (not a valid DAX name).
@@ -352,13 +355,24 @@ fn summarize(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     let table = i.table(env, arg("SUMMARIZE", args, 0)?)?;
     let mut k = 1;
     let mut group_refs: Vec<(Option<String>, String)> = Vec::new();
+    // ROLLUP levels (positions among the group-by columns), outermost first.
+    let mut levels: Vec<Vec<usize>> = Vec::new();
     while let Some(a) = args.get(k) {
-        match &a.unparen().kind {
-            ExprKind::ColumnRef { table, column } => {
+        match (&a.unparen().kind, a.unparen().as_call()) {
+            (ExprKind::ColumnRef { table, column }, _) => {
                 group_refs.push((table.clone(), column.clone()));
                 k += 1;
             }
-            ExprKind::Call { name, .. } if name.starts_with("ROLLUP") => {
+            (_, Some(("ROLLUP", rargs))) => {
+                if !levels.is_empty() {
+                    return Err(DaxError::Unsupported {
+                        feature: "SUMMARIZE with several ROLLUP arguments".into(),
+                    });
+                }
+                levels = rollup_levels(rargs, &mut group_refs)?;
+                k += 1;
+            }
+            (ExprKind::Call { name, .. }, _) if name.starts_with("ROLLUP") => {
                 return Err(DaxError::UnsupportedFunction { name: name.clone() });
             }
             _ => break,
@@ -413,6 +427,15 @@ fn summarize(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
             groups.push((values, None));
         }
     }
+    let mut rolled_of: Vec<Arc<[usize]>> = vec![Arc::from(Vec::new()); groups.len()];
+    if !levels.is_empty() {
+        if !pairs.is_empty() && groups.iter().any(|(_, rows)| rows.is_none()) {
+            return Err(DaxError::Unsupported {
+                feature: "SUMMARIZE with ROLLUP and expressions over a table expression".into(),
+            });
+        }
+        add_rollup_groups(i, &levels, &mut groups, &mut rolled_of)?;
+    }
     let group_table = Arc::new(VirtualTable::materialized(
         columns,
         groups.iter().map(|(v, _)| v.clone()).collect(),
@@ -422,7 +445,7 @@ fn summarize(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         return Ok(Val::Table(group_table));
     }
     let mut ext_values = Vec::with_capacity(groups.len());
-    for (gi, (_, rows)) in groups.iter().enumerate() {
+    for (gi, ((_, rows), rolled)) in groups.iter().zip(&rolled_of).enumerate() {
         i.check_cancel()?;
         let mut genv = env.clone();
         if let (Some(data), Some((set, blank))) = (&table.base, rows) {
@@ -430,7 +453,11 @@ fn summarize(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
             f.add(TableFilter::new(data.name(), set.clone()).with_blank_row(*blank));
             genv.filter = Arc::new(f);
         }
-        let genv = genv.with_row(RowFrame::new(Arc::clone(&group_table), RowPos::Item(gi)));
+        let genv = genv.with_row(RowFrame::summarize_group(
+            Arc::clone(&group_table),
+            RowPos::Item(gi),
+            Arc::clone(rolled),
+        ));
         ext_values.push(
             pairs
                 .iter()
@@ -440,6 +467,104 @@ fn summarize(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     }
     let ext_columns = pairs.iter().map(|(n, _)| VColumn::new(n.clone())).collect();
     tbl(i, group_table.with_columns(ext_columns, ext_values))
+}
+
+/// Levels of `ROLLUP(column | ROLLUPGROUP(column, …), …)` in `SUMMARIZE`,
+/// appended to the group-by columns: their positions, outermost first.
+fn rollup_levels(
+    args: &[Expr],
+    group_refs: &mut Vec<(Option<String>, String)>,
+) -> Result<Vec<Vec<usize>>> {
+    if args.is_empty() {
+        return Err(DaxError::argument("ROLLUP", "expects at least one column"));
+    }
+    let mut levels = Vec::with_capacity(args.len());
+    for a in args {
+        let cols: Vec<&Expr> = match a.unparen().as_call() {
+            Some(("ROLLUPGROUP", inner)) if !inner.is_empty() => inner.iter().collect(),
+            _ => vec![a],
+        };
+        let mut level = Vec::with_capacity(cols.len());
+        for c in cols {
+            let ExprKind::ColumnRef { table, column } = &c.unparen().kind else {
+                return Err(DaxError::argument(
+                    "ROLLUP",
+                    "expects group-by columns or ROLLUPGROUP of columns",
+                ));
+            };
+            level.push(group_refs.len());
+            group_refs.push((table.clone(), column.clone()));
+        }
+        levels.push(level);
+    }
+    Ok(levels)
+}
+
+/// Adds the `ROLLUP` subtotal groups after the detail groups: the last
+/// level rolled up (its columns BLANK), then the last two, … down to the
+/// grand total. A subtotal group holds the rows of the detail groups it
+/// merges; `rolled_of` gets the rolled-up positions of each new group.
+fn add_rollup_groups(
+    i: &Interp<'_>,
+    levels: &[Vec<usize>],
+    groups: &mut Vec<SummaryGroup>,
+    rolled_of: &mut Vec<Arc<[usize]>>,
+) -> Result<()> {
+    let detail = groups.len();
+    for depth in 1..=levels.len() {
+        i.check_cancel()?;
+        let rolled: Vec<usize> = levels
+            .iter()
+            .skip(levels.len() - depth)
+            .flatten()
+            .copied()
+            .collect();
+        let mut index: HashMap<Vec<ValueKey>, usize> = HashMap::new();
+        let mut merged: Vec<(Vec<Value>, Vec<usize>)> = Vec::new();
+        for (g, (values, _)) in groups.iter().take(detail).enumerate() {
+            let values: Vec<Value> = values
+                .iter()
+                .enumerate()
+                .map(|(c, v)| {
+                    if rolled.contains(&c) {
+                        Value::Blank
+                    } else {
+                        v.clone()
+                    }
+                })
+                .collect();
+            let key: Vec<ValueKey> = values.iter().map(ValueKey::from).collect();
+            match index.get(&key) {
+                Some(&at) => {
+                    if let Some((_, members)) = merged.get_mut(at) {
+                        members.push(g);
+                    }
+                }
+                None => {
+                    index.insert(key, merged.len());
+                    merged.push((values, vec![g]));
+                }
+            }
+        }
+        let added = merged.len();
+        for (values, members) in merged {
+            let mut rows: Option<(RowSet, bool)> = None;
+            for g in members {
+                if let Some((_, Some((set, blank)))) = groups.get(g) {
+                    match &mut rows {
+                        Some((acc, acc_blank)) => {
+                            acc.union_with(set);
+                            *acc_blank |= *blank;
+                        }
+                        None => rows = Some((set.clone(), *blank)),
+                    }
+                }
+            }
+            groups.push((values, rows));
+        }
+        rolled_of.extend(std::iter::repeat_n(Arc::from(rolled), added));
+    }
+    Ok(())
 }
 
 /// Value combinations of `cols` (all of `table`) visible in `filter`.
@@ -524,7 +649,11 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         }
         k += 1;
     }
+    // NONVISUAL(filter) filters like any filter argument but is left out of
+    // the shadow context, so ALLSELECTED inside does not restore it.
     let mut filter_args: Vec<Expr> = Vec::new();
+    let mut visual_args: Vec<Expr> = Vec::new();
+    let mut nonvisual_args: Vec<Expr> = Vec::new();
     while let Some(a) = args.get(k) {
         if matches!(a.unparen().kind, ExprKind::String(_)) {
             break;
@@ -536,15 +665,27 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
                     format!("{name} must come before the filter arguments"),
                 ));
             }
-            Some(("NONVISUAL", _)) => {
-                return Err(DaxError::UnsupportedFunction {
-                    name: "NONVISUAL".to_owned(),
-                });
+            Some(("NONVISUAL", nargs)) => {
+                let [inner] = nargs else {
+                    return Err(DaxError::argument(
+                        "NONVISUAL",
+                        "expects exactly one filter",
+                    ));
+                };
+                filter_args.push(inner.clone());
+                nonvisual_args.push(inner.clone());
+                k += 1;
+                continue;
             }
             _ => {}
         }
         filter_args.push(a.clone());
+        visual_args.push(a.clone());
         k += 1;
+    }
+    let nonvisual = !nonvisual_args.is_empty();
+    if nonvisual {
+        check_nonvisual_columns(i, env, &nonvisual_args, &group)?;
     }
     let pairs: Vec<(String, &Expr, bool)> = name_expr_pairs("SUMMARIZECOLUMNS", args, k)?
         .into_iter()
@@ -555,7 +696,12 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         .collect();
     let fa = i.collect_filter_args(env, &filter_args, "SUMMARIZECOLUMNS")?;
     let fctx = Arc::new(i.apply_filter_args(&env.filter, fa));
-    let shadow = Shadow::fixed(Arc::clone(&fctx));
+    let shadow = if nonvisual {
+        let visual = i.collect_filter_args(env, &visual_args, "SUMMARIZECOLUMNS")?;
+        Shadow::fixed(Arc::new(i.apply_filter_args(&env.filter, visual)))
+    } else {
+        Shadow::fixed(Arc::clone(&fctx))
+    };
 
     // Group columns by table, remembering their output positions.
     let mut by_table: Vec<(String, Vec<(usize, String)>)> = Vec::new();
@@ -744,6 +890,15 @@ fn rollup_only(_: &Interp<'_>, _: &Env, _: &[Expr]) -> R {
     ))
 }
 
+/// `ROLLUP(…)` is only valid as a group-by argument of `SUMMARIZE`, which
+/// unwraps it.
+fn rollup_in_summarize(_: &Interp<'_>, _: &Env, _: &[Expr]) -> R {
+    Err(DaxError::argument(
+        "ROLLUP",
+        "it can only be used as a group-by argument of SUMMARIZE",
+    ))
+}
+
 /// `IGNORE(expr)` is only valid as a whole extension expression of
 /// `SUMMARIZECOLUMNS`, which unwraps it; evaluated anywhere else it is an
 /// error, as in Power BI.
@@ -753,6 +908,45 @@ fn ignore(_: &Interp<'_>, _: &Env, args: &[Expr]) -> R {
         "IGNORE",
         "it can only be used in the SUMMARIZECOLUMNS function",
     ))
+}
+
+/// `NONVISUAL(filter)` is only valid as a filter argument of
+/// `SUMMARIZECOLUMNS`, which unwraps it.
+fn nonvisual(_: &Interp<'_>, _: &Env, args: &[Expr]) -> R {
+    arity("NONVISUAL", args, 1, 1)?;
+    Err(DaxError::argument(
+        "NONVISUAL",
+        "it can only be used as a filter argument of SUMMARIZECOLUMNS",
+    ))
+}
+
+/// Like Desktop, a `NONVISUAL` filter may only filter `SUMMARIZECOLUMNS`
+/// group-by columns (a whole-table filter never qualifies).
+fn check_nonvisual_columns(
+    i: &Interp<'_>,
+    env: &Env,
+    filters: &[Expr],
+    group: &[(String, String)],
+) -> Result<()> {
+    let grouped = |t: &str, c: &str| {
+        group
+            .iter()
+            .any(|(gt, gc)| names_eq(gt, t) && names_eq(gc, c))
+    };
+    let fa = i.collect_filter_args(env, filters, "SUMMARIZECOLUMNS")?;
+    for (spec, _) in &fa.filters {
+        let ok = match spec {
+            FilterSpec::Column(c) => grouped(&c.table, &c.column),
+            FilterSpec::Tuple { columns, .. } => columns.iter().all(|(t, c)| grouped(t, c)),
+            FilterSpec::Table(_) => false,
+        };
+        if !ok {
+            return Err(DaxError::evaluation(
+                "NONVISUAL function cannot be applied on non group-by columns.",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `ALLSELECTED(T)` / `ALLSELECTED(T[c], …)` as a table: the rows (value

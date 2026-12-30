@@ -1,0 +1,1 @@
+FromColumn.DataType != ToColumn.DataType or (CrossFilteringBehavior == CrossFilteringBehavior.BothDirections and IsActive)

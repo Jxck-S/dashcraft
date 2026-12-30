@@ -18,7 +18,9 @@ For task-oriented recipes (CI checks, golden comparisons, exports), see the [use
 | `dashcraft open <path>` | Opens the file in the desktop app (`dashcraft-app`) |
 | `dashcraft convert <path> --to pbip --out <dir> [--force]` | Writes a PBIP project (TMDL + PBIR) |
 | `dashcraft convert <path> --to pbit --out <file> [--report <name>] [--force]` | Writes a PBIT template (model schema and one report, no data) |
+| `dashcraft convert <path> --to pbix --out <file> [--report <name>] [--full] [--source auto\|m\|cache] [--blob-map <file>] [--thin-connection <server> --thin-model <name>] [--force]` | Writes a PBIX: a PBIX repacked with its edits, a PBIX built from scratch with the model and its data (`--full`, the default for inputs other than a PBIX), or a thin report live-connected to a model in a workspace or on an Analysis Services server |
 | `dashcraft lint <path> [--json] [--pretty] [--deny errors\|warnings\|infos] [--disable <RULE>]… [--no-layout]` | Broken-reference linter: visual fields, `queryRef`s, filters, sorts, interactions, DAX/M references, relationships, query groups, layout ([rules](../crates/pbi-core/src/lint/RULES.md)) |
+| `dashcraft analyze <path> [--rules <json>]… [--no-built-in] [--min-severity error\|warning\|info] [--category <name>]… [--rule <id>]… [--fail-on error\|warning\|info\|none] [--json] [--pretty]` | Best Practice Analyzer: the 71 built-in model rules (Microsoft's `BPARules.json`) and rule files in the same format; rules it cannot evaluate are listed with the reason ([rules](../crates/pbi-core/src/lint/RULES.md#best-practice-analyzer)) |
 | `dashcraft refresh <path> [--source auto\|m\|cache] [--blob-map <file>] [--tables <t1,t2>] [--json] [--pretty]` | Loads the data headlessly (a PBIP's local data cache, M partitions, embedded PBIX data, calculated columns and tables) and prints rows, time and status per table, with hints |
 | `dashcraft measures <path> [--source …] [--blob-map <file>] [--report <name>] [--json] [--pretty]` | Refreshes, then prints every measure's formatted value; `--report` applies that report's filters. Failed measures show ⚠ and their DAX |
 | `dashcraft export <path> --table <name> --format csv\|parquet --out <file> [--source …] [--blob-map <file>] [--formatted] [--bom] [--excel-safe] [--delimiter <c>] [--compression zstd\|snappy\|none] [--force]` | Refreshes, then writes one table's data |
@@ -31,8 +33,10 @@ For task-oriented recipes (CI checks, golden comparisons, exports), see the [use
 | `dashcraft mcp [--read-root <dir>]… [--write-root <dir>]… [--blob-map <file>] [--allow <category\|id>]… [--deny <category\|id>]… [--tool-names underscore\|dotted] [--max-concurrent <n>]` | Model Context Protocol server on stdin/stdout: the agent-safe commands as MCP tools, confined to read/write roots ([MCP.md](MCP.md)) |
 | `dashcraft lsp [--stdio] [--model <path>]` | Language Server Protocol server on stdin/stdout for `.dax`, `.m` and `.tmdl` files in external editors: diagnostics with quick fixes, completion, hover, signature help, navigation, semantic tokens and formatting, over the same language commands as the app ([below](#lsp)) |
 | `dashcraft ai login --provider <id> [--stdin]` / `dashcraft ai logout --provider <id>` | Stores (prompted without echo, or the first line of stdin) or deletes an AI provider's API key in the OS keychain; the `ai.*` commands themselves run through `run`/`serve`/`mcp` ([AI.md](AI.md)) |
+| `dashcraft merge <base> <ours> <theirs> [-o <file>] [--report <file>] [--path <name>] [--force]` | Three-way merge of one project file by object (`.tmdl`, `model.bim`, PBIR JSON): prints the merged file (or writes it with `-o`) and lists the conflicts on stderr ([below](#merge-merge-driver)) |
+| `dashcraft merge-driver <%O> <%A> <%B> [<%P>]` | The same merge as a git merge driver: writes the result into `%A`; other files are merged line by line with `git merge-file` ([below](#merge-merge-driver)) |
 
-Flags shared by every command that reads a model (`inspect`, `convert`, `lint`, `refresh`, `measures`, `export`, `render`):
+Flags shared by every command that reads a model (`inspect`, `convert`, `lint`, `analyze`, `refresh`, `measures`, `export`, `render`):
 
 - `--include-system-tables` keeps the internal VertiPaq tables (`H$`, `R$`, `U$`) of PBIX/ABF models.
 - `--no-pbix-schema` skips decompressing the PBIX `DataModel` (or a PBIP's `.pbi/cache.abf`) to read the model schema. It's faster, but the model is reported as not loaded.
@@ -46,9 +50,11 @@ Global flags:
 
 | Code | Meaning |
 |---|---|
-| 0 | Success. Warning and Info diagnostics don't change the exit code (`lint --deny` can make them fail). |
+| 0 | Success. Warning and Info diagnostics don't change the exit code (`lint --deny` and `analyze --fail-on` can make them fail). |
 | 1 | Fatal error: missing, unreadable, refused or unsupported input, usage error, output already exists, app not found. The error is printed on stderr as `dashcraft: error: …`. |
-| 2 | The input was read, but it has Error diagnostics (or, for `lint`, findings at or above the `--deny` severity). The output is still complete; with `--json` the errors are in `diagnostics`. For `refresh`, `measures`, `export --table` and `render`: a table or calculated column failed to refresh, a measure failed, or (`render`) a visual's query failed. The output is still written. If the exported table itself failed, `export` exits with 1 and writes nothing. |
+| 2 | The input was read, but it has Error diagnostics (or, for `lint`, findings at or above the `--deny` severity; for `analyze`, findings at or above the `--fail-on` severity). The output is still complete; with `--json` the errors are in `diagnostics`. For `refresh`, `measures`, `export --table` and `render`: a table or calculated column failed to refresh, a measure failed, or (`render`) a visual's query failed. The output is still written. If the exported table itself failed, `export` exits with 1 and writes nothing. |
+
+`merge` and `merge-driver` follow git's merge-driver contract instead: 0 when the merge is clean, 1 when conflicts are left, 2 for errors and usage errors ([below](#merge-merge-driver)).
 
 ## Flag details
 
@@ -57,12 +63,13 @@ Global flags:
 - `--pretty` implies `--json`.
 - `inspect --no-expressions` leaves out all DAX, M and query text: measures, calculated columns and tables, partitions, parameter values and role filters. Use it when sharing output.
 - `inspect` reports reader diagnostics only. Run `lint` for broken references.
-- `detect`, `inspect` and `lint` run the registry commands `doc.detect`, `doc.open` + `doc.inspect` and `doc.lint` (the same ones as `dashcraft run`, the app and MCP), so their JSON is the command's result (`lint` leaves out `ok`). Their path must be valid Unicode, as every command parameter is JSON; otherwise they fail with `cannot open <path>: the path is not valid Unicode`.
+- `detect`, `inspect`, `lint` and `analyze` run the registry commands `doc.detect`, `doc.open` + `doc.inspect`, `doc.lint` and `model.analyze` (the same ones as `dashcraft run`, the app and MCP), so their JSON is the command's result (`lint` leaves out `ok`). Their path must be valid Unicode, as every command parameter is JSON; otherwise they fail with `cannot open <path>: the path is not valid Unicode`.
 
 ### `convert`
 
 - Never overwrites a non-empty output folder or an existing file unless you pass `--force`.
 - A PBIT holds one report. `--to pbit` writes the first report, or the one named by `--report` (exact name), and warns if other reports were left out.
+- `--to pbix` (registry command `convert.pbix`) also writes one report, chosen the same way. A PBIX input is repacked (mode `repack`): the report is written as it is now and the `DataModel` and the other parts are kept byte for byte (a live-connected PBIX keeps its `Connections`); after model edits the `DataModel` is rewritten in place, keeping the stored data, and new, replaced or repartitioned tables and new columns take the data loaded in the session. Calculated columns and tables are checked against the session's values and rewritten when an edit changes them (a rename rewrites the expressions that refer to it); `dataTables` lists the tables whose data was written. Any other input, or a PBIX with `--full`, is built from scratch (mode `full`): a new `DataModel` with the semantic model and the data of every table, calculated tables and columns included, loaded first as `refresh` loads it (`--source`, `--blob-map`); a table whose data cannot be loaded fails the command with the reason. The result notes how many tables were encoded. A PBIX holds every row, so writing data is refused while "View as" is active. Known differences from Desktop's own files (the file opens in Power BI Desktop and its query results match, ground truth GT-6): rows are stored in source order rather than Desktop's compression order, the SQLite pages of `metadata.sqlitedb` differ, and calculation items cannot be added or removed in a repack. With `--thin-connection <server> --thin-model <name>` it writes a thin report from any input: no model and no data, live-connected to the semantic model `<name>` on the server, which is a workspace (`powerbi://…/<workspace>`, through its XMLA endpoint), an Azure Analysis Services server (`asazure://…`) or an Analysis Services server name (`host:port`). The connection is the one Power BI Desktop's Analysis Services connector writes for "Connect live" (`analysisServicesDatabaseLive`): Desktop asks for credentials when it opens the file (a Microsoft account for a workspace) and then queries the model. Every package is checked against the loader rules before it is written, and `SecurityBindings` is never written.
 
 ### `lint`
 
@@ -70,7 +77,17 @@ Global flags:
 - Exits with 2 on Error findings or reader errors. `--deny warnings` (or `infos`) also fails on lower severities. `--disable LINT016` skips a rule; `--no-layout` skips LINT015 and LINT016.
 - `--json` prints `{ schemaVersion: 1, path, summary { errors, warnings, infos, byRule, notes? }, findings[] { rule, severity, message, origin? { path, pointer?, line? }, object?, suggestion? }, readerErrors[] }`.
 
-### Data commands: `refresh`, `measures`, `export --table`, `render`
+### `analyze`
+
+- Runs the Best Practice Analyzer over the model as read: Microsoft's 71 best-practice rules (`BPARules.json` of microsoft/Analysis-Services, MIT, bundled unmodified) plus any `--rules` files in the same JSON format (an array of rules with `ID`, `Name`, `Category`, `Description`, `Severity`, `Scope`, `Expression`, optional `FixExpression` and `CompatibilityLevel`). Rule expressions are Dynamic LINQ predicates; the supported subset and the coverage of the built-in rules (all 71 evaluate) are in [RULES.md](../crates/pbi-core/src/lint/RULES.md#best-practice-analyzer).
+- `--rules FILE` is repeatable; a rule replaces an earlier one (built-in or from an earlier file) with the same ID. `--no-built-in` runs only the `--rules` files. A rule file entry that is not a usable rule (no ID, an expression over 64 KiB) is skipped with a warning on stderr; a file that is not a rule list, not JSON, larger than 16 MiB or with more than 10,000 rules is a fatal error.
+- `--min-severity`, `--category` (repeatable) and `--rule` (repeatable) select the rules run. Severities 1, 2 and 3 (and above) of the rule files are `info`, `warning` and `error`.
+- Prints findings grouped by rule (worst first), each with the object kind and the object (`'Sales'[Amount]`, `[Total]`), then the rules that were not fully evaluated with the reason, then the counts.
+- A rule the interpreter cannot evaluate is never silently skipped: it is `unsupported` (an unknown property, method or scope, or an expression that does not parse) or `partial` (evaluated on some objects only), with the reason and the expression. A rule above the model's compatibility level is `skipped`. `FixExpression`s are reported, never applied.
+- Exits with 2 on findings of `error` severity; `--fail-on warning` (or `info`) also fails on lower severities, `--fail-on none` never fails.
+- `--json` prints `{ schemaVersion: 1, path, ok, summary { rules, evaluated, partial, unsupported, skipped, findings, errors, warnings, infos }, findings[] { ruleId, ruleName, category, severity, severityLevel, description, objectType, object, name, table? }, findingsOmitted, rules[] { ruleId, ruleName, category, severity, severityLevel, source, status: evaluated|partial|unsupported|skipped, objects, findings, reason?, expression?, fixExpression? }, invalidRules[] { source, index, reason } }`.
+
+### Data commands: `refresh`, `measures`, `export --table`, `render`, `convert --to pbix`
 
 - These load data offline. M partitions that read `AzureStorage.Blobs` need `--blob-map <file>`: a `blob-map.json` that maps blob URLs to local files, relative to the map. Without it those tables fail with an "offline" hint. Other data-access functions (`Sql.Database`, `Web.Contents`, `File.Contents`, …) are never evaluated; their tables fail with an "unsupported" status.
 - PBIX, `.abf` and Power Pivot files use their embedded data.
@@ -137,7 +154,7 @@ These three expose the **command registry** (`pbi-ops`, [ADR-0007](adr/0007-comm
 - **Semantic diff.** `doc.diff` compares the document's current revision (`after`) with its files on disk (`before`; `against` is `disk`), with another open document (`againstDocId`, `against` is `document`) or with another file or folder (`againstPath`, `against` is `path`; not both). `objects` lists each object added, removed or changed, sorted by `path` (`Sales`, `Sales[Total]`, `Sales[ProductKey] -> Product[ProductKey]`, `Report/Page`, `Report/Page/visual`, `Report/Sales[Measure]`), with `kind`, `change`, the changed `properties` (`before`/`after` values; added and removed objects list all of theirs) the `before`/`after` origins (file and line) and a `snippet`: the object's text on each side (`language` `tmdl` for model objects, written the same way on both sides so only content differs; `json` for report objects: the PBIR file (`report.json`, `page.json`, `visual.json`) as a save writes it, unsaved edits included, or the JSON of the object's properties for legacy layouts; a changed table, report or page without the children listed on their own; each side cut after 200 lines). Objects match by name, case-insensitively; whitespace, key order, object ids and other formatting do not count. `identical`, `added`, `removed` and `changed` summarise it.
 - **Recovery.** Off unless the host turns it on (`Workspace::set_recovery`; the default folder, `RecoveryStore::default_location`, is `$DASHCRAFT_DATA_DIR/recovery`, else `%LOCALAPPDATA%\dashcraft\recovery`, `~/Library/Application Support/dashcraft/recovery` or `$XDG_DATA_HOME/dashcraft/recovery`). Each command that changes an open document's revision (edits, `doc.undo`, `doc.redo`) is appended to that document's journal, a JSON-lines file (`dashcraft.recovery`, version 1: a header with the `doc.open` parameters, then one line per command); `doc.save`, `doc.saveAs`, `doc.reload` and `doc.close` delete it. A journal always starts from the saved document: edits made while recovery was off, or an undo that reaches an edit from before the journal, stop journaling (and delete the journal) until the next save or reload, and turning recovery off deletes the journals of open documents. `doc.recovery.list` returns `enabled`, `location` and the `journals` no open document holds (`recoveryId`, `path`, `sourceExists`, `created`, `updated`, `edits`, `lastEdit`, `problem` for unreadable or newer journals). `doc.recovery.restore` reopens the document with the journal's `doc.open` parameters and replays the commands: `replayed` of `edits`, `failed` (`index`, `command`, `code`, `message`) when one no longer applies (the document keeps the steps before it and the journal is kept), and the unsaved `revision`. After a full replay later edits extend the same journal. `doc.recovery.discard` deletes a journal (`discarded` is `false` when there was none). All three refuse a journal an open document holds and are not available to agents.
 - **External changes and reload.** `doc.status` reports a document's revision, dirty flag, undo and redo, whether `doc.save` can save in place (`canSave`), and `externalChanges`: the project files added, changed or removed on disk by another program (Git, an editor, Power BI Desktop) since the open or the last save, the files `doc.save` refuses as a `conflict`. `doc.externalChanges` returns just that list (`tracked` is `false` for documents other than PBIP projects). `doc.reload` rereads the document from its path under the same `docId`: the undo history, loaded data (loaded again on first use with `autoRefresh`, else `data.refresh`), derived columns, "View as" and canvas state are dropped, and the revision advances to a clean state. It refuses an edited document unless `"discardChanges": true`, changes nothing when the files cannot be read, and is not available to agents (`--agent`, MCP).
-- **Save As.** `doc.saveAs` (`docId`, `outDir`, `overwrite`) writes the document, edits included, as a new PBIP project from any source and moves the document there: `doc.list` shows the new `.pbip`, later `doc.save` calls write into it, the document is clean and the undo history stays. The folder must be inside a write root and empty unless `"overwrite": true` (files with the same paths are replaced, others kept). The output lists the files written, `pbipFile`, `previousFormat` and `warnings`: a PBIX's imported data and a PBIP's `.pbi/cache.abf` are not carried over (data already loaded stays in memory; a later refresh evaluates the M queries). `convert.pbip` and `convert.pbit` write a copy, edits included, and leave the document where it is. Report-level measures (PBIR `reportExtensions.json`) follow renames: their table, DAX and `references` are rewritten and saved with the report. Limits: a rename or move that touches a report in the legacy layout (`report.json`) refuses the save (`unsupported`), and the report-level measures of legacy layouts are not read.
+- **Save As.** `doc.saveAs` (`docId`, `outDir`, `overwrite`) writes the document, edits included, as a new PBIP project from any source and moves the document there: `doc.list` shows the new `.pbip`, later `doc.save` calls write into it, the document is clean and the undo history stays. The folder must be inside a write root and empty unless `"overwrite": true` (files with the same paths are replaced, others kept). The output lists the files written, `pbipFile`, `previousFormat` and `warnings`: a PBIX's imported data and a PBIP's `.pbi/cache.abf` are not carried over (data already loaded stays in memory; a later refresh evaluates the M queries). `convert.pbip`, `convert.pbit` and `convert.pbix` write a copy, edits included, and leave the document where it is (`convert.pbix` repacks a PBIX with its edits written into its `DataModel`; see [`convert`](#convert)). Report-level measures (PBIR `reportExtensions.json`) follow renames: their table, DAX and `references` are rewritten and saved with the report. Limits: a rename or move that touches a report in the legacy layout (`report.json`) refuses the save (`unsupported`), and the report-level measures of legacy layouts are not read.
 
 ```sh
 $ dashcraft run doc.detect -p path=model.pbip --pretty
@@ -263,6 +280,45 @@ The app is looked up in this order:
 
 The path is passed to the app as a single argument, never through a shell.
 
+### `merge`, `merge-driver`
+
+A three-way merge of one file of a PBIP project, by object rather than by line, for git branches. It runs the registry command `merge.file` ([COMMANDS.md](COMMANDS.md)).
+
+- The format comes from the file's name (`--path`, else `<ours>`): `*.tmdl` files merge on their TMDL syntax tree; `model.bim` (TMSL) and the PBIR files `report.json`, `pages.json`, `page.json`, `visual.json`, `bookmarks.json` and `*.bookmark.json` merge as JSON. Other files are refused (`merge`) or merged line by line (`merge-driver`).
+- Objects are matched by name (a PBIR projection by its `queryRef`, a formatting entry by its `selector`), then by `lineageTag` (a rename on one side and an edit on the other both apply). A property changed on one side only takes that side's value; an object added or deleted on one side is added or deleted; an order-only change is not a change. `pageOrder` merges as a set. Arrays whose items have no such identity are one value: changed on both sides, they are a conflict.
+- A property both sides changed differently is a conflict: the result keeps ours' value (with git's `<<<<<<< ours` / `=======` / `>>>>>>> theirs` markers around a TMDL expression or description), and each conflict is listed on stderr as `dashcraft: CONFLICT (by object) in <name>: <object>: <property>`. An object deleted on one side and changed on the other is a conflict on `object`; a rename on one side to a name the other side added is a conflict on `name` (one object stays, ours' name).
+- The result keeps ours' order, indentation, line endings and final newline; when it equals ours, ours' bytes are returned unchanged. Each version is at most 64 MiB of UTF-8 text.
+- `merge` prints the merged file on stdout, or writes it to `-o`; `--report <file>` writes a JSON report (`path`, `base`, `ours`, `theirs`, `kind`, `clean`, `conflicts`). Existing files are replaced only with `--force`.
+- `merge-driver %O %A %B %P` writes the result into `%A`. When a file can't be merged by object (another kind of file, or a version that doesn't parse), it says so on stderr and runs `git merge-file -L ours -L base -L theirs %A %O %B`, so git still gets a result with its usual conflict markers.
+- Exit codes: 0 clean, 1 conflicts left, 2 errors and usage errors.
+
+To use it as git's merge driver for a project, add to `.gitattributes`:
+
+```gitattributes
+*.tmdl            merge=dashcraft
+*.bim             merge=dashcraft
+report.json       merge=dashcraft
+pages.json        merge=dashcraft
+page.json         merge=dashcraft
+visual.json       merge=dashcraft
+bookmarks.json    merge=dashcraft
+*.bookmark.json   merge=dashcraft
+```
+
+and define the driver once (per repository, or with `--global`):
+
+```sh
+git config merge.dashcraft.name "DashCraft merge by object"
+git config merge.dashcraft.driver "dashcraft merge-driver %O %A %B %P"
+```
+
+```sh
+$ dashcraft merge base.tmdl ours.tmdl theirs.tmdl --path tables/Orders.tmdl -o merged.tmdl
+dashcraft: CONFLICT (by object) in tables/Orders.tmdl: table Orders / measure 'Order Count': expression
+$ echo $?
+1
+```
+
 ## Examples
 
 The examples use the synthetic Acme Outfitters example in this repository
@@ -320,6 +376,12 @@ $ dashcraft inspect --json --no-expressions model.pbix > model-outline.json   # 
 $ dashcraft convert reference/examples/acme-outfitters/AcmeOutfitters.pbip --to pbit \
     --out out/AcmeOutfitters.pbit --report "Acme Outfitters - Stores"
 $ dashcraft convert report.pbix --to pbip --out ./report-project
+$ dashcraft convert report.pbix --to pbix --out out/report.pbix   # same DataModel, report rewritten
+$ dashcraft convert reference/examples/acme-outfitters/AcmeOutfitters.pbip --to pbix \
+    --out out/AcmeOutfitters.pbix --blob-map reference/examples/acme-outfitters/blob-map.json   # model and data
+$ dashcraft convert reference/examples/acme-outfitters/AcmeOutfitters.pbip --to pbix \
+    --out out/Stores.pbix --report "Acme Outfitters - Stores" \
+    --thin-connection "powerbi://api.powerbi.com/v1.0/myorg/Acme Analytics" --thin-model AcmeOutfitters
 $ dashcraft open reference/examples/acme-outfitters/AcmeOutfitters.pbip
 ```
 

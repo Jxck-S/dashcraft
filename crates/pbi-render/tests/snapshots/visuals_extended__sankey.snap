@@ -1,0 +1,34 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-sankeydiagram
+  group clip 0,0 560x320
+    path 212.7,26.4 137.6x91 fill #118DFF @0.4
+    path 212.7,117.4 137.6x173.6 fill #118DFF @0.4
+    path 362.3,58.2 137.6x82.4 fill #E66C37 @0.4
+    path 362.3,91.4 137.6x199.7 fill #E66C37 @0.4
+    path 63.1,170.3 137.6x28.2 fill #D9B300 @0.4
+    path 63.1,198.4 137.6x97.6 fill #D64550 @0.4
+    path 63.1,4 287.3x22.4 fill #744EC2 @0.4
+    path 63.1,21.4 137.6x153.9 fill #744EC2 @0.4
+    rect 200.7,36.4 12x254.7 fill #118DFF
+    rect 350.3,9 12x98.4 fill #12239E
+    rect 350.3,117.4 12x173.6 fill #E66C37
+    rect 500,58.2 12x23.2 fill #6B007B
+    rect 500,91.4 12x150.5 fill #E044A7
+    rect 51.1,4 12x156.3 fill #744EC2
+    rect 51.1,170.3 12x23.2 fill #D9B300
+    rect 51.1,203.4 12x92.6 fill #D64550
+    rect 214.7,153.9 30.6x19.5 fill #FFFFFF @0.9
+    text "Cart" 216.7,169.8 Start 11pt #252423
+    rect 364.3,194.5 65x19.5 fill #FFFFFF @0.9
+    text "Checkout" 366.3,210.3 Start 11pt #252423
+    text "Web" 47.1,88.2 End 11pt #252423
+    text "Paid" 516,172.7 Start 11pt #252423
+    rect 364.3,48.4 79.7x19.5 fill #FFFFFF @0.9
+    text "Abandoned" 366.3,64.3 Start 11pt #252423
+    text "Store" 47.1,255.8 End 11pt #252423
+    text "Failed" 516,75.8 Start 11pt #252423
+    text "Phone" 47.1,187.9 End 11pt #252423
+    text "1 link in a cycle not drawn" 4,313 Start 9pt #605E5C

@@ -1,0 +1,262 @@
+{
+  "model": {
+    "name": "Model",
+    "analyticsAIMetadata": [
+      {
+        "name": "Insights",
+        "measureAnalysisDefinition": {
+          "measures": [
+            "Total"
+          ],
+          "version": 2
+        }
+      },
+      {
+        "name": "More",
+        "measureAnalysisDefinition": {
+          "x": [
+            1,
+            2
+          ]
+        }
+      }
+    ],
+    "annotations": [
+      {
+        "name": "Provenance",
+        "value": "Fixture: synthetic model (G16 preview features)"
+      }
+    ],
+    "bindingInfoCollection": [
+      {
+        "name": "Warehouse binding",
+        "annotations": [
+          {
+            "name": "BindNote",
+            "value": "b"
+          },
+          {
+            "name": "Bind2",
+            "value": "x"
+          }
+        ],
+        "connectionId": "00000000-0000-0000-0000-0000000000bb",
+        "description": "binding hint 2",
+        "type": "dataBindingHint"
+      },
+      {
+        "name": "Second binding",
+        "connectionId": "c-2",
+        "type": "dataBindingHint"
+      }
+    ],
+    "culture": "en-US",
+    "defaultDirectLakeIndexingBehavior": "full",
+    "defaultPowerBIDataSourceVersion": "powerBI_V3",
+    "directLakeBehavior": "directQueryOnly",
+    "excludedArtifacts": [
+      {
+        "artifactType": 7,
+        "reference": {
+          "name": "Sales_Local"
+        }
+      },
+      {
+        "artifactType": 7,
+        "reference": {
+          "name": "Other"
+        }
+      }
+    ],
+    "expressions": [
+      {
+        "name": "DatabaseQuery",
+        "excludedArtifacts": [
+          {
+            "artifactType": 3,
+            "reference": {
+              "name": "staging",
+              "schema": "dbo"
+            }
+          },
+          {
+            "artifactType": 3,
+            "reference": {
+              "name": "archive"
+            }
+          }
+        ],
+        "expression": [
+          "let",
+          "    database = Sql.Database(\"lake.example.invalid\", \"warehouse\")",
+          "in",
+          "    database"
+        ],
+        "kind": "m",
+        "mAttributes": "[Version = \"1\"]"
+      }
+    ],
+    "metadataAccessPolicy": "calculationDefinitions",
+    "perspectives": [
+      {
+        "name": "Explore",
+        "tables": [
+          {
+            "name": "Sales",
+            "columns": [
+              {
+                "name": "Region"
+              }
+            ],
+            "sets": [
+              {
+                "name": "Big sales"
+              },
+              {
+                "name": "All regions"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "tables": [
+      {
+        "name": "Sales",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "Amount",
+            "dataType": "int64",
+            "lineageTag": "c-amount",
+            "sourceColumn": "amount"
+          },
+          {
+            "name": "Region",
+            "dataType": "string",
+            "sourceColumn": "region"
+          }
+        ],
+        "directLakeIndexingBehavior": "explicit",
+        "excludedArtifacts": [
+          {
+            "artifactType": 4,
+            "reference": {
+              "name": "Discount",
+              "v": 2
+            }
+          },
+          {
+            "artifactType": 8,
+            "reference": {
+              "name": "Margin",
+              "reason": "test"
+            }
+          },
+          {
+            "artifactType": 9,
+            "reference": {
+              "name": "Geo"
+            }
+          }
+        ],
+        "measures": [
+          {
+            "name": "Total",
+            "expression": "SUM(Sales[Amount])"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Sales",
+            "mode": "directQuery",
+            "source": {
+              "entityName": "sales",
+              "expressionSource": "DatabaseQuery",
+              "schemaName": "dbo",
+              "type": "entity"
+            }
+          }
+        ],
+        "sets": [
+          {
+            "name": "Big sales",
+            "annotations": [
+              {
+                "name": "SetNote",
+                "value": "s2"
+              }
+            ],
+            "description": "dynamic set",
+            "displayFolder": "Sets",
+            "expression": "FILTER(VALUES(Sales[Region]), [Total] > 20)",
+            "extendedProperties": [
+              {
+                "name": "SetExt",
+                "type": "json",
+                "value": {
+                  "v": 1
+                }
+              }
+            ]
+          },
+          {
+            "name": "All regions",
+            "description": "every region",
+            "expression": "VALUES(Sales[Region])"
+          },
+          {
+            "name": "Top regions",
+            "annotations": [
+              {
+                "name": "New",
+                "value": "n"
+              }
+            ],
+            "displayFolder": "Sets",
+            "expression": "TOPN(2, VALUES(Sales[Region]), [Total])"
+          }
+        ]
+      },
+      {
+        "name": "Local",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "Value",
+            "dataType": "int64",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Value]",
+            "type": "calculatedTableColumn"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Local",
+            "source": {
+              "expression": "{1, 2, 3}",
+              "type": "calculated"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

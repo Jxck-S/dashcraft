@@ -1,0 +1,45 @@
+table Quota
+	isHidden
+	lineageTag: 61b95c86-fa8d-4701-8b65-03b9aba6e04c
+
+	column RepKey
+		dataType: int64
+		formatString: 0
+		lineageTag: 554a2f45-2607-49af-aeba-b5cdc5f75fc0
+		summarizeBy: sum
+		sourceColumn: RepKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Month
+		dataType: dateTime
+		formatString: Long Date
+		lineageTag: d5b37d1b-b000-45b3-ba0c-fe1ace377651
+		summarizeBy: none
+		sourceColumn: Month
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Quota
+		dataType: double
+		lineageTag: 9522af58-78a0-4ede-aeca-10d8b82f6272
+		summarizeBy: sum
+		sourceColumn: Quota
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition Quota = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("fdlBqp5AEEXhvbxxAtatsqpdS8j+t5FMXn5jey44kYOT60cj+OvXV3z9+NKh8+cRf6+/N3kex/H1+8c9iVNyKk4np+Y0nBanC1McnHiNoDX634Z17EmcklNxOjk1p+G0OF2Yvjes2lNwEqT5bNh7Eqd8JjFsMWwxbDFsMWwxbDFsMWwxbDFsMWwxbDFsMWwxbDFsMWwxbDFsMWwxbD1h59pTcBKk4Q2HN5yXDZNhJ8NOhp0MOxl2Muxk2Mmwk2Enw06GnQw7GXYy7GTYybCTYSfDToadDDsZdm4nduwpOAnSDbb2JE75TMWwi2EXwy6GXQy7GHYx7GLYxbCLYRfDLoZdDLsYdjHsYtjFsIthF8Muhl0MuzbYvafgJEg32LMnccpnOp+wtfYkTsmpOJ2cmtNwWpwuTN8v5S3xGkFrfGBn7EmcklNxOjk1p+G0OF2Y9sPh3D5FXpIgfWBn70mc8pmaYTfDbobdDLsZdjPsZtjNsJthN8Nuht0Muxl2M+xm2M2wm2E3w26G3Qy7GXZvsLWn4CRIN9gvyTyVzzQMexj2MOxh2MOwh2EPwx6GPQx7GPYw7GHYw7CHYQ/DHoY9DHsY9jDsYdjDsGeDnXsKToJ0g117Eqd8psWwF8NeDHsx7MWwF8NeDHsx7MWwF8NeDHsx7MWwF8NeDHsx7MWwF8NeDHsx7MWw1wb72FNwEqThDYc3nJcNryfs6D2JU3IqTien5jScFqcL0/dLeUu8RtAaH9ix9iROyak4nZya03BanC5M/w6HY0/BSZA+sBV7Eqd8pjhY9q3JtDStTDtNa9PGtGXaxW0nfmtml8Bd3pTfmkxL08q007Q2bUxbpl3cdu63FqaJ2pv4W5Npu/kw5sOYD2M+jPkw5sOYD2M+jPkw5sOYD2M+jPkw5sOYD2M+jPkw5sOYD2M+jPkw5rdfla/N7BK4y5g9x+w5b3vKmJcxL2NexryMeRnzMuZlzMuYlzEvY17GvIx5GfMy5mXMy5iXMS9jXsa8jPntL2ZcLy1ME7Wb+bfmnsv/2u8/", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [RepKey = _t, Month = _t, Quota = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"RepKey", Int64.Type}, {"Month", type date}, {"Quota", type number}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

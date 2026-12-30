@@ -1232,11 +1232,15 @@ fn binary_decompress_deflate_and_gzip() {
     // A zlib header is not raw DEFLATE.
     fails(
         r#"Binary.Buffer(Binary.Decompress(Binary.FromText("eJzLSM3JyQcABiwCFQ=="), Compression.Deflate))"#,
-        "could not be decompressed",
+        "Found invalid data while decoding.",
     );
     fails(
         r#"Binary.Decompress(Binary.FromText("y0jNyckHAA=="), 9)"#,
-        "Invalid compression type",
+        "The value for a 'Compression.Type' enumeration was not one of the allowed values",
+    );
+    check(
+        "Binary.Decompress(#binary({1, 2}), Compression.None)",
+        "#binary({1, 2})",
     );
     fails(
         r#"Binary.Decompress(Binary.FromText("y0jNyckHAA=="), Compression.Brotli)"#,
@@ -1358,5 +1362,1271 @@ fn culture_conversions_and_formatting() {
     check(
         r#"let T = Table.TransformColumnTypes(#table({"n", "d"}, {{"1.234,5", "31.01.2024"}}), {{"n", type number}, {"d", type date}}, "de-DE") in {T{0}[n], T{0}[d]}"#,
         "{1234.5, #date(2024, 1, 31)}",
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Number trigonometry, counting and random numbers
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn number_trigonometry() {
+    check("Number.Sin(0)", "0");
+    check("Number.Cos(0)", "1");
+    check("Number.Tan(0)", "0");
+    check("Number.Asin(1)", "Number.PI / 2");
+    check("Number.Acos(1)", "0");
+    check("Number.Atan(0)", "0");
+    check("Number.Atan2(1, 0)", "Number.PI / 2");
+    check("Number.Atan2(1, 1)", "Number.PI / 4");
+    check("Number.Sinh(0)", "0");
+    check("Number.Cosh(0)", "1");
+    check("Number.Tanh(0)", "0");
+    check("Number.Sin(null)", "null");
+    check("Number.IsNaN(Number.Asin(2))", "true");
+    fails(r#"Number.Cos("x")"#, "We cannot convert");
+}
+
+#[test]
+fn number_log() {
+    check("Number.Log(8, 2)", "3");
+    check("Number.Log(Number.E)", "1");
+    check("Number.Log(null, 2)", "null");
+    fails(r#"Number.Log(8, "2")"#, "We cannot convert");
+}
+
+#[test]
+fn number_counting() {
+    check("Number.Factorial(5)", "120");
+    check("Number.Factorial(0)", "1");
+    check("Number.Factorial(171)", "#infinity");
+    check("Number.Factorial(null)", "null");
+    fails(
+        "Number.Factorial(-1)",
+        "This function operates only on Unsigned values, but value -1 doesn't match the Unsigned pattern.",
+    );
+    fails(
+        "Number.Factorial(1.5)",
+        "The number is out of range of a 64 bit integer value.",
+    );
+    check("Number.Combinations(5, 2)", "10");
+    check("Number.Combinations(5, 5)", "1");
+    check("Number.Combinations(60, 30)", "118264581564861424");
+    // a subset larger than the set has no combinations or permutations
+    check("Number.Combinations(2, 5)", "0");
+    check("Number.Permutations(5, 2)", "20");
+    check("Number.Permutations(5, 0)", "1");
+    check("Number.Permutations(null, 2)", "null");
+    check("Number.Permutations(2, 3)", "0");
+    fails(
+        "Number.Permutations(-2, 1)",
+        "doesn't match the Unsigned pattern.",
+    );
+    // the sizes are 64-bit integers
+    fails(
+        "Number.Permutations(1e300, 2)",
+        "The number is out of range of a 64 bit integer value.",
+    );
+}
+
+#[test]
+fn number_random() {
+    check("let r = Number.Random() in r >= 0 and r < 1", "true");
+    check(
+        "let r = Number.RandomBetween(5, 10) in r >= 5 and r < 10",
+        "true",
+    );
+    check("List.Count(List.Random(3))", "3");
+    check("List.Random(4, 7) = List.Random(4, 7)", "true");
+    check(
+        "List.AllTrue(List.Transform(List.Random(20, 1), each _ >= 0 and _ < 1))",
+        "true",
+    );
+    check("List.Random(0)", "{}");
+    fails("List.Random(-1)", "The 'count' argument is out of range.");
+    fails(
+        "List.Random(1.5)",
+        "The number is out of range of a 32 bit integer value.",
+    );
+    fails(r#"Number.RandomBetween("a", 2)"#, "We cannot convert");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Value, Expression and Precision
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn value_arithmetic() {
+    check("Value.Add(1, 2)", "3");
+    check("Value.Subtract(5, 3)", "2");
+    check("Value.Multiply(2, 3)", "6");
+    check("Value.Divide(1, 4)", "0.25");
+    check("Value.Add(0.1, 0.2) = 0.3", "false");
+    check("Value.Add(0.1, 0.2, Precision.Decimal)", "0.3");
+    check("Value.Multiply(1.1, 1.1, Precision.Decimal)", "1.21");
+    check(
+        "Value.Add(#date(2024, 1, 1), #duration(1, 0, 0, 0))",
+        "#date(2024, 1, 2)",
+    );
+    check("Value.Add(null, 1)", "null");
+    fails(
+        "Value.Add(1, 2, 5)",
+        "The precision must be Precision.Double or Precision.Decimal.",
+    );
+    check("Value.Divide(1, 0, Precision.Decimal)", "#infinity");
+    // a decimal result past the decimal range overflows; an input past it fails
+    check("Value.Multiply(1e28, 10, Precision.Decimal)", "#infinity");
+    fails(
+        "Value.Add(#infinity, 1, Precision.Decimal)",
+        "The number is out of range of a decimal value.",
+    );
+    fails(
+        "Value.Subtract(1e30, 1, Precision.Decimal)",
+        "The number is out of range of a decimal value.",
+    );
+}
+
+#[test]
+fn value_from_text_and_optimize() {
+    check(r#"Value.FromText("12.5")"#, "12.5");
+    check(r#"Value.FromText("TRUE")"#, "true");
+    check(r#"Value.FromText("abc")"#, r#""abc""#);
+    check(r#"Value.FromText("")"#, "null");
+    check(r#"Value.FromText("1,5", "de-DE")"#, "1.5");
+    check(r#"Value.FromText("2024-05-06")"#, "#date(2024, 5, 6)");
+    check(
+        r#"Value.FromText("2024-05-06T07:08:09")"#,
+        "#datetime(2024, 5, 6, 7, 8, 9)",
+    );
+    check(r#"Value.FromText(" null ")"#, "null");
+    check(r#"Value.FromText("NULL")"#, r#""NULL""#);
+    check(r#"Value.FromText(" True ")"#, "true");
+    check(r#"Value.FromText("1.02:03:04")"#, "#duration(1, 2, 3, 4)");
+    check("Value.FromText(null)", "null");
+    fails("Value.FromText(1)", "We cannot convert");
+    check("Value.Optimize({1, 2})", "{1, 2}");
+}
+
+#[test]
+fn expression_literals() {
+    check("Expression.Constant(1)", r#""1""#);
+    check(r#"Expression.Constant("a""b")"#, r#""""a""""b""""#);
+    check("Expression.Constant(true)", r#""true""#);
+    check("Expression.Constant(null)", r#""null""#);
+    check(
+        "Expression.Constant(#date(2024, 5, 6))",
+        r##""#date(2024, 5, 6)""##,
+    );
+    check(r#"Expression.Identifier("x")"#, r#""x""#);
+    check(r#"Expression.Identifier("a b")"#, r###""#""a b""""###);
+    fails(
+        "Expression.Constant({1})",
+        "Expected a constant value. List is not a constant.",
+    );
+    fails(
+        "Expression.Constant(#binary({1}))",
+        "Expected a constant value. binary is not a constant.",
+    );
+    fails("Expression.Identifier(1)", "We cannot convert");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Type, Function
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn type_records() {
+    check(
+        "Type.IsOpenRecord(Type.OpenRecord(type [a = number]))",
+        "true",
+    );
+    check(
+        "Type.IsOpenRecord(Type.ClosedRecord(type [a = number, ...]))",
+        "false",
+    );
+    check("Type.IsOpenRecord(type [a = number])", "false");
+    check(
+        "Record.FieldNames(Type.RecordFields(type [a = number, optional b = text]))",
+        r#"{"a", "b"}"#,
+    );
+    check(
+        "Type.RecordFields(type [a = number, optional b = text])[b][Optional]",
+        "true",
+    );
+    check(
+        "Type.Is(Type.RecordFields(type [a = number])[a][Type], type number)",
+        "true",
+    );
+    check(
+        "let t = Type.ForRecord([a = [Type = type text, Optional = true]], true) in {Type.IsOpenRecord(t), Type.RecordFields(t)[a][Optional]}",
+        "{true, true}",
+    );
+    fails(
+        "Type.ForRecord([a = 1], false)",
+        "must be a record with a Type",
+    );
+    fails("Type.RecordFields(type number)", "The type must be");
+    fails("Type.OpenRecord(1)", "We cannot convert");
+}
+
+#[test]
+fn type_facets() {
+    check("Type.Facets(type number)[NumericPrecision]", "null");
+    check(
+        "Type.Facets(Type.ReplaceFacets(type text, [MaxLength = 10]))[MaxLength]",
+        "10",
+    );
+    check(
+        "Record.FieldNames(Type.Facets(type text))",
+        r#"{"NumericPrecisionBase", "NumericPrecision", "NumericScale", "IsSigned", "DateTimePrecision", "IsUtc", "MaxLength", "IsVariableLength", "NativeTypeName", "NativeDefaultExpression", "NativeExpression"}"#,
+    );
+    fails(
+        "Type.ReplaceFacets(type text, [Colour = 1])",
+        "isn't recognized",
+    );
+}
+
+#[test]
+fn type_functions() {
+    let f = "type function (x as number, optional y as text) as logical";
+    check(
+        &format!("Record.FieldNames(Type.FunctionParameters({f}))"),
+        r#"{"x", "y"}"#,
+    );
+    check(
+        &format!("Type.Is(Type.FunctionParameters({f})[x], type number)"),
+        "true",
+    );
+    check(&format!("Type.FunctionRequiredParameters({f})"), "1");
+    check(
+        &format!("Type.Is(Type.FunctionReturn({f}), type logical)"),
+        "true",
+    );
+    check(
+        "let t = Type.ForFunction([ReturnType = type text, Parameters = [a = type number, b = type any]], 1) in {Type.FunctionRequiredParameters(t), Record.FieldNames(Type.FunctionParameters(t))}",
+        r#"{1, {"a", "b"}}"#,
+    );
+    fails(
+        "Type.ForFunction([ReturnType = type text, Parameters = [a = type number]], 2)",
+        "The minimum number of parameters",
+    );
+    fails(
+        "Type.ForFunction([Parameters = []], 0)",
+        "The signature must be a record",
+    );
+    fails("Type.FunctionReturn(type number)", "The type must be");
+}
+
+#[test]
+fn type_lists_tables_and_union() {
+    check("Type.Is(Type.ListItem(type {number}), type number)", "true");
+    check(
+        "Record.FieldNames(Type.RecordFields(Type.TableRow(type table [a = number, b = text])))",
+        r#"{"a", "b"}"#,
+    );
+    check(
+        "Type.TableSchema(type table [a = number, b = text])[Name]",
+        r#"{"a", "b"}"#,
+    );
+    check("Type.TableKeys(type table [a = number])", "{}");
+    check(
+        r#"Type.TableKeys(Type.AddTableKey(type table [a = number, b = text], {"a"}, true))"#,
+        r#"{[Columns = {"a"}, Primary = true]}"#,
+    );
+    check(
+        r#"Type.TableKeys(Type.ReplaceTableKeys(type table [a = number], {[Columns = {"a"}, Primary = false]}))"#,
+        r#"{[Columns = {"a"}, Primary = false]}"#,
+    );
+    check("Type.TablePartitionKey(type table [a = number])", "null");
+    check(
+        r#"Type.TablePartitionKey(Type.ReplaceTablePartitionKey(type table [a = number], {"a"}))"#,
+        r#"{"a"}"#,
+    );
+    fails(
+        r#"Type.AddTableKey(type table [a = number], {"z"}, true)"#,
+        "The column 'z' of the table wasn't found.",
+    );
+    fails(
+        "Type.ReplaceTableKeys(type table [a = number], {1})",
+        "Each key must be a record with a Columns list and a Primary logical.",
+    );
+    check(
+        "Type.Is(Type.Union({type number, type number}), type number)",
+        "true",
+    );
+    check(
+        "Type.IsNullable(Type.Union({type number, type null}))",
+        "true",
+    );
+    check(
+        "Type.Is(Type.Union({type number, type text}), type text)",
+        "false",
+    );
+    fails("Type.Union({1})", "We cannot convert");
+}
+
+#[test]
+fn function_constructors() {
+    check(
+        "Function.From(type function (a as number, b as number) as number, List.Sum)(1, 2)",
+        "3",
+    );
+    check(
+        "Function.From(type function (a as number, optional b as number) as number, List.Count)(1)",
+        "1",
+    );
+    fails(
+        r#"Function.From(type function (a as number) as number, List.Sum)("x")"#,
+        "We cannot convert",
+    );
+    check(
+        "Function.ScalarVector(type function (a as number) as number, (t) => List.Transform(t[a], each _ * 2))(21)",
+        "42",
+    );
+    fails(
+        "Function.ScalarVector(type function (a as number) as number, (t) => {1, 2})(1)",
+        "The vector function must return a list with one value per row.",
+    );
+    fails("Function.From(type number, List.Sum)", "The type must be");
+    check("Function.InvokeAfter(() => 1, #duration(0, 0, 0, 1))", "1");
+    fails(
+        "Function.InvokeAfter(() => 1, #duration(0, 0, 0, -1))",
+        "The delay must not be negative.",
+    );
+    fails("Function.InvokeAfter(() => 1, 5)", "We cannot convert");
+    check(r#"Function.InvokeWithErrorContext(() => 7, "ctx")"#, "7");
+    fails(
+        r#"Function.InvokeWithErrorContext(() => error "boom", "ctx")"#,
+        "boom",
+    );
+    check("Function.IsDataSource(Text.Upper)", "false");
+    check("Function.IsDataSource(AzureStorage.Blobs)", "true");
+    check("Function.IsDataSource(Xml.Tables)", "false");
+    check("Function.IsDataSource((x) => x)", "false");
+    fails("Function.IsDataSource(1)", "We cannot convert");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Table keys, partitions, Table.Profile
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn table_keys() {
+    let t = r#"#table({"a", "b"}, {{1, "x"}, {2, "y"}})"#;
+    check(&format!("Table.Keys({t})"), "{}");
+    check(
+        &format!(r#"Table.Keys(Table.AddKey({t}, {{"a"}}, true))"#),
+        r#"{[Columns = {"a"}, Primary = true]}"#,
+    );
+    check(
+        &format!(
+            r#"Table.Keys(Table.AddKey(Table.AddKey({t}, {{"a"}}, true), {{"a", "b"}}, false))"#
+        ),
+        r#"{[Columns = {"a"}, Primary = true], [Columns = {"a", "b"}, Primary = false]}"#,
+    );
+    check(
+        &format!(
+            r#"Table.Keys(Table.ReplaceKeys(Table.AddKey({t}, {{"a"}}, true), {{[Columns = {{"b"}}, Primary = false]}}))"#
+        ),
+        r#"{[Columns = {"b"}, Primary = false]}"#,
+    );
+    check(&format!("Table.ReplaceKeys({t}, {{}}) = {t}"), "true");
+    fails(
+        &format!(r#"Table.AddKey({t}, {{"z"}}, true)"#),
+        "The column 'z' of the table wasn't found.",
+    );
+    fails(
+        &format!(r#"Table.AddKey({t}, {{"a"}}, null)"#),
+        "We cannot convert the value null to type Logical.",
+    );
+}
+
+#[test]
+fn table_partitions() {
+    let t = r#"#table({"a", "b"}, {{1, "x"}, {2, "y"}, {1, "z"}})"#;
+    check(&format!("Table.PartitionKey({t})"), "null");
+    check(
+        &format!(r#"Table.PartitionKey(Table.ReplacePartitionKey({t}, {{"a"}}))"#),
+        r#"{"a"}"#,
+    );
+    check(
+        &format!(r#"Table.PartitionValues(Table.ReplacePartitionKey({t}, {{"a"}}))"#),
+        r#"#table({"a"}, {{1}, {2}})"#,
+    );
+    check(
+        &format!("Table.ColumnCount(Table.PartitionValues({t}))"),
+        "0",
+    );
+    fails(
+        &format!(r#"Table.ReplacePartitionKey({t}, {{"z"}})"#),
+        "The column 'z' of the table wasn't found.",
+    );
+    let parts = r#"Table.FromPartitions("Year", {{2023, #table({"v"}, {{1}, {2}})}, {2024, #table({"v"}, {{3}})}}, type number)"#;
+    check(
+        parts,
+        r#"#table({"v", "Year"}, {{1, 2023}, {2, 2023}, {3, 2024}})"#,
+    );
+    check(&format!("Table.PartitionKey({parts})"), r#"{"Year"}"#);
+    check(
+        &format!("Type.Is(Type.TableColumn(Value.Type({parts}), \"Year\"), type number)"),
+        "true",
+    );
+    check(
+        r#"Table.ColumnNames(Table.FromPartitions("p", {}))"#,
+        r#"{"p"}"#,
+    );
+    fails(
+        r#"Table.FromPartitions("p", {{1}})"#,
+        "Each partition must be a list of a value and a table.",
+    );
+    fails(
+        r#"Table.FromPartitions("v", {{1, #table({"v"}, {{1}})}})"#,
+        "The column 'v' already exists in the partition.",
+    );
+}
+
+#[test]
+fn table_profile() {
+    let p = r#"Table.Profile(#table(type table [t = text, n = number, d = date, h = time], {{"b", 1, #date(2024, 1, 1), #time(1, 0, 0)}, {"a", 3, #date(2024, 1, 2), null}, {"a", null, #date(2024, 1, 2), #time(3, 0, 0)}}))"#;
+    check(
+        &format!("Table.ColumnNames({p})"),
+        r#"{"Column", "Min", "Max", "Average", "StandardDeviation", "Count", "NullCount", "DistinctCount"}"#,
+    );
+    // one row per column, ordered by name
+    check(&format!("{p}[Column]"), r#"{"d", "h", "n", "t"}"#);
+    check(
+        &format!(
+            "let r = {p}{{2}} in {{r[Min], r[Max], r[Average], r[StandardDeviation], r[Count], r[NullCount], r[DistinctCount]}}"
+        ),
+        "{1, 3, 2, Number.Sqrt(2), 3, 1, 3}",
+    );
+    check(
+        &format!("let r = {p}{{3}} in {{r[Min], r[Max], r[Average], r[DistinctCount]}}"),
+        r#"{"a", "b", null, 2}"#,
+    );
+    // a date average is a date; times get no average
+    check(
+        &format!("{p}[Average]"),
+        "{#date(2024, 1, 1), null, 2, null}",
+    );
+    // untyped columns only get counts
+    check(
+        r#"Table.ToRows(Table.Profile(#table({"a"}, {{1}, {null}})))"#,
+        r#"{{"a", null, null, null, null, 2, 1, null}}"#,
+    );
+    check(
+        r#"Table.Profile(#table({"n"}, {{1}, {2}}), {{"Total", each Type.Is(_, type any), List.Sum}})[Total]"#,
+        "{3}",
+    );
+    fails(
+        r#"Table.Profile(#table({"n"}, {{1}}), {{"Total"}})"#,
+        "Each additional aggregate must be a list",
+    );
+    fails("Table.Profile(1)", "We cannot convert");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Text ranges, fixed-width combiners, Lines.ToBinary, List.FindText
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn text_ranges() {
+    check(r#"Text.RemoveRange("ABEFC", 2)"#, r#""ABFC""#);
+    check(r#"Text.RemoveRange("ABEFC", 2, 2)"#, r#""ABC""#);
+    check(r#"Text.RemoveRange(null, 0)"#, "null");
+    fails(
+        r#"Text.RemoveRange("ABC", 2, 5)"#,
+        "The 'count' argument is out of range.",
+    );
+    check(r#"Text.ReplaceRange("ABGF", 2, 1, "CDE")"#, r#""ABCDEF""#);
+    check(r#"Text.ReplaceRange("ABC", 3, 0, "D")"#, r#""ABCD""#);
+    // the offset and count are clamped to the text
+    check(r#"Text.ReplaceRange("ABC", 4, 0, "D")"#, r#""ABCD""#);
+    check(r#"Text.ReplaceRange("ABC", 1, 9, "x")"#, r#""Ax""#);
+}
+
+#[test]
+fn text_infer_number_type() {
+    check(r#"Text.InferNumberType("10") = Int64.Type"#, "true");
+    check(r#"Text.InferNumberType("10.5") = Double.Type"#, "true");
+    check(r#"Text.InferNumberType("1e3") = Double.Type"#, "true");
+    check(
+        r#"Text.InferNumberType("1,5", "de-DE") = Double.Type"#,
+        "true",
+    );
+    fails(
+        r#"Text.InferNumberType("abc")"#,
+        "We couldn't match 'abc' with any known number pattern.",
+    );
+}
+
+#[test]
+fn fixed_width_combiners() {
+    check(
+        r#"Combiner.CombineTextByLengths({1, 2, 3})({"aaa", "bbb", "ccc"})"#,
+        r#""abbccc""#,
+    );
+    check(
+        r#"Combiner.CombineTextByLengths({3, 2})({"a", "b"})"#,
+        r#""a  b""#,
+    );
+    check(
+        r#"Combiner.CombineTextByLengths({2, 2}, "----")({"a"})"#,
+        r#""a---""#,
+    );
+    check(
+        r#"Combiner.CombineTextByPositions({0, 5, 10})({"a", "b", "c"})"#,
+        r#""a    b    c""#,
+    );
+    check(
+        r#"Combiner.CombineTextByPositions({0, 2})({"abc", "def"})"#,
+        r#""abdef""#,
+    );
+    check(
+        r#"Combiner.CombineTextByRanges({{0, 1}, {3, null}})({"xx", "yyy"})"#,
+        r#""x  yyy""#,
+    );
+    fails(
+        r#"Combiner.CombineTextByPositions({3, 1})({"a", "b"})"#,
+        "The positions must be non-negative integers in ascending order.",
+    );
+    fails(
+        r#"Combiner.CombineTextByLengths({-1})({"a"})"#,
+        "The lengths must be non-negative integers.",
+    );
+}
+
+#[test]
+fn lines_to_binary() {
+    check(
+        r#"Text.FromBinary(Lines.ToBinary({"a", "b"}))"#,
+        r##""a#(cr,lf)b#(cr,lf)""##,
+    );
+    check(
+        r#"Lines.ToBinary({"a"}, "|", null, true)"#,
+        "#binary({239, 187, 191, 97, 124})",
+    );
+    check(
+        r#"Lines.ToBinary({"a"}, "", 1200, true)"#,
+        "#binary({255, 254, 97, 0})",
+    );
+    fails(r#"Lines.ToBinary({1})"#, "We cannot convert");
+}
+
+#[test]
+fn list_find_text() {
+    check(r#"List.FindText({"Bob", "Jim", 1}, "B")"#, r#"{"Bob"}"#);
+    check(r#"List.FindText({"Bob"}, "x")"#, "{}");
+    check(
+        r#"List.FindText({[Name = "Bob"], [Name = "Jim"]}, "im")"#,
+        r#"{[Name = "Jim"]}"#,
+    );
+    fails(r#"List.FindText("x", "B")"#, "We cannot convert");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Uri, Guid, durations and file times
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn uri_functions() {
+    check(
+        r#"Uri.EscapeDataString("a b&c/é")"#,
+        r#""a%20b%26c%2F%C3%A9""#,
+    );
+    check(r#"Uri.EscapeDataString("A-z_0.9~")"#, r#""A-z_0.9~""#);
+    check(
+        r#"Uri.BuildQueryString([a = "1", b = "x y", c = {"p", "q"}])"#,
+        r#""a=1&b=x%20y&c=p&c=q""#,
+    );
+    fails(r#"Uri.BuildQueryString([a = 1])"#, "We cannot convert");
+    check(
+        r#"Uri.Combine("http://a/b/c/d;p?q", "../g")"#,
+        r#""http://a/b/g""#,
+    );
+    check(
+        r#"Uri.Combine("https://Example.com/x/y", "/z?k=1")"#,
+        r#""https://example.com/z?k=1""#,
+    );
+    check(
+        r#"Uri.Combine("http://a/b", "https://c/d")"#,
+        r#""https://c/d""#,
+    );
+    // a base without a scheme is read as an http host
+    check(r#"Uri.Combine("a/b", "c")"#, r#""http://a/c""#);
+    fails(
+        r#"Uri.Combine("http://a b/", "c")"#,
+        "Invalid URI: The hostname could not be parsed.",
+    );
+    let parts = r#"Uri.Parts("http://u:p@www.example.com:8080/p/a?x=1&y=2&x=3#f")"#;
+    check(
+        &format!(
+            "let r = {parts} in {{r[Scheme], r[Host], r[Port], r[Path], r[Query], r[Fragment], r[UserName], r[Password]}}"
+        ),
+        r#"{"http", "www.example.com", 8080, "/p/a", [x = {"1", "3"}, y = "2"], "f", "u", "p"}"#,
+    );
+    check(
+        r#"let r = Uri.Parts("https://example.com") in {r[Port], r[Path], r[Query], r[Fragment]}"#,
+        r#"{443, "/", [], ""}"#,
+    );
+    fails(
+        r#"Uri.Parts("http://h:x/")"#,
+        "The port of the URI is invalid.",
+    );
+}
+
+#[test]
+fn guid_from() {
+    check(
+        r#"Guid.From("05FE1DADC8C24F3BA4C2D194116B4967")"#,
+        r#""05fe1dad-c8c2-4f3b-a4c2-d194116b4967""#,
+    );
+    check(
+        r#"Guid.From("{05FE1DAD-C8C2-4F3B-A4C2-D194116B4967}")"#,
+        r#""05fe1dad-c8c2-4f3b-a4c2-d194116b4967""#,
+    );
+    check("Guid.From(null)", "null");
+    check(r#"Guid.From("")"#, "null");
+    fails(
+        r#"Guid.From("not a guid")"#,
+        "We couldn't convert to a guid.",
+    );
+}
+
+#[test]
+fn duration_to_record_and_file_times() {
+    check(
+        "Duration.ToRecord(#duration(2, 5, 55, 20))",
+        "[Days = 2, Hours = 5, Minutes = 55, Seconds = 20]",
+    );
+    check(
+        "Duration.ToRecord(#duration(0, 0, 0, 1.5))",
+        "[Days = 0, Hours = 0, Minutes = 0, Seconds = 1.5]",
+    );
+    fails(
+        "Duration.ToRecord(null)",
+        "We cannot convert the value null to type Duration.",
+    );
+    fails("Duration.ToRecord(1)", "We cannot convert");
+    // the test engine's local offset is +02:00
+    check(
+        "DateTimeZone.FromFileTime(0)",
+        "#datetimezone(1601, 1, 1, 2, 0, 0, 2, 0)",
+    );
+    check("DateTime.FromFileTime(0)", "#datetime(1601, 1, 1, 2, 0, 0)");
+    check(
+        "DateTime.FromFileTime(129876402529842240)",
+        "#datetime(2012, 7, 24, 23, 50, 52.984224)",
+    );
+    check("DateTime.FromFileTime(null)", "null");
+    fails(
+        "DateTime.FromFileTime(-1)",
+        "We couldn't convert to DateTime.",
+    );
+    fails(
+        "DateTimeZone.FromFileTime(2650467744000000000)",
+        "We couldn't convert to DateTimeZone.",
+    );
+    fails(
+        "DateTime.FromFileTime(1.5)",
+        "The number is out of range of a 64 bit integer value.",
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Binary.Compress, BinaryFormat
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn binary_compress_round_trips() {
+    for kind in ["Compression.GZip", "Compression.Deflate"] {
+        check(
+            &format!(
+                r#"Text.FromBinary(Binary.Decompress(Binary.Compress(Text.ToBinary("hello hello hello"), {kind}), {kind}))"#
+            ),
+            r#""hello hello hello""#,
+        );
+    }
+    check(
+        "Binary.Compress(#binary({1, 2}), Compression.None)",
+        "#binary({1, 2})",
+    );
+    check("Binary.Compress(null, Compression.GZip)", "null");
+    fails(
+        "Binary.Compress(#binary({1}), Compression.Brotli)",
+        "Binary.Compress",
+    );
+    fails(
+        "Binary.Compress(#binary({1}), 9)",
+        "The value for a 'Compression.Type' enumeration was not one of the allowed values",
+    );
+    fails(
+        "Binary.Compress(#binary({1}), Compression.Snappy)",
+        "We don't support that type of compression in this context.",
+    );
+}
+
+#[test]
+fn binary_format_primitives() {
+    check("BinaryFormat.Byte(#binary({200}))", "200");
+    check("BinaryFormat.SignedInteger16(#binary({255, 254}))", "-2");
+    check("BinaryFormat.UnsignedInteger16(#binary({1, 2}))", "258");
+    check(
+        "BinaryFormat.SignedInteger32(#binary({255, 255, 255, 255}))",
+        "-1",
+    );
+    check(
+        "BinaryFormat.UnsignedInteger32(#binary({0, 0, 1, 0}))",
+        "256",
+    );
+    check(
+        "BinaryFormat.SignedInteger64(#binary({255, 255, 255, 255, 255, 255, 255, 254}))",
+        "-2",
+    );
+    check(
+        "BinaryFormat.UnsignedInteger64(#binary({0, 0, 0, 0, 0, 0, 1, 0}))",
+        "256",
+    );
+    check("BinaryFormat.Single(#binary({63, 192, 0, 0}))", "1.5");
+    check(
+        "BinaryFormat.Double(#binary({63, 240, 0, 0, 0, 0, 0, 0}))",
+        "1",
+    );
+    check(
+        "BinaryFormat.Decimal(#binary({15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 128}))",
+        "-1.5",
+    );
+    fails(
+        "BinaryFormat.Decimal(#binary({15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 29, 0}))",
+        "The bytes are not a valid decimal value.",
+    );
+    check("BinaryFormat.Null(#binary({}))", "null");
+    check(
+        "BinaryFormat.7BitEncodedUnsignedInteger(#binary({172, 2}))",
+        "300",
+    );
+    // signed values are zigzag-encoded: 0, -1, 1, -2, …
+    check(
+        "{BinaryFormat.7BitEncodedSignedInteger(#binary({1})), BinaryFormat.7BitEncodedSignedInteger(#binary({172, 2}))}",
+        "{-1, 150}",
+    );
+    fails(
+        "BinaryFormat.7BitEncodedUnsignedInteger(#binary({255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1}))",
+        "The 7-bit encoded integer is too long.",
+    );
+    fails(
+        "BinaryFormat.UnsignedInteger32(#binary({1}))",
+        "There was a problem reading the binary format at position 1.  The end of the input was reached before the value could be read.",
+    );
+    fails("BinaryFormat.Byte(1)", "We cannot convert");
+}
+
+#[test]
+fn binary_format_combinators() {
+    check(
+        "BinaryFormat.Binary(2)(#binary({1, 2, 3}))",
+        "#binary({1, 2})",
+    );
+    check(
+        "BinaryFormat.Binary()(#binary({1, 2, 3}))",
+        "#binary({1, 2, 3})",
+    );
+    check(
+        "BinaryFormat.Binary(BinaryFormat.Byte)(#binary({2, 7, 8, 9}))",
+        "#binary({7, 8})",
+    );
+    check("BinaryFormat.Text(2)(#binary({104, 105, 33}))", r#""hi""#);
+    check(
+        "BinaryFormat.Text(BinaryFormat.Byte, TextEncoding.Unicode)(#binary({2, 104, 0}))",
+        r#""h""#,
+    );
+    check(
+        "BinaryFormat.List(BinaryFormat.Byte)(#binary({1, 2, 3}))",
+        "{1, 2, 3}",
+    );
+    check(
+        "BinaryFormat.List(BinaryFormat.Byte, 2)(#binary({1, 2, 3}))",
+        "{1, 2}",
+    );
+    check(
+        "BinaryFormat.List(BinaryFormat.Byte, BinaryFormat.Byte)(#binary({2, 7, 8, 9}))",
+        "{7, 8}",
+    );
+    check(
+        "BinaryFormat.List(BinaryFormat.Byte, each _ < 2)(#binary({1, 2, 3}))",
+        "{1, 2}",
+    );
+    check(
+        "BinaryFormat.Record([A = BinaryFormat.Byte, B = BinaryFormat.UnsignedInteger16])(#binary({1, 0, 2}))",
+        "[A = 1, B = 2]",
+    );
+    check(
+        "BinaryFormat.Length(BinaryFormat.List(BinaryFormat.Byte), 2)(#binary({1, 2, 3}))",
+        "{1, 2}",
+    );
+    check(
+        "BinaryFormat.Record([L = BinaryFormat.Length(BinaryFormat.List(BinaryFormat.Byte), 2), R = BinaryFormat.Byte])(#binary({1, 2, 3}))",
+        "[L = {1, 2}, R = 3]",
+    );
+    check(
+        "BinaryFormat.Transform(BinaryFormat.Byte, (x) => x + 1)(#binary({1}))",
+        "2",
+    );
+    check(
+        "BinaryFormat.Choice(BinaryFormat.Byte, (n) => BinaryFormat.Text(n))(#binary({2, 104, 105}))",
+        r#""hi""#,
+    );
+    check(
+        "BinaryFormat.ByteOrder(BinaryFormat.UnsignedInteger16, ByteOrder.LittleEndian)(#binary({1, 2}))",
+        "513",
+    );
+    check(
+        "BinaryFormat.ByteOrder(BinaryFormat.List(BinaryFormat.UnsignedInteger16), ByteOrder.LittleEndian)(#binary({1, 0, 2, 0}))",
+        "{1, 2}",
+    );
+    fails(
+        "BinaryFormat.ByteOrder(BinaryFormat.Byte, 7)",
+        "The byte order must be ByteOrder.LittleEndian or ByteOrder.BigEndian.",
+    );
+    fails(
+        "BinaryFormat.List((x) => x)",
+        "The function is not a binary format.",
+    );
+    fails(
+        "BinaryFormat.Choice(BinaryFormat.Byte, (n) => 1)(#binary({1}))",
+        "We cannot convert",
+    );
+    fails(
+        "BinaryFormat.Choice(BinaryFormat.Byte, (n) => BinaryFormat.Byte, null, (a, b) => a)",
+        "combineFunction",
+    );
+    fails(
+        "BinaryFormat.Text(-1)",
+        "must be a non-negative whole number",
+    );
+    fails(
+        "BinaryFormat.List(BinaryFormat.Byte, 3)(#binary({1}))",
+        "The end of the input was reached before the value could be read.",
+    );
+    // a length past the end reads what is there
+    check(
+        "BinaryFormat.Length(BinaryFormat.List(BinaryFormat.Byte), 5)(#binary({1, 2}))",
+        "{1, 2}",
+    );
+}
+
+#[test]
+fn binary_format_group() {
+    let group = "BinaryFormat.Group(BinaryFormat.Byte, {{1, BinaryFormat.Byte, BinaryOccurrence.Required}, {2, BinaryFormat.Byte, BinaryOccurrence.Optional, 0}, {3, BinaryFormat.Byte, BinaryOccurrence.Repeating}})";
+    check(
+        &format!("{group}(#binary({{1, 10, 3, 30, 3, 31}}))"),
+        "{10, 0, {30, 31}}",
+    );
+    check(
+        &format!("{group}(#binary({{3, 30, 1, 10, 2, 20}}))"),
+        "{10, 20, {30}}",
+    );
+    fails(
+        &format!("{group}(#binary({{2, 20}}))"),
+        "An item was expected but didn't appear in the input.",
+    );
+    fails(
+        &format!("{group}(#binary({{1, 10, 9, 90}}))"),
+        "An unknown item was encountered in the input.",
+    );
+    check(
+        "BinaryFormat.Group(BinaryFormat.Byte, {{1, BinaryFormat.Byte, BinaryOccurrence.Optional}}, (k) => BinaryFormat.Byte)(#binary({9, 90, 1, 10}))",
+        "{10}",
+    );
+    check(
+        "BinaryFormat.Group(BinaryFormat.Byte, {{1, BinaryFormat.Byte, BinaryOccurrence.Optional}}, null, 0)(#binary({1, 10, 0, 5}))",
+        "{10}",
+    );
+    fails(
+        "BinaryFormat.Group(BinaryFormat.Byte, {{1, BinaryFormat.Byte}})",
+        "Each item of a binary group is a list of 3 to 5 values.",
+    );
+    fails(
+        "BinaryFormat.Group(BinaryFormat.Byte, {{1, BinaryFormat.Byte, 7}})",
+        "The occurrence must be a BinaryOccurrence value.",
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Xml.Document, Xml.Tables
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn xml_document() {
+    let doc = r#"Xml.Document("<a x=""1""><b>t</b><c/></a>")"#;
+    check(
+        &format!("Table.ColumnNames({doc})"),
+        r#"{"Name", "Namespace", "Value", "Attributes"}"#,
+    );
+    check(&format!("{doc}{{0}}[Name]"), r#""a""#);
+    check(&format!("{doc}{{0}}[Namespace]"), r#""""#);
+    check(
+        &format!("{doc}{{0}}[Attributes]"),
+        r#"#table({"Name", "Namespace", "Value"}, {{"x", "", "1"}})"#,
+    );
+    // child elements are a nested table; an empty element's value is an empty table
+    check(&format!("{doc}{{0}}[Value][Name]"), r#"{"b", "c"}"#);
+    check(&format!("{doc}{{0}}[Value][Value]{{0}}"), r#""t""#);
+    check(
+        &format!("Table.RowCount({doc}{{0}}[Value][Value]{{1}})"),
+        "0",
+    );
+    // mixed content and escaped text stay serialized; a lone CDATA section is its text
+    check(
+        r#"Xml.Document("<a><b>t</b><c/>mixed</a>"){0}[Value]"#,
+        r#""<b>t</b><c />mixed""#,
+    );
+    check(
+        r#"Xml.Document("<p:a xmlns:p=""urn:x"" p:k=""v"">&lt;&#65;<![CDATA[<z>]]></p:a>"){0}"#,
+        r#"[Name = "a", Namespace = "urn:x", Value = "&lt;A<![CDATA[<z>]]>", Attributes = #table({"Name", "Namespace", "Value"}, {{"k", "urn:x", "v"}})]"#,
+    );
+    check(
+        r#"Xml.Document("<a><![CDATA[<z>]]></a>"){0}[Value]"#,
+        r#""<z>""#,
+    );
+    check(
+        r#"Xml.Document(Text.ToBinary("<?xml version=""1.0""?><!-- c --><a/>")){0}[Name]"#,
+        r#""a""#,
+    );
+    check(
+        r#"Xml.Document(Text.ToBinary("<a>é</a>", TextEncoding.Unicode), TextEncoding.Unicode){0}[Value]"#,
+        r#""é""#,
+    );
+    // invalid documents: Desktop's text, then our own detail
+    let failed = "Xml processing failed. Either the input is invalid or it isn't supported. (Internal error: ";
+    for (src, detail) in [
+        (
+            r#"Xml.Document("<a>")"#,
+            "ended before its elements were closed",
+        ),
+        (
+            r#"Xml.Document("<a></b>")"#,
+            "expected `</a>`, but `</b>` was found",
+        ),
+        (r#"Xml.Document("<a/><b/>")"#, "more than one root element"),
+        (r#"Xml.Document("")"#, "no root element"),
+        (r#"Xml.Document("x<a/>")"#, "text outside the root element"),
+        (
+            r#"Xml.Document("<!DOCTYPE a [<!ENTITY e ""x"">]><a>&e;</a>")"#,
+            "DTD",
+        ),
+        (r#"Xml.Document("<a>&e;</a>")"#, "is not defined"),
+        (r#"Xml.Document("<p:a/>")"#, "namespace prefix"),
+        (r#"Xml.Document("<a x63>")"#, "attribute key"),
+    ] {
+        fails(src, failed);
+        fails(src, detail);
+    }
+    check(
+        r#"let r = try Xml.Document("<a x63>") in r[Error][Reason]"#,
+        r#""DataFormat.Error""#,
+    );
+    fails("Xml.Document(1)", "We cannot convert");
+}
+
+#[test]
+fn xml_tables() {
+    let t = r#"Xml.Tables("<r v=""2""><i>1</i><i>2</i><s><n>x</n></s></r>")"#;
+    check(
+        &format!("Table.ColumnNames({t})"),
+        r#"{"i", "s", "Attribute:v"}"#,
+    );
+    check(&format!(r#"{t}{{0}}[#"Attribute:v"]"#), r#""2""#);
+    check(
+        &format!("{t}{{0}}[i]"),
+        r#"#table({"Element:Text"}, {{"1"}, {"2"}})"#,
+    );
+    check(&format!("{t}{{0}}[s]"), r#"#table({"n"}, {{"x"}})"#);
+    // a single row of tables is presented as Name and Table columns
+    check(
+        r#"Xml.Tables("<r><a k=""1"">t</a></r>")"#,
+        r#"#table({"Name", "Table"}, {{"a", #table({"Element:Text", "Attribute:k"}, {{"t", "1"}})}})"#,
+    );
+    check(
+        r#"Xml.Tables("<r>text</r>")"#,
+        r#"#table({"Element:Text"}, {{"text"}})"#,
+    );
+    check(r#"Xml.Tables("<r><e/></r>")"#, r#"#table({"e"}, {{""}})"#);
+    check(
+        r#"Xml.Tables(Text.ToBinary("<r><a>1</a></r>"), [], 65001){0}[a]"#,
+        r#""1""#,
+    );
+    fails(r#"Xml.Tables("<r>", null)"#, "Xml processing failed.");
+    fails(r#"Xml.Tables("<r/>", 1)"#, "We cannot convert");
+}
+
+#[test]
+fn xml_depth_is_bounded() {
+    let deep = format!("{}{}", "<a>".repeat(300), "</a>".repeat(300));
+    for f in ["Xml.Document", "Xml.Tables"] {
+        match engine().evaluate(&format!(r#"{f}("{deep}")"#)) {
+            Ok(v) => panic!("{f}: expected a limit error, got {v}"),
+            Err(e) => assert!(matches!(e, MError::LimitExceeded { .. }), "{f}: {e}"),
+        }
+    }
+}
+
+#[test]
+fn xml_sparse_tables_are_charged_to_the_byte_budget() {
+    // `<r><x><a0/></x>…<x><aN/></x></r>`: N rows of N distinct columns, mostly null.
+    let sparse = |n: usize| {
+        let doc: String = (0..n).map(|i| format!("<x><a{i}/></x>")).collect();
+        format!(r#"Xml.Tables("<r>{doc}</r>"){{0}}[Table]"#)
+    };
+    let engine = Engine::new(EvalOptions {
+        limits: pbi_m::Limits {
+            max_binary_bytes: 4 << 20,
+            ..pbi_m::Limits::default()
+        },
+        ..EvalOptions::default()
+    });
+    match engine.evaluate(&format!("Table.ColumnCount({})", sparse(100))) {
+        Ok(v) => assert!(v == Value::Number(100.0), "{v}"),
+        Err(e) => panic!("{e}"),
+    }
+    match engine.evaluate(&sparse(3000)) {
+        Ok(v) => panic!("expected the size limit, got {v}"),
+        Err(e) => assert!(
+            matches!(
+                e,
+                MError::LimitExceeded {
+                    kind: pbi_m::LimitKind::Bytes,
+                    ..
+                }
+            ),
+            "{e}"
+        ),
+    }
+}
+
+#[test]
+fn xml_wide_rows_are_linear_and_ticked() {
+    // `<r><a0/>…<aN/></r>`: one row of N distinct child names.
+    let n = 100_000;
+    let wide: String = (0..n).map(|i| format!("<a{i}/>")).collect();
+    let src = format!(r#"Table.ColumnCount(Xml.Tables("<r>{wide}</r>"))"#);
+    check(&src, &n.to_string());
+    // Parsing takes one step per element and building the row another, so the row fails under
+    // a budget that parsing alone fits in.
+    let engine = Engine::new(EvalOptions {
+        limits: pbi_m::Limits {
+            max_steps: n as u64 * 3 / 2,
+            ..pbi_m::Limits::default()
+        },
+        ..EvalOptions::default()
+    });
+    match engine.evaluate(&src) {
+        Ok(v) => panic!("expected the step limit, got {v}"),
+        Err(e) => assert!(
+            matches!(
+                e,
+                MError::LimitExceeded {
+                    kind: pbi_m::LimitKind::Steps,
+                    ..
+                }
+            ),
+            "{e}"
+        ),
+    }
+}
+
+#[test]
+fn xml_truncated_documents_are_errors() {
+    let doc = r#"<?xml version="1.0"?><!-- c --><p:a xmlns:p="urn:x" p:k="v">&lt;&#65;<![CDATA[<z>]]><b q="1"/>t<?pi x?></p:a>"#;
+    for end in 0..doc.len() {
+        let prefix = doc.get(..end).unwrap_or_default().replace('"', "\"\"");
+        for f in ["Xml.Document", "Xml.Tables"] {
+            let src = format!(r#"{f}("{prefix}")"#);
+            match engine().evaluate(&src) {
+                Ok(v) => panic!("{src}: expected an error, got {v}"),
+                Err(e) => assert!(e.is_catchable(), "{src}: {e}"),
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Well-Known Text: Geography, Geometry
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn spatial_points() {
+    check(
+        "GeographyPoint.From(-122.127222, 47.641944)",
+        r#"[Kind = "POINT", Longitude = -122.127222, Latitude = 47.641944]"#,
+    );
+    check(
+        "GeometryPoint.From(1, 2, 3, null, 4326)",
+        r#"[Kind = "POINT", X = 1, Y = 2, Z = 3, SRID = 4326]"#,
+    );
+    check(
+        "GeometryPoint.From(1, 2, null, 5)",
+        r#"[Kind = "POINT", X = 1, Y = 2, M = 5]"#,
+    );
+    check("Number.IsNaN(GeometryPoint.From(Number.NaN, 2)[X])", "true");
+    fails(
+        "GeographyPoint.From(1, 2, null, null, 1.5)",
+        "The number is out of range of a 32 bit integer value.",
+    );
+    fails("GeometryPoint.From(null, 2)", "We cannot convert");
+}
+
+#[test]
+fn spatial_from_well_known_text() {
+    check(
+        r#"Geography.FromWellKnownText("POINT(-122.127222 47.641944)")"#,
+        r#"[Kind = "POINT", Longitude = -122.127222, Latitude = 47.641944]"#,
+    );
+    check(
+        r#"Geometry.FromWellKnownText("point(1 2)")"#,
+        r#"[Kind = "POINT", X = 1, Y = 2]"#,
+    );
+    check(
+        r#"Geometry.FromWellKnownText("POINT(1 2 null 3)")"#,
+        r#"[Kind = "POINT", X = 1, Y = 2, M = 3]"#,
+    );
+    check(
+        r#"Geometry.FromWellKnownText("SRID=4326;LINESTRING(1 2, 3 4)")"#,
+        r#"[Kind = "LINESTRING", Points = {[Kind = "POINT", X = 1, Y = 2], [Kind = "POINT", X = 3, Y = 4]}, SRID = 4326]"#,
+    );
+    check(
+        r#"Geometry.FromWellKnownText("SRID=0;POINT(1 2)")"#,
+        r#"[Kind = "POINT", X = 1, Y = 2]"#,
+    );
+    check(
+        r#"Geometry.FromWellKnownText("POLYGON((0 0, 1 0, 1 1, 0 0))")[Rings]{0}[Points]{1}[X]"#,
+        "1",
+    );
+    check(
+        r#"List.Count(Geometry.FromWellKnownText("MULTIPOINT((1 2), (3 4))")[Components])"#,
+        "2",
+    );
+    check(
+        r#"Geometry.FromWellKnownText("GEOMETRYCOLLECTION(POINT(1 2), LINESTRING EMPTY)")[Components]{1}"#,
+        r#"[Kind = "LINESTRING", Points = {}]"#,
+    );
+    check(
+        r#"let p = Geometry.FromWellKnownText("POINT EMPTY") in {p[Kind], Number.IsNaN(p[X]), Number.IsNaN(p[Y])}"#,
+        r#"{"POINT", true, true}"#,
+    );
+    // text after the shape is ignored
+    check(
+        r#"Geometry.FromWellKnownText("POINT(1 2) x")"#,
+        r#"[Kind = "POINT", X = 1, Y = 2]"#,
+    );
+    check("Geography.FromWellKnownText(null)", "null");
+    for (wkt, detail) in [
+        ("POINT Z (1 2 3)", r#"found "Type:[0] Text:[Z]""#),
+        ("POINT M (1 2 3)", r#"found "Type:[0] Text:[M]""#),
+        ("CIRCLE(1 2)", r#"'Unknown Tagged Text "CIRCLE".'"#),
+        ("POINT(1)", r#"found "Type:[5] Text:[)]""#),
+        ("POINT(1 2", r#"found "Type:[2] Text:[2]""#),
+        ("MULTIPOINT(1 2, 3 4)", r#"found "Type:[2] Text:[1]""#),
+        ("SRID=x;POINT(1 2)", r#"found "Type:[0] Text:[x]""#),
+        ("LINESTRING(1 2)", "must contain at least two points."),
+        (
+            "POLYGON((0 0, 1 0, 1 1, 0 1))",
+            "A polygon ring must contain at least four points",
+        ),
+    ] {
+        let src = format!(r#"Geometry.FromWellKnownText("{wkt}")"#);
+        fails(&src, "Spatial text parsing failed. Either the input '");
+        fails(&src, detail);
+    }
+    fails(
+        r#"Geography.FromWellKnownText("POINT(1 200)")"#,
+        "Invalid latitude coordinate 200.",
+    );
+    let deep = format!(
+        "{}POINT(1 2){}",
+        "GEOMETRYCOLLECTION(".repeat(80),
+        ")".repeat(80)
+    );
+    match engine().evaluate(&format!(r#"Geometry.FromWellKnownText("{deep}")"#)) {
+        Ok(v) => panic!("expected a depth limit, got {v}"),
+        Err(e) => assert!(matches!(e, MError::LimitExceeded { .. }), "{e}"),
+    }
+}
+
+#[test]
+fn spatial_to_well_known_text() {
+    check(
+        r#"Geography.ToWellKnownText([Kind = "POINT", Longitude = -122.127222, Latitude = 47.641944])"#,
+        r#""POINT(-122.127222 47.641944)""#,
+    );
+    check(
+        "Geometry.ToWellKnownText(GeometryPoint.From(1, 2, null, 3, 4326))",
+        r#""SRID=4326;POINT(1 2 null 3)""#,
+    );
+    check(
+        "Geometry.ToWellKnownText(GeometryPoint.From(1, 2, null, null, 4326), true)",
+        r#""POINT(1 2)""#,
+    );
+    check(
+        "Geometry.ToWellKnownText(GeometryPoint.From(0.1, 1e20, 123456789012345678))",
+        r#""POINT(0.1 1E+20 1.23456789012346E+17)""#,
+    );
+    for wkt in [
+        "LINESTRING(1 2, 3 4)",
+        "POLYGON((0 0, 1 0, 1 1, 0 0), (0.2 0.2, 0.3 0.2, 0.3 0.3, 0.2 0.2))",
+        "MULTIPOINT((1 2), (3 4))",
+        "MULTILINESTRING((1 2, 3 4), (5 6, 7 8))",
+        "MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)), ((5 5, 6 5, 6 6, 5 5)))",
+        "GEOMETRYCOLLECTION(POINT(1 2), LINESTRING EMPTY)",
+        "POINT(1 2 3 4)",
+        "POINT EMPTY",
+    ] {
+        check(
+            &format!(r#"Geometry.ToWellKnownText(Geometry.FromWellKnownText("{wkt}"))"#),
+            &format!(r#""{wkt}""#),
+        );
+    }
+    // an empty member point keeps its NaN coordinates
+    check(
+        r#"Geometry.ToWellKnownText(Geometry.FromWellKnownText("MULTIPOINT((1 2), EMPTY)"))"#,
+        r#""MULTIPOINT((1 2), (NaN NaN))""#,
+    );
+    check(
+        r#"Geometry.ToWellKnownText([Kind = "GEOMETRYCOLLECTION", Components = {[Kind = "POINT", X = 1, Y = 2], [Kind = "MULTIPOINT", Components = {}]}])"#,
+        r#""GEOMETRYCOLLECTION(POINT(1 2), MULTIPOINT EMPTY)""#,
+    );
+    check("Geometry.ToWellKnownText(null)", "null");
+    fails(
+        r#"Geometry.ToWellKnownText([Kind = "CIRCLE"])"#,
+        "Token 'CIRCLE' is not a valid spatial kind.",
+    );
+    fails(
+        r#"Geometry.ToWellKnownText([Kind = "LINESTRING"])"#,
+        "The field 'Points' of the record wasn't found.",
+    );
+    fails(
+        r#"Geometry.ToWellKnownText([Kind = "LINESTRING", Points = 1])"#,
+        "We cannot convert the value 1 to type List.",
+    );
+    let not_spatial = "does not appear to conform to what is expected for spatial values.";
+    for record in [
+        r#"[Kind = "POINT", Longitude = 1, Y = 2]"#,
+        r#"[Kind = "POINT", X = 1]"#,
+        r#"[Kind = "POINT", X = "a", Y = 2]"#,
+        r#"[Kind = "LINESTRING", Points = {1}]"#,
+        r#"[Kind = "LINESTRING", Points = {[Kind = "POINT", X = 1, Y = 2], [X = 3, Y = 4]}]"#,
+        r#"[Kind = "MULTIPOINT", Components = {[X = 1, Y = 2]}]"#,
+        "[X = 1]",
+    ] {
+        let f = if record.contains("Longitude") {
+            "Geography"
+        } else {
+            "Geometry"
+        };
+        fails(&format!("{f}.ToWellKnownText({record})"), not_spatial);
+    }
+    fails(
+        r#"Geometry.ToWellKnownText([Kind = "POINT", X = 1, Y = 2], 1)"#,
+        "We cannot convert the value 1 to type Logical.",
     );
 }

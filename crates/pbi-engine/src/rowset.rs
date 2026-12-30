@@ -170,12 +170,60 @@ impl RowSet {
         out
     }
 
+    /// The set whose rows are the set bits of `words` (64 rows per word,
+    /// least significant bit first), over `universe` rows: missing words are
+    /// unset, bits past the universe are dropped.
+    pub(crate) fn from_words(universe: usize, words: impl IntoIterator<Item = u64>) -> Self {
+        let len = universe.div_ceil(BITS);
+        let mut words: Vec<u64> = words.into_iter().take(len).collect();
+        words.resize(len, 0);
+        let mut set = Self { universe, words };
+        set.clear_tail();
+        set
+    }
+
     /// Row indexes in ascending order.
     pub fn iter(&self) -> Iter<'_> {
         Iter {
             words: &self.words,
             index: 0,
             current: self.words.first().copied().unwrap_or(0),
+            base: 0,
+            last_mask: u64::MAX,
+        }
+    }
+
+    /// Row indexes within `range`, in ascending order.
+    pub fn iter_range(&self, range: std::ops::Range<usize>) -> Iter<'_> {
+        let end = range.end.min(self.universe);
+        if range.start >= end {
+            return Iter {
+                words: &[],
+                index: 0,
+                current: 0,
+                base: 0,
+                last_mask: 0,
+            };
+        }
+        let first = range.start / BITS;
+        let words = self
+            .words
+            .get(first..end.div_ceil(BITS))
+            .unwrap_or_default();
+        let last_mask = match end % BITS {
+            0 => u64::MAX,
+            rem => (1u64 << rem) - 1,
+        };
+        let mut current = words.first().copied().unwrap_or(0) & (u64::MAX << (range.start % BITS));
+        if words.len() == 1 {
+            current &= last_mask;
+        }
+        Iter {
+            words,
+            index: 0,
+            current,
+            base: first * BITS,
+            last_mask,
         }
     }
 
@@ -237,6 +285,10 @@ pub struct Iter<'a> {
     words: &'a [u64],
     index: usize,
     current: u64,
+    /// Row of the first bit of `words[0]`.
+    base: usize,
+    /// Bits of the last word that are in range.
+    last_mask: u64,
 }
 
 impl Iterator for Iter<'_> {
@@ -247,10 +299,13 @@ impl Iterator for Iter<'_> {
             if self.current != 0 {
                 let bit = self.current.trailing_zeros() as usize;
                 self.current &= self.current - 1;
-                return Some(self.index * BITS + bit);
+                return Some(self.base + self.index * BITS + bit);
             }
             self.index += 1;
             self.current = *self.words.get(self.index)?;
+            if self.index + 1 == self.words.len() {
+                self.current &= self.last_mask;
+            }
         }
     }
 }
@@ -334,5 +389,48 @@ mod tests {
         assert_eq!(mask.true_count(), 2);
         assert_eq!(RowSet::from_boolean_array(&mask), set);
         assert_eq!(RowSet::from_bools(&[true, false, true]).count(), 2);
+    }
+
+    #[test]
+    fn iterates_a_range_like_a_filtered_full_iteration() {
+        let set = RowSet::from_rows(300, (0..300).filter(|r| r % 3 != 1));
+        for (start, end) in [
+            (0, 300),
+            (0, 0),
+            (5, 5),
+            (1, 2),
+            (63, 65),
+            (64, 128),
+            (70, 130),
+            (190, 191),
+            (250, 1000),
+            (299, 300),
+            (300, 400),
+            (10, 3),
+        ] {
+            let expected: Vec<usize> = set.iter().filter(|r| (start..end).contains(r)).collect();
+            assert_eq!(
+                set.iter_range(start..end).collect::<Vec<_>>(),
+                expected,
+                "{start}..{end}"
+            );
+        }
+        // Morsel-sized ranges cover the set exactly once.
+        let chunks: Vec<usize> = (0..5)
+            .flat_map(|m| set.iter_range(m * 64..(m + 1) * 64))
+            .collect();
+        assert_eq!(chunks, set.iter().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn builds_from_words() {
+        let set = RowSet::from_words(70, [0b101, u64::MAX, 7]);
+        assert_eq!(set.universe(), 70);
+        // The third word is past the universe; bits 64..70 of the second word stay.
+        assert_eq!(
+            set.iter().collect::<Vec<_>>(),
+            [0, 2, 64, 65, 66, 67, 68, 69]
+        );
+        assert_eq!(RowSet::from_words(130, [1]).count(), 1);
     }
 }

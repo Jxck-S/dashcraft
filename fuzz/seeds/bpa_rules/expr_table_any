@@ -1,0 +1,1 @@
+Columns.Any(DataType == DataType.Double) || Measures.Count() > 1 and Partitions.Count(Mode == ModeType.DirectQuery) == 0

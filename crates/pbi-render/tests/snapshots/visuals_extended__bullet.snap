@@ -1,0 +1,43 @@
+---
+source: crates/pbi-render/tests/visuals_extended.rs
+expression: dump(&g)
+---
+group .pbi-dashcraft-bulletchart
+  group clip 0,0 480x240
+    text "0K" 47.7,233 Middle 9pt #605E5C
+    text "5K" 187.8,233 Middle 9pt #605E5C
+    text "10K" 327.9,233 Middle 9pt #605E5C
+    text "15K" 468,233 Middle 9pt #605E5C
+    rect 47.7,14.5 151.3x32 fill #118DFF @0.3
+    rect 199,14.5 50.4x32 fill #118DFF @0.2
+    rect 249.5,14.5 50.4x32 fill #118DFF @0.2
+    rect 299.9,14.5 168.1x32 fill #118DFF @0.1
+    rect 47.7,25.2 295.2x10.7 fill #118DFF
+    text "10.5K" 347,35.5 Start 9pt #605E5C
+    line 299.9,19.3 299.9,41.7 stroke #252423 2
+    text "Central" 41.7,35.5 End 9pt #252423
+    rect 47.7,67.5 126.1x32 fill #118DFF @0.3
+    rect 173.8,67.5 42x32 fill #118DFF @0.2
+    rect 215.8,67.5 42x32 fill #118DFF @0.2
+    rect 257.9,67.5 210.1x32 fill #118DFF @0.1
+    rect 47.7,78.2 232.1x10.7 fill #118DFF
+    text "8.28K" 283.8,88.5 Start 9pt #605E5C
+    line 257.9,72.3 257.9,94.7 stroke #252423 2
+    text "East" 41.7,88.5 End 9pt #252423
+    rect 47.7,120.5 163.9x32 fill #118DFF @0.3
+    rect 211.6,120.5 54.6x32 fill #118DFF @0.2
+    rect 266.3,120.5 54.6x32 fill #118DFF @0.2
+    rect 320.9,120.5 147.1x32 fill #118DFF @0.1
+    rect 47.7,131.2 325.2x10.7 fill #118DFF
+    text "11.6K" 377,141.5 Start 9pt #605E5C
+    line 320.9,125.3 320.9,147.7 stroke #252423 2
+    text "North" 41.7,141.5 End 9pt #252423
+    rect 47.7,173.5 138.7x32 fill #118DFF @0.3
+    rect 186.4,173.5 46.2x32 fill #118DFF @0.2
+    rect 232.7,173.5 46.2x32 fill #118DFF @0.2
+    rect 278.9,173.5 189.1x32 fill #118DFF @0.1
+    rect 47.7,184.2 262.2x10.7 fill #118DFF
+    text "9.36K" 313.9,194.5 Start 9pt #605E5C
+    line 278.9,178.3 278.9,200.7 stroke #252423 2
+    text "West" 41.7,194.5 End 9pt #252423
+    line 47.7,4 47.7,216 stroke #C8C6C4 1

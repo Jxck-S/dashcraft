@@ -1,0 +1,71 @@
+table Account
+	lineageTag: 4552504f-8ecd-419a-9801-ddc18ca9896d
+
+	column AccountKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: b6fa7dad-11e5-4327-8eb2-53de07472752
+		summarizeBy: sum
+		sourceColumn: AccountKey
+
+		annotation SummarizationSetBy = Automatic
+
+	column Account
+		dataType: string
+		lineageTag: d52ef6c6-ad7d-4f45-96d8-e6234890bac0
+		summarizeBy: none
+		sourceColumn: Account
+		sortByColumn: 'Account order'
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Account group'
+		dataType: string
+		lineageTag: 4a38af43-2256-4051-adb5-ad40cc53388b
+		summarizeBy: none
+		sourceColumn: Account group
+		sortByColumn: 'Group order'
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Group code'
+		dataType: string
+		isHidden
+		lineageTag: 9a93940e-2755-4cd9-a7fc-95cafe99bbb6
+		summarizeBy: none
+		sourceColumn: Group code
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Group order'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: cae81e42-fb66-40c0-b5d5-6ad73d71e47b
+		summarizeBy: sum
+		sourceColumn: Group order
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'Account order'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: e81b798f-1f46-4df9-9f1e-2e86781416fd
+		summarizeBy: sum
+		sourceColumn: Account order
+
+		annotation SummarizationSetBy = Automatic
+
+	partition Account = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("hZE9T8MwEIb/SpTZA25pKSMqRWKARG2FkKIMxr2mFpEdnZ3Az+fugphoMiR6rTyPcx9Vletc5SWGU29TFk0Lkc57GMD3wGn3Rm8tT62qfEHpADg4exVcCLhksP+IFl2XXPDX6KXQt5ReTAJ0pmVyG2LKwvmvoG1xkJsVkcyvxttt8AmNTc43k9JKpDWlJwTXXNIkvRb6jn9hWoNOPpeAMXgPLefdXipXBDG6YTRYqj2zF4PNhLAR4V6G4bmMogM03EAG3x34KG5Rvkurikjm9Q3F52Nm/CmL4Zy+DMK8S5bIWoaLn/A7pzlt3LTmURzRDNLBnDMuXXOLj9Ah0DB46/8cXx9kIYrhuv4B", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [AccountKey = _t, Account = _t, #"Account group" = _t, #"Group code" = _t, #"Group order" = _t, #"Account order" = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"AccountKey", Int64.Type}, {"Account", type text}, {"Account group", type text}, {"Group code", type text}, {"Group order", Int64.Type}, {"Account order", Int64.Type}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+

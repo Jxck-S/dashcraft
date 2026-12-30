@@ -1,0 +1,24 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-US
+	valueFilterBehavior: independent
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+annotation PBI_QueryOrder = ["Programme","Status","Project","Cost","Milestone","Risk","Date","Likelihood","Impact","RiskCell","Targets"]
+
+ref table Programme
+ref table Status
+ref table Project
+ref table Cost
+ref table Milestone
+ref table Risk
+ref table Date
+ref table Likelihood
+ref table Impact
+ref table RiskCell
+ref table Targets

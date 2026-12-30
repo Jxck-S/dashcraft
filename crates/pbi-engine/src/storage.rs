@@ -247,8 +247,11 @@ impl EncodedColumn {
     }
 
     /// Number of rows per dictionary id, counting only `rows` (all rows when
-    /// `None`).
+    /// `None`); large columns are counted morsel by morsel in parallel.
     pub fn counts(&self, rows: Option<&crate::rowset::RowSet>) -> Vec<u64> {
+        if let Some(counts) = crate::scan::count_ids(&self.ids, self.values.len(), rows) {
+            return counts;
+        }
         let mut counts = vec![0u64; self.values.len()];
         let mut bump = |row: usize| {
             if let Some(c) = self

@@ -40,11 +40,11 @@ ready-to-edit ledger entries to `target/tmp/groundtruth/<suite>.proposed.json`.
 | `acme-visuals` | Acme | 9 | `SUMMARIZECOLUMNS` queries shaped like the report's visuals |
 | `format` | Acme | 747 | `FORMAT` with every format string of the model and the standard and custom formats |
 | `format-cultures` | Acme | 168 | `FORMAT` with a `locale` argument in eight cultures other than `en-US` ([ADR-0017](../../docs/adr/0017-cultures-and-regional-settings.md)); not recorded yet, so its comparison prints `SKIP` |
-| `dax-functions` | dax-lab | 574 | The cases of `crates/pbi-dax/tests/functions.rs` |
+| `dax-functions` | dax-lab | 717 | The cases of `crates/pbi-dax/tests/functions.rs` |
 | `dax-lab-tables` | dax-lab | 5 | The dax-lab tables |
-| `dax-arity` | dax-lab | 929 | Every function of the DAX catalog (`crates/pbi-dax/src/service/catalog.txt`) with too few, the fewest, the most and too many arguments; no values, only whether Desktop accepts the call. Checked in `pbi-dax` (`catalog_argument_counts_match_power_bi_desktop`), not by `groundtruth.rs` |
+| `dax-arity` | dax-lab | 1,171 | Every function of the DAX catalog (`crates/pbi-dax/src/service/catalog.txt`) with too few, the fewest, the most and too many arguments; no values, only whether Desktop accepts the call. Checked in `pbi-dax` (`catalog_argument_counts_match_power_bi_desktop`), not by `groundtruth.rs` |
 | `samples-*` | Microsoft samples | 286 | Metadata, row counts, column aggregates, small tables and every measure of three MIT PBIX samples (VertiPaq decoding against Desktop) |
-| `m-functions` | any | 268 | M expressions: literals, operators, `try` and errors, name binding (`names/*`: unknown names wherever they are, exclusive scoping, `@` recursion, cycles, case) and argument counts (`arity/*`), and every family of DashCraft's M library (text, numbers and their formats, rounding, dates and times, lists, records, tables, splitters, CSV, binary). Compared by `crates/pbi-m/tests/groundtruth.rs` |
+| `m-functions` | any | 330 | M expressions: literals, operators, `try` and errors, name binding (`names/*`: unknown names wherever they are, exclusive scoping, `@` recursion, cycles, case) and argument counts (`arity/*`), and every family of DashCraft's M library (text, numbers and their formats, rounding, dates and times, lists, records, tables, splitters, CSV, binary, binary formats, types, XML, URIs, Well-Known Text). Compared by `crates/pbi-m/tests/groundtruth.rs` |
 | `m-library` | any | 1 | Desktop's whole M standard library: every dotted name of `#shared` with its kind, parameters, return type, type or constant value (`scripts/groundtruth/m-library.m`). Generates `crates/pbi-m/src/service/library.txt` and is checked by `crates/pbi-m/tests/library.rs` |
 | `tmdl-catalog` | tmdl-probe | 73 | Every TMDL keyword in every context (43) and form (`kw name`, `kw`, `kw: value`, `kw = value`, `kw name = value`), the lowest compatibility level each needs, and the names and integers each enumeration accepts. Generates `crates/pbi-tmdl/src/service/catalog.txt`; checked by `crates/pbi-tmdl/tests/groundtruth.rs` (4,109 checks) |
 | `tmdl-validity` | Acme | 54 | Edits of the Acme model: keywords, values, duplicates and merges, references across files, `ref` lines, syntax and indentation, property order, compatibility levels, expressions, translations; the verdict and the line TOM names. Checked by `crates/pbi-tmdl/tests/groundtruth.rs` |
@@ -238,6 +238,86 @@ difference. The first PBIT check found two writer bugs, now fixed and covered by
 `pbit_export_round_trip`: a `QueriesSettings` without `Version` in `Settings` ("This file is
 corrupted or was created by an unrecognized version"), and hierarchy levels without `ordinal`
 ("invalid index '-1'").
+
+**PBIX and PBIT packages (`pbi-pbix`, wave 2a).** Write the PBIT as above (it now goes through
+`pbi-pbix`) and repack each committed Microsoft sample with
+`target/debug/dashcraft convert "reference/samples/microsoft/<file>.pbix" --to pbix --out "target/groundtruth/s12/<file>.pbix"`.
+Open each output in Desktop, record the four Acme corpora for the PBIT, and for each sample its
+`samples-*.json` corpus, into scratch folders (`-OutDir target/groundtruth/s12/pbit-rec` and
+`target/groundtruth/s12/recordings`), then compare as above. Results with Desktop 2.161: the PBIT
+is identical on 648 of 649 cases (the same `Targets[Month]` reset); the three repacked samples
+open without a repair or error and are identical on 268 of 268 non-volatile cases (Corporate
+Spend 79, Revenue Opportunities 97, Regional Sales 92); the 18 other cases depend on today's date.
+When the Store edition asks to sign in ("Enter your email address"), close the dialog: nothing in
+these checks needs an account.
+
+**Thin PBIX (`convert.pbix` mode `thin`).** With a Desktop window open on any Acme model (for
+example `AcmeFull.pbix` below), find its port with `Get-GtInstances` and its database with
+`(Open-GtConnection -Port <port>).Database`, then write a thin report to it and one to a workspace:
+
+```powershell
+target/debug/dashcraft convert reference/examples/acme-outfitters/AcmeOutfitters.pbip --to pbix `
+  --out target/groundtruth/s28/thin-local.pbix --thin-connection localhost:<port> --thin-model <database>
+target/debug/dashcraft convert reference/examples/acme-outfitters/AcmeOutfitters.pbip --to pbix `
+  --out target/groundtruth/s28/thin-pbi.pbix `
+  --thin-connection "powerbi://api.powerbi.com/v1.0/myorg/Acme Analytics" --thin-model AcmeOutfitters
+```
+
+Results with Desktop 2.161 (signed out): `thin-local.pbix` opens without a dialog, live-connected,
+and the Overview page's five cards show the values in
+[EXPECTED.md](../examples/acme-outfitters/EXPECTED.md); `thin-pbi.pbix` opens Desktop's "Access SQL
+Server Analysis Services" sign-in (Windows, Basic, Microsoft account) for the workspace and model, as
+for a report Desktop connects live itself. A `pbiServiceXmlaStyleLive` connection (what BIcraft
+writes, and the type a PBIP's `definition.pbir` names for a published model) is refused as "encrypted or
+corrupted" whatever its members, so DashCraft writes `analysisServicesDatabaseLive`. A workspace
+signed in is not checked (it needs a published model).
+
+**PBIX with data (`convert.pbix` mode `full`, wave 2b).** DashCraft's M engine has no
+`Folder.Contents`, so copy `target/groundtruth/acme-desktop/` to `target/groundtruth/s27/acme-src/`
+and, in the copy's `AcmeOutfitters.SemanticModel/definition/expressions.tmdl`, replace the body of
+`expression AcmeBlobs` (the `Folder.Contents(DataFolder)` mapping) with
+`AzureStorage.Blobs(StorageContainerUrl)`, keeping its `queryGroup` and annotation; nothing else
+changes. Then build the PBIX, which loads the data through the blob map (no network):
+
+```powershell
+target/debug/dashcraft convert target/groundtruth/s27/acme-src/AcmeOutfitters.pbip --to pbix `
+  --out target/groundtruth/s27/AcmeFull.pbix --blob-map reference/examples/acme-outfitters/blob-map.json
+```
+
+Open `AcmeFull.pbix` in Desktop (pass `-Port` to the recorder when another Desktop window is open;
+`Get-GtInstances` in `GroundTruth.psm1` lists them) and record the four Acme corpora **without**
+`-Refresh` (the file cannot refresh offline, and the point is the data DashCraft wrote) into
+`target/groundtruth/s27/recordings`, then compare as above. Results with Desktop 2.161: the file
+opens without a repair or error; all 649 cases are equivalent under the comparison rules
+(acme-metadata 5 of 5 identical; acme-tables 6 of 11 identical, 5 differ in row order only;
+acme-measures 309 of 601 identical, 273 differ in the last digit of a float and 19 in group order
+only; acme-calcgroup-rls 20 of 32 identical, 12 differ in the last digit of a float, and its 3 error
+cases fail as in the committed recordings). The row-order and last-digit differences come from
+Desktop reordering a segment's rows for compression, while DashCraft stores them in source order.
+A scratch corpus of 190 `ORDER BY` queries over the model's text and number columns, recorded on
+Desktop's own load of `acme-desktop` and on `AcmeFull.pbix`, is identical on 188 cases (the other
+2 differ in the last digit of a sum) once text sorts in Desktop's observed word-sort order
+(`crates/pbi-vertipaq/src/vertipaq/system/word_sort.rs`); case-insensitive ordinal order put
+`Customers[Email]` in a different order.
+
+**Edited repack (`convert.pbix` mode `repack` after edits).** Run a batch on `AcmeFull.pbix`
+above with `dashcraft run --batch`: `doc.open`, rename `Orders[Line Amount]` to `Line Total`,
+update `Total Cost` to `SUMX(Orders, Orders[Line Cost])`, create `GT Save Check = [Total Sales] -
+[Total Cost]` (format `#,0.00`), set the Orders description, create the calculated column
+`GT Margin = Orders[Line Total] - Orders[Line Cost]`, then `convert.pbix` (mode `repack`) to
+`target/groundtruth/s28/AcmeEdited.pbix`. The repack writes new data for `Orders` (the new column)
+and `Customers` (`Lifetime Sales`, whose DAX the rename rewrote). Open it in Desktop, record the
+four Acme corpora without `-Refresh` into `target/groundtruth/s28/edited-rec`, and compare them with
+the recordings of the saved edits below (`target/groundtruth/s10/recordings`: the same edits in a
+PBIP that Desktop computed itself). Results with Desktop 2.161: the file opens without a repair or
+error; acme-measures is equivalent on all 601 cases (309 identical, 273 last-digit float, 19 group
+order only); acme-calcgroup-rls on the 26 shared cases (15 identical, 11 last-digit float; the six
+object-level security cases are newer than those recordings and equivalent to the committed ones);
+acme-tables differs only in row order, the last digit of a float and the new `Orders[GT Margin]`
+column (the 3,900 `Orders` rows are otherwise equal, and `GT Margin` is `Line Total - Line Cost` on
+every row); acme-metadata differs only in the new column and the description text. `[GT Save
+Check]`, `[Total Sales] - [Total Cost]` and `SUM(Orders[GT Margin])` agree, and
+`SUM(Customers[Lifetime Sales])` equals Desktop's own result for the edited PBIP.
 
 **Saved edits (`doc.save`).** Copy `target/groundtruth/acme-desktop/` to
 `target/groundtruth/s10/acme-save/` and run a batch on the copy with `dashcraft run --batch`:

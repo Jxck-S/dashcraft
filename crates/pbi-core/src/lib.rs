@@ -15,10 +15,13 @@
 //!   into an [`OpenedDocument`]: a unified [`pbi_model::Document`] (model,
 //!   reports, diagnostics, source info) plus the container and the parsed
 //!   sources needed to load data or save later.
-//! - [`save`]: [`save_as_pbip`] (TMDL + PBIR project) and [`export_pbit`]
-//!   (template ZIP) for documents opened by the readers.
+//! - [`save`]: [`save_as_pbip`] (TMDL + PBIR project), [`export_pbit`]
+//!   (template ZIP) and [`export_pbix`] (thin, repacked or built-with-data PBIX) for
+//!   documents opened by the readers.
 //! - [`diff`]: the semantic diff of two documents ([`diff_documents`]):
 //!   objects added, removed and changed, matched by name.
+//! - [`merge`]: the three-way merge of one project file by object
+//!   ([`merge_file`]: TMDL, `model.bim`, PBIR JSON), for git branches.
 //! - [`redact`]: secret redaction applied to every stored metadata part.
 //! - [`lint`]: the broken-reference linter ([`lint()`](lint::lint) over an
 //!   [`OpenedDocument`], [`lint_document`] over a bare document); rules are
@@ -64,6 +67,7 @@ mod error;
 pub mod field_parameter;
 pub mod grouping;
 pub mod lint;
+pub mod merge;
 pub mod reader;
 pub mod redact;
 pub mod save;
@@ -76,13 +80,18 @@ pub use diff::{
 };
 pub use error::CoreError;
 pub use lint::{Finding, LintOptions, LintReport, LintSummary, lint, lint_document};
+pub use merge::{FileMerge, MergeConflict, MergeError, MergeKind, merge_file, merge_kind};
 /// The TMDL language service (keyword catalog, diagnostics).
 pub use pbi_tmdl::service as tmdl_service;
 pub use reader::{
     ExtraModel, FormatOutline, MetadataPart, ModelSource, OpenOptions, OpenedDocument,
     REMOTE_DESCRIPTION, ReportSource, codes, open_bytes, open_path,
 };
-pub use save::{SaveOptions, export_pbit, pbip_files, pbit_bytes, save_as_pbip};
+pub use save::{
+    CellValue, ColumnValues, ModelData, PbixMode, PbixOutput, SaveOptions, TableValues,
+    export_pbit, export_pbix, pbip_files, pbit_bytes, pbix_bytes, pbix_bytes_with_data,
+    pbix_output_with_data, pbix_tables_needing_data, save_as_pbip,
+};
 pub use save_in_place::{
     ChangeKind, FileChange, ProjectFingerprint, SaveAsOutcome, SaveOutcome, edited_document,
     save_as_project, save_in_place,

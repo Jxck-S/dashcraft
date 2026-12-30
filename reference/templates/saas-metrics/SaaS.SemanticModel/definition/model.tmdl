@@ -1,0 +1,19 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-US
+	valueFilterBehavior: independent
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+annotation PBI_QueryOrder = ["Customer","Movement type","MRR snapshot","MRR movement","Date","Targets"]
+
+ref table Customer
+ref table 'Movement type'
+ref table 'MRR snapshot'
+ref table 'MRR movement'
+ref table Date
+ref table Targets

@@ -234,7 +234,7 @@ a dimension filter, CALCULATE with two fact filters, SUMX."""
 package = "pbi-dax"
 example = "perf_dax"
 target_ms = 200
-max_ms = 1000
+max_ms = 400
 iterations = 5
 quick_iterations = 2
 

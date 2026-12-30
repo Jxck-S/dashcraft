@@ -38,6 +38,8 @@
 | LINT022 | Error | A `sortByColumn` has more than one value for a value of the column (loaded data; `doc.lint` only) |
 | LINT023 | Info | A visible measure is in a hidden table, so the field list does not show it |
 
+The [Best Practice Analyzer](#best-practice-analyzer) is a separate, model-only analysis (`model.analyze`, `dashcraft analyze`) that runs rule files in Microsoft's Best Practice Analyzer format; its rules have their own ids.
+
 ## LINT001 / LINT002: visual field missing from the model
 
 LINT001 and LINT002 check every projection (`queryState.<role>.projections[i].field`). They also check the `Column`/`Measure` references inside `visual.objects` and `visualContainerObjects`, such as conditional formatting and selectors.
@@ -202,3 +204,66 @@ Sort-by cycles are LINT019, and a missing sort-by column is LINT017.
 A hidden table hides everything in it from the report field list, including measures that are not hidden themselves. Visuals that already use such a measure keep working. This is often intended, for helper measures that only other measures use, so the finding is informational. Suggestion: hide the measure as well, so the model says what it means, or move it to a visible table.
 
 Origin: the measure declaration.
+
+## Best Practice Analyzer
+
+`pbi_core::lint::bpa::analyze` (registry command `model.analyze`, CLI `dashcraft analyze`) checks the semantic model against best-practice rules written in the Best Practice Analyzer rule format: a JSON array of rules, each with an `ID`, `Name`, `Category`, `Description`, `Severity`, `Scope`, a Dynamic LINQ `Expression` evaluated on every object in scope, and optional `FixExpression` and `CompatibilityLevel`. An object for which the expression is true is a finding. It is independent of LINT001–LINT023: it never looks at reports, and the LINT rules are not rewritten as BPA rules.
+
+### Rule sets
+
+- **Built in:** Microsoft's 71 rules (`bpa/rules/BPARules.json` from `microsoft/Analysis-Services`, MIT; source and commit in `bpa/rules/SOURCE.txt`, licence in `bpa/rules/LICENSE`), embedded unmodified. Categories: Performance 24, Formatting 15, DAX Expressions 12, Maintenance 9, Error Prevention 8, Naming Conventions 3. Severities: 18 info (1), 40 warning (2), 13 error (3).
+- **Rule files** in the same format (`--rules`, `rules`) run in addition to the built-in rules, or instead of them (`--no-built-in`, `includeBuiltIn: false`). A JSON object with a `rules` array is accepted too, property names are matched case-insensitively and a UTF-8 BOM is skipped. A rule whose `ID` equals (case-insensitively) an earlier rule's replaces it, so a rule file can override a built-in rule. An entry without an `ID`, or with an expression over 64 KiB, is reported in `invalidRules` and the rest of the file still runs; a file that is not JSON, not a rule list, over 16 MiB or with more than 10 000 rules is an error.
+- **Severity:** 1 is `info`, 2 `warning`, 3 and above `error`; the text forms `info`, `warning`, `error` (and `low`, `medium`, `high`) are read as 1, 2 and 3.
+- **Compatibility level:** a rule whose `CompatibilityLevel` is above the model's is `skipped`.
+
+### How a rule runs
+
+The `Scope` names object kinds: `Model`, `Table`, `CalculatedTable`, `CalculationGroup`, `DataColumn`, `CalculatedColumn`, `CalculatedTableColumn`, `Measure`, `KPI`, `Hierarchy`, `Level`, `Relationship` (`SingleColumnRelationship`), `Partition`, `NamedExpression`, `ModelRole`, `TablePermission`, `CalculationItem`, `ProviderDataSource`, `StructuredDataSource`, `Perspective`, `Culture`. The expression is evaluated with each object of those kinds as `it`.
+
+Property names are the Tabular Object Model's (the TMSL property names): the analyzer reads them from the model's TMSL form, so properties DashCraft keeps but does not model (unknown fields) are visible to rules too. A property TMSL leaves out has its TOM default (`IsAvailableInMDX` true, `SummarizeBy` `Default`, `IsKey` false, …). Enum properties compare with their TOM names (`DataType = "Int64"`, `CrossFilteringBehavior = CrossFilteringBehavior.BothDirections`). Besides stored properties, objects have the computed members rules rely on:
+
+- every object: `Name`, `ObjectTypeName`, `ObjectType`, `Model`, `Table`, `IsHidden`/`IsVisible`, `Description`, `DisplayFolder`, `DaxObjectName`, `DaxObjectFullName`, `DaxTableName`, `GetAnnotation(name)`, `HasAnnotation(name)`, `TranslatedNames`/`TranslatedDescriptions`/`TranslatedDisplayFolders` (indexed by culture or culture name);
+- DAX objects (measures, calculated columns and tables, calculation items, KPIs, table permissions): `Expression`, `DependsOn` and `ReferencedBy` (from `pbi-dax`'s reference analysis, with `.Measures`, `.Columns`, `.Tables`, `.AllMeasures`, `.AllColumns`, `.AllTables`, `.Deep()`, `.Any(…)`, `.Count`, and per-reference `FullyQualified`), and `Tokenize()`;
+- tables: `Columns`, `Measures`, `Partitions`, `Hierarchies`, `CalculationItems`, `IsCalculated`, `RowLevelSecurity`, `ObjectLevelSecurity`, `UsedInRelationships`;
+- columns: `DataType`, `Type`, `SourceColumn`, `SummarizeBy`, `SortByColumn`, `UsedInRelationships`, `UsedInSortBy`, `UsedInHierarchies`, `UsedInLevels`, `UsedInVariations`, `ObjectLevelSecurity`;
+- measures: `DataType` (the result type `pbi_dax::static_scalar_type` infers, named like the engine: `Int64`, `Double`, `Decimal`, `String`, `DateTime`, `Boolean`, `Variant` for an `IF`/`SWITCH` mixing types; a measure that is only `BLANK()` is `Int64`), `FormatStringExpression`, `DetailRowsExpression`, `KPI`;
+- relationships: `FromTable`, `ToTable`, `FromColumn`, `ToColumn`, `IsActive`, `FromCardinality`, `ToCardinality`, `CrossFilteringBehavior`, `SecurityFilteringBehavior`, `JoinOnDateBehavior`;
+- partitions: `SourceType`, `Mode`, `Expression`, `Query`, `DataSource`; named expressions: `Expression`, `Kind`; roles: `ModelPermission`, `TablePermissions`, `RowLevelSecurity`, `Members`; table permissions: `Table`, `Role`, `FilterExpression`, `MetadataPermission`; hierarchies: `Levels`; levels: `Hierarchy`, `Column`, `Ordinal`; calculation items: `Expression`, `Ordinal`, `FormatStringExpression`, `CalculationGroup`;
+- the model: `Tables`, `AllColumns`, `AllMeasures`, `AllHierarchies`, `AllLevels`, `AllPartitions`, `AllCalculationItems`, `Relationships`, `Roles`, `Expressions`, `DataSources`, `Perspectives`, `Cultures`, `DefaultMode`, `Database.CompatibilityLevel`.
+
+`Tokenize()` returns the DAX tokens of the object's expression (from `pbi-dax`'s lexer), each with `Type`, `Text`, `Next`, `Previous` and `Index`. Token types: `TABLE`, `VARIABLE`, `TABLE_OR_VARIABLE`, `COLUMN`, `MEASURE`, `COLUMN_OR_MEASURE`, `FUNCTION`, `STRING_LITERAL`, `INTEGER_LITERAL`, `REAL_LITERAL`, `VAR`, `RETURN`, `IN`, `NOT`, `TRUE`, `FALSE`, `ASC`, `DESC`, `PLUS`, `MINUS`, `MULT`, `DIV`, `EXP`, `CONCAT`, `EQUALS`, `STRICT_EQUALS`, `NOT_EQUALS`, `LESS_THAN`, `LESS_THAN_OR_EQUAL`, `GREATER_THAN`, `GREATER_THAN_OR_EQUAL`, `AND`, `OR`, `OPEN_PARENS`, `CLOSE_PARENS`, `OPEN_CURLY`, `CLOSE_CURLY`, `COMMA`, `DOT`, `OTHER`; the ambiguous `COLUMN_OR_MEASURE` and `TABLE_OR_VARIABLE` compare equal to either resolved form.
+
+### Supported Dynamic LINQ
+
+- **Literals and names:** numbers, strings in `"…"` or `'…'` (a doubled quote is one quote; backslashes stay as written, so regular-expression escapes pass through), `true`, `false`, `null`, `it`, `outerIt` (the object of the enclosing lambda), `current`, enum constants (`DataType.String`, `CrossFilteringBehavior.BothDirections`) and token-type names. Keywords are case-insensitive.
+- **Operators:** `?:`, `iif(c, a, b)`, `??`, `or`/`||`, `and`/`&&`, `not`/`!`, comparisons `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, `>=` (strings compare ordinally, enums with strings by name), `+` (numbers or string concatenation), `-`, `*`, `/`, `%`/`mod`, `&`, member access `.` and indexers `[…]` (string characters, list positions, translations, collections by name).
+- **Collections:** `Any`, `All`, `Count`, `LongCount`, `Where`, `Select`, `First`, `FirstOrDefault`, `Last`, `LastOrDefault`, `Sum`, `Min`, `Max`, `Average`, `Contains`, `Distinct`, `ToList`, `ToArray`, `AsEnumerable`, with a lambda body (`Any(Name = "x")`) or an explicit parameter (`Any(c => c.Name = "x")`).
+- **Strings:** `Contains`, `StartsWith`, `EndsWith` (optionally with a `StringComparison`), `ToUpper`, `ToLower` (and the invariant forms), `Trim`, `TrimStart`, `TrimEnd`, `Replace`, `IndexOf`, `LastIndexOf`, `Substring`, `Split`, `ToCharArray`, `Length`, `Equals`.
+- **Static helpers:** `string.IsNullOrEmpty`, `string.IsNullOrWhiteSpace`, `string.Concat`, `string.Equals`, `RegEx.IsMatch(input, pattern[, RegexOptions.IgnoreCase])`, `Math.Abs`, `Floor`, `Ceiling`, `Round`, `Min`, `Max`, `Convert.ToString`, `ToInt16`/`ToInt32`/`ToInt64`, `ToDouble`, `ToDecimal`, `ToSingle`, and `char.IsControl`, `IsWhiteSpace`, `IsLetter`, `IsDigit`, `IsLetterOrDigit`, `IsUpper`, `IsLower`, `IsPunctuation`, `ToUpper`, `ToLower`.
+- **Regular expressions** (`RegEx.IsMatch`): literals, `.`, `^`, `$`, `\b`, `\B`, classes with ranges and `\d \D \w \W \s \S`, the usual escapes, groups (capturing, `(?:…)`, named), lookaheads `(?=…)` and `(?!…)`, alternation and greedy or lazy quantifiers. Backreferences, lookbehind and `\p{…}` are not supported. Matching is a non-backtracking automaton, so a pattern cannot take exponential time.
+
+### Statuses
+
+Each rule gets a status in `rules[]`:
+
+- `evaluated`: run on every object in scope; the findings are complete.
+- `partial`: some objects could not be evaluated (for example a property that is a structure, or a method on a value of the wrong type); the findings on the others are reported, and `reason` names the first failure and its object.
+- `unsupported`: no object could be evaluated, the expression does not parse, or the scope names no known object kind; `reason` and `expression` say why. Nothing is silently counted as "no violation".
+- `skipped`: the rule's compatibility level is above the model's.
+
+**Coverage:** all 71 built-in rules evaluate fully (`evaluated`, none `partial`, `unsupported` or `skipped`) on the Acme Outfitters example and the four committed Microsoft samples (`crates/pbi-core/tests/bpa.rs`), and on synthetic models that break each rule at least once and pass each rule (`bpa/tests_default.rs`). Five rules read statistics annotations that VertiPaq Analyzer writes into a model (`Vertipaq_Cardinality`: `AVOID_BI-DIRECTIONAL_RELATIONSHIPS_AGAINST_HIGH-CARDINALITY_COLUMNS`; `LongLengthRowCount`: `REDUCE_USAGE_OF_LONG-LENGTH_COLUMNS_WITH_HIGH_CARDINALITY`; `DateTimeWithHourMinSec`: `SPLIT_DATE_AND_TIME`; `Vertipaq_RowCount`: `LARGE_TABLES_SHOULD_BE_PARTITIONED`; `Vertipaq_RIViolationInvalidRows`: `FIX_REFERENTIAL_INTEGRITY_VIOLATIONS`). They evaluate, but find nothing unless the model carries those annotations; DashCraft does not compute them from the data.
+
+`DataType` of a measure comes from `pbi-dax`'s static types. On 68 measures whose types Power BI Desktop's engine reported, it agrees except for `INT` of a currency (the engine keeps `Decimal`) and `AVERAGEX` over a currency measure (the engine keeps `Decimal`); `bpa/tests_constructs.rs` lists them.
+
+### Limits
+
+Rule files and expressions are untrusted input. Every limit below makes the rule (or, per object, the object) not evaluated, with the reason: a rule hitting one is `partial` or `unsupported`, never a crash or "no violation".
+
+- **Files**: at most 16 MiB and 10 000 rules per file, 64 KiB and 20 000 tokens per expression.
+- **Depth**: the expression tree is at most 256 levels tall, counted exactly (every operator at every precedence, member access, call, index and lambda is a level; parentheses add none), and at most 40 levels of nested parentheses, arguments or branches. Evaluation stops at the same depth, through lambdas too. An analysis runs on its own thread with a 16 MiB stack; the tallest tree accepted takes about 2.2 MiB of it in a debug build, much less in a release build.
+- **Regular expressions**: 20 000 instructions, 320 000 units of compile work (every copy a repeat makes counts, even of a body that compiles to nothing), 3 MiB compiled and 64 nested groups per pattern. Classes are kept as sorted, merged ranges, searched in logarithmic time and shared by every copy a repeat makes, so the compiled size is linear in the pattern. Compiled patterns are cached per analysis up to 4 096 patterns or 32 MiB (patterns and compiled forms), then the cache is emptied. Compiling and matching spend the steps of the object being evaluated (the pattern and the input count too): a match gets only what is left of the object's and the rule's budget.
+- **Values**: no operation builds a string over 1 MiB (`+`, `&`, `String.Concat`, `Replace`) or a list over 262 144 elements (`Split`, `ToCharArray`). Model text longer than 1 MiB is still read, and operations that do not lengthen it still apply.
+- **Work**: a step budget (5 million per object, 100 million per rule), and a budget of 256 MiB materialized (every intermediate string and collection element, and every copy of one, counts) per object and 16 GiB per rule; when the rule's budget runs out, its remaining objects are not evaluated. Steps count expression nodes, each element a collection method walks or compares (`Distinct` hashes its elements, strings and enumeration values included, under every form they compare equal in; `Contains`, `First`, `Sum`, indexing by name and dependency lists count theirs), and text read (one step per 8 bytes of a string method's or static helper's input, of a comparison of strings or enumeration values (`=`, `Equals`, `Contains`) and of the strings `Distinct` hashes, `Length` and indexing). `Trim` with characters uses a set. No builtin does more than linear work per step charged.
+- **Cancellation**: `Options::cancel` is checked at every step; a cancelled analysis stops within one step, marks the running rule's objects not evaluated (`the analysis was cancelled`), runs no further rule and sets `cancelled`. `model.analyze` sets it when its request is cancelled or dropped.
+
+`max_findings` (`maxFindings`, default 10 000) caps the findings returned; the rest are counted in `findingsOmitted` and in the summary. The parser and the interpreter have a fuzz target (`fuzz/fuzz_targets/bpa_rules.rs`).

@@ -1,0 +1,137 @@
+{
+  "model": {
+    "name": "Model",
+    "annotations": [
+      {
+        "name": "Provenance",
+        "value": "Fixture: synthetic model (G16 preview features)"
+      }
+    ],
+    "culture": "en-US",
+    "defaultDirectLakeIndexingBehavior": "full",
+    "defaultPowerBIDataSourceVersion": "powerBI_V3",
+    "directLakeBehavior": "directQueryOnly",
+    "expressions": [
+      {
+        "name": "DatabaseQuery",
+        "expression": [
+          "let",
+          "    database = Sql.Database(\"lake.example.invalid\", \"warehouse\")",
+          "in",
+          "    database"
+        ],
+        "kind": "m",
+        "mAttributes": "[Version = \"1\"]"
+      }
+    ],
+    "metadataAccessPolicy": "calculationDefinitions",
+    "perspectives": [
+      {
+        "name": "Explore",
+        "tables": [
+          {
+            "name": "Sales",
+            "columns": [
+              {
+                "name": "Region"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "tables": [
+      {
+        "name": "Sales",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "Amount",
+            "dataType": "int64",
+            "lineageTag": "c-amount",
+            "sourceColumn": "amount"
+          },
+          {
+            "name": "Region",
+            "dataType": "string",
+            "sourceColumn": "region"
+          }
+        ],
+        "directLakeIndexingBehavior": "explicit",
+        "excludedArtifacts": [
+          {
+            "artifactType": 8,
+            "reference": {
+              "name": "Margin",
+              "reason": "test"
+            }
+          }
+        ],
+        "measures": [
+          {
+            "name": "Total",
+            "expression": "SUM(Sales[Amount])"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Sales",
+            "mode": "directQuery",
+            "source": {
+              "entityName": "sales",
+              "expressionSource": "DatabaseQuery",
+              "schemaName": "dbo",
+              "type": "entity"
+            }
+          }
+        ],
+        "sets": [
+          {
+            "name": "All regions",
+            "expression": "VALUES(Sales[Region])",
+            "isHidden": true
+          }
+        ]
+      },
+      {
+        "name": "Local",
+        "columns": [
+          {
+            "name": "RowNumber-2662979B-1795-4F74-8F37-6A1BA8059B61",
+            "dataType": "int64",
+            "isHidden": true,
+            "isKey": true,
+            "isNullable": false,
+            "isUnique": true,
+            "type": "rowNumber"
+          },
+          {
+            "name": "Value",
+            "dataType": "int64",
+            "isDataTypeInferred": true,
+            "isNameInferred": true,
+            "sourceColumn": "[Value]",
+            "type": "calculatedTableColumn"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Local",
+            "source": {
+              "expression": "{1, 2, 3}",
+              "type": "calculated"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
