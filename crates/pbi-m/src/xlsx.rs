@@ -20,7 +20,7 @@ use quick_xml::events::{BytesRef, BytesStart, Event};
 use zip::ZipArchive;
 
 use crate::ast::PrimitiveType;
-use crate::merror::{LimitKind, MError};
+use crate::merror::{LimitKind, MError, error_chain};
 use crate::value::{Facet, Lazy, TableValue, TypeValue, Value};
 
 pub const MAX_EXCEL_ROWS: u32 = 1_048_576;
@@ -318,7 +318,7 @@ impl<R: Read> XmlStream<R> {
             {
                 return MError::limit(LimitKind::Bytes, self.budget_limit as u64);
             }
-            MError::data_format(format!("invalid XLSX XML: {e}"))
+            MError::data_format(format!("invalid XLSX XML: {}", error_chain(&e)))
         })?;
         let consumed = self.reader.buffer_position().saturating_sub(start_pos);
         if consumed > self.max_event_bytes as u64 {

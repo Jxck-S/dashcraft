@@ -20,7 +20,7 @@ use super::args::{arg, int_arg};
 use super::csv::decode_bytes;
 use crate::ast::PrimitiveType;
 use crate::eval::interp::{Interp, convert_error};
-use crate::merror::{LimitKind, MError};
+use crate::merror::{LimitKind, MError, error_chain};
 use crate::value::{Lazy, TableValue, TypeValue, Value};
 
 /// How deeply elements may nest.
@@ -198,7 +198,10 @@ impl Parser<'_> {
     }
 
     fn general_ref(&self, reference: &BytesRef<'_>) -> Result<String, MError> {
-        if let Some(ch) = reference.resolve_char_ref().map_err(|e| self.error(e))? {
+        if let Some(ch) = reference
+            .resolve_char_ref()
+            .map_err(|e| self.error(error_chain(&e)))?
+        {
             return Ok(ch.to_string());
         }
         let name: &str = reference;
@@ -223,7 +226,9 @@ impl Parser<'_> {
         let mut reader = NsReader::from_str(self.input);
         reader.config_mut().trim_text(false);
         loop {
-            let event = reader.read_event().map_err(|e| self.error(e))?;
+            let event = reader
+                .read_event()
+                .map_err(|e| self.error(error_chain(&e)))?;
             self.count()?;
             it.tick()?;
             let (start, empty) = match event {
@@ -272,12 +277,12 @@ impl Parser<'_> {
                 children: Vec::new(),
             };
             for attr in start.attributes() {
-                let attr = attr.map_err(|e| self.error(e))?;
+                let attr = attr.map_err(|e| self.error(error_chain(&e)))?;
                 self.count()?;
                 let key: &str = attr.key.as_ref();
                 let value = attr
                     .normalized_value(XmlVersion::Implicit1_0)
-                    .map_err(|e| self.error(e))?
+                    .map_err(|e| self.error(error_chain(&e)))?
                     .into_owned();
                 element.written.push((key.to_string(), value.clone()));
                 if key == "xmlns" || key.starts_with("xmlns:") {

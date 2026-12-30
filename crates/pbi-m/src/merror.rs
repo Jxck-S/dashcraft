@@ -190,6 +190,19 @@ pub const LOAD_MANUALLY_HINT: &str = "DashCraft evaluates only a subset of M off
 /// Hint for data-access functions that would need files, databases or the network.
 pub const DATA_ACCESS_HINT: &str = "DashCraft never accesses files, databases or the network from M. Map Azure blobs in blob-map.json, or use \"Load CSV manually…\" to provide this table's data.";
 
+/// An error's text followed by its causes, e.g. quick-xml's
+/// "ill-formed XML: expected `</a>`, but `</b>` was found" (its `Display` is only the first part).
+pub(crate) fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    text
+}
+
 impl MError {
     /// An `Expression.Error` with the given message.
     pub fn expression(message: impl Into<String>) -> Self {
