@@ -177,6 +177,8 @@ Update **2026-12-24** (Desktop checks of the PBIX writer): Power BI Desktop 2.16
 
 Update **2026-12-24** (BIcraft port, wave 6b): BIcraft's 14 own visuals are ported into `pbi-render` as DashCraft visual types (`dashcraftSpec`, `dashcraftHistogram`, … `dashcraftGaugeKpi`; Power BI Desktop shows its missing-visual placeholder for them), each with render snapshots and hostile-input tests, authored through `report.visual.add`, `addField` and `setProperty`, and the Format pane catalog grows to 321 properties of 27 visual types: §13.3 own-visuals row ❌ 0 → 🟡 3 (§13 average 1.95 → 2.0); the fuzzing row counts 29 targets (`spec_visual`).
 
+Update **2026-12-29** (`v0.8.0`): BIcraft port Phases 1 and 2 (waves 1–8 and 6b) are released as `v0.8.0`. The §9 registry row counts 188 commands, 5 of them added by the port. Dependency updates: quick-xml 0.43; zbus 5.19.2 and zvariant 5.15.2 for RUSTSEC-2026-0724, -0740 and -0741. The scores are unchanged.
+
 ## How to read it
 
 - **Status**: ✅ done (behaves like Power BI for this capability, within the documented limits) ·

@@ -5,6 +5,45 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-29
+
+### Release v0.8.0
+
+- **What**: version 0.8.0 (`scripts/set-version.sh`: `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`,
+  `app/package.json`, `app/package-lock.json`). CHANGELOG `[Unreleased]` moved under `[0.8.0] —
+  PBIX writing, analysis and new visuals (BIcraft port)` with a summary; new empty `[Unreleased]`.
+  The 5 new commands already say `since 0.8.0`, so `docs/COMMANDS.md` is unchanged;
+  `THIRD_PARTY_NOTICES.md` regenerated after the dependency updates. Release status in README,
+  AGENTS.md §1, ROADMAP (v0.8.0 row, an "In v0.8.0" table, Phase 2 marked released), DESKTOP-PLAN
+  (baseline through v0.8.0, the registry count, PBIX writing and the new visuals in the status
+  table, its averages synced with the GAPS summary), a GAPS update line and the MCP example's
+  `serverInfo.version`.
+- **Why**: Phases 1 and 2 of the BIcraft port (ADR-0031) are merged (#201–#215), with ADR-0032 and
+  the PBIX fixes found by checking the writer's output in Power BI Desktop (#213, #214). A
+  release review of `v0.7.0..dev` (untrusted-input panics and allocation caps in the new readers
+  and writers, path policy of `convert.pbix`, `merge.file` and `template.apply`, network and
+  credentials, committed data) found no issue.
+- **Numbers**: 188 `pbi-ops` commands (183 in v0.7.0) plus 9 `ai.*` commands; `cargo test --locked
+  --no-fail-fast` 2,681 passed, 0 failed, 3 ignored in 174 suites (Windows); `cargo test -p
+  dashcraft-app` 32 passed; app `npm test` 242 passed; `cargo deny check` clean;
+  `cargo xtask perf --quick`: 16 ok, 1 over target (P05 389 ms, a known miss), 0 over max,
+  P18 46 ms (target 200).
+
+### Dependencies: quick-xml 0.43 and RustSec fixes
+
+- **What**: Dependabot updates #216 (taiki-e/install-action), #217 (Svelte 5.63, svelte-check 4.8.1,
+  Vite 8.4.5) and #218 (thiserror, uuid 1.30, zip 9.10.1). #220 (f740c58) replaces Dependabot's
+  #219: quick-xml 0.43 (plist 1.11.1 shares it) and `fuzz/Cargo.lock`. Because quick-xml 0.43's error
+  message is only a summary ("ill-formed XML"), `pbi-m` adds `merror::error_chain`, so that
+  `Xml.Document`, `Xml.Tables` and the XLSX reader keep the detail from `source()`. #221 (7b4b80c):
+  zbus and zbus_macros 5.19.2, zvariant 5.15.2, zvariant_utils 4.2.1, field-offset 0.3.8.
+- **Why**: #219 failed `pbi-m`'s `xml_document` test and the fuzz `--locked` check.
+  `cargo-deny (advisories)` was red on `dev` and every PR: RUSTSEC-2026-0724 and -0740 (zbus),
+  RUSTSEC-2026-0741 (zvariant), all through `keyring`'s Linux secret-service store, plus a yanked
+  field-offset (through Tauri's GTK stack).
+- **Numbers**: `cargo deny check` is clean again (advisories, bans, licenses, sources); `pbi-m`
+  tests pass unchanged.
+
 ## 2026-12-24
 
 ### BIcraft port, wave 6b: DashCraft's own visual types
