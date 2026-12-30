@@ -32,8 +32,9 @@
 //!   filter on `G` then keeps the rows of `F` whose related row (or blank
 //!   row) passes it, which is what the group index groups by;
 //! - every combination found among the visible rows of `F` is also a
-//!   combination `SUMMARIZECOLUMNS` would build from the visible values of
-//!   each group table (checked; it also gives the output order);
+//!   combination `SUMMARIZECOLUMNS` would build from the values that each
+//!   group table's own filters leave (checked; it also gives the output
+//!   order);
 //! - rows of `F` that relate to a blank row on the way to a group table
 //!   with no blank row of its own are left out: propagation drops the
 //!   blank row of a table that has none, so every filter on that group
@@ -238,6 +239,7 @@ pub(crate) fn summarize_columns(
     i.check_cancel()?;
     let order: Vec<usize> = if let [(t, _)] = by_table
         && names_eq(t, &base)
+        && fctx.only_on(t).len() == fctx.len()
     {
         // `SUMMARIZECOLUMNS` lists the combinations of one table in order of
         // first appearance among its visible rows: the index's order.
@@ -324,9 +326,9 @@ fn group_index(
 }
 
 /// Positions of the groups of `index` in the order the general path lists
-/// their combinations (cross product of every group table's visible
-/// combinations, see `visible_combos`), or `None` when a group's values are
-/// not among them.
+/// their combinations (cross product of every group table's combinations
+/// under its own filters, see `visible_combos`), or `None` when a group's
+/// values are not among them.
 fn combination_order(
     i: &Interp<'_>,
     fctx: &FilterContext,
@@ -336,7 +338,7 @@ fn combination_order(
     let mut ranks: Vec<Vec<usize>> = vec![Vec::with_capacity(by_table.len()); index.len()];
     for (table, cols) in by_table {
         let names: Vec<String> = cols.iter().map(|(_, c)| c.clone()).collect();
-        let Some(combos) = engine(table_combos(i, fctx, table, &names)) else {
+        let Some(combos) = engine(table_combos(i, &fctx.only_on(table), table, &names)) else {
             return Ok(None);
         };
         i.check_cancel()?;

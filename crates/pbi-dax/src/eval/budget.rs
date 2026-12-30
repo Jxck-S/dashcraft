@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::mem::size_of;
 
-use pbi_engine::Value;
+use pbi_engine::{Value, ValueKey};
 
 use super::error::{DaxError, Result};
 use super::table::{VColumn, VRow};
@@ -23,6 +23,12 @@ impl MemoryBudget {
             used: Cell::new(0),
             scope_mark: Cell::new(0),
         }
+    }
+
+    /// Bytes that can still be charged.
+    pub(crate) fn left(&self) -> usize {
+        self.limit
+            .map_or(usize::MAX, |limit| limit.saturating_sub(self.used.get()))
     }
 
     pub(crate) fn charge(&self, bytes: usize) -> Result<()> {
@@ -94,6 +100,14 @@ impl Drop for MemoryScope<'_> {
 pub(crate) fn value_heap_bytes(v: &Value) -> usize {
     match v {
         Value::String(s) => s.len(),
+        _ => 0,
+    }
+}
+
+/// Heap bytes of a key's text.
+pub(crate) fn key_heap_bytes(k: &ValueKey) -> usize {
+    match k {
+        ValueKey::Text(s) => s.len(),
         _ => 0,
     }
 }

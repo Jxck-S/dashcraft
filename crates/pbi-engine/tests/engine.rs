@@ -1289,6 +1289,9 @@ fn group_index_and_aggregate_groups_match_group_by_and_aggregate() {
             let groups = e.group_by("Fact", &refs, &selected).unwrap();
             let index = e.group_index("Fact", &refs, &selected).unwrap();
             assert_eq!(index.len(), groups.len());
+            let within = |n: usize| e.group_index_within("Fact", &refs, &selected, n).is_ok();
+            assert!(within(groups.len()));
+            assert!(groups.is_empty() || !within(groups.len() - 1));
             for (g, group) in groups.iter().enumerate() {
                 assert_eq!(index.values()[g], group.values);
                 let members: Vec<usize> = index.group_rows(g).iter().map(|r| *r as usize).collect();
@@ -1409,19 +1412,19 @@ fn expanded_paths_and_reachable_rows() {
             .filters_follow_expanded_path("Orders", "Unmatched Stores")
     );
 
-    // Dim2 without a blank row: facts whose key has no Dim match relate to
-    // Dim's blank row, which no filter on Dim2 can keep.
-    for (blank_row, seed) in [(false, 1u64), (true, 2)] {
-        let e = random_star(seed, blank_row);
+    // Facts whose key has no Dim match relate to Dim's blank row, and that one to a blank
+    // row of Dim2, also when every row of Dim itself has a match there.
+    for (unmatched_dim, seed) in [(false, 1u64), (true, 2)] {
+        let e = random_star(seed, unmatched_dim);
         let n = e.row_count("Fact").unwrap();
         let all = RowSet::all(n);
-        assert_eq!(e.graph().has_blank_row("Dim2"), blank_row);
+        assert!(e.graph().has_blank_row("Dim2"));
         assert!(e.graph().has_blank_row("Dim"));
         let reachable = e.graph().rows_reachable_from("Fact", "Dim2", &all);
         let any_z = FilterContext::new().with(ColumnFilter::predicate("Dim2", "Z", |_| true));
         let visible = e.visible_rows(&any_z, "Fact").unwrap();
-        assert_eq!(reachable, visible, "Dim2 blank row: {blank_row}");
-        assert_eq!(reachable.is_all(), blank_row);
+        assert_eq!(reachable, visible, "unmatched Dim rows: {unmatched_dim}");
+        assert!(reachable.is_all());
         assert_eq!(e.graph().rows_reachable_from("Fact", "Dim", &all), all);
     }
 }

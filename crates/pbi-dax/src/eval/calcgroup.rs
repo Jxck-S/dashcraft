@@ -42,7 +42,7 @@ use pbi_model::{CalculationGroup, CalculationItem, Model};
 use super::context::{Env, RowContext, VarScope};
 use super::error::{DaxError, Result};
 use super::interp::{Interp, MeasureRef};
-use crate::syntax::{Expr, parse_expression};
+use crate::syntax::{Expr, ExprKind, for_each_expr, parse_expression};
 
 /// A calculation group of the model, ready for evaluation.
 #[derive(Debug)]
@@ -167,6 +167,24 @@ impl Interp<'_> {
                 || filter.is_table_filtered(&g.table)
                 || tables.iter().any(|t| names_eq(t, &g.table))
         })
+    }
+
+    /// Whether `e` itself refers to a calculation group.
+    pub(crate) fn names_calc_group(&self, e: &Expr) -> bool {
+        let mut found = false;
+        if !self.calc_groups.is_empty() {
+            for_each_expr(e, |x| {
+                found |= self.calc_groups.iter().any(|g| match &x.kind {
+                    ExprKind::TableRef { name } => names_eq(name, &g.table),
+                    ExprKind::ColumnRef {
+                        table: Some(table), ..
+                    } => names_eq(table, &g.table),
+                    ExprKind::ColumnRef { column, .. } => names_eq(column, &g.column),
+                    _ => false,
+                });
+            });
+        }
+        found
     }
 
     fn calc_selection<'g>(

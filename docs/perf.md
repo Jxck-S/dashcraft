@@ -38,7 +38,7 @@ regressed, `2` for usage or build errors.
    | Example | Scenarios |
    |---|---|
    | `crates/pbi-render/examples/perf_render.rs` | P01, P02, P03, P07, P08 |
-   | `crates/pbi-dax/examples/perf_dax.rs` | P04, P12, P18 |
+   | `crates/pbi-dax/examples/perf_dax.rs` | P04, P12, P18, P26 |
    | `crates/pbi-m/examples/perf_m.rs` | P05 |
    | `crates/pbi-vertipaq/examples/perf_vertipaq.rs` | P06 |
 | `crates/pbi-ops/examples/perf_ops.rs` | P09, P10, P11, P13, P23, P24, P25 (through `Registry::execute`, like the app) |
@@ -101,6 +101,7 @@ without it.
 | P23 | `relationship-validate-1m` | through `Registry::execute`: `model.relationship.validate` of a new relationship whose one side is a column of a synthetic 1 000 000-row calculated table (`model.bim` under `target/tmp/`), alternately unique (valid) and repeating (refused with the duplicate-key error `REL003`, as Desktop does since M10.6): a dry run of the edit on a copy of the document, the filter-path check and a scan of the one side's encoded column (M10.6) | synthetic | median | 100 / 500 |
 | P24 | `format-property-rerender` | through `Registry::execute`: `report.visual.setProperty` of `title.fontColor` on the example's clustered column chart on Overview / Executive Summary (refreshed offline from its CSVs; the color alternates, so every step commits a revision and invalidates that visual's render cache), then `canvas.render` of the page (M19) | committed | median | 50 / 150 |
 | P25 | `calc-column-1m` | through `Registry::execute`: `model.column.create` of the calculated column `Derived = Facts[Value] * 2 + Facts[Group]` on the P23 synthetic 1 000 000-row table (`model.bim` under `target/tmp/`, refreshed): the edit, its type inference and the evaluation of the 1M rows into the engine; an untimed `doc.undo` removes it before the next step (M10) | synthetic | median | 500 / 1500 |
+| P26 | `dax-matrix-1m` | `SUMMARIZECOLUMNS` of 1 000 products by 6 regions with a subtotal per product over the P04 fact table (1 000 000 rows), for a ratio, a share of all regions, a `CALCULATE` with a fact filter and a `SUMX` that starts a filter context for every row | synthetic | median | 750 / 2000 |
 
 Reproduce one scenario by hand (prints its JSON line; progress on stderr):
 
@@ -110,6 +111,7 @@ cargo run --release -p pbi-render   --example perf_render   -- --scenario P02 --
 cargo run --release -p pbi-dax      --example perf_dax      -- --scenario P04
 cargo run --release -p pbi-dax      --example perf_dax      -- --scenario P18
 cargo run --release -p pbi-dax      --example perf_dax      -- --scenario P12 --iterations 60
+cargo run --release -p pbi-dax      --example perf_dax      -- --scenario P26
 cargo run --release -p pbi-m        --example perf_m        -- --scenario P05
 cargo run --release -p pbi-vertipaq --example perf_vertipaq -- --scenario P06
 cargo run --release -p pbi-ops      --example perf_ops      -- --scenario P09
@@ -179,6 +181,10 @@ because the new column was evaluated twice: once to infer its data type, then ag
 recalculation. After all the M10 structural edits, P09 measured 47.1 ms (median) on `dev`
 03f478d with the machine mostly idle, within its 50 ms target; an earlier run under the same
 build load as P25 measured 69.3 ms.
+
+P26 (composed measures in one pass) has no baseline entry yet; on a 4-core Linux x86-64
+cloud machine it measured 488 ms (median; min 478, max 504). Before, it did not finish within a
+minute; the same query over 100 000 rows took 4.76 s, now 65 ms.
 
 The per-scenario breakdowns (`info`) are in `target/perf/report.json` after a run.
 

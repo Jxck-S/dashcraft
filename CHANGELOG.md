@@ -4,6 +4,13 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ## [Unreleased]
 
+### Changed
+- `SUMMARIZECOLUMNS` evaluates measures that combine aggregations (ratios, `IF`, variables, `CALCULATE` with fixed filters, `SUMX` over a stored table) in one pass over the data for all groups instead of once per group, and leaves out the combinations that have no rows before it evaluates anything. An iterator that calls a measure for every row (`SUMX(Sales, [Total])`) reads the row instead of filtering the model per row. A matrix of 1,000 products by 6 regions with four such measures over 1 million rows takes about half a second (new perf scenario P26); over 100,000 rows it went from 4.8 s to 65 ms. What the one pass does not cover is still evaluated per group.
+
+### Fixed
+- `SUMMARIZECOLUMNS` no longer drops a group because of a filter on another table that the measure removes, such as `CALCULATE([Amount], REMOVEFILTERS(Sales))` under a filter on `Sales`.
+- In a snowflake (`Sales` → `Products` → `Categories`), a row without a match in `Products` now counts under the blank `Categories` group too, instead of being missing from it.
+
 ## [0.8.0] — 2026-12-29 — PBIX writing, analysis and new visuals (BIcraft port)
 
 Ports [BIcraft](https://github.com/digorpeptra/BIcraft) (MIT OR Apache-2.0, at `688fe94`; [ADR-0031](docs/adr/0031-bicraft-port-and-platform-expansion.md)) where it was ahead of DashCraft:

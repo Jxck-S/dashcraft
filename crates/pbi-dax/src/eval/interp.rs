@@ -2,13 +2,14 @@
 //! measures and context transition.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use pbi_engine::{EngineSnapshot, FilterContext, RowSet, TableFilter, Value};
+use pbi_engine::{EngineSnapshot, FilterContext, GroupIndex, RowSet, TableFilter, Value, ValueKey};
 use pbi_model::names::{name_key, names_eq};
 use pbi_model::{ColumnRef, Model};
 
+use super::budget::value_heap_bytes;
 use super::calcgroup::{self, CalcGroupInfo};
 use super::context::{Cancel, Env, RowFrame, Shadow, VarScope, VarValue};
 use super::error::{DaxError, Result};
@@ -74,6 +75,8 @@ pub(crate) struct Interp<'a> {
     pub fast_paths: bool,
     /// Evaluations that took a fast path.
     pub fast_path_hits: Cell<usize>,
+    /// Expressions that [`super::grouped`] evaluated for all combinations at once.
+    pub one_pass_hits: Cell<usize>,
     /// The model's calculation groups, highest precedence first.
     pub(crate) calc_groups: Vec<CalcGroupInfo<'a>>,
     /// Parsed calculation item and format string expressions.
@@ -134,6 +137,7 @@ impl<'a> Interp<'a> {
             model_functions: RefCell::new(HashMap::new()),
             fast_paths: true,
             fast_path_hits: Cell::new(0),
+            one_pass_hits: Cell::new(0),
             calc_groups: calcgroup::calc_groups(model),
             calc_exprs: RefCell::new(HashMap::new()),
             visual_selection: calcgroup::visual_selection_behavior(model),
@@ -156,6 +160,34 @@ impl<'a> Interp<'a> {
 
     pub(crate) fn charge_bytes(&self, bytes: usize) -> Result<()> {
         self.budget.charge(bytes)
+    }
+
+    /// [`EngineSnapshot::group_index`], charged to the active scope, and its bytes. Stops at
+    /// the first group that would not fit.
+    pub(crate) fn group_index(
+        &self,
+        table: &str,
+        columns: &[ColumnRef],
+        rows: &RowSet,
+    ) -> Result<(GroupIndex, usize)> {
+        let data = self.snapshot.table(table)?;
+        let of_rows = data
+            .row_count()
+            .saturating_add(rows.count())
+            .saturating_mul(size_of::<u32>());
+        self.charge_bytes(of_rows)?;
+        let of_group = columns
+            .len()
+            .saturating_mul(size_of::<Value>() + size_of::<ValueKey>())
+            .saturating_add(2 * size_of::<Vec<Value>>());
+        let limit = self.budget.left() / of_group;
+        let index = self
+            .snapshot
+            .group_index_within(table, columns, rows, limit)?;
+        let text: usize = index.values().iter().flatten().map(value_heap_bytes).sum();
+        let of_groups = index.len().saturating_mul(of_group).saturating_add(text);
+        self.charge_bytes(of_groups)?;
+        Ok((index, of_rows.saturating_add(of_groups)))
     }
 
     pub(crate) fn retain_bytes(&self, bytes: usize) -> Result<()> {
@@ -451,6 +483,45 @@ impl<'a> Interp<'a> {
             .borrow_mut()
             .insert(key, Arc::clone(&udf));
         Ok(Some(udf))
+    }
+
+    /// Whether `e` can draw a random number, measures and user-defined functions included.
+    pub(crate) fn draws(&self, e: &Expr) -> bool {
+        let mut seen: HashSet<(bool, String)> = HashSet::new();
+        let mut found = false;
+        let mut next: Vec<Arc<Expr>> = Vec::new();
+        let mut look = |e: &Expr, next: &mut Vec<Arc<Expr>>| {
+            crate::syntax::for_each_expr(e, |x| match &x.kind {
+                ExprKind::Call { name, .. } => {
+                    let key = name_key(name);
+                    let body = match self.functions.get(&key) {
+                        Some(udf) => Some(Arc::clone(&udf.body)),
+                        None => {
+                            (self.model_udf(name).ok().flatten()).map(|udf| Arc::clone(&udf.body))
+                        }
+                    };
+                    match body {
+                        Some(body) if seen.insert((true, key)) => next.push(body),
+                        Some(_) => {}
+                        None => found |= matches!(name.as_str(), "RAND" | "RANDBETWEEN"),
+                    }
+                }
+                ExprKind::ColumnRef { table, column } => {
+                    if let Ok(Some(m)) = self.find_measure(table.as_deref(), column)
+                        && seen.insert((false, name_key(&m.name)))
+                    {
+                        next.push(m.expr);
+                    }
+                }
+                _ => {}
+            });
+            found
+        };
+        let mut drawn = look(e, &mut next);
+        while !drawn && let Some(e) = next.pop() {
+            drawn = look(&e, &mut next);
+        }
+        drawn
     }
 
     fn call(&self, env: &Env, name: &str, args: &[Expr]) -> Result<Val> {

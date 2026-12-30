@@ -19,7 +19,9 @@ use crate::eval::context::{Env, RowFrame, Shadow, VarValue};
 use crate::eval::error::{DaxError, Result};
 use crate::eval::fast;
 use crate::eval::filters::FilterSpec;
+use crate::eval::grouped::Grouped;
 use crate::eval::interp::{Interp, Val};
+use crate::eval::occurring::Occurring;
 use crate::eval::ops;
 use crate::eval::table::{RowPos, VColumn, VirtualTable, group_positions};
 use crate::syntax::{Expr, ExprKind};
@@ -719,7 +721,16 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
             return tbl(i, VirtualTable::materialized(columns, rows));
         }
     }
+    let counted: Vec<&Expr> = pairs
+        .iter()
+        .filter(|(_, _, ignored)| !ignored)
+        .map(|(_, e, _)| *e)
+        .collect();
+    let occurring = Occurring::plan(i, env, &fctx, &group, &counted)?;
     let mut combos: Vec<Vec<Value>> = vec![vec![Value::Blank; width]];
+    // Per group table the positions of its columns and its values; only when `occurring`
+    // combines them.
+    let mut shown = Vec::new();
     let common_base = if by_table.len() > 1 && pairs.is_empty() {
         i.snapshot.table_names().into_iter().find(|b| {
             by_table
@@ -742,7 +753,17 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     } else {
         for (t, cols) in &by_table {
             let names: Vec<String> = cols.iter().map(|(_, c)| c.clone()).collect();
-            let table_combos = visible_combos(i, &fctx, t, &names)?;
+            // A filter on another table hides a value only through the expressions, which can
+            // remove that filter; without expressions it hides the value itself.
+            let table_combos = if pairs.is_empty() {
+                visible_combos(i, &fctx, t, &names)?
+            } else {
+                visible_combos(i, &fctx.only_on(t), t, &names)?
+            };
+            if occurring.is_some() {
+                shown.push((cols.iter().map(|(pos, _)| *pos).collect(), table_combos));
+                continue;
+            }
             if combos.len().saturating_mul(table_combos.len()) > MAX_GENERATED_ROWS {
                 return Err(DaxError::evaluation(
                     "SUMMARIZECOLUMNS: the result is too large",
@@ -759,6 +780,7 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
                     }
                     next.push(row);
                 }
+                i.check_cancel()?;
             }
             combos = next;
         }
@@ -781,6 +803,7 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         states = next;
     }
     let mut out_rows = Vec::new();
+    let of_row = size_of::<Vec<Value>>() + (width + flag_count + pairs.len()) * size_of::<Value>();
     for state in &states {
         let mut rolled = vec![false; width];
         let mut flags = Vec::with_capacity(flag_count);
@@ -796,42 +819,55 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
                 }
             }
         }
-        let mut seen: HashSet<Vec<ValueKey>> = HashSet::new();
         let scope: Arc<[ColumnRef]> = group
             .iter()
             .zip(&rolled)
             .filter(|(_, r)| !**r)
             .map(|((t, c), _)| ColumnRef::new(t.as_str(), c.as_str()))
             .collect();
-        for combo in &combos {
+        let kept: Vec<usize> = (0..width)
+            .filter(|p| !rolled.get(*p).copied().unwrap_or(false))
+            .collect();
+        let _level = i.memory_scope();
+        let rows_before = out_rows.len();
+        // Per level, as a subtotal can have a value while none of its details has one.
+        let level = match &occurring {
+            Some(occurring) => occurring
+                .among(i, width, &kept, &shown, MAX_GENERATED_ROWS)?
+                .ok_or_else(|| DaxError::evaluation("SUMMARIZECOLUMNS: the result is too large"))?,
+            None => distinct_level(i, &combos, &rolled)?,
+        };
+        let mut cenv = env.with_filter(Arc::clone(&fctx));
+        cenv.shadow = Some(shadow.clone());
+        cenv.scope = Arc::clone(&scope);
+        let known = one_pass(i, &cenv, &group, &kept, &level, &pairs)?;
+        let all_known = known.iter().all(Option::is_some);
+        for (n, combo) in level.into_iter().enumerate() {
             i.check_cancel()?;
-            let combo: Vec<Value> = combo
-                .iter()
-                .zip(&rolled)
-                .map(|(v, r)| if *r { Value::Blank } else { v.clone() })
-                .collect();
-            if rolled.iter().any(|r| *r) && !seen.insert(combo.iter().map(ValueKey::from).collect())
-            {
-                continue;
-            }
             let mut row = combo.clone();
             row.extend(flags.iter().cloned());
             if pairs.is_empty() {
+                i.charge_bytes(of_row)?;
                 out_rows.push(row);
                 continue;
             }
-            let mut f = (*fctx).clone();
-            for (((t, c), v), r) in group.iter().zip(&combo).zip(&rolled) {
-                if !*r {
-                    f.replace_column(ColumnFilter::in_values(t.as_str(), c.as_str(), [v.clone()]));
+            if !all_known {
+                let mut f = (*fctx).clone();
+                for p in &kept {
+                    if let (Some((t, c)), Some(v)) = (group.get(*p), combo.get(*p)) {
+                        let own = [v.clone()];
+                        f.replace_column(ColumnFilter::in_values(t.as_str(), c.as_str(), own));
+                    }
                 }
+                cenv.filter = Arc::new(f);
             }
-            let mut cenv = env.with_filter(Arc::new(f));
-            cenv.shadow = Some(shadow.clone());
-            cenv.scope = Arc::clone(&scope);
             let values = pairs
                 .iter()
-                .map(|(_, e, _)| i.scalar(&cenv, e))
+                .zip(&known)
+                .map(|((_, e, _), known)| match known {
+                    Some(values) => Ok(values.get(n).cloned().unwrap_or_default()),
+                    None => i.scalar(&cenv, e),
+                })
                 .collect::<Result<Vec<_>>>()?;
             let counted: Vec<&Value> = values
                 .iter()
@@ -846,11 +882,59 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
                 continue;
             }
             row.extend(values);
+            i.charge_bytes(of_row)?;
             out_rows.push(row);
         }
+        i.set_scope_retained((out_rows.len() - rows_before).saturating_mul(of_row))?;
     }
     let columns = summarize_columns_header(i, &group, &rollups, &pairs);
     tbl(i, VirtualTable::materialized(columns, out_rows))
+}
+
+/// The combinations of one subtotal level: rolled-up columns BLANK, each combination once.
+fn distinct_level(
+    i: &Interp<'_>,
+    combos: &[Vec<Value>],
+    rolled: &[bool],
+) -> Result<Vec<Vec<Value>>> {
+    let is_subtotal = rolled.iter().any(|r| *r);
+    let mut seen: HashSet<Vec<ValueKey>> = HashSet::new();
+    let mut level = Vec::with_capacity(if is_subtotal { 0 } else { combos.len() });
+    for combo in combos {
+        i.check_cancel()?;
+        let combo: Vec<Value> = combo
+            .iter()
+            .zip(rolled)
+            .map(|(v, r)| if *r { Value::Blank } else { v.clone() })
+            .collect();
+        if !is_subtotal || seen.insert(combo.iter().map(ValueKey::from).collect()) {
+            level.push(combo);
+        }
+    }
+    Ok(level)
+}
+
+/// Per extension expression its value for every combination of `level`, when one pass over the
+/// data finds them all (see [`Grouped`]).
+fn one_pass(
+    i: &Interp<'_>,
+    env: &Env,
+    group: &[(String, String)],
+    kept: &[usize],
+    level: &[Vec<Value>],
+    pairs: &[(String, &Expr, bool)],
+) -> Result<Vec<Option<Vec<Value>>>> {
+    let _axes = i.memory_scope();
+    let Some(grouped) = Grouped::new(i, group, kept, level) else {
+        return Ok(vec![None; pairs.len()]);
+    };
+    let known = pairs
+        .iter()
+        .map(|(_, e, _)| grouped.evaluate(i, env, e))
+        .collect::<Result<Vec<_>>>()?;
+    let values: usize = known.iter().flatten().map(Vec::len).sum();
+    i.set_scope_retained(values.saturating_mul(size_of::<Value>()))?;
+    Ok(known)
 }
 
 /// Result columns of `SUMMARIZECOLUMNS`: group columns, subtotal flags,

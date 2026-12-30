@@ -101,6 +101,7 @@
 //! columns of several tables are applied per table (correlation across
 //! tables is lost).
 
+mod axes;
 mod budget;
 mod calc;
 mod calcgroup;
@@ -110,9 +111,12 @@ mod error;
 mod fast;
 mod filters;
 mod functions;
+mod grouped;
 mod interp;
+mod occurring;
 mod ops;
 mod query;
+mod rowwise;
 mod table;
 
 use std::sync::Mutex;

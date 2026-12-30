@@ -14,7 +14,10 @@ use arrow::array::{
 };
 use arrow::record_batch::RecordBatch;
 use pbi_engine::{Engine, EngineSnapshot};
-use pbi_model::{Column, ColumnRef, CrossFilter, DataType, Measure, Model, Relationship, Table};
+use pbi_model::{
+    CalculationGroup, CalculationItem, Column, ColumnRef, CrossFilter, DataType, Measure, Model,
+    Relationship, Table,
+};
 
 use crate::eval::EvalOptions;
 use crate::eval::interp::{Interp, Val, parse};
@@ -108,7 +111,7 @@ fn random_fixture(seed: u64) -> Fixture {
             "COUNTROWS(SUMMARIZECOLUMNS(Fact[Cat], Dim3[Zone], \"v\", [S]))",
         ),
     ];
-    let model = Model {
+    let mut model = Model {
         tables: vec![
             table(
                 "Fact",
@@ -164,6 +167,20 @@ fn random_fixture(seed: u64) -> Fixture {
         ],
         ..Model::default()
     };
+
+    if seed.is_multiple_of(3) {
+        model.tables[0].data_category = Some("Time".into());
+    }
+    let mut calc = table("Calc", &[("Item", DataType::String)], &[]);
+    calc.calculation_group = Some(Box::new(CalculationGroup {
+        calculation_items: vec![
+            CalculationItem::new("Double", "SELECTEDMEASURE() * 2"),
+            CalculationItem::new("Red", "CALCULATE(SELECTEDMEASURE(), Dim1[Color] = \"red\")"),
+            CalculationItem::new("Same", "SELECTEDMEASURE()"),
+        ],
+        ..CalculationGroup::default()
+    }));
+    model.tables.push(calc);
 
     let fact_rows = rng.below(60);
     let unmatched = rng.chance(60);
@@ -339,6 +356,13 @@ fn random_fixture(seed: u64) -> Fixture {
             ("Dim3".to_owned(), dim3),
             ("Fact2".to_owned(), fact2),
             ("Other".to_owned(), other),
+            (
+                "Calc".to_owned(),
+                batch(vec![(
+                    "Item",
+                    Arc::new(StringArray::from(vec!["Double", "Red", "Same"])) as ArrayRef,
+                )]),
+            ),
         ])
         .unwrap();
     Fixture {
@@ -490,6 +514,440 @@ fn summarizecolumns_fast_path_matches_the_general_path() {
     );
 }
 
+/// Measures that combine aggregations: BLANK for combinations without rows, or not
+/// (see `super::super::occurring`).
+const COMPOSED: &[&str] = &[
+    "\"v\", COUNTROWS(VALUES(Dim1))",
+    "\"v\", SUMX(VALUES(Dim2), 1)",
+    "\"v\", COUNTROWS(DISTINCT(Dim1))",
+    "\"v\", [Ratio]",
+    "\"v\", [S] * 2, \"w\", 3 * [Cnt]",
+    "\"v\", [S] - [Cnt], \"w\", SUM(Fact2[M])",
+    "\"v\", [S] + 1",
+    "\"v\", DIVIDE([S], [Cnt], 0)",
+    "\"v\", SUMX(VALUES(Dim1[Color]), CALCULATE([S]) * IF(Dim1[Color] = \"red\", -1, 1))",
+    "\"v\", SUMX(ALL(Dim1[Color]), CALCULATE([S]) * 2)",
+    "\"v\", SUMX(Dim1, [S])",
+    "\"v\", SUMX(FILTER(Fact, Fact[N] > 0), Fact[N] * 2)",
+    "\"v\", VAR a = [S] VAR b = [Cnt] RETURN IF(b > 1, a, a * 2)",
+    "\"v\", VAR a = [S] RETURN IF(ISBLANK(a), 0, a)",
+    "\"v\", CALCULATE([S], Fact[N] > 0)",
+    "\"v\", CALCULATE([S], KEEPFILTERS(Dim1[Color] = \"red\"))",
+    "\"v\", CALCULATE([S], Dim2[Region] = \"n\") * 1",
+    "\"v\", IF(1 = 2, BLANK(), CALCULATE([S], KEEPFILTERS(TREATAS(VALUES(Other[Z]), Fact[Cat]))))",
+    "\"v\", CALCULATE([S], KEEPFILTERS(FILTER(ALL(Dim1[Color]), Dim1[Color] <> \"red\"))) * 1",
+    "\"v\", CALCULATE([Cnt], ALL(Dim1)) * 1",
+    "\"v\", VAR t = ALL(Dim1[Color]) RETURN CALCULATE([Cnt], t) * 1",
+    "\"v\", VAR t = FILTER(ALL(Dim1), Dim1[Size] > 1) RETURN CALCULATE([S], t) * 1",
+    "\"v\", VAR n = 1 RETURN CALCULATE([S], Fact[N] > n) * 1",
+    "\"v\", CALCULATE([Cnt], REMOVEFILTERS(Fact[Cat]))",
+    "\"v\", DATEDIFF(MAX(Fact[Dt]), MAXX(ALL(Fact), Fact[Dt]), DAY), \"w\", [S]",
+    "\"v\", IGNORE([Cnt] + 0), \"w\", [S] * 1",
+    "\"v\", COALESCE([S], SUM(Fact2[M]))",
+    "\"v\", SWITCH(TRUE(), [Cnt] > 2, [S], [Cnt] > 1, 1 * [Cnt])",
+    "\"v\", ROUND([Ratio], 1), \"w\", ABS([S])",
+    "\"v\", COUNTROWS(FILTER(Fact, Fact[N] > 1)) / 2",
+];
+
+/// Iterators over values, BLANK when nothing they iterate has rows.
+const SPARSE: &[&str] = &[
+    "\"v\", SUMX(VALUES(Dim1[K1]), [S] * LOOKUPVALUE(Dim1[Size], Dim1[K1], Dim1[K1], 3))",
+    "\"v\", MAXX(VALUES(Dim1[Color]), LOOKUPVALUE(Dim1[Size], Dim1[Color], Dim1[Color], -1) + [Cnt])",
+    "\"v\", VAR c = SELECTEDVALUE(Dim1[Color], \"Red\") RETURN LOOKUPVALUE(Dim2[Region], Dim2[K2], [Cnt], c) & [S]",
+    "\"v\", COUNTROWS(FILTER(VALUES(Dim1[Color]), NOT ISBLANK([S]))), \"w\", COUNTROWS(FILTER(VALUES(Dim2[Region]), NOT(ISBLANK([Cnt]))))",
+    "\"v\", CALCULATE(COUNTROWS(FILTER(VALUES(Dim1[Color]), [S] <> 0)), ALL(Dim1[Color]), ALL(Dim1[Size]))",
+    "\"v\", AVERAGEX(FILTER(VALUES(Dim1[Color]), [Cnt] < 3), [S]), \"w\", SUMX(FILTER(VALUES(Dim1[Color]), ISBLANK([S])), 1)",
+    "\"v\", SUMX(VALUES(Dim1[Color]), VAR p = CALCULATE([S], REMOVEFILTERS(Fact)) RETURN p * CALCULATE(COUNTROWS(Fact)))",
+    "\"v\", SUMX(VALUES(Dim2[Region]), VAR n = [Cnt] RETURN IF(n > 1, DIVIDE(n, CALCULATE([Cnt], ALL(Dim1))) * [S]))",
+    "\"v\", AVERAGEX(VALUES(Dim1[Size]), [S] * 2), \"w\", MINX(VALUES(Dim3[Zone]), [S]), \"x\", MAXX(VALUES(Other[Z]), [Cnt])",
+    "\"v\", SUMX(VALUES(Dim1[Color]), SUM(Fact[N])), \"w\", SUMX(VALUES(Dim1[Color]), SUM(Fact[N]) * [Cnt])",
+    "\"v\", SUMX(VALUES(Dim1[Color]), CALCULATE(SUM(Fact[N]), ALL(Dim1[Color])))",
+    "\"v\", SUMX(FILTER(VALUES(Dim2[Region]), [Cnt] > 0), [S] - [Cnt])",
+    "\"v\", SUMX(VALUES(Dim1[Size]), Dim1[Size] * [Cnt]), \"w\", SUMX(VALUES(Dim1[Size]), Dim1[Size] + [Cnt])",
+    "\"v\", CALCULATE(SUMX(VALUES(Dim1[Color]), [S]), ALL(Fact[Cat]), Dim2[Region] = \"n\")",
+];
+
+/// `CALCULATE` filters that replace the filter on a group column.
+const REPLACED: &[&str] = &[
+    "\"v\", CALCULATE([S], Dim1[K1] < MAX(Dim1[Color]))",
+    "\"v\", CALCULATE([S], Dim1[Color] <= MAX(Dim1[K1]))",
+    "\"v\", CALCULATE([S], Dim2[Region] <= MAX(Dim2[K3])), \"w\", CALCULATE([S], Dim2[Region] <= MAX(Fact[Cat]))",
+    "\"v\", CALCULATE([S], Fact[Cat] = \"a\")",
+    "\"v\", CALCULATE([S], Dim1[Color] = \"red\"), \"w\", [Cnt]",
+    "\"v\", CALCULATE([S], ALL(Dim1)), \"w\", CALCULATE([Cnt], REMOVEFILTERS(Dim2[Region]))",
+    "\"v\", [S] - CALCULATE([S], ALL(Dim1[Color]), Dim2[Region] = \"n\")",
+    "\"v\", CALCULATE([S], ALLSELECTED(Dim1[Color])), \"w\", CALCULATE([S], ALLSELECTED(Dim2))",
+    "\"v\", CALCULATE([S], TREATAS({\"red\", \"blue\"}, Dim1[Color]))",
+    "\"v\", CALCULATE([S], FILTER(ALL(Dim1[Color]), [Cnt] > 1)), \"w\", CALCULATE([S], FILTER(ALL(Dim2), Dim2[Region] <> \"n\"))",
+    "\"v\", CALCULATE([S], ALL(Fact)), \"w\", CALCULATE([S], REMOVEFILTERS())",
+    "\"v\", CALCULATE(CALCULATE([S], ALL(Dim2[Region])), ALL(Dim1[Color]))",
+    "\"v\", CALCULATE(SUMX(VALUES(Dim1[Color]), [S]), ALL(Dim1))",
+    "\"v\", CALCULATE([S], VALUES(Dim1[Color]), ALL(Fact[Cat]))",
+    "\"v\", CALCULATE([S], KEEPFILTERS(Dim1[Color] = \"red\"), Fact[Cat] = \"b\")",
+];
+
+/// `CALCULATE` filters on other columns than the group columns, or on both.
+const BESIDE: &[&str] = &[
+    "\"v\", CALCULATE([S], Dim1[K1] <= MAX(Dim1[Color]))",
+    "\"v\", CALCULATE([S], Dim2[K3] <= MAX(Dim2[Region]))",
+    "\"v\", CALCULATE([Cnt], Fact[N] <= MAX(Fact[Id]), NOT ISBLANK(Dim1[Size]))",
+    "\"v\", CALCULATE([S], Dim1[Size] = 2)",
+    "\"v\", CALCULATE([S], Dim1[Size] > 1, Dim2[K2] IN {0, 2})",
+    "\"v\", CALCULATE([Cnt], Fact[Dt] > DATE(2021, 1, 1))",
+    "\"v\", CALCULATE([Cnt], Dim2[Region] = Dim2[K3])",
+    "\"v\", CALCULATE([Cnt], REMOVEFILTERS(Dim1[Size], Dim1[K1]))",
+    "\"v\", CALCULATE([Cnt], ALL(Fact[N]), Fact[N] = 1)",
+    "\"v\", CALCULATE([Cnt], REMOVEFILTERS(Fact[Dt]))",
+    "\"v\", CALCULATE([S], Dim1[Size] = MAX(Dim1[Size]))",
+    "\"v\", CALCULATE([S], Fact[Cat] = MAX(Fact[Cat]))",
+    "\"v\", CALCULATE([S], VALUES(Dim1[Size]), FILTER(ALL(Fact[N], Fact[B]), Fact[N] > 1))",
+    "\"v\", CALCULATE([S], FILTER(VALUES(Dim1[Color]), Dim1[Color] <> \"red\"))",
+    "\"v\", CALCULATE([S], TREATAS({(1, \"n\"), (2, \"s\")}, Fact[N], Dim2[Region]))",
+    "\"v\", CALCULATE([Cnt], DATESINPERIOD(Fact[Dt], MAX(Fact[Dt]), -12, MONTH))",
+    "\"v\", CALCULATE([S], DATESYTD(Fact[Dt])), \"w\", CALCULATE([S], LASTDATE(Fact[Dt]))",
+    "\"v\", VAR d = CALCULATE(MAX(Fact[Dt]), REMOVEFILTERS()) RETURN CALCULATE([Cnt], DATESINPERIOD(Fact[Dt], d, -9, MONTH))",
+    "\"v\", CALCULATE([S], Fact[Cat] = SELECTEDVALUE(Fact[Cat], \"a\"), ALL(Dim1))",
+    "\"v\", CALCULATE([S], ALL(Fact[Dt])) * 1",
+    "\"v\", CALCULATE([Cnt], Dim1[Size] = 2, REMOVEFILTERS(Dim1[Color]))",
+];
+
+/// Group columns with subtotals.
+const SUBTOTALS: &[&str] = &[
+    "ROLLUPADDISSUBTOTAL(Dim1[Color], \"t1\"), Fact[Cat]",
+    "ROLLUPADDISSUBTOTAL(Dim1[Color], \"t1\", Dim2[Region], \"t2\")",
+    "Fact[Cat], ROLLUPADDISSUBTOTAL(ROLLUPGROUP(Dim3[Zone], Dim1[Size]), \"t\")",
+];
+
+#[test]
+fn leaving_out_combinations_without_rows_changes_no_result() {
+    let groups: Vec<&str> = [GROUPS, SUBTOTALS].concat();
+    let exprs = [COMPOSED, BESIDE, SPARSE, REPLACED].concat();
+    check_on_some_groups(24, 9000, &groups, &exprs, &[]);
+}
+
+/// Checks every expression on `models` random models, each time grouped by a few of `groups`.
+/// Its context is one of `CONTEXTS`, or of `selections` when there are any.
+fn check_on_some_groups(
+    models: u64,
+    salt: u64,
+    groups: &[&str],
+    exprs: &[&str],
+    selections: &[&str],
+) {
+    // Independent models, so that the cores can share them.
+    std::thread::scope(|scope| {
+        for part in 0..4u64 {
+            scope.spawn(move || {
+                for seed in (part..models).step_by(4) {
+                    let fx = random_fixture(seed);
+                    let mut rng = Rng(seed + salt);
+                    for exprs in exprs {
+                        for _ in 0..3 {
+                            let group = rng.pick(groups);
+                            let (inner, context) = if selections.is_empty() {
+                                (rng.pick(INNER_FILTERS), rng.pick(CONTEXTS))
+                            } else {
+                                ("", rng.pick(selections))
+                            };
+                            check(&fx, seed, &summarize_query(group, inner, exprs, context));
+                        }
+                    }
+                }
+            });
+        }
+    });
+}
+
+/// Expressions that one pass evaluates for all combinations (see `super::super::grouped`).
+const GROUPED: &[&str] = &[
+    "\"v\", [Ratio]",
+    "\"v\", IF([Cnt] > 1, [S], [SX])",
+    "\"v\", [SX] + SUM(Fact[D])",
+    "\"v\", FORMAT([S], \"0.0\") & \"!\"",
+    "\"v\", VAR a = [S] VAR b = 2 RETURN IF(NOT ISBLANK(a), a - b * [Cnt])",
+    "\"v\", CALCULATE([S], Fact[N] > 1) + 0",
+    "\"v\", CALCULATE([S], Fact[Cat] = \"a\") - [S]",
+    "\"v\", DIVIDE([S], CALCULATE([S], ALL(Fact)))",
+    "\"v\", DIVIDE([S], CALCULATE([S], REMOVEFILTERS(Dim1[Color])))",
+    "\"v\", CALCULATE([Cnt], ALLEXCEPT(Fact, Dim1[Color])) * 1",
+    "\"v\", CALCULATE([Cnt], ALLSELECTED(Fact)) * 1",
+    "\"v\", CALCULATE([Cnt], ALLSELECTED()) * 1",
+    "\"v\", CALCULATE([S], KEEPFILTERS(Dim1[Color] = \"red\"), Fact[B] = TRUE()) * 1",
+    "\"v\", CALCULATE(CALCULATE([S], Fact[Cat] = \"b\"), ALL(Fact[Cat])) * 1",
+    "\"v\", CALCULATE([S] * 1, CROSSFILTER(Fact[K1], Dim1[K1], NONE))",
+    "\"v\", CALCULATE([S] * 1, CROSSFILTER(Fact[K1], Dim1[K1], BOTH))",
+    "\"v\", CALCULATE([S] * 1, USERELATIONSHIP(Fact[Cat], Other[Z]))",
+    "\"v\", SUMX(Fact, Fact[N] * Fact[X])",
+    "\"v\", SUMX(Fact, CALCULATE(SUM(Fact[X])))",
+    "\"v\", AVERAGEX(FILTER(Fact, Fact[N] > 0), Fact[X])",
+    "\"v\", SUMX(Fact, RELATED(Dim1[Size]))",
+    "\"v\", COUNTBLANK(Fact[N]) + DISTINCTCOUNT(Fact[Cat])",
+    "\"v\", VAR m = MAX(Dim1[Size]) RETURN CALCULATE([S], Dim1[Size] = m)",
+    "\"v\", VAR m = MAX(Fact[N]) RETURN [S] - COALESCE(CALCULATE([S], Fact[N] = m - 1), 0)",
+    "\"v\", VAR s = VALUES(Dim1[Size]) VAR m = MAXX(s, Dim1[Size]) RETURN CALCULATE([Cnt], ALL(Dim1), Dim1[Size] = m) - [Cnt]",
+    "\"v\", VAR m = SELECTEDVALUE(Dim1[Color], \"red\") RETURN CALCULATE([S], Dim1[Color] = m, Fact[N] > 0) * 1",
+    "\"v\", MAXX(VALUES(Dim2[Region]), Dim2[Region]) & [Cnt]",
+    "\"v\", IF(ISINSCOPE(Dim1[Color]), [S], [Cnt]) * 1",
+    "\"v\", IF(HASONEVALUE(Fact[Cat]), 1, 2) * [Cnt]",
+    "\"v\", IF(ISFILTERED(Dim2[Region]), [S] * 1, [Cnt] * 1)",
+    "\"v\", COUNTROWS(VALUES(Dim1[Color])) * [Cnt]",
+    "\"v\", CALCULATE([DimRows], Fact[N] > 1) + [Qty]",
+    "\"v\", SUM(Fact2[M]) + [S]",
+    "\"v\", [Loop] + 1",
+    "\"v\", [S] + SUM(Fact[Cat])",
+    "\"v\", [Ratio], \"w\", RANKX(ALL(Dim1[Color]), [S])",
+];
+
+/// Iterators and filters over values, most of which only the general path evaluates.
+const OVER_VALUES: &[&str] = &[
+    "\"v\", SUMX(VALUES(Dim1[Color]), [S])",
+    "\"v\", AVERAGEX(VALUES(Fact[N]), [SX] * Fact[N])",
+    "\"v\", COUNTROWS(FILTER(VALUES(Dim1[K1]), [S] > 1))",
+    "\"v\", SUMX(VALUES(Fact[Cat]), CALCULATE([S], ALL(Fact[Cat])))",
+    "\"v\", SUMX(VALUES(Fact[Cat]), CALCULATE([S], ALLSELECTED()))",
+    "\"v\", VAR t = [S] RETURN SUMX(VALUES(Fact[Cat]), DIVIDE([S], t))",
+    "\"v\", SUMX(VALUES(Fact[Cat]), SUMX(Fact, CALCULATE(SUM(Fact[X]))))",
+    "\"v\", CALCULATE([S], FILTER(ALL(Fact[N]), Fact[N] = MAXX(ALL(Fact), Fact[N])))",
+    "\"v\", IF(COUNTROWS(ALL(Other)) > 5, 1 / 0)",
+    "\"v\", IF(COUNTROWS(ALL(Other)) > 5, VALUE(\"x\"), [Cnt] + 1)",
+    "\"v\", CALCULATE([S], REMOVEFILTERS(Dim1[Size])) * 1",
+    "\"v\", VAR m = CALCULATE(MAX(Fact[N]), REMOVEFILTERS(Fact[Id])) RETURN CALCULATE(SUM(Fact[X]), REMOVEFILTERS(Fact[Id]), Fact[N] = m)",
+    "\"v\", CALCULATE([S], FILTER(Dim1, CONTAINSSTRING(Dim1[Color], \"e\"))) + 0",
+    "\"v\", CALCULATE([S], FILTER(Dim2, [Cnt] > 1)) + 0",
+    "\"v\", CALCULATE([S], KEEPFILTERS(TREATAS(VALUES(Fact2[K1]), Dim1[K1]))) * 1",
+    "\"v\", CALCULATE([S], TREATAS(VALUES(Other[Z]), Fact[Cat])) * 1",
+    "\"v\", CALCULATE([S], VALUES(Dim1[Size]), ALL(Dim1)) * 1",
+    "\"v\", CALCULATE([S], VALUES(Dim2[Region]), ALL(Fact)) * 1",
+    "\"v\", VAR z = [Cnt] RETURN CALCULATE([S], FILTER(ALL(Other[Z]), z > 1)) * 1",
+    "\"v\", CALCULATE([S], FILTER(VALUES(Fact2[M]), Fact2[M] > 1)) * 1",
+    "\"v\", CALCULATE([S], DATEADD(Fact[Dt], -1, DAY)) * 1",
+    "\"v\", CALCULATE([S], FILTER(ALL(Fact[Cat]), [S] > 1)) * 1",
+    "\"v\", CALCULATE([S], FILTER(ALL(Dim1[Size]), Dim1[Size] <= MAX(Dim1[Size]))) * 1",
+    "\"v\", CALCULATE([SX], TOPN(1, ALL(Dim1[K1]), [S]), VALUES(Fact[Cat])) * 1",
+    "\"v\", VAR t = VALUES(Fact[Cat]) RETURN CALCULATE([S], FILTER(ALL(Fact[N]), [S] > 1), t) * 1",
+];
+
+/// Group columns of which some don't reach every table that is read, and a column twice.
+const WIDE: &[&str] = &[
+    "Dim1[Size], Fact[Id]",
+    "Dim1[Size], Dim2[Region], Dim1[Size]",
+    "Dim2[Region], Dim2[K2], Dim1[Color], Dim1[K1]",
+    "Dim3[Zone], Dim1[Size], Fact[Cat], Other[Z]",
+];
+
+#[test]
+fn one_pass_for_all_combinations_matches_one_evaluation_per_combination() {
+    let groups: Vec<&str> = [GROUPS, SUBTOTALS, WIDE].concat();
+    let exprs = [GROUPED, OVER_VALUES].concat();
+    check_on_some_groups(24, 12_000, &groups, &exprs, &[]);
+}
+
+#[test]
+fn one_pass_is_taken_for_measures_that_combine_aggregations() {
+    let hits = |seed: u64, src: &str| {
+        let fx = random_fixture(seed);
+        let opts = EvalOptions::default();
+        let interp = Interp::with_options(&fx.snapshot, &fx.model, &opts);
+        interp.eval(&opts.env(), &parse(src).unwrap()).unwrap();
+        interp.one_pass_hits.get()
+    };
+    for e in [
+        "[Ratio]",
+        "CALCULATE([S], ALL(Fact[Cat])) - [S]",
+        "SUMX(Fact, CALCULATE(SUM(Fact[X])))",
+        "CALCULATE([S], Fact[Cat] = \"a\") * 1",
+        "VAR n = [Cnt] RETURN IF(n > 1, [S], [SX]) & \"!\"",
+        "VAR m = MAX(Dim1[Size]) RETURN CALCULATE([S], Dim1[Size] = m) * 1",
+    ] {
+        let src = format!("SUMMARIZECOLUMNS(Dim1[Size], Fact[Id], \"v\", {e})");
+        // Some models filter in both directions, and then more columns matter.
+        assert!((0..12).any(|seed| hits(seed, &src) == 1), "{src}");
+    }
+    for e in [
+        "RAND() * [Cnt]",
+        "SUMX(VALUES(Fact[Cat]), CALCULATE([S], ALLSELECTED()))",
+    ] {
+        let src = format!("SUMMARIZECOLUMNS(Dim1[Size], Fact[Id], \"v\", {e})");
+        assert!((0..12).all(|seed| hits(seed, &src) == 0), "{src}");
+    }
+}
+
+/// Iterators that start a filter context per row (see `super::super::rowwise`).
+const PER_ROW: &[&str] = &[
+    "SUMX(Fact, CALCULATE(SUM(Fact[N]), Fact[Cat] = \"a\"))",
+    "SUMX(Fact, CALCULATE(SUM(Fact[N]), Fact[Cat] IN {\"a\", \"b\"}, Fact[N] > 1))",
+    "SUMX(Fact, CALCULATE([S], KEEPFILTERS(Fact[B] = TRUE())))",
+    "SUMX(Fact, CALCULATE([S], Fact[Cat] = \"\"))",
+    "SUMX(Fact, CALCULATE(1, Fact[Cat] = \"a\"))",
+    "SUMX(Fact, CALCULATE([S] + 1, Fact[Cat] = \"a\"))",
+    "SUMX(Fact, CALCULATE([S] * 3, Fact[Cat] = \"a\"))",
+    "COUNTX(Fact, CALCULATE(2 / [Cnt], Fact[Cat] = \"a\"))",
+    "SUMX(Fact, [S] * 2 - Fact[N])",
+    "SUMX(Fact, [Cnt])",
+    "SUMX(Fact, CALCULATE([S] + [Cnt], NOT(Fact[Cat] = \"a\")) + 1)",
+    "SUMX(Fact, CALCULATE([Calc]))",
+    "SUMX(Fact, CALCULATE(SUM(Fact2[M])))",
+    "SUMX(Fact, CALCULATE(SUM(Fact[N]), Dim1[Color] = \"red\"))",
+    "MAXX(Fact, CALCULATE(SUM(Fact[D]), Fact[N] > 1))",
+    "COUNTX(Fact, CALCULATE(SUM(Fact[N]), Fact[Cat] <> \"b\"))",
+    "AVERAGEX(Fact, CALCULATE(SUM(Fact[D]), Fact[Cat] <> \"b\"))",
+    "SUMX(Dim1, CALCULATE(SUM(Dim1[Size]), Dim1[Color] = \"red\"))",
+    "SUMX(ALL(Fact), [S])",
+    "SUMX(VALUES(Dim1[Color]), CALCULATE(SUMX(Fact, CALCULATE([S], Fact[Cat] = \"a\"))))",
+    "SUMX(Dim1, SUMX(Fact, CALCULATE([S], Fact[Cat] = \"a\")))",
+];
+
+#[test]
+fn a_filter_context_per_row_gives_the_same_result_from_the_row_itself() {
+    for seed in 0..8u64 {
+        let fx = random_fixture(seed);
+        for e in PER_ROW {
+            for context in CONTEXTS {
+                let filter = if context.is_empty() {
+                    String::new()
+                } else {
+                    format!(", {context}")
+                };
+                check(&fx, seed, &format!("CALCULATE({e}{filter})"));
+            }
+            let grouped = format!("SUMMARIZECOLUMNS(Fact[Cat], Dim1[Color], \"v\", {e})");
+            check(&fx, seed, &grouped);
+        }
+    }
+}
+
+/// Filters on the calculation group `Calc`.
+const SELECTIONS: &[&str] = &[
+    "",
+    "Calc[Item] IN {\"double\", \"same\"}",
+    "Calc[Item] = \"Double\"",
+    "Calc[Item] IN {\"Nope\"}",
+    "Calc[Item] <> \"Red\"",
+    "Calc[Item] IN {\"double\", \"red\"}, KEEPFILTERS(Calc[Item] <> \"red\")",
+    "FILTER(Calc, Calc[Item] <> \"Same\")",
+    "FILTER(CROSSJOIN(ALL(Calc[Item]), ALL(Fact[Cat])), Calc[Item] = \"Red\" || Fact[Cat] = \"a\")",
+];
+
+/// Expressions that change or read the selection of `Calc`.
+const UNDER_SELECTIONS: &[&str] = &[
+    "\"v\", CALCULATE([S], Calc[Item] = \"Red\")",
+    "\"v\", CALCULATE([S], KEEPFILTERS(Calc[Item] = \"Double\")) + [S]",
+    "\"v\", CALCULATE([S], REMOVEFILTERS(Calc)), \"w\", [Cnt]",
+    "\"v\", SUMX(VALUES(Calc[Item]), [S])",
+    "\"v\", VAR t = TREATAS({\"Red\"}, Calc[Item]) RETURN CALCULATE([S], t)",
+    "\"v\", SUMX(Calc, [S]), \"w\", SUMX(VALUES(Dim1[Size]), CALCULATE([S], Calc[Item] = \"Red\"))",
+    "\"v\", IF(HASONEVALUE(Calc[Item]), [S], [Cnt])",
+];
+
+#[test]
+fn a_selection_of_several_calculation_items_keeps_the_fast_paths_right() {
+    let exprs = [EXPRS, COMPOSED, UNDER_SELECTIONS].concat();
+    check_on_some_groups(24, 7000, GROUPS, &exprs, SELECTIONS);
+}
+
+#[test]
+fn every_combination_draws_its_own_random_number() {
+    let fx = random_fixture(1);
+    for (define, e) in [
+        ("", "RAND()"),
+        ("", "CALCULATE(RAND(), REMOVEFILTERS())"),
+        ("", "CALCULATE(RANDBETWEEN(1, 1000000000), REMOVEFILTERS())"),
+        (
+            "DEFINE MEASURE Fact[Draw] = RAND()",
+            "CALCULATE([Draw], REMOVEFILTERS())",
+        ),
+        (
+            "DEFINE FUNCTION Draw = () => RAND()",
+            "CALCULATE(Draw(), REMOVEFILTERS())",
+        ),
+    ] {
+        let q = format!("{define} EVALUATE SUMMARIZECOLUMNS(Fact[Id], \"v\", {e})");
+        for general_only in [false, true] {
+            let opts = EvalOptions {
+                general_only,
+                ..EvalOptions::default()
+            };
+            let tables =
+                crate::eval::query::evaluate_query_with(&fx.snapshot, &fx.model, &q, &opts)
+                    .unwrap();
+            let rows = tables[0].rows();
+            let drawn: std::collections::HashSet<String> =
+                rows.iter().map(|r| format!("{:?}", r.last())).collect();
+            assert!(rows.len() > 1, "{q}");
+            assert_eq!(drawn.len(), rows.len(), "{q}, general only: {general_only}");
+        }
+    }
+}
+
+#[test]
+fn a_long_chain_of_measures_is_searched_for_random_numbers() {
+    let mut model = random_fixture(1).model;
+    let last = 5_000;
+    for n in 0..last {
+        let next = format!("[Link{}]", n + 1);
+        model.tables[0]
+            .measures
+            .push(Measure::new(format!("Link{n}"), next));
+    }
+    let end = Measure::new(format!("Link{last}"), "RAND()");
+    model.tables[0].measures.push(end);
+    let fx = random_fixture(1);
+    let opts = EvalOptions::default();
+    let interp = Interp::with_options(&fx.snapshot, &model, &opts);
+
+    assert!(interp.draws(&parse("[Link0]").unwrap()));
+}
+
+#[test]
+fn a_table_with_many_groups_only_needs_the_combinations_that_occur() {
+    let rows = 9_000i64;
+    let mut model = Model {
+        tables: vec![
+            table(
+                "Sales",
+                &[
+                    ("P", DataType::Int64),
+                    ("C", DataType::Int64),
+                    ("N", DataType::Int64),
+                ],
+                &[("Total", "SUM(Sales[N])")],
+            ),
+            table("Products", &[("P", DataType::Int64)], &[]),
+            table("Customers", &[("C", DataType::Int64)], &[]),
+        ],
+        ..Model::default()
+    };
+    model.relationships = vec![
+        rel(("Sales", "P"), ("Products", "P"), false, true),
+        rel(("Sales", "C"), ("Customers", "C"), false, true),
+    ];
+    let numbers = |n: i64| Arc::new(Int64Array::from((0..n).collect::<Vec<_>>())) as ArrayRef;
+    let mut engine = Engine::new(&model);
+    engine
+        .load_tables([
+            (
+                "Sales".to_owned(),
+                batch(vec![
+                    ("P", numbers(rows)),
+                    ("C", numbers(rows)),
+                    ("N", numbers(rows)),
+                ]),
+            ),
+            ("Products".to_owned(), batch(vec![("P", numbers(rows))])),
+            ("Customers".to_owned(), batch(vec![("C", numbers(rows))])),
+        ])
+        .unwrap();
+    let fx = Fixture {
+        snapshot: engine.snapshot(),
+        model,
+    };
+
+    let grouped = "SUMMARIZECOLUMNS(Products[P], Customers[C], \"v\", [Total] * 2)";
+    let (out, _) = run(&fx, &format!("SUMX({grouped}, [v])"), true);
+
+    assert_eq!(out, format!("Integer({})", rows * (rows - 1)));
+}
+
 #[test]
 fn summarizecolumns_fast_path_in_every_context() {
     for seed in [3u64, 11, 17] {
@@ -553,6 +1011,10 @@ fn query_measures_and_functions_use_the_same_paths() {
     let queries = [
         "DEFINE MEASURE Fact[QS] = SUM(Fact[N]) MEASURE Fact[QC] = [QS] \
          EVALUATE SUMMARIZECOLUMNS(Fact[Cat], Dim1[Color], \"v\", [QC], \"w\", [QS])",
+        "DEFINE MEASURE Other[S] = SUM(Fact2[M]) \
+         EVALUATE SUMMARIZECOLUMNS(Dim1[Color], Dim1[K1], \"v\", Fact[S] + Other[S])",
+        "DEFINE MEASURE Other[S] = SUM(Fact2[M]) \
+         EVALUATE SUMMARIZECOLUMNS(Dim1[Color], Dim1[K1], \"v\", Other[S] + Fact[S])",
         "DEFINE FUNCTION SUM = (x) => 1 \
          EVALUATE SUMMARIZECOLUMNS(Fact[Cat], \"v\", SUM(Fact[N]))",
         "DEFINE MEASURE Fact[Rev] = SUMX(Fact, Fact[N] * Fact[X]) \

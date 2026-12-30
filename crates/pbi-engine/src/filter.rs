@@ -488,6 +488,16 @@ impl FilterContext {
         self.filters.iter().any(|f| names_eq(f.table(), table))
     }
 
+    /// Only the filters that are directly on `table`, without relationship overrides.
+    #[must_use]
+    pub fn only_on(&self, table: &str) -> Self {
+        let mut own = Self::new();
+        for f in self.filters.iter().filter(|f| names_eq(f.table(), table)) {
+            own.add(f.clone());
+        }
+        own
+    }
+
     /// Column filters on `table[column]`.
     pub fn column_filters<'a>(
         &'a self,
@@ -793,6 +803,22 @@ mod tests {
         assert!(!t.expands_to("stores"));
         ctx.clear();
         assert!(ctx.is_empty());
+    }
+
+    #[test]
+    fn only_on_keeps_the_filters_of_one_table() {
+        let color = ColumnFilter::equals("Products", "Color", "red");
+        let rows = TableFilter::new("Products", RowSet::all(3));
+        let ctx = FilterContext::new()
+            .with(color.clone())
+            .with(ColumnFilter::equals("Stores", "Region", "West"))
+            .with(rows.clone());
+
+        assert_eq!(
+            ctx.only_on("products").filters(),
+            [color.into(), rows.into()]
+        );
+        assert!(ctx.only_on("Orders").is_empty());
     }
 
     #[test]

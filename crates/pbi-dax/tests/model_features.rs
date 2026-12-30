@@ -765,6 +765,95 @@ fn many_to_many_both_directions_and_related_functions() {
     assert!(err.to_string().contains("many-to-many"), "{err}");
 }
 
+#[test]
+fn a_filter_on_another_table_that_the_measure_removes_hides_no_group() {
+    let (engine, model) = m2m(CrossFilter::BothDirections);
+    let ctx = EvalContext::new(engine.snapshot(), Arc::new(model));
+    let by_region = |measure: &str| {
+        ctx.evaluate_table(&format!(
+            "SUMMARIZECOLUMNS(Targets[Region], TREATAS({{\"C2\"}}, Sales[Customer]), \"v\", {measure})"
+        ))
+        .unwrap()
+        .rows()
+    };
+
+    // Customer C2 only has a target in East.
+    assert_eq!(
+        by_region("[Amount]"),
+        vec![vec![Value::string("East"), i(5)]]
+    );
+    assert_eq!(
+        by_region("CALCULATE([Amount], REMOVEFILTERS(Sales))"),
+        vec![
+            vec![Value::string("East"), i(35)],
+            vec![Value::string("West"), i(30)],
+        ]
+    );
+}
+
+#[test]
+fn a_fact_row_without_a_match_counts_under_the_blank_group_of_a_snowflake() {
+    let mut sales = Table::new("Sales");
+    sales.columns = vec![
+        Column::data("Product", DataType::String),
+        Column::data("Amount", DataType::Int64),
+    ];
+    let mut products = Table::new("Products");
+    products.columns = vec![
+        Column::data("Product", DataType::String),
+        Column::data("Category", DataType::String),
+    ];
+    let mut categories = Table::new("Categories");
+    categories.columns = vec![Column::data("Category", DataType::String)];
+    let to = |from: &str, table: &str, key: &str| {
+        Relationship::new(from, ColumnRef::new(from, key), ColumnRef::new(table, key))
+    };
+    let model = Model {
+        tables: vec![sales, products, categories],
+        relationships: vec![
+            to("Sales", "Products", "Product"),
+            to("Products", "Categories", "Category"),
+        ],
+        ..Model::default()
+    };
+    let mut engine = Engine::new(&model);
+    engine
+        .load_table("Categories", batch(vec![("Category", texts(&["Tents"]))]))
+        .unwrap();
+    engine
+        .load_table(
+            "Products",
+            batch(vec![
+                ("Product", texts(&["Dome"])),
+                ("Category", texts(&["Tents"])),
+            ]),
+        )
+        .unwrap();
+    engine
+        .load_table(
+            "Sales",
+            batch(vec![
+                ("Product", texts(&["Dome", "Unknown"])),
+                ("Amount", ints(&[Some(10), Some(5)])),
+            ]),
+        )
+        .unwrap();
+    let ctx = EvalContext::new(engine.snapshot(), Arc::new(model));
+
+    // Once as a plain aggregation, once as an expression.
+    for amount in ["SUM(Sales[Amount])", "SUM(Sales[Amount]) + 0"] {
+        let query = format!("SUMMARIZECOLUMNS(Categories[Category], \"v\", {amount})");
+        assert_eq!(
+            ctx.evaluate_table(&query).unwrap().rows(),
+            vec![
+                vec![Value::string("Tents"), i(10)],
+                vec![Value::Blank, i(5)],
+            ],
+            "{amount}"
+        );
+    }
+}
+
 // ---- effective user ------------------------------------------------------------
 
 #[test]
@@ -878,4 +967,59 @@ fn field_parameter_display_column_is_part_of_a_composite_key() {
         .unwrap(),
         i(2)
     );
+}
+
+#[test]
+fn a_filter_on_a_shown_column_leaves_out_the_combinations_without_data() {
+    let mut facts = Table::new("Facts");
+    facts.columns = vec![
+        Column::data("Id", DataType::Int64),
+        Column::data("Name", DataType::String),
+        Column::data("Kind", DataType::String),
+    ];
+    let mut names = Table::new("Names");
+    names.columns = vec![Column::data("Name", DataType::String)];
+    let model = Model {
+        tables: vec![facts, names],
+        relationships: vec![Relationship::new(
+            "names",
+            ColumnRef::new("Facts", "Name"),
+            ColumnRef::new("Names", "Name"),
+        )],
+        ..Model::default()
+    };
+    let ids: Vec<i64> = (0..3_000).collect();
+    let of: Vec<String> = ids.iter().map(|n| format!("n{n}")).collect();
+    let of: Vec<&str> = of.iter().map(String::as_str).collect();
+    let kinds: Vec<&str> = ids
+        .iter()
+        .map(|n| if n % 3 == 0 { "a" } else { "b" })
+        .collect();
+    let mut engine = Engine::new(&model);
+    engine
+        .load_table("Names", batch(vec![("Name", texts(&of))]))
+        .unwrap();
+    engine
+        .load_table(
+            "Facts",
+            batch(vec![
+                (
+                    "Id",
+                    ints(&ids.iter().copied().map(Some).collect::<Vec<_>>()),
+                ),
+                ("Name", texts(&of)),
+                ("Kind", texts(&kinds)),
+            ]),
+        )
+        .unwrap();
+    let ctx = EvalContext::new(engine.snapshot(), Arc::new(model));
+
+    let table = ctx
+        .evaluate_table(
+            "SUMMARIZECOLUMNS(ROLLUPADDISSUBTOTAL(ROLLUPGROUP(Facts[Id], Names[Name], Facts[Kind]), \"t\"), \
+             \"v\", CALCULATE(COUNTROWS(Facts), Facts[Kind] = \"a\"))",
+        )
+        .unwrap();
+
+    assert_eq!(table.row_count(), 1_001);
 }
