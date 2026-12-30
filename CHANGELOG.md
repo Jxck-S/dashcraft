@@ -4,6 +4,19 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-29 — PBIX writing, analysis and new visuals (BIcraft port)
+
+Ports [BIcraft](https://github.com/digorpeptra/BIcraft) (MIT OR Apache-2.0, at `688fe94`; [ADR-0031](docs/adr/0031-bicraft-port-and-platform-expansion.md)) where it was ahead of DashCraft:
+- **PBIX and PBIT writing**: a PBIX repacked around its own `DataModel`, a thin PBIX that opens as a live connection, and a full PBIX built from scratch with the model's data, which Power BI Desktop 2.161 opens without repair. This needs an XPress9 encoder, VertiPaq column encoders, and ABF and `metadata.sqlitedb` writers. [ADR-0032](docs/adr/0032-legal-risk-acceptance.md) records the owner's acceptance of the risk of shipping these data paths.
+- **Three-way merge** of TMDL, `model.bim` and PBIR files by object, with a git merge driver.
+- **13 report templates.**
+- **Microsoft's 71 Best Practice Analyzer rules.**
+- **New visuals**: the decomposition tree, the Gantt chart, a key influencers frame, and 14 visual types of DashCraft's own.
+- **More functions**: 69 DAX functions (368 in all) and 102 M library functions (493).
+- **Faster DAX on large tables**: parallel scans and a typed `SUMX` kernel. One perf scenario of five measures over 10 million rows dropped from 417 ms to about 45 ms.
+
+There are 5 new registry commands (188 in all): `convert.pbix`, `merge.file`, `template.list`, `template.apply` and `model.analyze`. Dependencies: quick-xml 0.43, thiserror 2.0.27, uuid 1.30, zip 9.10.1, Svelte 5.63 and Vite 8.4.5. zbus 5.19.2 and zvariant 5.15.2 fix three RustSec advisories.
+
 ### Added
 - DashCraft's own visual types (BIcraft port, wave 6b; ADR-0031): 14 visual types that Power BI does not have, drawn natively by the report renderer in Power BI's look: a spec chart from a declarative JSON spec (`dashcraftSpec`), histogram, bullet chart, box and violin plot, dumbbell and slope chart, organization chart, Venn diagram, Marimekko chart, calendar heatmap, Sankey diagram, and extended scatter, line and area, waterfall, and gauge and KPI charts (`dashcraft…` type ids). `report.visual.add`, `addField` and `setProperty` author them, and the Format pane catalog grows from 101 to 321 properties of 27 visual types. Power BI Desktop shows its missing-visual placeholder for these types; no custom-visual code is packaged or run. Ported from BIcraft (MIT; `THIRD_PARTY_NOTICES.md` §4). New fuzz target `spec_visual`.
 - PBIX with data (BIcraft port, wave 2b part 2; ADR-0031): `convert.pbix` mode `full` and `dashcraft convert --to pbix` (the default for inputs other than a PBIX, or `--full`; with `--source` and `--blob-map`) build a PBIX from scratch with the semantic model and the loaded data of every table, calculated tables and columns included, so a PBIP or PBIT becomes a PBIX that Power BI Desktop opens with its data; a repacked PBIX now carries model edits (written into its `DataModel`, new or changed tables and columns with the session's data) instead of refusing them. Power BI Desktop 2.161 opens the Acme Outfitters PBIX built this way without repair and all 649 ground-truth cases are equivalent. Text in a written model sorts in Desktop's observed order. Ported from BIcraft (MIT; `THIRD_PARTY_NOTICES.md` §4). New fuzz target `datamodel_edit`.
@@ -24,6 +37,10 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 ### Fixed
 - A PBIX repacked after a rename or a measure edit no longer keeps stale calculated values or refuses the calculated columns whose DAX the rename rewrote: their tables are written again with the recalculated data (listed in `convert.pbix` `dataTables`), and a PBIX with a calculation group repacks again. A column or table renamed in a PBIX before its data was first loaded now keeps its values instead of loading as BLANK, and the first load after a measure or calculated-column edit recalculates the values it made stale (and computes calculated columns created since the read) instead of reading the stored ones. Tables without stored values (DirectQuery, Direct Lake) are not rechecked, and a calculated column the edited model cannot calculate stops the repack with its name instead of writing stale values.
 - A thin PBIX (`convert.pbix` mode `thin`, `dashcraft convert --thin-connection`) now opens in Power BI Desktop: it is written as an Analysis Services live connection (`analysisServicesDatabaseLive`), which Desktop 2.161 connects to (a workspace asks for a Microsoft account), instead of the `pbiServiceXmlaStyleLive` connection Desktop refused as corrupted. `--thin-connection` also accepts an `asazure://` server or an Analysis Services server name (`host:port`).
+- Dependencies: quick-xml 0.43. The errors M's `Xml.Document`, `Xml.Tables` and the XLSX reader report still say what is wrong with the XML (for example "expected `</a>`, but `</b>` was found"). quick-xml 0.43 moved that detail out of its error message.
+
+### Security
+- Dependencies: zbus 5.19.2 and zvariant 5.15.2 fix RUSTSEC-2026-0724, -0740 and -0741. They are used by the OS keychain on Linux. field-offset 0.3.6 (GTK) was yanked and is now 0.3.8.
 
 ## [0.7.0] — 2026-12-22 — Advanced modeling and security
 

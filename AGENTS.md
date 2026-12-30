@@ -30,6 +30,10 @@ reimplementation of Power BI Desktop ([ADR-0004](docs/adr/0004-desktop-ready-arc
   `v0.7.0` completes M11 (advanced modeling and security: calculation groups, field and what-if
   parameters, roles, RLS and OLS, perspectives, translations, synonyms, user-defined functions,
   model settings; 183 registry commands).
+  `v0.8.0` ports BIcraft where it was ahead (ADR-0031): PBIX and PBIT writing with data (XPress9
+  and VertiPaq encoders, ABF and `metadata.sqlitedb` writers), three-way merge, report templates,
+  Best Practice Analyzer rules, DashCraft's own visual types, 368 DAX and 493 M functions, and
+  parallel DAX scans (188 registry commands).
   Later work is under `[Unreleased]`. Details:
   [docs/ROADMAP.md](docs/ROADMAP.md), [CHANGELOG.md](CHANGELOG.md), [docs/GAPS.md](docs/GAPS.md).
 - Product name: **DashCraft** (§10, [ADR-0009](docs/adr/0009-naming-dashcraft.md),

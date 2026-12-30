@@ -2,7 +2,7 @@
 
 Milestones M0–M5 and their work items. Fixtures and their expected values are described in [AGENTS.md §7](../AGENTS.md#fixtures-and-expected-values). Architecture decisions are in [`docs/adr/`](adr/).
 
-**Gate:** Phase 1 (Data Explorer) is tagged `v0.1.0` after M2, before Phase 2 (Report Renderer) work is merged. Phase 2 (M3–M4 plus M5 formats and docs) ships as `v0.2.0`, the work after it through DESKTOP-PLAN M6–M9 as `v0.3.0`, the next wave (Excel data, report authoring, the first M10 modeling editors) as `v0.4.0`, the first Format pane slice with the M10.3 column editor as `v0.5.0`, the completed M10 modeling core as `v0.6.0`, and the completed M11 advanced modeling and security as `v0.7.0` ([CHANGELOG](../CHANGELOG.md)).
+**Gate:** Phase 1 (Data Explorer) is tagged `v0.1.0` after M2, before Phase 2 (Report Renderer) work is merged. Phase 2 (M3–M4 plus M5 formats and docs) ships as `v0.2.0`, the work after it through DESKTOP-PLAN M6–M9 as `v0.3.0`, the next wave (Excel data, report authoring, the first M10 modeling editors) as `v0.4.0`, the first Format pane slice with the M10.3 column editor as `v0.5.0`, the completed M10 modeling core as `v0.6.0`, the completed M11 advanced modeling and security as `v0.7.0`, and Phases 1 and 2 of the BIcraft port (PBIX writing, merge, templates, Best Practice Analyzer, visuals, functions, engine scale) as `v0.8.0` ([CHANGELOG](../CHANGELOG.md)).
 
 Legend: `[x]` done, `[ ]` not done. Item IDs match the work-tracking IDs used in sessions.
 
@@ -17,8 +17,19 @@ Legend: `[x]` done, `[ ]` not done. Item IDs match the work-tracking IDs used in
 | v0.5.0 (2026-12-14) | The first [M19](DESKTOP-PLAN.md#m19-format-pane-and-visual-property-descriptors) Format pane slice (101 formatting properties for 13 visual types, editable Visual and General tabs); the M10.3 column editor (calculated-column data types, format presets, hidden); resvg/usvg 0.51, ureq 3.6, walkdir 3, read-fonts 0.46 | Released; installers unsigned |
 | v0.6.0 (2026-12-18) | [M10](DESKTOP-PLAN.md#m10-modeling-core) modeling core, complete: new columns, measures and tables from the formula bar, Enter data, Mark as date table, formats, dynamic format strings and KPIs, hierarchies and folders, the relationships editor with Autodetect, Model view layouts, groups and bins, auto date/time, Table view editing, dependency-aware delete and the linter after edits; 149 registry commands | Released; installers unsigned; M10's accessibility criterion deferred, GT-4/GT-6 recordings pending |
 | v0.7.0 (2026-12-22) | [M11](DESKTOP-PLAN.md#m11-advanced-modeling-and-security) advanced modeling and security, complete: calculation groups and items, field and what-if parameters, roles with DAX or rule filters, cross-table RLS and object-level security, perspectives, translations and cultures, Q&A synonyms, user-defined functions, model settings, self-referencing relationships decided from Desktop; 183 registry commands; Tauri 2.13.1, read-fonts 0.47, rusqlite 0.44 | Released; installers unsigned; M11's A6 screen-reader journeys are a follow-up |
-| Unreleased | Work in `dev` after v0.7.0 ([CHANGELOG.md](../CHANGELOG.md) `[Unreleased]`) | Not tagged yet |
+| v0.8.0 (2026-12-29) | [BIcraft port](#bicraft-port-and-platform-expansion-adr-0031) Phases 1 and 2 ([ADR-0031](adr/0031-bicraft-port-and-platform-expansion.md)): PBIX and PBIT writing with data (XPress9 and VertiPaq encoders, ABF and `metadata.sqlitedb` writers; Desktop 2.161 opens the results), three-way merge and a git merge driver, 13 report templates, Microsoft's 71 Best Practice Analyzer rules, decomposition tree, Gantt, key influencers and 14 DashCraft visual types, 368 DAX and 493 M functions, parallel DAX scans; 188 registry commands; quick-xml 0.43, zbus 5.19.2 (RustSec fixes) | Released; installers unsigned; PBIX data paths ship under the owner's risk acceptance ([ADR-0032](adr/0032-legal-risk-acceptance.md)) |
+| Unreleased | Work in `dev` after v0.8.0 ([CHANGELOG.md](../CHANGELOG.md) `[Unreleased]`) | Not tagged yet |
 
+### In v0.8.0
+
+| Theme | What landed |
+|---|---|
+| PBIX and PBIT writing (waves 1, 2a, 2b) | XPress9 encoder and `DataModel` writer (Desktop's bytes on the committed samples); new `pbi-pbix`: PBIT, a PBIX repacked around its own `DataModel` (model edits and stale calculated values written again), a thin PBIX as an Analysis Services live connection; `convert.pbix` mode `full` builds a PBIX with new data (VertiPaq encoders, ABF and `metadata.sqlitedb` writers); Desktop 2.161 opens the full Acme Outfitters PBIX with all 649 ground-truth cases equivalent |
+| Merge and templates (waves 3, 4) | `merge.file` three-way merges TMDL, `model.bim` and PBIR files by object, `dashcraft merge-driver` for git; `template.list`/`template.apply` write 13 PBIP report templates on synthetic data |
+| Best Practice Analyzer (wave 5) | `model.analyze` and `dashcraft analyze`: Microsoft's 71 rules (bundled unmodified, MIT) and rule files in the same format, with severity, category and rule filters |
+| Visuals (waves 6a, 6b) | Decomposition tree, Gantt and a key influencers frame; 14 DashCraft visual types (`dashcraftSpec`, histogram, bullet, box and violin, dumbbell and slope, …) drawn natively, which Desktop shows as placeholders |
+| Functions (wave 7) | 69 DAX functions (299 → 368; 717 of 717 `dax-functions` cases equal to Desktop 2.161) and 102 M library functions (388 → 493) |
+| Engine scale (wave 8) | Parallel scans and a typed `SUMX`/`AVERAGEX` kernel for tables of 262,144 rows or more (P18, 10M rows: 417 → about 45 ms) |
 ### In v0.7.0
 
 | Theme | What landed |
@@ -202,7 +213,7 @@ attribution from the first copied commit.
 
 - [x] Phase 0: ADR-0031 and the playbook.
 - [x] Phase 1: inventory at BIcraft `688fe94` (the baseline); the crate map's † rows confirmed or corrected; a "BIcraft parity" section in [GAPS.md](GAPS.md#13-bicraft-parity) (§13).
-- [x] Phase 2: formats and engines, in waves:
+- [x] Phase 2: formats and engines, in waves (released in `v0.8.0`):
   - [x] 1. XPress9 encoder and `DataModel` writer in `pbi-vertipaq` (byte-identical to Microsoft's C encoder; Desktop's bytes on the committed samples).
   - [x] 2. PBIX writer. Done (2a): new `pbi-pbix` (PBIT, a PBIX repacked around its own `DataModel`, thin PBIX; `convert.pbix`, `dashcraft convert --to pbix`). Done (2b, part 1): the VertiPaq encoders, the ABF writer and the `metadata.sqlitedb` writer in `pbi-vertipaq`. Done (2b, part 2): a PBIX built with new data (`pbi_vertipaq::datamodel` builder and editor; `convert.pbix` mode `full`, a repack writes model edits; `dashcraft convert --to pbix --full`); Desktop 2.161 opens the full Acme Outfitters PBIX with all 649 ground-truth cases equivalent. Desktop 2.161 also opens an edited repack and a thin PBIX (2026-12-24). Left open: rows in Desktop's compression order; adding or removing calculation items in a repack.
   - [x] 3. Three-way merge (`merge.file`) and a git merge driver (`dashcraft merge-driver`).

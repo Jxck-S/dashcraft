@@ -37,25 +37,25 @@ publishing). Only behaviour is described here: no text, code, icons or images ar
 
 ## Current baseline
 
-What exists through `v0.7.0` and the work recorded through 2026-12-22, from [GAPS.md](GAPS.md)
+What exists through `v0.8.0` and the work recorded through 2026-12-29, from [GAPS.md](GAPS.md)
 (targeted status refresh; 0 = nothing, 5 = complete and verified) and the
 [CHANGELOG](../CHANGELOG.md). The GAPS averages below match the area scores currently recorded
 there; this table is an orientation, not a claim that every remaining gap has been re-scored.
 
 | Area | What exists | GAPS avg |
 |---|---|---|
-| File formats | Content detection and safe containers; PBIP, PBIX, PBIT, TMDL, TMSL, PBIR and legacy readers/writers; bookmarks and report-level measures are read and used; PBIP save and PBIT export. No PBIX writer; remaining format gaps are tracked in GAPS | 3.5 |
-| M | Full grammar and lazy evaluator, 637 library names (493 of Desktop's 941 functions), offline `AzureStorage.Blobs` via the blob map, `.xlsx` ingestion and Applied Steps preview; other external sources remain unsupported by policy | 3.4 |
-| DAX | Parser, printer and evaluator with filter/row context, context transition and BLANK; 368 catalogued functions, calculation groups, security functions and Desktop differential tests (2,408 cases, ADR-0011); remaining parity gaps are tracked in GAPS | 3.8 |
-| Engine | Arrow store and DataFusion 55.3 SQL; filter propagation, limited many-to-many relationships, RLS "View as", calculation groups, cancellable refresh and memory caps; object-level security and incremental refresh remain open | 3.4 |
-| Visuals | 29 visual types across charts, cards, grids, maps and ribbon charts; images and conditional formatting are supported. Visual-formatting and render-fidelity gaps remain; no Power BI golden images are committed | 2.5 |
+| File formats | Content detection and safe containers; PBIP, PBIX, PBIT, TMDL, TMSL, PBIR and legacy readers/writers; bookmarks and report-level measures are read and used; PBIP save, PBIT export and PBIX writing (a repack, a thin report, or a PBIX with new data that Desktop opens; BIcraft port); remaining format gaps are tracked in GAPS | 3.6 |
+| M | Full grammar and lazy evaluator, 637 library names (493 of Desktop's 941 functions), offline `AzureStorage.Blobs` via the blob map, `.xlsx` ingestion and Applied Steps preview; other external sources remain unsupported by policy | 3.5 |
+| DAX | Parser, printer and evaluator with filter/row context, context transition and BLANK; 368 catalogued functions, calculation groups, security functions and Desktop differential tests (2,408 cases, ADR-0011); remaining parity gaps are tracked in GAPS | 3.9 |
+| Engine | Arrow store and DataFusion 55.3 SQL; filter propagation, limited many-to-many relationships, RLS "View as" and object-level security, calculation groups, cancellable refresh and memory caps, parallel scans of large tables; incremental refresh remains open | 4.1 |
+| Visuals | 29 visual types across charts, cards, grids, maps and ribbon charts, plus the decomposition tree, a Gantt chart, a key influencers frame and 14 DashCraft visual types (BIcraft port); images and conditional formatting are supported. Visual-formatting and render-fidelity gaps remain; no Power BI golden images are committed | 2.5 |
 | Interactions | Cross-filter and highlight, drill and drillthrough, report-page tooltips, bookmarks, synced and range slicers, visual menus, and reading-state persistence; known fidelity limits and M20 filter-pane editing remain | 3.4 |
 | Rendering fidelity | Deterministic SVG, PNG and vector PDF with bundled fonts, snapshots of every Acme page, and all 39 expected card values asserted; no Power BI golden images are committed | 3.2 |
-| Performance | `cargo xtask perf` budgets with baseline scenarios and additional edit, refresh, DAX-scale and relationship-validation scenarios; see [perf.md](perf.md) for what is and is not in the baseline | 4.6 |
-| Registry, MCP, AI | `pbi-ops` with 183 core commands plus 9 opt-in AI commands; CLI, RPC, MCP and app adapters; undoable model/report editing and save commands. Broader editing and agent-client verification remain | 3.4 |
-| App UX | Desktop-style shell and interactive Report/Table/Model/DAX/TMDL views; report pages and visuals are editable, and the modeling editors of M10 and M11 (calculation groups, parameters, roles, perspectives, translations, synonyms, functions) are complete. Most of the Format pane and Power Query editing remain | 2.3 |
+| Performance | `cargo xtask perf` budgets with baseline scenarios and additional edit, refresh, DAX-scale and relationship-validation scenarios; see [perf.md](perf.md) for what is and is not in the baseline | 4.8 |
+| Registry, MCP, AI | `pbi-ops` with 188 core commands plus 9 opt-in AI commands; CLI, RPC, MCP and app adapters; undoable model/report editing and save commands. Broader editing and agent-client verification remain | 3.4 |
+| App UX | Desktop-style shell and interactive Report/Table/Model/DAX/TMDL views; report pages and visuals are editable, and the modeling editors of M10 and M11 (calculation groups, parameters, roles, perspectives, translations, synonyms, functions) are complete. Most of the Format pane and Power Query editing remain | 2.7 |
 | Platform and packaging | CI on macOS, Windows, Linux; dmg, msi, nsis, AppImage, deb; unsigned; no auto-update | 2.7 |
-| Security and fuzzing | No `unsafe`, bounded readers and containers, 22 fuzz targets, `cargo-deny` and hardened CI; further security gaps remain (the ADR-0003 legal questions are risk-accepted in ADR-0032) | 3.3 |
+| Security and fuzzing | No `unsafe`, bounded readers and containers, 22 fuzz targets, `cargo-deny` and hardened CI; further security gaps remain (the ADR-0003 legal questions are risk-accepted in ADR-0032) | 3.7 |
 
 The M6 editing foundation is exposed through the registry and app: model edits, undo/redo,
 revisioned state, PBIP save and Save As, plus report-page and visual authoring. M10 (modeling
