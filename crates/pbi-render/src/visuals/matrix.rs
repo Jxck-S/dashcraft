@@ -7,20 +7,31 @@
 //!
 //! # Rows
 //!
-//! - **Stepped layout** (default; `rowHeaders.stepped` = false switches to
-//!   one column per row level): one row-header column; each level is
-//!   indented by `rowHeaders.steppedLayoutIndentation` (default 10px).
-//!   An expanded parent row shows its subtotals (bold) on the row itself
-//!   when `subTotals.rowSubtotals` is on, else empty cells.
-//! - **Tabular layout**: one column per row level; an expanded group is
-//!   followed by a bold "Total" row with its subtotals.
-//! - Expansion: like the service, only the first row level shows unless
-//!   expanded — [`MatrixOptions::expand_depth`] / [`MatrixOptions::toggled`],
-//!   or (best effort) the visual's persisted `expansionStates` (leading
-//!   levels with `isCollapsed: false`, root children with `isToggled`).
-//!   `rowHeaders.showExpandCollapseButtons` draws `+`/`−` boxes on parents.
-//! - The grand total row ("Total", bold, accent line on top) is pinned at
-//!   the bottom when row subtotals are on.
+//! - **Compact layout** (default; `general.layout` or `rowHeaders.stepped`
+//!   = false switches to one column per row level): one row-header column;
+//!   each level is indented by `rowHeaders.steppedLayoutIndentation`
+//!   (default 10px). An expanded parent row shows its subtotals (bold) on
+//!   the row itself when `subTotals.rowSubtotals` is on, else empty cells.
+//! - **Tabular layout**: one column per row level; the first row of a group
+//!   carries its header, and a bold "Total" row with its subtotals follows.
+//! - **Outline layout**: as tabular, with the total before the group's rows.
+//! - `subTotals.rowSubtotalsPosition` moves the group totals in every
+//!   layout; `subTotals.perRowLevel` switches them per level;
+//!   `blankRows.showBlankRows` puts an empty row after every group of the
+//!   first level, and after the grand total of the outline layout.
+//! - `values.valuesOnRow` gives every value a row below its group instead
+//!   of a column.
+//! - Expansion: the row levels marked `active` are queried (the first when
+//!   none is marked and no state is saved) and are all open unless the state
+//!   says otherwise: [`MatrixOptions::expand_depth`] /
+//!   [`MatrixOptions::toggled`], or (best effort) the visual's persisted
+//!   `expansionStates` (leading levels without `isCollapsed: true`, root
+//!   children with `isToggled`). `rowHeaders.showExpandCollapseButtons`
+//!   draws `+`/`−` boxes on parents.
+//! - The grand total row ("Total", bold) shows when row subtotals are on:
+//!   pinned at the bottom in the compact layout, the first row in the
+//!   outline layout, and the last row, scrolling with the others, in the
+//!   tabular layout.
 //!
 //! # Columns
 //!
@@ -50,13 +61,15 @@ use serde::{Deserialize, Serialize};
 use crate::conditional::{CellSource, CfSpec, Input, evaluate_cells, find_input};
 use crate::dataview::{BLANK_LABEL, CellValue, DataView, Matrix, MatrixNode};
 use crate::layout::TextAlign;
+use crate::query::expansion_state;
 use crate::scene::Group;
-use crate::theme::as_bool;
+use crate::theme::{as_bool, as_number, as_text};
+use crate::visuals::common::one_line;
 
 use super::VisualCtx;
 use super::table::grid::{
-    EXPANDER_LEAD, Grid, GridCell, GridColumn, GridMetrics, GridModel, GridRow, GridScroll,
-    GridStyle, HeaderCell, PreparedGrid, RowKind,
+    Applies, Grid, GridCell, GridColumn, GridMetrics, GridModel, GridRow, GridScroll, GridStyle,
+    HeaderCell, PreparedGrid, RowKind, column_property, expander_lead,
 };
 use super::table::{dataview, env, parse_align, set_style};
 
@@ -64,6 +77,9 @@ use super::table::{dataview, env, parse_align, set_style};
 pub const TOTAL_LABEL: &str = "Total";
 /// Default stepped-layout indentation per level.
 pub const DEFAULT_INDENT: f64 = 10.0;
+/// How much closer row-header text stands to its expander when the next
+/// level is not pinned.
+const UNPINNED_CLOSER: f64 = 3.0;
 
 /// Interactive state of a matrix.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -140,14 +156,18 @@ struct Expansion {
 }
 
 impl Expansion {
-    fn from(ctx: &VisualCtx<'_>, opts: &MatrixOptions) -> Self {
+    fn from(ctx: &VisualCtx<'_>, opts: &MatrixOptions, levels: usize) -> Self {
         match opts.expand_depth {
             Some(depth) => Self {
                 depth,
                 toggled: opts.toggled.clone(),
             },
             None => {
-                let mut e = persisted_expansion(ctx);
+                // Without a saved state every level that is shown is open.
+                let mut e = persisted_expansion(ctx).unwrap_or(Self {
+                    depth: levels.saturating_sub(1),
+                    toggled: Vec::new(),
+                });
                 e.toggled.extend(opts.toggled.iter().cloned());
                 e
             }
@@ -160,35 +180,26 @@ impl Expansion {
     }
 }
 
+/// Whether the saved state has a row level below the `shown` ones that is
+/// not pinned.
+fn next_level_unpinned(ctx: &VisualCtx<'_>, shown: usize) -> bool {
+    expansion_state(ctx.visual, "Rows")
+        .as_ref()
+        .and_then(|state| state.get("levels")?.get(shown))
+        .is_some_and(|level| level.get("isPinned").and_then(as_bool) != Some(true))
+}
+
 /// Best-effort read of `visual.expansionStates` (see module docs).
-fn persisted_expansion(ctx: &VisualCtx<'_>) -> Expansion {
+fn persisted_expansion(ctx: &VisualCtx<'_>) -> Option<Expansion> {
+    let state = expansion_state(ctx.visual, "Rows")?;
     let mut e = Expansion {
         depth: 0,
         toggled: Vec::new(),
     };
-    let Some(json) = ctx
-        .visual
-        .extra
-        .get("expansionStates")
-        .map(pbi_model::PropValue::to_json)
-    else {
-        return e;
-    };
-    let Some(states) = json.as_array() else {
-        return e;
-    };
-    let rows = states.iter().find(|s| {
-        s.get("roles")
-            .and_then(serde_json::Value::as_array)
-            .is_some_and(|r| r.iter().any(|v| v.as_str() == Some("Rows")))
-    });
-    let Some(state) = rows else {
-        return e;
-    };
     if let Some(levels) = state.get("levels").and_then(serde_json::Value::as_array) {
         e.depth = levels
             .iter()
-            .take_while(|l| l.get("isCollapsed").and_then(as_bool) == Some(false))
+            .take_while(|l| l.get("isCollapsed").and_then(as_bool) != Some(true))
             .count();
     }
     fn walk(node: &serde_json::Value, prefix: &[String], out: &mut Vec<Vec<String>>, depth: u8) {
@@ -215,7 +226,7 @@ fn persisted_expansion(ctx: &VisualCtx<'_>) -> Expansion {
     if let Some(root) = state.get("root") {
         walk(root, &[], &mut e.toggled, 0);
     }
-    e
+    Some(e)
 }
 
 /// Display text of a persisted identity literal (`'Camping'` → `Camping`).
@@ -251,9 +262,49 @@ fn build(
     let m = dv.matrix.as_ref()?;
     let props = ctx.theme.visual(ctx.visual);
     let o = props.objects();
-    let style = GridStyle::resolve(&props, "subTotals");
+    let mut style = GridStyle::resolve(&props, "subTotals");
+    if let Some(back) = o.color("rowTotal", "backColor") {
+        style.total_bg = Some(back);
+    }
+    if let Some(color) = o.color("rowTotal", "fontColor") {
+        style.total.color = color;
+        style.total_value = Some(color);
+    }
+    let layout = o.text("general", "layout").unwrap_or_default();
+    let outline = layout.eq_ignore_ascii_case("outline");
+    let stepped = !outline
+        && !layout.eq_ignore_ascii_case("tabular")
+        && o.bool("rowHeaders", "stepped").unwrap_or(true);
+    let per_level = o.bool("subTotals", "perRowLevel").unwrap_or(false);
+    let level_totals = m
+        .row_levels
+        .iter()
+        .map(|&meta| {
+            m.row_subtotals
+                && (!per_level
+                    || dv
+                        .meta(meta)
+                        .and_then(|meta| {
+                            column_property(
+                                &ctx.visual.objects,
+                                "subTotals",
+                                "levelSubtotalEnabled",
+                                &meta.query_ref,
+                            )
+                        })
+                        .and_then(as_bool)
+                        .unwrap_or(true))
+        })
+        .collect();
     let settings = Settings {
-        stepped: o.bool("rowHeaders", "stepped").unwrap_or(true),
+        stepped,
+        outline,
+        grand_total: m.row_total && !m.row_levels.is_empty() && !m.values.is_empty(),
+        totals_first: o
+            .text("subTotals", "rowSubtotalsPosition")
+            .map_or(stepped || outline, |p| p.eq_ignore_ascii_case("top")),
+        level_totals,
+        blank_rows: o.bool("blankRows", "showBlankRows").unwrap_or(false),
         indent: o
             .number("rowHeaders", "steppedLayoutIndentation")
             .filter(|n| *n >= 0.0)
@@ -261,24 +312,311 @@ fn build(
             .min(200.0),
         buttons: o
             .bool("rowHeaders", "showExpandCollapseButtons")
-            .unwrap_or(false),
-        expansion: Expansion::from(ctx, opts),
+            .unwrap_or(false)
+            && ctx.visual.projections_for("Rows").count() > 1,
+        expander_lead: expander_lead(&style.row_header),
+        closer: if next_level_unpinned(ctx, m.row_levels.len()) {
+            UNPINNED_CLOSER
+        } else {
+            0.0
+        },
+        levels: m.row_levels.len(),
+        more_rows: ctx.visual.projections_for("Rows").count() > m.row_levels.len(),
+        column_buttons: ctx.visual.projections_for("Columns").count() > m.column_levels.len()
+            && (m.row_levels.is_empty() || expansion_state(ctx.visual, "Columns").is_some()),
+        expansion: Expansion::from(ctx, opts, m.row_levels.len()),
         header_align: o
             .text("columnHeaders", "alignment")
             .and_then(|a| parse_align(&a)),
     };
-    let (mut model, refs, nodes) = model(dv, m, &settings);
+    let (mut model, mut refs, nodes) = model(dv, m, &settings);
+    if !ctx.visual.sort.is_empty() {
+        let sort = |meta: usize| dv.meta(meta).and_then(|meta| meta.sort);
+        let row_cols = model.columns.iter().take_while(|c| c.row_header).count();
+        let mixed = settings.stepped && !m.row_levels.iter().all(|&meta| sort(meta).is_some());
+        for (column, &meta) in model.columns.iter_mut().take(row_cols).zip(&m.row_levels) {
+            column.sort = sort(meta).filter(|_| !mixed);
+        }
+        if m.column_levels.is_empty() {
+            for (column, &meta) in model.columns.iter_mut().skip(row_cols).zip(&m.values) {
+                column.sort = sort(meta);
+            }
+        }
+    }
+    set_column_widths(&ctx.visual.objects, dv, m, &mut model);
+    format_columns(ctx, dv, m, &mut model);
     apply_conditional(ctx, dv, m, &mut model, &nodes);
+    if o.bool("values", "valuesOnRow").unwrap_or(false) && !m.values.is_empty() {
+        let names = m.values.iter().map(|&v| {
+            dv.meta(v)
+                .map(|meta| meta.display_name.clone())
+                .unwrap_or_default()
+        });
+        (model, refs) = values_on_rows(model, &refs, m, &names.collect::<Vec<_>>(), &settings);
+    }
     Some((model, style, refs))
+}
+
+/// Applies `columnFormatting` to the columns of each value field.
+fn format_columns(ctx: &VisualCtx<'_>, dv: &DataView, m: &Matrix, model: &mut GridModel) {
+    let objects = &ctx.visual.objects;
+    let vc = m.values.len().max(1);
+    let row_cols = model.columns.len().saturating_sub(m.columns.len() * vc);
+    for (v, &meta) in m.values.iter().enumerate() {
+        let Some(query_ref) = dv.meta(meta).map(|meta| meta.query_ref.as_str()) else {
+            continue;
+        };
+        let own = |prop: &str| column_property(objects, "columnFormatting", prop, query_ref);
+        let align = own("alignment")
+            .and_then(as_text)
+            .and_then(|a| parse_align(&a));
+        let applies = Applies::read(objects, query_ref);
+        for column in model.columns.iter_mut().skip(row_cols + v).step_by(vc) {
+            if let Some(align) = align {
+                column.align = align;
+                if applies.header {
+                    column.header_align = align;
+                }
+            }
+            column.font_color = own("fontColor").and_then(|c| ctx.theme.color(c));
+            column.back_color = own("backColor").and_then(|c| ctx.theme.color(c));
+            column.applies = applies;
+        }
+    }
+}
+
+/// Applies the saved `columnWidth` of row levels and of value columns.
+fn set_column_widths(
+    objects: &serde_json::Value,
+    dv: &DataView,
+    m: &Matrix,
+    model: &mut GridModel,
+) {
+    let vc = m.values.len().max(1);
+    let row_cols = model.columns.len().saturating_sub(m.columns.len() * vc);
+    let query_ref = |meta: usize| dv.meta(meta).map(|meta| meta.query_ref.as_str());
+    for (column, &meta) in model.columns.iter_mut().take(row_cols).zip(&m.row_levels) {
+        column.width = query_ref(meta)
+            .and_then(|q| column_property(objects, "columnWidth", "value", q))
+            .and_then(as_number)
+            .filter(|w| *w > 0.0);
+    }
+    for (c, header) in m.columns.iter().enumerate() {
+        for v in 0..vc {
+            let value = m.values.get(v).and_then(|&meta| query_ref(meta));
+            let width = pbi_pbir::objects::entries(objects, "columnWidth")
+                .filter(|(_, selector)| {
+                    selector.is_some_and(|s| selects_column(s, dv, m, header, value))
+                })
+                .filter_map(|(props, _)| props.get("value").and_then(as_number))
+                .filter(|w| *w > 0.0)
+                .last();
+            if let Some(column) = model.columns.get_mut(row_cols + c * vc + v) {
+                column.width = width;
+            }
+        }
+    }
+}
+
+/// Whether a `columnWidth` selector names the column under `header` that
+/// shows `value`: by the value field (`metadata`), by the header's path
+/// (`scopeId` comparisons) and by whether it is a total.
+fn selects_column(
+    selector: &serde_json::Value,
+    dv: &DataView,
+    m: &Matrix,
+    header: &crate::dataview::MatrixColumn,
+    value: Option<&str>,
+) -> bool {
+    let metadata = selector.get("metadata").and_then(serde_json::Value::as_str);
+    if metadata.is_some() && metadata != value {
+        return false;
+    }
+    let Some(scopes) = selector.get("data").and_then(serde_json::Value::as_array) else {
+        return metadata.is_some();
+    };
+    let property = |column: &serde_json::Value| {
+        column
+            .pointer("/Column/Property")
+            .or_else(|| column.pointer("/HierarchyLevel/Level"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    };
+    let level = |name: &str| {
+        m.column_levels.iter().position(|&meta| {
+            dv.meta(meta)
+                .and_then(|meta| meta.source.property.as_deref())
+                .is_some_and(|p| p.eq_ignore_ascii_case(name))
+        })
+    };
+    let mut values = 0;
+    let mut total = false;
+    for scope in scopes {
+        if let Some(of) = scope.pointer("/total/0") {
+            let at = property(of).and_then(|p| level(&p));
+            if !header.is_total || at != Some(header.path.len()) {
+                return false;
+            }
+            total = true;
+            continue;
+        }
+        let Some(comparison) = scope.pointer("/scopeId/Comparison") else {
+            return false;
+        };
+        let cell = comparison
+            .get("Left")
+            .and_then(property)
+            .and_then(|p| level(&p))
+            .and_then(|l| header.path.get(l));
+        let wanted = comparison.get("Right").and_then(identity_text);
+        let same = cell.zip(wanted).is_some_and(|(cell, wanted)| {
+            match (cell.raw.as_f64(), wanted.parse::<f64>()) {
+                (Some(a), Ok(b)) => (a - b).abs() < 1e-9,
+                _ => cell.raw.to_string() == wanted || cell.formatted == wanted,
+            }
+        });
+        if !same {
+            return false;
+        }
+        values += 1;
+    }
+    total == header.is_total && values == header.path.len()
 }
 
 #[derive(Debug, Clone)]
 struct Settings {
     stepped: bool,
+    outline: bool,
+    grand_total: bool,
+    totals_first: bool,
+    level_totals: Vec<bool>,
+    blank_rows: bool,
     indent: f64,
     buttons: bool,
+    expander_lead: f64,
+    closer: f64,
+    levels: usize,
+    more_rows: bool,
+    column_buttons: bool,
     expansion: Expansion,
     header_align: Option<TextAlign>,
+}
+
+/// `model` with a row per value instead of a column per value (`values.valuesOnRow`).
+fn values_on_rows(
+    model: GridModel,
+    refs: &[MatrixRowRef],
+    m: &Matrix,
+    names: &[String],
+    s: &Settings,
+) -> (GridModel, Vec<MatrixRowRef>) {
+    let vc = names.len();
+    let row_cols = model.columns.len().saturating_sub(m.columns.len() * vc);
+    let label_col = row_cols.saturating_sub(1);
+    let mut header_rows = model.header_rows;
+    let corner: Vec<HeaderCell> = header_rows
+        .last()
+        .into_iter()
+        .flatten()
+        .filter(|h| h.col < row_cols)
+        .cloned()
+        .collect();
+    // The last header row holds the names of the values.
+    if vc > 1 || m.column_levels.is_empty() {
+        header_rows.pop();
+    }
+    if header_rows.is_empty() {
+        header_rows.push(Vec::new());
+    }
+    for row in &mut header_rows {
+        row.retain(|h| h.col >= row_cols);
+        for h in row {
+            h.col = row_cols + (h.col - row_cols) / vc;
+            h.span = (h.span / vc).max(1);
+        }
+    }
+    if let Some(last) = header_rows.last_mut() {
+        last.splice(0..0, corner);
+    }
+
+    let lone = m.row_levels.is_empty();
+    let mut rows = Vec::new();
+    let mut out_refs = Vec::new();
+    let body = model.rows.into_iter().map(Some).zip(refs.iter().map(Some));
+    let total = model.total.map(|t| (Some(t), None));
+    for (row, id) in body.chain(total) {
+        let Some(row) = row else { continue };
+        let id = id.cloned().unwrap_or(MatrixRowRef {
+            level: None,
+            path: Vec::new(),
+            subtotal: true,
+        });
+        if !lone && id.level.is_none() && !id.subtotal {
+            let mut row = row;
+            row.cells
+                .resize(row_cols + m.columns.len(), GridCell::default());
+            rows.push(row);
+            out_refs.push(id);
+            continue;
+        }
+        let header: Vec<GridCell> = row.cells.iter().take(row_cols).cloned().collect();
+        let indent = header.first().map_or(0.0, |c| c.indent);
+        if !lone {
+            let mut cells = header;
+            cells.resize(row_cols + m.columns.len(), GridCell::default());
+            rows.push(GridRow {
+                cells,
+                kind: row.kind,
+                line_from: 0,
+                band_from: 0,
+            });
+            out_refs.push(id.clone());
+        }
+        for (v, name) in names.iter().enumerate() {
+            let mut cells = vec![GridCell::default(); row_cols];
+            for cell in &mut cells {
+                cell.row_header = true;
+            }
+            if let Some(cell) = cells.get_mut(label_col) {
+                cell.text.clone_from(name);
+                if !lone && s.stepped {
+                    cell.indent = indent + s.indent;
+                }
+            }
+            cells.extend((0..m.columns.len()).map(|c| {
+                row.cells
+                    .get(row_cols + c * vc + v)
+                    .cloned()
+                    .unwrap_or_default()
+            }));
+            rows.push(GridRow {
+                cells,
+                kind: if lone { RowKind::Data } else { row.kind },
+                line_from: 0,
+                band_from: 0,
+            });
+            out_refs.push(id.clone());
+        }
+    }
+    for (index, row) in rows.iter_mut().enumerate() {
+        for (c, cell) in row.cells.iter_mut().enumerate() {
+            cell.hit = Some((c, index));
+        }
+    }
+    let columns = (0..row_cols + m.columns.len())
+        .filter_map(|c| model.columns.get(c).cloned())
+        .collect();
+    (
+        GridModel {
+            columns,
+            header_rows,
+            rows,
+            total: None,
+            first_band: model.first_band,
+            truncated: model.truncated,
+        },
+        out_refs,
+    )
 }
 
 /// The grid model, the body rows' identities and the node each body row
@@ -301,9 +639,16 @@ fn model<'m>(
             .unwrap_or_default()
     };
 
-    let mut columns = vec![GridColumn::default(); row_cols];
-    for _ in 0..value_cols {
+    let mut columns = vec![
+        GridColumn {
+            row_header: true,
+            ..GridColumn::default()
+        };
+        row_cols
+    ];
+    for k in 0..value_cols {
         columns.push(GridColumn {
+            total: m.columns.get(k / vc).is_some_and(|c| c.is_total),
             align: TextAlign::Right,
             header_align: s.header_align.unwrap_or(TextAlign::Left),
             ..GridColumn::default()
@@ -327,7 +672,9 @@ fn model<'m>(
                     col: col_start,
                     span: vc,
                     text: TOTAL_LABEL.to_owned(),
+                    total: true,
                     align: None,
+                    ..HeaderCell::default()
                 });
                 c += 1;
                 continue;
@@ -348,8 +695,14 @@ fn model<'m>(
             row.push(HeaderCell {
                 col: col_start,
                 span: (end - c) * vc,
-                text: label(col.path.get(l)),
+                text: col
+                    .path
+                    .get(l)
+                    .filter(|value| !value.is_blank())
+                    .map_or_else(String::new, |value| one_line(label(Some(value)))),
+                expander: s.column_buttons && l + 1 == levels,
                 align: None,
+                ..HeaderCell::default()
             });
             c = end;
         }
@@ -364,6 +717,7 @@ fn model<'m>(
                     span: 1,
                     text: name(idx),
                     align: None,
+                    ..HeaderCell::default()
                 });
             }
         }
@@ -371,6 +725,23 @@ fn model<'m>(
     }
     if header_rows.is_empty() {
         header_rows.push(Vec::new());
+    }
+    let corner_rows = header_rows.len().saturating_sub(1);
+    for (row, &level) in header_rows
+        .iter_mut()
+        .take(corner_rows)
+        .zip(&m.column_levels)
+    {
+        row.insert(
+            0,
+            HeaderCell {
+                col: 0,
+                span: row_cols,
+                text: name(level),
+                align: s.header_align,
+                ..HeaderCell::default()
+            },
+        );
     }
     if let Some(last) = header_rows.last_mut() {
         if s.stepped {
@@ -380,7 +751,8 @@ fn model<'m>(
                     col: 0,
                     span: 1,
                     text: m.row_levels.first().map(|&i| name(i)).unwrap_or_default(),
-                    align: Some(TextAlign::Left),
+                    align: Some(s.header_align.unwrap_or(TextAlign::Left)),
+                    ..HeaderCell::default()
                 },
             );
         } else {
@@ -391,7 +763,8 @@ fn model<'m>(
                         col: k,
                         span: 1,
                         text: name(idx),
-                        align: Some(TextAlign::Left),
+                        align: Some(s.header_align.unwrap_or(TextAlign::Left)),
+                        ..HeaderCell::default()
                     },
                 );
             }
@@ -403,31 +776,60 @@ fn model<'m>(
         s,
         row_cols,
         value_cols,
-        row_subtotals: m.row_subtotals,
         rows: Vec::new(),
         refs: Vec::new(),
         nodes: Vec::new(),
     };
-    b.walk(&m.rows, 0, &[], &[]);
-    let total = (m.row_subtotals && !m.row_levels.is_empty()).then(|| {
+    let mut total = s.grand_total.then(|| {
         let mut cells = vec![GridCell::default(); row_cols];
         if let Some(first) = cells.first_mut() {
             first.text = TOTAL_LABEL.to_owned();
-            first.row_header = true;
+            first.spans = row_cols > 1;
+            if b.has_expander(0) || (s.buttons && s.stepped) {
+                first.indent = s.expander_lead;
+            }
         }
-        cells.extend((0..value_cols).map(|k| {
-            GridCell::text(
-                m.rows
-                    .cells
-                    .get(k)
-                    .map(|c| c.formatted.clone())
-                    .unwrap_or_default(),
-            )
-        }));
-        GridRow {
-            cells,
-            kind: RowKind::Total,
+        for cell in &mut cells {
+            cell.row_header = true;
         }
+        cells.extend(b.value_cells(&m.rows, false));
+        cells
+    });
+    let whole = MatrixRowRef {
+        level: None,
+        path: Vec::new(),
+        subtotal: true,
+    };
+    if s.outline
+        && let Some(cells) = total.take()
+    {
+        b.push(cells, RowKind::Total, whole.clone(), Some(&m.rows));
+        if s.blank_rows {
+            b.blank_row();
+        }
+    }
+    b.walk(&m.rows, 0, &[], &[], &mut Vec::new());
+    if !s.stepped
+        && let Some(cells) = total.take()
+    {
+        b.push(cells, RowKind::Total, whole, Some(&m.rows));
+    }
+    b.lines();
+    if m.row_levels.is_empty() && !m.values.is_empty() {
+        let mut cells = vec![GridCell::default(); row_cols];
+        cells.extend(b.value_cells(&m.rows, false));
+        let id = MatrixRowRef {
+            level: None,
+            path: Vec::new(),
+            subtotal: false,
+        };
+        b.push(cells, RowKind::Data, id, Some(&m.rows));
+    }
+    let total = total.map(|cells| GridRow {
+        cells,
+        kind: RowKind::Total,
+        line_from: 0,
+        band_from: 0,
     });
     let mut nodes = b.nodes;
     if total.is_some() {
@@ -439,6 +841,7 @@ fn model<'m>(
             header_rows,
             rows: b.rows,
             total,
+            first_band: usize::from(s.blank_rows && !s.stepped),
             truncated: dv.truncated,
         },
         b.refs,
@@ -562,7 +965,6 @@ struct RowBuilder<'a, 'm> {
     s: &'a Settings,
     row_cols: usize,
     value_cols: usize,
-    row_subtotals: bool,
     rows: Vec<GridRow>,
     refs: Vec<MatrixRowRef>,
     /// The node whose values each row shows (`None`: empty cells).
@@ -581,7 +983,12 @@ impl<'m> RowBuilder<'_, 'm> {
         for (c, cell) in cells.iter_mut().enumerate() {
             cell.hit = Some((c, index));
         }
-        self.rows.push(GridRow { cells, kind });
+        self.rows.push(GridRow {
+            cells,
+            kind,
+            line_from: 0,
+            band_from: 0,
+        });
         self.refs.push(r);
         self.nodes.push(node);
     }
@@ -602,10 +1009,18 @@ impl<'m> RowBuilder<'_, 'm> {
             .collect()
     }
 
-    fn walk(&mut self, node: &'m MatrixNode, depth: usize, labels: &[String], path: &[CellValue]) {
+    fn walk(
+        &mut self,
+        node: &'m MatrixNode,
+        depth: usize,
+        labels: &[String],
+        path: &[CellValue],
+        open: &mut Vec<GridCell>,
+    ) {
         if depth > 64 {
             return;
         }
+        let stepped = self.s.stepped;
         for child in &node.children {
             let text = label(child.value.as_ref());
             let mut child_labels = labels.to_vec();
@@ -614,65 +1029,141 @@ impl<'m> RowBuilder<'_, 'm> {
             child_path.push(child.value.clone().unwrap_or_else(CellValue::blank));
             let has_children = !child.children.is_empty();
             let expanded = has_children && self.s.expansion.expanded(depth, &child_labels);
-            let mut header = vec![GridCell::default(); self.row_cols];
-            let col = if self.s.stepped { 0 } else { depth };
-            if let Some(cell) = header.get_mut(col.min(self.row_cols.saturating_sub(1))) {
-                cell.text = text;
-                if self.s.stepped {
-                    cell.indent = depth as f64 * self.s.indent;
-                }
-                if self.s.buttons && has_children {
-                    cell.expander = Some(expanded);
-                } else if self.s.buttons && self.s.stepped {
-                    // Leaves keep the expander's space so levels line up.
-                    cell.indent += EXPANDER_LEAD;
-                }
-            }
-            for cell in &mut header {
-                cell.row_header = true;
-            }
-            let stepped_subtotal = expanded && self.s.stepped;
-            let blank = expanded && (!self.s.stepped || !self.row_subtotals);
-            let mut cells = header;
-            cells.extend(self.value_cells(child, blank));
-            let kind = if stepped_subtotal && self.row_subtotals {
-                RowKind::Subtotal
-            } else {
-                RowKind::Data
+            let total = expanded && self.s.level_totals.get(depth + 1).copied().unwrap_or(false);
+            let first = total && self.s.totals_first;
+
+            let mut cell = GridCell {
+                text: one_line(text),
+                strong: expanded && !stepped,
+                ..GridCell::default()
             };
-            self.push(
-                cells,
-                kind,
-                MatrixRowRef {
-                    level: child.level.or(Some(depth)),
-                    path: child_path.clone(),
-                    subtotal: kind == RowKind::Subtotal,
-                },
-                (!blank).then_some(child),
-            );
-            if expanded {
-                self.walk(child, depth + 1, &child_labels, &child_path);
-                if !self.s.stepped && self.row_subtotals {
-                    let mut cells = vec![GridCell::default(); self.row_cols];
-                    if let Some(cell) = cells.get_mut(depth.min(self.row_cols.saturating_sub(1))) {
-                        cell.text = TOTAL_LABEL.to_owned();
-                    }
-                    for cell in &mut cells {
-                        cell.row_header = true;
-                    }
+            if stepped {
+                cell.indent = depth as f64 * self.s.indent;
+            }
+            if self.s.buttons && (has_children || self.s.more_rows) {
+                cell.expander = Some(expanded);
+                cell.closer = self.s.closer;
+            } else if self.s.buttons && stepped {
+                cell.indent += self.s.expander_lead;
+            }
+
+            let id = MatrixRowRef {
+                level: child.level.or(Some(depth)),
+                path: child_path.clone(),
+                subtotal: first,
+            };
+            if stepped {
+                let blank = expanded && !first;
+                let mut cells = self.header(vec![cell]);
+                cells.extend(self.value_cells(child, blank));
+                let kind = if has_children || depth + 1 < self.s.levels {
+                    RowKind::Subtotal
+                } else {
+                    RowKind::Data
+                };
+                self.push(cells, kind, id, (!blank).then_some(child));
+            } else {
+                open.resize(depth, GridCell::default());
+                open.push(cell);
+                if first {
+                    self.total_row(child, depth, &child_path, open);
+                } else if !expanded {
+                    let mut cells = self.header(std::mem::take(open));
                     cells.extend(self.value_cells(child, false));
-                    self.push(
-                        cells,
-                        RowKind::Subtotal,
-                        MatrixRowRef {
-                            level: None,
-                            path: child_path.clone(),
-                            subtotal: true,
-                        },
-                        Some(child),
-                    );
+                    self.push(cells, RowKind::Data, id, Some(child));
                 }
             }
+            if expanded {
+                self.walk(child, depth + 1, &child_labels, &child_path, open);
+            }
+            if total && !first {
+                self.total_row(child, depth, &child_path, open);
+            }
+            if depth == 0 && self.s.blank_rows {
+                self.blank_row();
+            }
+        }
+    }
+
+    /// Whether the row headers of `column` have expand/collapse boxes.
+    fn has_expander(&self, column: usize) -> bool {
+        self.s.buttons && (column + 1 < self.s.levels || self.s.more_rows)
+    }
+
+    /// Row-header cells, filled up to one per row-header column.
+    fn header(&self, mut cells: Vec<GridCell>) -> Vec<GridCell> {
+        cells.resize(self.row_cols, GridCell::default());
+        for cell in &mut cells {
+            cell.row_header = true;
+        }
+        cells
+    }
+
+    /// A "Total" row with the subtotals of `node`, after the open group headers.
+    fn total_row(
+        &mut self,
+        node: &'m MatrixNode,
+        depth: usize,
+        path: &[CellValue],
+        open: &mut Vec<GridCell>,
+    ) {
+        let mut cell = GridCell::text(TOTAL_LABEL);
+        let mut cells = Vec::new();
+        if self.s.stepped {
+            cell.indent = (depth + 1) as f64 * self.s.indent;
+            if self.s.buttons {
+                cell.indent += self.s.expander_lead - self.s.closer;
+            }
+        } else {
+            cells = std::mem::take(open);
+            cells.resize(depth + 1, GridCell::default());
+            cell.spans = depth + 2 < self.row_cols;
+            if self.has_expander(depth + 1) {
+                cell.indent = self.s.expander_lead;
+            }
+        }
+        cells.push(cell);
+        let mut cells = self.header(cells);
+        cells.extend(self.value_cells(node, false));
+        let id = MatrixRowRef {
+            level: None,
+            path: path.to_vec(),
+            subtotal: true,
+        };
+        self.push(cells, RowKind::Subtotal, id, Some(node));
+    }
+
+    /// An empty row (`blankRows.showBlankRows`).
+    fn blank_row(&mut self) {
+        let mut cells = self.header(Vec::new());
+        cells.resize(self.row_cols + self.value_cols, GridCell::default());
+        let id = MatrixRowRef {
+            level: None,
+            path: Vec::new(),
+            subtotal: false,
+        };
+        self.push(cells, RowKind::Data, id, None);
+    }
+
+    /// Sets where the grid line above each row and its band start: the headers
+    /// of groups that go on are left out.
+    fn lines(&mut self) {
+        if self.s.stepped {
+            return;
+        }
+        for row in &mut self.rows {
+            row.line_from = row
+                .cells
+                .iter()
+                .take(self.row_cols)
+                .position(|cell| !cell.text.is_empty())
+                .unwrap_or(0);
+            row.band_from = row
+                .cells
+                .iter()
+                .take(self.row_cols)
+                .position(|cell| !cell.text.is_empty() && !cell.strong)
+                .unwrap_or(0);
         }
     }
 }

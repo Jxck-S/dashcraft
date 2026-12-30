@@ -220,10 +220,10 @@ Reported, not fixed here (the crates belong to other owners).
    (`Date[Month]`, sorted by `Period`) shows Apr, Aug, Dec, Feb, … alphabetically; the line chart on
    the same page orders Jan … Dec correctly. The visual has no `sortDefinition`.
    `dashcraft render "reference/samples/microsoft/Corporate Spend.pbix" --page 2 --png target/tmp/cs2.png --force`
-4. **Banded table/matrix rows ignore the theme.** The alternate-row background is the fixed
-   `BAND_COLOR` (`#EEEDED`, `crates/pbi-render/src/visuals/table/grid.rs`) while the text colour comes
-   from the theme, so with `SoftDark` (AdventureWorks "Product details") the Clothing and Bikes rows
-   are white on light grey and unreadable.
+4. **Banded table/matrix rows ignored the theme** (fixed 2026-12-30: the bands mix the theme's
+   background and foreground). The alternate-row background was a fixed light grey while the text
+   colour comes from the theme, so with `SoftDark` (AdventureWorks "Product details") the Clothing
+   and Bikes rows were white on light grey and unreadable.
    `dashcraft render "reference/samples/downloads/AdventureWorks Sales.pbix" --page 1 --png target/tmp/aw.png --force`
 
 Known gaps seen (not bugs): the placeholder types above; conditional formatting on objects listed in

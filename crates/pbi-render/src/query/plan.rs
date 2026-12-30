@@ -250,7 +250,7 @@ pub(crate) fn plan_fields(
             field: label.clone(),
             message,
         };
-        let planned = if kind == RoleKind::Value {
+        let mut planned = if kind == RoleKind::Value {
             let (mut expr, meta) =
                 value_field_with(model, builder, &p.field, shape == Shape::Card, hint)
                     .map_err(err)?;
@@ -288,9 +288,81 @@ pub(crate) fn plan_fields(
                 field: p.field.clone(),
             }
         };
+        if let Some(format) = p.extra.get("format").and_then(|f| f.as_str())
+            && !format.is_empty()
+        {
+            planned.meta.format_string = Some(format.to_owned());
+        }
+        if let Some(places) = label_precision(visual, &planned.meta.query_ref) {
+            planned.meta.format_string =
+                Some(with_decimals(planned.meta.format_string.as_deref(), places));
+        }
         out.push(planned);
     }
     Ok(out)
+}
+
+/// Decimals set for a field of the visual (`columnFormatting.labelPrecision`).
+fn label_precision(visual: &Visual, query_ref: &str) -> Option<usize> {
+    crate::visuals::table::grid::column_property(
+        &visual.objects,
+        "columnFormatting",
+        "labelPrecision",
+        query_ref,
+    )
+    .and_then(crate::theme::as_number)
+    .filter(|n| (0.0..=15.0).contains(n))
+    .map(|n| n.round() as usize)
+}
+
+/// `format` with `places` decimals in every section; quoted and escaped text is kept.
+fn with_decimals(format: Option<&str>, places: usize) -> String {
+    let format = format
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+        .unwrap_or("#,0");
+    let decimals = if places == 0 {
+        String::new()
+    } else {
+        format!(".{}", "0".repeat(places))
+    };
+    let mut out = String::with_capacity(format.len() + places);
+    let mut chars = format.chars().peekable();
+    let mut done = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                out.push(c);
+                out.extend(chars.next());
+            }
+            '"' => {
+                out.push(c);
+                for q in chars.by_ref() {
+                    out.push(q);
+                    if q == '"' {
+                        break;
+                    }
+                }
+            }
+            ';' => {
+                done = false;
+                out.push(c);
+            }
+            '0' | '#' if !done => {
+                out.push(c);
+                while let Some(d) = chars.next_if(|d| matches!(d, '0' | '#' | ',')) {
+                    out.push(d);
+                }
+                if chars.next_if_eq(&'.').is_some() {
+                    while chars.next_if(|d| matches!(d, '0' | '#')).is_some() {}
+                }
+                out.push_str(&decimals);
+                done = true;
+            }
+            _ => out.push(c),
+        }
+    }
+    out
 }
 
 /// Plans the inputs of the visual's conditional formats that are not
@@ -754,5 +826,22 @@ mod tests {
         assert!(!sorts_by_value_by_default("lineChart"));
         assert!(!sorts_by_value_by_default("waterfallChart"));
         assert!(!sorts_by_value_by_default("scatterChart"));
+    }
+
+    #[test]
+    fn decimals_replace_those_of_every_section_and_nothing_else() {
+        let cases = [
+            (None, 1, "#,0.0"),
+            (Some("#,0.00"), 0, "#,0"),
+            (Some("0"), 2, "0.00"),
+            (Some("0.0%"), 1, "0.0%"),
+            (Some("$#,0;($#,0)"), 2, "$#,0.00;($#,0.00)"),
+            (Some("\"0.0 \"0.0"), 0, "\"0.0 \"0"),
+            (Some("\\0 0"), 1, "\\0 0.0"),
+            (Some("yyyy"), 2, "yyyy"),
+        ];
+        for (format, places, wanted) in cases {
+            assert_eq!(with_decimals(format, places), wanted, "{format:?}");
+        }
     }
 }

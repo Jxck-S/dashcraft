@@ -7,6 +7,16 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-30
 
+### Tables and matrices: layouts, column formatting and places closer to the service
+
+- **What** (`pbi-render`):
+  - `visuals::matrix`: the outline and tabular layouts (`general.layout`), values on rows (`values.valuesOnRow`), subtotals per level and above or below their group, blank rows between groups, saved column widths per header (`columnWidth` with `scopeId` and `total` selectors), expand buttons in column headers.
+  - `visuals::table::grid`: `columnAdjustment` `growToFit`, the `columnFormatting` switches (`styleHeader`, `styleValues`, `styleSubtotals`, `styleTotal`), pictures from values that hold an image data URI, bands and text colours from the theme; new padding, column widths, sort strip, expand boxes and scrollbar thumbs. The total row of a table stays in view while its rows scroll.
+  - `query`: a matrix without `active` levels and without a saved `expansionStates` entry queries its first row level only; per-level totals (`perRowLevel`, `perColumnLevel`, `levelSubtotalEnabled`); `columnFormatting.labelPrecision` and a field's own `format`; column headers stay when the grand total is blank, and so does a group whose details are all blank.
+  - `conditional::icons`: arrows are drawn as rimmed strokes.
+- **Why**: several `pivotTable` settings were read but not drawn, or not read at all, and text in wide tables drifted by a few pixels per column, so that columns and line breaks ended up elsewhere than in the service.
+- **Numbers**: 20 new tests in `tests/grid_settings.rs` run a visual's definition through query and drawing on a synthetic model, 15 more in `tests/visuals_grids.rs`. Five Acme render snapshots changed, all in their table or matrix only. Scroll steps take as long as before (P01, P08); the first render of a 50 000-row table (P02) takes 5% longer, 321 ms against 306 ms (target 1,000).
+
 ### CodeQL: ABF storage-name counter renamed
 
 - **What**: `pbi-vertipaq` `abf/writer.rs` and `abf/fresh.rs`: the collision counter passed to

@@ -382,6 +382,21 @@ pub fn data_reduced_hint(ctx: &VisualCtx<'_>) -> Option<Group> {
     Some(g)
 }
 
+/// `text` as HTML lays it out: no spaces at its ends and one between words.
+pub(crate) fn one_line(text: String) -> String {
+    let space = |c: char| matches!(c, ' ' | '\t');
+    if text.starts_with(space)
+        || text.ends_with(space)
+        || text.contains("  ")
+        || text.contains('\t')
+    {
+        let words: Vec<&str> = text.split(space).filter(|w| !w.is_empty()).collect();
+        words.join(" ")
+    } else {
+        text
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

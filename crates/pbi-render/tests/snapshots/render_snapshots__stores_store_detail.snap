@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Stores / Store Detail (FitToWidth, 1280×900, 6 visuals)
-page svg: 20466 bytes, fnv1a 22ff348cdf24aaea
+page svg: 20317 bytes, fnv1a 6664bec414aeb024
 
 e75a27703fdb37682083 shape 1280×64 at (0, 0): svg 368747810bf4ec7f, 0 data points
 
@@ -35,7 +35,7 @@ e75a27703fdb37682083 shape 1280×64 at (0, 0): svg 368747810bf4ec7f, 0 data poin
   | $42,013.90
   | Total Sales
 
-4deb2424b9269f15f86c tableEx 600×300 at (24, 376): svg a919116d13d6336c, 12 data points
+4deb2424b9269f15f86c tableEx 600×300 at (24, 376): svg bcf21f05d0720de2, 12 data points
   | Returns by reason
   | Changed Mind
   | 10

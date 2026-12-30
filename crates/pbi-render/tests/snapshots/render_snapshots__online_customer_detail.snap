@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Online / Customer Detail (FitToWidth, 1280×960, 7 visuals)
-page svg: 39541 bytes, fnv1a 1f35b47bc286b20d
+page svg: 38064 bytes, fnv1a 983707de1f189f49
 
 1f11f6d134656218a0c1 shape 1280×64 at (0, 0): svg 8bb221be624a3329, 0 data points
 
@@ -19,7 +19,7 @@ page svg: 39541 bytes, fnv1a 1f35b47bc286b20d
   | $22,734.80
   | Total Sales
 
-dc8dc10588284195b4a9 tableEx 760×400 at (24, 220): svg 159cbb1e18df1fa5, 72 data points
+dc8dc10588284195b4a9 tableEx 760×400 at (24, 220): svg e45a4cc59208f4f7, 68 data points
   | Corporate customers buying online
   | Felix Vargas
   | 0
@@ -84,15 +84,14 @@ dc8dc10588284195b4a9 tableEx 760×400 at (24, 220): svg 159cbb1e18df1fa5, 72 dat
   | D'Arcy Lane; Marcus Bell
   | 2
   | $532.80
-  | Rosa Silva
-  | 0
-  | $510.20
   | Customer Name
   | Account Managers
   | Account Manager Count
   | Total Sales
+  | Total
+  | $22,734.80
 
-b57b07f8b020ec9b8a81 pivotTable 456×200 at (800, 220): svg 6460e6b405bac757, 6 data points
+b57b07f8b020ec9b8a81 pivotTable 456×200 at (800, 220): svg 1850759a85308f7f, 6 data points
   | Sales by segment and tier
   | Corporate
   | $8,959.25

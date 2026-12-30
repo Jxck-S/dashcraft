@@ -268,6 +268,7 @@ fn hash_matrix(h: &mut Buffer, m: &Matrix) {
         columns,
         rows,
         row_subtotals,
+        row_total,
         column_subtotals,
         hidden,
     } = m;
@@ -294,7 +295,7 @@ fn hash_matrix(h: &mut Buffer, m: &Matrix) {
         children.len().hash(h);
         stack.extend(children.iter().rev());
     }
-    (row_subtotals, column_subtotals).hash(h);
+    (row_subtotals, row_total, column_subtotals).hash(h);
 }
 
 /// Never produced by [`HashSer`] itself; carries a `Serialize` impl's

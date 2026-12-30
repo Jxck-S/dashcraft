@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Overview / Time Intelligence (FitToPage, 1280×720, 12 visuals)
-page svg: 50013 bytes, fnv1a 7a3a3135900ac67b
+page svg: 49904 bytes, fnv1a eacf471dc6d77b83
 
 73a4b46ae84c53908089 shape 1280×64 at (0, 0): svg 0418e473b7439a2b, 0 data points
 
@@ -54,7 +54,7 @@ c507b8509ba0b970a4ee cardVisual 284×100 at (972, 152): svg 6c05e94d55183ef9, 0 
   | $40,393.90
   | Shipped Sales
 
-0be665cce25f93e37e88 pivotTable 816×200 at (440, 268): svg 76dbb1d59d90c25c, 12 data points
+0be665cce25f93e37e88 pivotTable 816×200 at (440, 268): svg 289554bbe185db1e, 12 data points
   | Total Sales by time calculation (all months)
   | 2024
   | $372,196.85

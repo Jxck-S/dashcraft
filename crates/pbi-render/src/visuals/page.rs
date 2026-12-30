@@ -464,7 +464,12 @@ fn render_prepared_grid(
             cache.insert_grid(key, prepared)
         }
     };
-    let (content, metrics) = grid.render(table::env(ctx), scroll);
+    let env = if matrix {
+        table::env(ctx)
+    } else {
+        table::table_env(ctx)
+    };
+    let (content, metrics) = grid.render(env, scroll);
     Some(CachedVisual {
         content: Some(content),
         interaction: Some(VisualInteraction {

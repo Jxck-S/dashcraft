@@ -10,12 +10,12 @@
 //!
 //! | Object | Properties |
 //! |---|---|
-//! | `columnHeaders` | `fontColor`, `backColor`, `fontFamily`, `fontSize`, `bold`, `italic`, `underline`, `alignment`, `wordWrap` (default on), `outline` / `outlineStyle` (`None` hides the bottom line) |
-//! | `values` | `fontColorPrimary`/`fontColor`, `backColorPrimary`/`backColor`, `fontColorSecondary`, `backColorSecondary` (alternate rows; default `#EEEDED`), font properties, `wordWrap` (default on) |
+//! | `columnHeaders` | `fontColor`, `backColor`, `fontFamily`, `fontSize`, `bold`, `italic`, `underline`, `alignment`, `wordWrap` (default on), `outline` / `outlineStyle` (`None` hides the bottom line), `columnAdjustment` (`growToFit`) |
+//! | `values` | `fontColorPrimary`/`fontColor`, `backColorPrimary`/`backColor`, `fontColorSecondary`, `backColorSecondary` (alternate rows; by default 8% of the foreground over the background), font properties, `wordWrap` (default on) |
 //! | `total` | `fontColor`, `backColor`, font properties (bold by default); the row itself comes from the DataView (`total.totals`) |
-//! | `grid` | `gridHorizontal` (default on), `gridHorizontalColor` (`#E5E5E5`), `gridHorizontalWeight`, `gridVertical` (default off), `gridVerticalColor`, `gridVerticalWeight`, `rowPadding`, `outlineColor` (default theme `tableAccent`), `outlineWeight`, `textSize` |
+//! | `grid` | `gridHorizontal` (default on), `gridHorizontalColor` (`#E5E5E5`), `gridHorizontalWeight`, `gridVertical` (default off), `gridVerticalColor`, `gridVerticalWeight`, `rowPadding`, `outlineColor` (default theme `tableAccent`), `outlineWeight`, `textSize`, `imageWidth`, `imageHeight` |
 //! | `columnWidth` | `value` per column (selector `metadata` = query ref) |
-//! | `columnFormatting` | `alignment`, `fontColor`, `backColor` per column |
+//! | `columnFormatting` | `alignment`, `fontColor`, `backColor`, `labelPrecision` per column; `styleHeader`, `styleValues`, `styleSubtotals`, `styleTotal` switch the cells they apply to |
 //! | `stylePreset` | `name`: `None` (no bands, lines or outline), `Minimal`/`Sparse`/`BoldHeader`/`Condensed` (no bands), anything else = `Default` |
 //!
 //! Values of measures and numeric columns are right-aligned; headers are
@@ -41,7 +41,7 @@
 //! column's data rows (not the total). Rules based on other fields read
 //! the hidden fields of the DataView.
 //!
-//! Not supported yet: URL icons / images, header sort hit areas.
+//! Not supported yet: URL icons, images from web URLs, header sort hit areas.
 
 pub(crate) mod grid;
 
@@ -55,8 +55,8 @@ use crate::theme::{as_number, as_text};
 
 use super::VisualCtx;
 use grid::{
-    Grid, GridCell, GridColumn, GridEnv, GridModel, GridRow, GridStyle, HeaderCell, PreparedGrid,
-    RowKind, column_property,
+    Applies, Grid, GridCell, GridColumn, GridEnv, GridModel, GridRow, GridStyle, HeaderCell,
+    PreparedGrid, RowKind, column_property,
 };
 
 pub use grid::{GridMetrics, GridScroll, line_metrics};
@@ -82,7 +82,7 @@ pub fn render_with(ctx: &VisualCtx<'_>, opts: &TableOptions) -> Option<Group> {
     let Some((model, style)) = build(ctx) else {
         return super::placeholder::render(ctx);
     };
-    let mut grid = Grid::new(env(ctx), &model, &style, opts.scroll);
+    let mut grid = Grid::new(table_env(ctx), &model, &style, opts.scroll);
     Some(grid.render())
 }
 
@@ -90,7 +90,7 @@ pub fn render_with(ctx: &VisualCtx<'_>, opts: &TableOptions) -> Option<Group> {
 /// data).
 pub fn metrics(ctx: &VisualCtx<'_>, opts: &TableOptions) -> Option<GridMetrics> {
     let (model, style) = build(ctx)?;
-    let grid = Grid::new(env(ctx), &model, &style, opts.scroll);
+    let grid = Grid::new(table_env(ctx), &model, &style, opts.scroll);
     Some(grid.metrics().clone())
 }
 
@@ -100,6 +100,15 @@ pub(crate) fn env<'a>(ctx: &VisualCtx<'a>) -> GridEnv<'a> {
         viewport: ctx.frame.content,
         visual: &ctx.visual.name,
     }
+}
+
+/// A table starts one pixel further right than a matrix.
+pub(crate) fn table_env<'a>(ctx: &VisualCtx<'a>) -> GridEnv<'a> {
+    let mut env = env(ctx);
+    let inset = env.viewport.width.min(1.0);
+    env.viewport.x += inset;
+    env.viewport.width -= inset;
+    env
 }
 
 /// The successful DataView of the visual.
@@ -125,7 +134,7 @@ pub(crate) fn parse_align(text: &str) -> Option<TextAlign> {
 /// (`None` without table data; [`render_with`] then draws the placeholder).
 pub(crate) fn prepare(ctx: &VisualCtx<'_>) -> Option<PreparedGrid> {
     let (model, style) = build(ctx)?;
-    Some(PreparedGrid::new(env(ctx), model, style))
+    Some(PreparedGrid::new(table_env(ctx), model, style))
 }
 
 fn build(ctx: &VisualCtx<'_>) -> Option<(GridModel, GridStyle)> {
@@ -150,8 +159,22 @@ fn model(ctx: &VisualCtx<'_>, dv: &DataView, table: &TableData) -> GridModel {
     for (ci, &mi) in table.columns.iter().enumerate() {
         let meta = dv.meta(mi);
         let query_ref = meta.map_or("", |m| m.query_ref.as_str());
-        let numeric = meta
-            .is_some_and(|m| m.is_measure || m.data_type.as_ref().is_some_and(|t| t.is_numeric()));
+        let measured = || {
+            table
+                .rows
+                .iter()
+                .filter_map(|r| r.get(ci))
+                .map(|c| &c.raw)
+                .find(|v| !v.is_blank())
+                .is_none_or(pbi_engine::Value::is_numeric)
+        };
+        let numeric = meta.is_some_and(|m| {
+            if m.is_measure {
+                measured()
+            } else {
+                m.data_type.as_ref().is_some_and(|t| t.is_numeric())
+            }
+        });
         let col_prop = |object: &str, prop: &str| column_property(objects, object, prop, query_ref);
         let align = col_prop("columnFormatting", "alignment")
             .and_then(as_text)
@@ -161,12 +184,15 @@ fn model(ctx: &VisualCtx<'_>, dv: &DataView, table: &TableData) -> GridModel {
             } else {
                 TextAlign::Left
             });
+        let applies = Applies::read(objects, query_ref);
+        let header_align = if applies.header { align } else { header_align };
         columns.push(GridColumn {
             width: col_prop("columnWidth", "value")
                 .and_then(as_number)
                 .filter(|w| *w > 0.0),
             align,
             header_align,
+            row_header: false,
             sort: if explicit_sort {
                 meta.and_then(|m| m.sort)
             } else {
@@ -174,12 +200,14 @@ fn model(ctx: &VisualCtx<'_>, dv: &DataView, table: &TableData) -> GridModel {
             },
             font_color: col_prop("columnFormatting", "fontColor").and_then(|v| ctx.theme.color(v)),
             back_color: col_prop("columnFormatting", "backColor").and_then(|v| ctx.theme.color(v)),
+            applies,
+            total: false,
         });
         header.push(HeaderCell {
             col: ci,
             span: 1,
             text: meta.map(|m| m.display_name.clone()).unwrap_or_default(),
-            align: None,
+            ..HeaderCell::default()
         });
     }
     let rows = table
@@ -196,6 +224,8 @@ fn model(ctx: &VisualCtx<'_>, dv: &DataView, table: &TableData) -> GridModel {
                 })
                 .collect(),
             kind: RowKind::Data,
+            line_from: 0,
+            band_from: 0,
         })
         .collect();
     let total = table.totals.as_ref().map(|cells| {
@@ -212,6 +242,8 @@ fn model(ctx: &VisualCtx<'_>, dv: &DataView, table: &TableData) -> GridModel {
         GridRow {
             cells,
             kind: RowKind::Total,
+            line_from: 0,
+            band_from: 0,
         }
     });
     let mut model = GridModel {
@@ -219,6 +251,7 @@ fn model(ctx: &VisualCtx<'_>, dv: &DataView, table: &TableData) -> GridModel {
         header_rows: vec![header],
         rows,
         total,
+        first_band: 0,
         truncated: dv.truncated,
     };
     apply_conditional(ctx, dv, table, &mut model);
@@ -305,8 +338,11 @@ fn apply_conditional(ctx: &VisualCtx<'_>, dv: &DataView, table: &TableData, mode
 }
 
 /// Stores a cell's conditional style (data bars that hide the value clear
-/// its text, icon-only cells too).
-pub(crate) fn set_style(cell: &mut GridCell, style: CellStyle) {
+/// its text, icon-only cells too). A cell without a value has no icon.
+pub(crate) fn set_style(cell: &mut GridCell, mut style: CellStyle) {
+    style.icon = style.icon.filter(|(_, layout, _)| {
+        !cell.text.is_empty() || *layout == crate::conditional::IconLayout::IconOnly
+    });
     if style.is_empty() {
         return;
     }
