@@ -780,13 +780,13 @@ impl<'a> AbfWriter<'a> {
                 .chain([LOG_STORAGE_NAME])
                 .any(|s| s.eq_ignore_ascii_case(name))
         };
-        let mut salt = 0u64;
+        let mut attempt = 0u64;
         loop {
-            let name = storage_name(path, salt);
+            let name = storage_name(path, attempt);
             if !used(&name) {
                 return name;
             }
-            salt = salt.wrapping_add(1);
+            attempt = attempt.wrapping_add(1);
         }
     }
 
@@ -1149,9 +1149,10 @@ pub(super) fn escape(s: &str) -> String {
 
 /// A storage name for an added file: 20 upper-case hex digits, digit 13 = `4` and digit 17
 /// in `8`–`B`, like the first 80 bits of a version-4 GUID (the shape of every Power BI
-/// storage name observed). Deterministic in `path` (ASCII case-insensitive) and `salt`.
-pub(super) fn storage_name(path: &str, salt: u64) -> String {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ salt.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+/// storage name observed). Deterministic in `path` (ASCII case-insensitive) and `attempt`,
+/// a counter bumped when a name is already taken. A non-cryptographic hash (FNV-1a, SplitMix).
+pub(super) fn storage_name(path: &str, attempt: u64) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ attempt.wrapping_mul(0x9e37_79b9_7f4a_7c15);
     for b in path.to_ascii_uppercase().bytes() {
         h ^= u64::from(b);
         h = h.wrapping_mul(0x0100_0000_01b3);

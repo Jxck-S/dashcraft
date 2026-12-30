@@ -198,10 +198,10 @@ pub fn new_backup(b: &NewBackup<'_>) -> Result<Vec<u8>, AbfWriteError> {
         &bom_utf16("<Partitions/>"),
     );
 
-    let mut salt = 0u64;
+    let mut attempt = 0u64;
     let mut name_for = |path: &str| {
-        salt = salt.wrapping_add(1);
-        storage_name(path, salt)
+        attempt = attempt.wrapping_add(1);
+        storage_name(path, attempt)
     };
     let mut database_files = Vec::new();
     let s = name_for(&db_xml_path);

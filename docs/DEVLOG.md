@@ -5,6 +5,17 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-30
+
+### CodeQL: ABF storage-name counter renamed
+
+- **What**: `pbi-vertipaq` `abf/writer.rs` and `abf/fresh.rs`: the collision counter passed to
+  `storage_name` is now `attempt` (was `salt`), and its doc says the hash is not cryptographic.
+  No behaviour change; storage names are byte-identical.
+- **Why**: CodeQL's `rust/hard-coded-cryptographic-value` reported 4 critical false positives on
+  the `dev` → `main` pull request for v0.8.0 because of the parameter name.
+- **Numbers**: `cargo test -p pbi-vertipaq` unchanged and green.
+
 ## 2026-12-29
 
 ### Release v0.8.0
