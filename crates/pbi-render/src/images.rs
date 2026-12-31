@@ -168,13 +168,37 @@ fn data_uri(mime: &str, data: &[u8]) -> String {
     )
 }
 
-/// Decodes a `data:image/…;base64,…` URI (a theme's embedded image).
+/// The bytes of a percent-encoded URI payload; malformed escapes are kept.
+fn percent_decode(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = (bytes[i] == b'%')
+            .then(|| bytes.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(bytes[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    out
+}
+
+/// Decodes a `data:image/…` URI, base64 or percent-encoded (a theme's
+/// embedded image, a picture a value holds).
 #[must_use]
 pub fn decode_data_uri(uri: &str) -> Option<ImageResource> {
     let rest = uri.trim().strip_prefix("data:")?;
     let (meta, payload) = rest.split_once(',')?;
-    if !meta.to_ascii_lowercase().starts_with("image/") || !meta.ends_with(";base64") {
+    if !meta.to_ascii_lowercase().starts_with("image/") {
         return None;
+    }
+    if !meta.ends_with(";base64") {
+        let text = percent_decode(payload);
+        return (text.len() <= MAX_IMAGE_BYTES)
+            .then(|| decode_image(&text).ok())
+            .flatten();
     }
     if payload.len() > MAX_IMAGE_BYTES / 3 * 4 + 4 {
         return None;
@@ -374,6 +398,23 @@ mod tests {
             .unwrap();
         let first = image::load_from_memory(&bytes).unwrap().to_rgba8();
         assert_eq!(first.get_pixel(0, 0).0, [255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn data_uris_hold_base64_or_percent_encoded_images() {
+        let b64 = base64::engine::general_purpose::STANDARD.encode(png(3, 2));
+        let svg = "%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='100%25' viewBox='0 0 4 5'/%3E";
+        let size = |uri: &str| decode_data_uri(uri).map(|i| (i.width, i.height));
+
+        assert_eq!(
+            size(&format!("data:image/png;base64,{b64}")),
+            Some((3.0, 2.0))
+        );
+        assert!(size(&format!("data:image/svg+xml;utf8,{svg}")).is_some());
+        assert_eq!(size("data:image/svg+xml,%3Cnot a picture"), None);
+        assert_eq!(size("data:text/html,%3Cp/%3E"), None);
+        assert_eq!(percent_decode("100% %zz %4"), b"100% %zz %4");
+        assert_eq!(percent_decode("%C3%A9%2c"), "é,".as_bytes());
     }
 
     #[test]

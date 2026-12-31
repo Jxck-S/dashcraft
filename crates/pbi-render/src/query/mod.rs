@@ -185,6 +185,7 @@ use serde::Serialize;
 
 pub use crate::dataview::{DataView, QueryWarning, WarningScope};
 pub use bookmark::{BookmarkEffect, apply_bookmark};
+pub(crate) use drill::expansion_state;
 pub use drill::{
     DrillAction, DrillInfo, DrillState, DrillStep, drill, drill_filters_others, drill_info,
     drill_levels, drill_state, saved_drill,

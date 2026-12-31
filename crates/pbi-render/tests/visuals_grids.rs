@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use pbi_engine::Value;
-use pbi_model::{DataType, FieldExpr, SortDirection, SortItem, Visual};
+use pbi_model::{DataType, FieldExpr, PropValue, SortDirection, SortItem, Visual};
 use pbi_render::dataview::{
     Categorical, CategoryColumn, CellValue, ColumnMeta, DataView, DataViewKind, FieldRef,
     FieldRefKind, Matrix, MatrixColumn, MatrixNode, SlicerData, TableData,
@@ -17,7 +17,7 @@ use pbi_render::scene::{
     Color, Group, HitKind, Insets, Node, Paint, Rect, Scene, TextAnchor, TextNode,
 };
 use pbi_render::text::FontBook;
-use pbi_render::theme::ThemeResolver;
+use pbi_render::theme::{Theme, ThemeResolver};
 use pbi_render::visuals::slicer::{self, SELECT_ALL_INDEX, SlicerMode, SlicerOptions};
 use pbi_render::visuals::table::{self, GridScroll, TableOptions};
 use pbi_render::visuals::{VisualCtx, matrix, render_visual};
@@ -563,9 +563,9 @@ fn columns_auto_size_to_content_unless_a_width_is_set() {
     let fonts = FontBook::shared();
     let style = pbi_render::text::TextStyle::default();
     let natural = fonts.text_width("Alpine Waterproof Insulated Hiking Boots", &style);
-    assert_eq!(m.column_widths[1], natural + 12.0);
+    assert_eq!(m.column_widths[1], natural.round() + 11.0);
     let header = fonts.text_width("Return Count", &style);
-    assert_eq!(m.column_widths[2], header + 12.0);
+    assert_eq!(m.column_widths[2], header.round() + 11.0);
     // Narrower than the visual: no stretching, no scrollbars.
     assert!(m.content_width < 1000.0);
     assert!(!m.vertical_scrollbar && !m.horizontal_scrollbar);
@@ -626,7 +626,7 @@ fn numbers_align_right_and_totals_are_bold() {
     let t = text_nodes(&g);
     let zero = t.iter().find(|t| t.text == "0").unwrap();
     assert_eq!(zero.anchor, TextAnchor::End);
-    let right = m.column_widths.iter().sum::<f64>() - 6.0;
+    let right = m.column_widths.iter().sum::<f64>() - 5.0 + 1.0;
     assert_eq!(zero.x, right);
     let total = t.iter().find(|t| t.text == "Total").unwrap();
     assert_eq!(total.style.weight, 700);
@@ -677,7 +677,7 @@ fn overflow_clips_rows_and_shows_both_scrollbars() {
     let f = table_fixture(objects, dv, Rect::new(10.0, 10.0, 400.0, 200.0));
     let m = table::metrics(&f.ctx(), &TableOptions::default()).unwrap();
     assert!(m.vertical_scrollbar && m.horizontal_scrollbar);
-    assert_eq!(m.body.width, 400.0 - 9.0);
+    assert_eq!(m.body.width, 400.0 - 10.0);
     assert!(m.body.bottom() <= 210.0 - 9.0 + 1e-9);
     let g = render_visual(&f.ctx()).unwrap();
     let thumbs = nodes(&g)
@@ -811,6 +811,7 @@ fn matrix_view() -> DataView {
             ],
             rows,
             row_subtotals: true,
+            row_total: true,
             column_subtotals: true,
             hidden: Vec::new(),
         }),
@@ -819,16 +820,25 @@ fn matrix_view() -> DataView {
 }
 
 fn matrix_fixture(objects: Json) -> Fixture {
-    Fixture::new(
-        visual("m1", "pivotTable", objects),
-        Rect::new(0.0, 0.0, 600.0, 400.0),
-        matrix_view(),
-    )
+    let mut matrix = visual("m1", "pivotTable", objects);
+    matrix.projections = ["Category", "Product"]
+        .map(|name| pbi_model::Projection {
+            role: "Rows".into(),
+            field: FieldExpr::column("T", name),
+            query_ref: format!("T.{name}"),
+            ..pbi_model::Projection::default()
+        })
+        .to_vec();
+    Fixture::new(matrix, Rect::new(0.0, 0.0, 600.0, 400.0), matrix_view())
 }
 
 #[test]
 fn matrix_shows_the_first_level_until_expanded() {
-    let f = matrix_fixture(json!({}));
+    let mut f = matrix_fixture(json!({}));
+    let closed = json!([{"roles": ["Rows"], "levels": [{"isCollapsed": true}]}]);
+    f.visual
+        .extra
+        .insert("expansionStates".into(), PropValue::Json(closed));
     let g = render_visual(&f.ctx()).unwrap();
     let mut shown = texts(&g);
     shown.sort();
@@ -840,12 +850,11 @@ fn matrix_shows_the_first_level_until_expanded() {
     .to_vec();
     want.sort();
     assert_eq!(shown, want);
-    // Collapsed parents are regular rows (no subtotal styling).
     let camping = text_nodes(&g)
         .into_iter()
         .find(|t| t.text == "Camping")
         .unwrap();
-    assert_eq!(camping.style.weight, 400);
+    assert_eq!(camping.style.weight, 700);
 }
 
 #[test]
@@ -907,6 +916,262 @@ fn stepped_matrix_indents_levels_with_bold_subtotals_and_grand_total() {
 }
 
 #[test]
+fn saved_matrix_levels_are_expanded_unless_marked_collapsed() {
+    let shown = |second: Json| {
+        let mut f = matrix_fixture(json!({}));
+        f.visual.extra.insert(
+            "expansionStates".into(),
+            PropValue::from(json!([{
+                "roles": ["Rows"],
+                "levels": [second, {"queryRefs": ["T.Product"], "isCollapsed": true}]
+            }])),
+        );
+        texts(&render_visual(&f.ctx()).unwrap())
+    };
+
+    let open = shown(json!({"queryRefs": ["T.Category"]}));
+    for product in ["Tent", "Stove", "Boots"] {
+        assert!(open.iter().any(|t| t == product), "{product}: {open:?}");
+    }
+
+    let closed = shown(json!({"queryRefs": ["T.Category"], "isCollapsed": true}));
+    assert!(!closed.iter().any(|t| t == "Tent"), "{closed:?}");
+}
+
+#[test]
+fn a_matrix_without_its_grand_total_keeps_the_subtotals() {
+    let mut dv = matrix_view();
+    dv.matrix.as_mut().unwrap().row_total = false;
+    let f = Fixture::new(
+        visual("m1", "pivotTable", json!({})),
+        Rect::new(0.0, 0.0, 600.0, 400.0),
+        dv,
+    );
+    let opts = matrix::MatrixOptions {
+        expand_depth: Some(usize::MAX),
+        ..matrix::MatrixOptions::default()
+    };
+
+    let g = matrix::render_with(&f.ctx(), &opts).unwrap();
+
+    // The one that stays is the header of the total column.
+    let shown = texts(&g);
+    assert_eq!(shown.iter().filter(|t| *t == "Total").count(), 1);
+    assert!(!shown.iter().any(|t| t == "5"), "{shown:?}");
+    assert_eq!(on_row(&g, "Camping"), ["2", "1", "3"]);
+}
+
+/// Orders and returns per category, without column levels.
+fn two_values_view(row_levels: Vec<usize>, children: Vec<MatrixNode>) -> DataView {
+    DataView {
+        kind: DataViewKind::Matrix,
+        metadata: vec![
+            meta("Category", DataType::String, false),
+            meta("Orders", DataType::Int64, true),
+            meta("Returns", DataType::Int64, true),
+        ],
+        matrix: Some(Matrix {
+            row_levels,
+            column_levels: Vec::new(),
+            values: vec![1, 2],
+            columns: vec![MatrixColumn {
+                path: vec![],
+                is_total: false,
+            }],
+            rows: MatrixNode {
+                level: None,
+                value: None,
+                cells: vec![int(50), int(9)],
+                children,
+                hidden: Vec::new(),
+            },
+            row_subtotals: true,
+            row_total: true,
+            column_subtotals: true,
+            hidden: Vec::new(),
+        }),
+        ..DataView::default()
+    }
+}
+
+/// The right-aligned texts next to the label `label`, left to right.
+fn on_row(g: &Group, label: &str) -> Vec<String> {
+    let t = text_nodes(g);
+    let y = t.iter().find(|n| n.text == label).unwrap().y;
+    let mut cells: Vec<_> = t
+        .iter()
+        .filter(|n| n.y == y && n.anchor == TextAnchor::End)
+        .collect();
+    cells.sort_by(|a, b| a.x.total_cmp(&b.x));
+    cells.iter().map(|n| n.text.clone()).collect()
+}
+
+#[test]
+fn a_blank_matrix_row_stays_one_empty_row_with_the_values_on_rows() {
+    for layout in ["'Outline'", "'Tabular'"] {
+        let count = |blank: &str| {
+            let mut objects = layout_of(layout, blank);
+            objects["values"] = json!([{"properties": {"valuesOnRow": lit("true")}}]);
+            let f = matrix_fixture(objects);
+            let rows = matrix::visible_rows(&f.ctx(), &matrix::MatrixOptions::default());
+            let names = text_nodes(&render_visual(&f.ctx()).unwrap()).len();
+            (rows.len(), names)
+        };
+        let groups = if layout == "'Outline'" { 3 } else { 2 };
+
+        let (without, with) = (count("false"), count("true"));
+
+        assert_eq!(with, (without.0 + groups, without.1), "{layout}");
+    }
+}
+
+#[test]
+fn values_on_rows_get_a_row_each_below_their_group() {
+    let objects = json!({"values": [{"properties": {"valuesOnRow": lit("true")}}]});
+    let dv = two_values_view(
+        vec![0],
+        vec![
+            node(0, "Camping", &[30, 4], vec![]),
+            node(0, "Hiking", &[20, 5], vec![]),
+        ],
+    );
+    let f = Fixture::new(
+        visual("m1", "pivotTable", objects),
+        Rect::new(0.0, 0.0, 600.0, 400.0),
+        dv,
+    );
+
+    let g = render_visual(&f.ctx()).unwrap();
+
+    let mut rows: Vec<_> = text_nodes(&g)
+        .into_iter()
+        .filter(|t| t.anchor == TextAnchor::Start && t.text != "Category")
+        .collect();
+    rows.sort_by(|a, b| a.y.total_cmp(&b.y));
+    let labels: Vec<&str> = rows.iter().map(|t| t.text.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Camping", "Orders", "Returns", "Hiking", "Orders", "Returns", "Total", "Orders",
+            "Returns"
+        ]
+    );
+    assert!(rows[1].x > rows[0].x, "a value is indented below its group");
+    let numbers: Vec<String> = rows
+        .iter()
+        .map(|row| {
+            text_nodes(&g)
+                .into_iter()
+                .filter(|t| t.y == row.y && t.anchor == TextAnchor::End)
+                .map(|t| t.text.clone())
+                .collect()
+        })
+        .collect();
+    assert_eq!(numbers, ["", "30", "4", "", "20", "5", "", "50", "9"]);
+}
+
+#[test]
+fn a_matrix_without_row_fields_shows_its_values() {
+    let f = Fixture::new(
+        visual("m1", "pivotTable", json!({})),
+        Rect::new(0.0, 0.0, 600.0, 400.0),
+        two_values_view(Vec::new(), Vec::new()),
+    );
+
+    let shown = texts(&render_visual(&f.ctx()).unwrap());
+
+    assert!(shown.iter().any(|t| t == "50"), "{shown:?}");
+    assert!(shown.iter().any(|t| t == "9"), "{shown:?}");
+}
+
+#[test]
+fn a_cell_with_a_picture_draws_it_instead_of_its_address() {
+    let svg = |height: u32| {
+        format!(
+            "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='{height}'/>"
+        )
+    };
+    let picture = |height: u32| {
+        let dv = table_view(
+            vec![
+                meta("Product", DataType::String, false),
+                meta("Trend", DataType::String, true),
+            ],
+            vec![vec![text("Tent"), text(&svg(height))]],
+        );
+        let f = table_fixture(json!({}), dv, Rect::new(0.0, 0.0, 600.0, 400.0));
+        let g = render_visual(&f.ctx()).unwrap();
+        assert!(!texts(&g).iter().any(|t| t.contains("data:")));
+        let images: Vec<Rect> = nodes(&g)
+            .into_iter()
+            .filter_map(|n| match n {
+                Node::Image(i) => Some(i.rect),
+                _ => None,
+            })
+            .collect();
+        let metrics = table::metrics(&f.ctx(), &TableOptions::default()).unwrap();
+        (images, metrics.rows_height)
+    };
+
+    let (images, row) = picture(60);
+    assert_eq!(images.len(), 1);
+    assert_eq!((images[0].width, images[0].height), (40.0, 60.0));
+    assert!(row >= 60.0, "the row is as high as the picture: {row}");
+
+    let (images, _) = picture(150);
+    assert_eq!((images[0].width, images[0].height), (20.0, 75.0));
+}
+
+#[test]
+fn the_height_set_for_pictures_applies_to_every_row_of_a_table_that_has_them() {
+    let svg =
+        "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='60'/>";
+    let dv = table_view(
+        vec![meta("Trend", DataType::String, true)],
+        vec![vec![text(svg)], vec![text("no picture")]],
+    );
+    let objects = json!({"grid": [{"properties": {"imageHeight": lit("30L")}}]});
+    let f = table_fixture(objects, dv, Rect::new(0.0, 0.0, 600.0, 400.0));
+
+    let g = render_visual(&f.ctx()).unwrap();
+    let metrics = table::metrics(&f.ctx(), &TableOptions::default()).unwrap();
+
+    let picture = nodes(&g).into_iter().find_map(|n| match n {
+        Node::Image(i) => Some(i.rect),
+        _ => None,
+    });
+    assert_eq!(picture.map(|r| (r.width, r.height)), Some((20.0, 30.0)));
+    assert!(metrics.rows_height >= 60.0, "{}", metrics.rows_height);
+}
+
+#[test]
+fn grid_text_has_the_foreground_color_of_the_theme_not_that_of_labels() {
+    let theme = json!({
+        "foreground": "#102030",
+        "textClasses": {"label": {"color": "#C00000"}}
+    });
+    let color_of = |objects: Json| {
+        let mut f = table_fixture(
+            objects,
+            products_table(),
+            Rect::new(0.0, 0.0, 1000.0, 400.0),
+        );
+        f.theme = ThemeResolver::new(Theme::from_values(None, Some(&theme)));
+        let g = render_visual(&f.ctx()).unwrap();
+        let cell = text_nodes(&g).into_iter().find(|t| t.text == "JNP-HYD");
+        cell.unwrap().style.color
+    };
+
+    assert_eq!(color_of(json!({})), Color::rgb(0x10, 0x20, 0x30));
+
+    let own = json!({"solid": {"color": lit("'#00AA00'")}});
+    let objects = json!({"values": [{"properties": {
+        "fontColorPrimary": own, "fontColorSecondary": own, "fontColor": own
+    }}]});
+    assert_eq!(color_of(objects), Color::rgb(0x00, 0xAA, 0x00));
+}
+
+#[test]
 fn tabular_matrix_adds_total_rows_per_group() {
     let f = matrix_fixture(json!({"rowHeaders": [{"properties": {"stepped": lit("false")}}]}));
     let opts = matrix::MatrixOptions {
@@ -914,9 +1179,9 @@ fn tabular_matrix_adds_total_rows_per_group() {
         ..matrix::MatrixOptions::default()
     };
     let refs = matrix::visible_rows(&f.ctx(), &opts);
-    // Camping, Tent, Stove, Total, Hiking, Boots, Total.
-    assert_eq!(refs.len(), 7);
-    assert!(refs[3].subtotal && refs[3].level.is_none());
+    assert_eq!(refs.len(), 6);
+    assert!(refs[2].subtotal && refs[2].level.is_none());
+    assert!(refs[5].subtotal && refs[5].path.is_empty());
     let m = matrix::metrics(&f.ctx(), &opts).unwrap();
     assert_eq!(m.column_widths.len(), 2 + 3);
 }
@@ -1283,5 +1548,339 @@ fn memoized_grid_layout_is_identical_and_never_stale() {
     );
     let m3 = table::metrics(&h.ctx(), &TableOptions::default()).unwrap();
     assert!(m3.rows_height >= m0.rows_height);
-    assert_eq!(m3.viewport.width, 120.0);
+    assert_eq!(m3.viewport.width, 119.0);
+}
+
+fn matrix_rows(objects: Json) -> Vec<(String, f64, f64)> {
+    let f = matrix_fixture(objects);
+    let g = render_visual(&f.ctx()).unwrap();
+    let names = ["Camping", "Tent", "Stove", "Hiking", "Boots", "Total"];
+    let all = text_nodes(&g);
+    let header = all.iter().find(|t| t.text == "Category").unwrap().y;
+    all.into_iter()
+        .filter(|t| names.contains(&t.text.as_str()) && t.x < 200.0 && t.y > header)
+        .map(|t| (t.text.clone(), t.x, t.y))
+        .collect()
+}
+
+fn layout_of(name: &str, blank_rows: &str) -> Json {
+    json!({
+        "general": [{"properties": {"layout": lit(name)}}],
+        "blankRows": [{"properties": {"showBlankRows": lit(blank_rows)}}]
+    })
+}
+
+#[test]
+fn a_matrix_without_a_saved_state_has_its_levels_open() {
+    let rows = matrix_rows(json!({}));
+
+    let names: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Camping", "Tent", "Stove", "Hiking", "Boots", "Total"]
+    );
+}
+
+#[test]
+fn an_outline_matrix_starts_with_the_grand_total_and_a_tabular_one_ends_with_it() {
+    let outline = matrix_rows(layout_of("'Outline'", "false"));
+    let tabular = matrix_rows(layout_of("'Tabular'", "false"));
+
+    let names = |rows: &[(String, f64, f64)]| rows.iter().map(|r| r.0.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&outline)[..3], ["Total", "Camping", "Total"]);
+    assert_eq!(outline[1].2, outline[2].2);
+    assert_eq!(names(&tabular)[..2], ["Camping", "Tent"]);
+    assert_eq!(names(&tabular)[7], "Total");
+    assert!(tabular[7].2 > tabular[6].2);
+}
+
+#[test]
+fn blank_rows_follow_every_group_and_the_first_total() {
+    let steps = |layout: &str, blank: &str| {
+        let mut rows = matrix_rows(layout_of(layout, blank));
+        rows.dedup_by(|a, b| a.2 == b.2);
+        rows.windows(2).map(|w| w[1].2 - w[0].2).collect::<Vec<_>>()
+    };
+
+    let height = steps("'Outline'", "false")[0];
+    let gaps = |layout: &str| {
+        let of = |step: f64| (step / height).round() as usize;
+        steps(layout, "true")
+            .into_iter()
+            .map(of)
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(gaps("'Outline'"), [2, 1, 1, 2, 1]);
+    assert_eq!(gaps("'Tabular'"), [1, 1, 2, 1, 2]);
+}
+
+/// Row `label`'s ref among the `visible_rows` of `f` (every level open).
+fn row_ref(f: &Fixture, label: &str) -> matrix::MatrixRowRef {
+    let opts = matrix::MatrixOptions {
+        expand_depth: Some(usize::MAX),
+        ..matrix::MatrixOptions::default()
+    };
+    matrix::visible_rows(&f.ctx(), &opts)
+        .into_iter()
+        .find(|r| r.path.last().is_some_and(|v| v.formatted == label))
+        .unwrap_or_else(|| panic!("no row {label}"))
+}
+
+fn cell_at(cell: usize, value: usize, column: usize) -> Option<matrix::MatrixCellRef> {
+    Some(matrix::MatrixCellRef {
+        cell,
+        value,
+        column,
+    })
+}
+
+#[test]
+fn matrix_rows_map_their_grid_columns_to_the_cells_of_their_group() {
+    // Compact: one row-header column; outline and tabular: one per level.
+    for (objects, headers) in [
+        (json!({}), 1),
+        (layout_of("'Outline'", "false"), 2),
+        (layout_of("'Tabular'", "false"), 2),
+    ] {
+        let f = matrix_fixture(objects.clone());
+        let tent = row_ref(&f, "Tent");
+        assert_eq!(tent.cell(headers - 1), None, "{objects}");
+        assert_eq!(tent.cell(headers), cell_at(0, 0, 0), "{objects}");
+        assert_eq!(tent.cell(headers + 2), cell_at(2, 0, 2), "{objects}");
+        assert_eq!(tent.cell(headers + 3), None, "{objects}");
+        let drawn = hit_kinds(&render_visual(&f.ctx()).unwrap());
+        let last = drawn.iter().filter_map(|h| match h {
+            HitKind::DataPoint { series, .. } => Some(*series),
+            _ => None,
+        });
+        assert_eq!(last.max(), Some(headers + 2), "{objects}");
+    }
+}
+
+#[test]
+fn values_on_rows_map_each_column_to_the_value_of_their_row() {
+    let mut dv = two_values_view(
+        vec![0],
+        vec![
+            node(0, "Camping", &[30, 4, 31, 5], vec![]),
+            node(0, "Hiking", &[20, 5, 21, 6], vec![]),
+        ],
+    );
+    dv.metadata.push(meta("Channel", DataType::String, false));
+    let m = dv.matrix.as_mut().unwrap();
+    m.column_levels = vec![3];
+    m.columns = vec![
+        MatrixColumn {
+            path: vec![text("Online")],
+            is_total: false,
+        },
+        MatrixColumn {
+            path: vec![],
+            is_total: true,
+        },
+    ];
+    m.rows.cells = vec![int(50), int(9), int(52), int(11)];
+    let objects = json!({"values": [{"properties": {"valuesOnRow": lit("true")}}]});
+    let f = Fixture::new(
+        visual("m1", "pivotTable", objects),
+        Rect::new(0.0, 0.0, 600.0, 400.0),
+        dv,
+    );
+
+    let refs = matrix::visible_rows(&f.ctx(), &matrix::MatrixOptions::default());
+
+    let camping: Vec<_> = refs
+        .iter()
+        .filter(|r| r.path.first().is_some_and(|v| v.formatted == "Camping"))
+        .collect();
+    assert_eq!(camping.len(), 3, "the group's row, then one per value");
+    assert_eq!(camping[0].cell(1), None);
+    assert_eq!(camping[1].cell(1), cell_at(0, 0, 0));
+    assert_eq!(camping[2].cell(1), cell_at(1, 1, 0));
+    assert_eq!(camping[2].cell(2), cell_at(3, 1, 1));
+    assert_eq!(camping[2].cell(3), None);
+    // The Returns row of Camping draws its own value under each column.
+    let g = render_visual(&f.ctx()).unwrap();
+    let returns = text_nodes(&g)
+        .into_iter()
+        .filter(|t| t.text == "Returns")
+        .min_by(|a, b| a.y.total_cmp(&b.y))
+        .unwrap()
+        .y;
+    let mut cells: Vec<_> = text_nodes(&g)
+        .into_iter()
+        .filter(|t| t.y == returns && t.anchor == TextAnchor::End)
+        .collect();
+    cells.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let cells: Vec<&str> = cells.iter().map(|t| t.text.as_str()).collect();
+    assert_eq!(cells, ["4", "5"]);
+}
+
+#[test]
+fn blank_matrix_rows_have_no_cells_and_no_hit_regions() {
+    for values_on_row in [false, true] {
+        for layout in ["'Outline'", "'Tabular'"] {
+            let mut objects = layout_of(layout, "true");
+            if values_on_row {
+                objects["values"] = json!([{"properties": {"valuesOnRow": lit("true")}}]);
+            }
+            let f = matrix_fixture(objects);
+            let refs = matrix::visible_rows(&f.ctx(), &matrix::MatrixOptions::default());
+            let blank: Vec<usize> = (0..refs.len()).filter(|&i| refs[i].blank).collect();
+            assert!(!blank.is_empty(), "{layout} {values_on_row}");
+            for &i in &blank {
+                assert!(refs[i].path.is_empty() && (0..8).all(|s| refs[i].cell(s).is_none()));
+            }
+            let hits = hit_kinds(&render_visual(&f.ctx()).unwrap());
+            assert!(!hits.is_empty());
+            for h in hits {
+                if let HitKind::DataPoint { index, .. } = h {
+                    assert!(!blank.contains(&index), "{layout} {values_on_row}: {index}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_matrix_queries_the_level_below_the_rows_its_reader_expands() {
+    use pbi_model::Page;
+    use pbi_render::visuals::PageViewState;
+    use std::borrow::Cow;
+    // No active level and no saved expansion: only the first level is
+    // queried.
+    let f = matrix_fixture(json!({}));
+    let camping = matrix::MatrixOptions {
+        toggled: vec![vec!["Camping".into()]],
+        ..matrix::MatrixOptions::default()
+    };
+    let page = Page {
+        visuals: vec![f.visual.clone()],
+        ..Page::default()
+    };
+    let mut view = PageViewState::new();
+    assert!(matches!(
+        view.query_state(&page, &f.state),
+        Cow::Borrowed(_)
+    ));
+
+    view.visual_mut("m1").matrix = camping.clone();
+    let query = view.query_state(&page, &f.state);
+
+    let drill = query.drill.get("m1").unwrap();
+    assert_eq!((drill.first, drill.last), (0, 1));
+    assert!(matrix::query_drill(&f.visual, &query, &camping).is_none());
+    // Drawn from that data with the saved range: only Camping is open.
+    let shown = texts(&matrix::render_with(&f.ctx(), &camping).unwrap());
+    assert!(shown.contains(&"Tent".to_owned()), "{shown:?}");
+    assert!(!shown.contains(&"Boots".to_owned()), "{shown:?}");
+    let all = matrix::MatrixOptions {
+        expand_depth: Some(1),
+        ..matrix::MatrixOptions::default()
+    };
+    let shown = texts(&matrix::render_with(&f.ctx(), &all).unwrap());
+    assert!(shown.contains(&"Boots".to_owned()), "{shown:?}");
+}
+
+#[test]
+fn a_total_that_runs_on_over_empty_headers_does_not_widen_its_column() {
+    let widths = |name: &'static str| {
+        let mut dv = matrix_view();
+        for child in &mut dv.matrix.as_mut().unwrap().rows.children {
+            child.value = Some(text(name));
+        }
+        dv.metadata[0].display_name = "A".into();
+        let mut f = matrix_fixture(layout_of("'Tabular'", "false"));
+        f.data = Some(Ok(dv));
+        matrix::metrics(&f.ctx(), &matrix::MatrixOptions::default())
+            .unwrap()
+            .column_widths
+    };
+
+    let (narrow, wide) = (widths("B"), widths("Bcdef"));
+
+    assert!(narrow[0] < wide[0], "{narrow:?} {wide:?}");
+}
+
+#[test]
+fn row_headers_keep_the_first_band_when_only_the_values_are_banded() {
+    let band = Color::rgb(0xDD, 0xEE, 0xFF);
+    let left = |banded: &str| {
+        let f = matrix_fixture(json!({"values": [{"properties": {
+            "backColorSecondary": {"solid": {"color": lit("'#DDEEFF'")}},
+            "bandedRowHeaders": lit(banded)
+        }}]}));
+        let g = render_visual(&f.ctx()).unwrap();
+        let bands = nodes(&g).into_iter().filter_map(|n| match n {
+            Node::Rect(r) if r.fill.is_some_and(|p| p.color == band) => Some(r.rect.x),
+            _ => None,
+        });
+        bands.fold(f64::MAX, f64::min)
+    };
+
+    assert_eq!(left("true"), 0.0);
+    assert!(left("false") > 40.0);
+}
+
+#[test]
+fn a_saved_width_of_a_matrix_column_applies_to_the_header_it_names() {
+    let channel = |value: &str| {
+        json!({"scopeId": {"Comparison": {
+            "ComparisonKind": 0,
+            "Left": {"Column": {"Expression": {"SourceRef": {"Entity": "T"}}, "Property": "Channel"}},
+            "Right": {"Literal": {"Value": value}}
+        }}})
+    };
+    let widths = |selector: Json| {
+        let entry = json!({"properties": {"value": lit("150D")}, "selector": selector});
+        let f = matrix_fixture(json!({"columnWidth": [entry]}));
+        let m = matrix::metrics(&f.ctx(), &matrix::MatrixOptions::default()).unwrap();
+        m.column_widths
+            .iter()
+            .map(|w| *w == 150.0)
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        widths(json!({"metadata": "T.Category"})),
+        [true, false, false, false]
+    );
+    assert_eq!(
+        widths(json!({"metadata": "T.Orders"})),
+        [false, true, true, true]
+    );
+    assert_eq!(
+        widths(json!({"metadata": "T.Orders", "data": [channel("'Retail'")]})),
+        [false, false, true, false]
+    );
+    assert_eq!(widths(json!({"data": [channel("'Fax'")]})), [false; 4]);
+}
+
+#[test]
+fn group_totals_can_stand_below_their_rows_or_be_switched_off() {
+    let names = |sub_totals: Json| {
+        let rows = matrix_rows(json!({"subTotals": sub_totals}));
+        rows.into_iter().map(|r| r.0).collect::<Vec<_>>()
+    };
+
+    let below = json!([{"properties": {"rowSubtotalsPosition": lit("'Bottom'")}}]);
+    assert_eq!(
+        names(below),
+        [
+            "Camping", "Tent", "Stove", "Total", "Hiking", "Boots", "Total", "Total"
+        ]
+    );
+
+    let off = json!([
+        {"properties": {
+            "rowSubtotalsPosition": lit("'Bottom'"), "perRowLevel": lit("true")
+        }},
+        {"properties": {"levelSubtotalEnabled": lit("false")},
+         "selector": {"metadata": "T.Product"}}
+    ]);
+    assert_eq!(
+        names(off),
+        ["Camping", "Tent", "Stove", "Hiking", "Boots", "Total"]
+    );
 }

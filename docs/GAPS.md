@@ -351,7 +351,7 @@ golden images exist yet, §7).
 | `slicer` list, dropdown, tile | ✅ | 3 | synthetic tests (`visuals_grids.rs`); the Acme slicers' saved selections (`visuals_grids_reference.rs`); render snapshots; DIN headers in Selawik | Golden of an Acme page |
 | `slicer` range and relative date, `advancedSlicerVisual` | 🟡 | 3 | range sliders and relative pickers interactive (M9.7); button slicer tiles select like list items | See §6 |
 | `tableEx` | ✅ | 3 | synthetic tests (`visuals_grids.rs`); the Acme tables' rows, order and totals against `expected.json` (`visuals_grids_reference.rs`, `query_reference.rs`); render snapshots | Conditional formats of headers and totals; golden |
-| `pivotTable` (matrix) | ✅ | 3 | `crates/pbi-render/tests/visuals_grids*.rs`; row and column levels in sort-by-column order (`matrix_levels_follow_the_sort_by_column`); the Acme matrices against `expected.json` | Golden |
+| `pivotTable` (matrix) | ✅ | 3 | `crates/pbi-render/tests/visuals_grids*.rs`, `grid_settings.rs`; row and column levels in sort-by-column order (`matrix_levels_follow_the_sort_by_column`); the Acme matrices against `expected.json` | Golden |
 | `pieChart`, `donutChart` | ✅ | 3 | synthetic tests (`visuals_charts.rs`); the Acme donut and pie against `expected.json` (`visuals_charts_reference.rs`, `query_reference.rs`); render snapshots | DIN font; golden |
 | `clusteredBarChart` | ✅ | 3 | synthetic tests (`visuals_charts.rs`); the Acme bar chart's order and bars (`visuals_charts_reference.rs`); render snapshots | Golden of an Acme page |
 | Other bar/column variants (stacked, 100 %) | ✅ | 3 | `crates/pbi-render/tests/visuals_charts*.rs` | Golden |

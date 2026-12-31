@@ -101,7 +101,21 @@ pub fn drill_levels(visual: &Visual) -> Option<(&str, Vec<&Projection>)> {
     })
 }
 
-/// The saved range: the `active` projections, else every level.
+/// What the report saved about the open groups of `role` (the entry of the
+/// visual's `expansionStates` that names it).
+pub(crate) fn expansion_state(visual: &Visual, role: &str) -> Option<serde_json::Value> {
+    let states = visual.extra.get("expansionStates")?.to_json();
+    let of_role = |state: &&serde_json::Value| {
+        state
+            .get("roles")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|roles| roles.iter().any(|name| name.as_str() == Some(role)))
+    };
+    states.as_array()?.iter().find(of_role).cloned()
+}
+
+/// The saved range: the `active` projections, else every level (of a
+/// matrix without a saved expansion state: the first).
 pub fn saved_drill(visual: &Visual) -> Option<DrillState> {
     let (_, levels) = drill_levels(visual)?;
     let active: Vec<usize> = levels
@@ -112,6 +126,11 @@ pub fn saved_drill(visual: &Visual) -> Option<DrillState> {
         .collect();
     let (first, last) = match (active.first(), active.last()) {
         (Some(&f), Some(&l)) => (f, l),
+        _ if matches!(visual.visual_type.as_str(), "pivotTable" | "matrix")
+            && expansion_state(visual, "Rows").is_none() =>
+        {
+            (0, 0)
+        }
         _ => (0, levels.len() - 1),
     };
     Some(DrillState {
@@ -381,6 +400,29 @@ mod tests {
             direction: SortDirection::Ascending,
         }];
         v
+    }
+
+    #[test]
+    fn a_matrix_without_active_levels_or_a_saved_state_shows_its_first_level() {
+        let mut v = visual("matrix", "pivotTable");
+        v.projections = ["Year", "Quarter"].map(|name| level(name, None)).to_vec();
+        for p in &mut v.projections {
+            p.role = "Rows".into();
+        }
+        assert_eq!(shown(&v, &InteractionState::new()), ["Year"]);
+
+        for (state, levels) in [
+            (serde_json::json!([]), vec!["Year"]),
+            (serde_json::json!([{"roles": ["Columns"]}]), vec!["Year"]),
+            (
+                serde_json::json!([{"roles": ["Rows"]}]),
+                vec!["Year", "Quarter"],
+            ),
+        ] {
+            v.extra
+                .insert("expansionStates".into(), PropValue::Json(state));
+            assert_eq!(shown(&v, &InteractionState::new()), levels);
+        }
     }
 
     fn point(pairs: &[(&str, Value)]) -> Vec<PointField> {

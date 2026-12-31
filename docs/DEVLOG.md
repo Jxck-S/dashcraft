@@ -42,6 +42,17 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   pre-existing no-expression path also cross-filtered over bidirectional relationships; it now
   follows the same rule. P18 52 ms and P26 336 ms on a Windows x86-64 desktop.
 
+### Tables and matrices: layouts, column formatting and places closer to the service
+
+- **What** (`pbi-render`):
+  - `visuals::matrix`: the outline and tabular layouts (`general.layout`), values on rows (`values.valuesOnRow`), subtotals per level and above or below their group, blank rows between groups, saved column widths per header (`columnWidth` with `scopeId` and `total` selectors), expand buttons in column headers.
+  - `visuals::table::grid`: `columnAdjustment` `growToFit`, the `columnFormatting` switches (`styleHeader`, `styleValues`, `styleSubtotals`, `styleTotal`), pictures from values that hold an image data URI, bands and text colours from the theme; new padding, column widths, sort strip, expand boxes and scrollbar thumbs. The total row of a table stays in view while its rows scroll.
+  - `query`: a matrix without `active` levels and without a saved `expansionStates` entry queries its first row level only; per-level totals (`perRowLevel`, `perColumnLevel`, `levelSubtotalEnabled`); `columnFormatting.labelPrecision` and a field's own `format`; column headers stay when the grand total is blank, and so does a group whose details are all blank.
+  - `conditional::icons`: arrows are drawn as rimmed strokes.
+- **Why**: several `pivotTable` settings were read but not drawn, or not read at all, and text in wide tables drifted by a few pixels per column, so that columns and line breaks ended up elsewhere than in the service.
+- **Numbers**: 20 new tests in `tests/grid_settings.rs` run a visual's definition through query and drawing on a synthetic model, 15 more in `tests/visuals_grids.rs`. Five Acme render snapshots changed, all in their table or matrix only. Scroll steps take as long as before (P01, P08); the first render of a 50 000-row table (P02) takes 5% longer, 321 ms against 306 ms (target 1,000).
+- **Review fixes** (maintainer, before merge): with values on rows, each cell keeps its own value's `columnFormatting`, and widths, sort and the total flag come from the right column; expanding a row of a matrix that queries only its first level now queries the level below (`matrix::query_drill`, `PageViewState::query_state`, used by `pbi-ops` canvas jobs); tooltips and copy read the cell the grid drew (`MatrixRowRef::cell`, for every layout and values on rows), and blank separator rows have no hit or tooltip; the visual render cache keys matrices by their drill state, so "Expand all" after opening one row redraws even when the query returns the same data. Tests: 4 in `visuals_grids.rs`, 1 in `grid_settings.rs`, and 3 through `Registry::execute` in `pbi-ops/tests/canvas.rs`.
+
 ### CodeQL: ABF storage-name counter renamed
 
 - **What**: `pbi-vertipaq` `abf/writer.rs` and `abf/fresh.rs`: the collision counter passed to

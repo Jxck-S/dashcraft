@@ -37,6 +37,7 @@ pub fn model() -> Model {
     for (name, dt) in [
         ("Region", DataType::String),
         ("Product", DataType::String),
+        ("Spaced", DataType::String),
         ("Year", DataType::Int64),
         ("Amount", DataType::Int64),
         ("Cost", DataType::Int64),
@@ -69,6 +70,18 @@ pub fn model() -> Model {
         "IF([Margin] < 0, \"arrow_down\", \"arrow_up\")",
         None,
     );
+    add(
+        "Region Sales",
+        "IF(ISINSCOPE(Sales[Region]), [Total Sales])",
+        Some("#,0"),
+    );
+    add(
+        "Region Only",
+        "IF(NOT ISINSCOPE(Sales[Product]) || SELECTEDVALUE(Sales[Region]) = \"North\", [Total Sales])",
+        Some("#,0"),
+    );
+    add("Note", "\"  Extra  hours \"", None);
+    add("Tabbed", "\"Extra\" & UNICHAR(9) & \"time\"", None);
     add("Broken", "NOSUCHFUNCTION(1)", None);
     let mut scaled = Measure::new("Scaled", "[Total Sales]");
     scaled.extra.insert(
@@ -121,6 +134,18 @@ pub fn env() -> QueryEnv {
             strings(&["North", "North", "North", "South", "South", "East", "West"]),
         ),
         ("Product", strings(&["A", "A", "B", "A", "B", "A", "B"])),
+        (
+            "Spaced",
+            strings(&[
+                "  Team  A",
+                "  Team  A",
+                "Team B",
+                "  Team  A",
+                "Team B",
+                "  Team  A",
+                "Team B",
+            ]),
+        ),
         ("Year", ints(&[2025, 2026, 2026, 2025, 2026, 2026, 2025])),
         ("Amount", ints(&[100, 150, 50, 200, 300, 120, 40])),
         ("Cost", ints(&[80, 90, 70, 150, 130, 100, 60])),
