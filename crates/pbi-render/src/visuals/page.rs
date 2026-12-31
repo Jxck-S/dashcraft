@@ -27,6 +27,7 @@
 //! selection changed. The output is identical with or without the cache
 //! ([`render_interactive_page_cached`] with `None` renders everything).
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -219,6 +220,25 @@ impl PageViewState {
             .filter(|(_, v)| v.slicer.dropdown_open)
             .map(|(name, _)| name.as_str())
     }
+
+    /// The state to query `page` with for this view: `state` with each
+    /// matrix's row levels widened to the rows its reader expanded
+    /// ([`matrix::query_drill`]). Render with `state` itself.
+    pub fn query_state<'a>(
+        &self,
+        page: &Page,
+        state: &'a InteractionState,
+    ) -> Cow<'a, InteractionState> {
+        let mut out = Cow::Borrowed(state);
+        for (name, vs) in &self.visuals {
+            if let Some(visual) = page.visuals.iter().find(|v| v.name == *name)
+                && let Some(drill) = matrix::query_drill(visual, state, &vs.matrix)
+            {
+                out.to_mut().drill.insert(name.clone(), drill);
+            }
+        }
+        out
+    }
 }
 
 /// Query results of a page's visible visuals ([`query_page_data`]).
@@ -356,9 +376,12 @@ impl InteractivePage {
 
 /// Renders `page` from query results ([`query_page_data`]) with a view
 /// state: scroll offsets, matrix expansion and open slicer dropdowns (see
-/// the module docs). `state` must be the one `data` was queried with (it
-/// drives the selected-state styling). Unchanged visuals are reused from
-/// the process-wide [`VisualCache::shared`].
+/// the module docs). `data` must be queried with
+/// [`PageViewState::query_state`] of `state` (which is `state` itself
+/// unless a matrix has rows expanded below its shown levels); `state`
+/// drives the selected-state styling and the matrices' shown levels.
+/// Unchanged visuals are reused from the process-wide
+/// [`VisualCache::shared`].
 pub fn render_interactive_page(
     report: &Report,
     page: &Page,

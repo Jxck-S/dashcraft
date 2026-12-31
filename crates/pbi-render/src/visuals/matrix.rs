@@ -52,7 +52,9 @@
 //!
 //! Every body cell is a group with `HitId::data_point(visual, column,
 //! row)`: `column` = grid column (row-header columns first), `row` = index
-//! into [`visible_rows`] (which gives the row's level and group path).
+//! into [`visible_rows`] (which gives the row's level and group path, and
+//! with [`MatrixRowRef::cell`] the value a grid column shows; blank rows
+//! have no hit id).
 //! [`render_with`] takes a scroll offset and the expansion state;
 //! [`metrics`] returns the scroll geometry.
 
@@ -61,15 +63,16 @@ use serde::{Deserialize, Serialize};
 use crate::conditional::{CellSource, CfSpec, Input, evaluate_cells, find_input};
 use crate::dataview::{BLANK_LABEL, CellValue, DataView, Matrix, MatrixNode};
 use crate::layout::TextAlign;
-use crate::query::expansion_state;
+use crate::query::{DrillState, InteractionState, drill_levels, drill_state, expansion_state};
 use crate::scene::Group;
 use crate::theme::{as_bool, as_number, as_text};
 use crate::visuals::common::one_line;
+use pbi_model::Visual;
 
 use super::VisualCtx;
 use super::table::grid::{
     Applies, Grid, GridCell, GridColumn, GridMetrics, GridModel, GridRow, GridScroll, GridStyle,
-    HeaderCell, PreparedGrid, RowKind, column_property, expander_lead,
+    HeaderCell, OwnColors, PreparedGrid, RowKind, column_property, expander_lead,
 };
 use super::table::{dataview, env, parse_align, set_style};
 
@@ -97,7 +100,7 @@ pub struct MatrixOptions {
 }
 
 /// A visible body row.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MatrixRowRef {
     /// Row level of the group (`None` for a tabular subtotal row: see
@@ -108,6 +111,77 @@ pub struct MatrixRowRef {
     pub path: Vec<CellValue>,
     /// The row shows subtotals (expanded parent or tabular total row).
     pub subtotal: bool,
+    /// An empty separator row (`blankRows.showBlankRows`): no data point.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blank: bool,
+    /// Which cell of the row's node each grid column shows.
+    #[serde(default)]
+    pub cells: MatrixCells,
+}
+
+impl MatrixRowRef {
+    /// The node cell shown in grid column `series` (`None` for a row
+    /// header, an empty cell or a blank row).
+    #[must_use]
+    pub fn cell(&self, series: usize) -> Option<MatrixCellRef> {
+        let m = &self.cells;
+        if self.blank || m.values == 0 {
+            return None;
+        }
+        let k = series.checked_sub(m.header_cols)?;
+        let (column, value) = match m.shows {
+            RowValues::Columns => (k / m.values, k % m.values),
+            RowValues::One(value) => (k, value),
+            RowValues::None => return None,
+        };
+        if column >= m.columns || value >= m.values {
+            return None;
+        }
+        Some(MatrixCellRef {
+            cell: column.checked_mul(m.values)?.checked_add(value)?,
+            value,
+            column,
+        })
+    }
+}
+
+/// How the grid columns of a matrix row map to the cells of its node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MatrixCells {
+    /// Grid columns of row headers, before the first value cell.
+    pub header_cols: usize,
+    /// Value fields.
+    pub values: usize,
+    /// Column headers (the matrix's leaf columns, totals included).
+    pub columns: usize,
+    /// The value fields the row shows.
+    pub shows: RowValues,
+}
+
+/// The value fields a matrix row shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RowValues {
+    /// Each one in its own column under every column header.
+    #[default]
+    Columns,
+    /// Only this one, a column per column header (values on rows).
+    One(usize),
+    /// None: the header row of a group whose values are on the rows below.
+    None,
+}
+
+/// A value cell of a matrix row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MatrixCellRef {
+    /// Index in the node's cells (`column * values + value`).
+    pub cell: usize,
+    /// Index of the value field.
+    pub value: usize,
+    /// Index of the column header.
+    pub column: usize,
 }
 
 /// Renders the visual content (see module docs).
@@ -148,6 +222,34 @@ pub fn visible_rows(ctx: &VisualCtx<'_>, opts: &MatrixOptions) -> Vec<MatrixRowR
         .unwrap_or_default()
 }
 
+/// The row levels to query for a matrix whose reader expanded rows below
+/// its shown levels (`opts.toggled`, `opts.expand_depth`): its range in
+/// `state` widened down to the deepest expanded row's children (`None`
+/// when the range already holds them or the visual has no row levels to
+/// drill). The matrix is still rendered with `state`: the added levels
+/// only open under the expanded rows.
+pub fn query_drill(
+    visual: &Visual,
+    state: &InteractionState,
+    opts: &MatrixOptions,
+) -> Option<DrillState> {
+    if !matches!(visual.visual_type.as_str(), "pivotTable" | "matrix") {
+        return None;
+    }
+    let deepest = opts.toggled.iter().map(Vec::len).max().unwrap_or(0);
+    let wanted = deepest.max(opts.expand_depth.unwrap_or(0));
+    if wanted == 0 {
+        return None;
+    }
+    let (_, levels) = drill_levels(visual)?;
+    let d = drill_state(visual, state)?;
+    let last = d
+        .first
+        .saturating_add(wanted)
+        .min(levels.len().saturating_sub(1));
+    (last > d.last).then_some(DrillState { last, ..d })
+}
+
 /// Expansion settings.
 #[derive(Debug, Clone)]
 struct Expansion {
@@ -157,6 +259,12 @@ struct Expansion {
 
 impl Expansion {
     fn from(ctx: &VisualCtx<'_>, opts: &MatrixOptions, levels: usize) -> Self {
+        // Levels queried only for the rows the reader expanded
+        // ([`query_drill`]) stay closed elsewhere.
+        let open = query_drill(ctx.visual, ctx.state, opts)
+            .and_then(|_| drill_state(ctx.visual, ctx.state))
+            .map_or(levels, |d| d.last.saturating_sub(d.first))
+            .min(levels.saturating_sub(1));
         match opts.expand_depth {
             Some(depth) => Self {
                 depth,
@@ -165,9 +273,10 @@ impl Expansion {
             None => {
                 // Without a saved state every level that is shown is open.
                 let mut e = persisted_expansion(ctx).unwrap_or(Self {
-                    depth: levels.saturating_sub(1),
+                    depth: open,
                     toggled: Vec::new(),
                 });
+                e.depth = e.depth.min(open);
                 e.toggled.extend(opts.toggled.iter().cloned());
                 e
             }
@@ -346,6 +455,15 @@ fn build(
     set_column_widths(&ctx.visual.objects, dv, m, &mut model);
     format_columns(ctx, dv, m, &mut model);
     apply_conditional(ctx, dv, m, &mut model, &nodes);
+    let cells = MatrixCells {
+        header_cols: model.columns.iter().take_while(|c| c.row_header).count(),
+        values: m.values.len(),
+        columns: m.columns.len(),
+        shows: RowValues::Columns,
+    };
+    for r in &mut refs {
+        r.cells = cells;
+    }
     if o.bool("values", "valuesOnRow").unwrap_or(false) && !m.values.is_empty() {
         let names = m.values.iter().map(|&v| {
             dv.meta(v)
@@ -540,6 +658,12 @@ fn values_on_rows(
     }
 
     let lone = m.row_levels.is_empty();
+    let cells_of = |shows| MatrixCells {
+        header_cols: row_cols,
+        values: vc,
+        columns: m.columns.len(),
+        shows,
+    };
     let mut rows = Vec::new();
     let mut out_refs = Vec::new();
     let body = model.rows.into_iter().map(Some).zip(refs.iter().map(Some));
@@ -547,11 +671,10 @@ fn values_on_rows(
     for (row, id) in body.chain(total) {
         let Some(row) = row else { continue };
         let id = id.cloned().unwrap_or(MatrixRowRef {
-            level: None,
-            path: Vec::new(),
             subtotal: true,
+            ..MatrixRowRef::default()
         });
-        if !lone && id.level.is_none() && !id.subtotal {
+        if id.blank {
             let mut row = row;
             row.cells
                 .resize(row_cols + m.columns.len(), GridCell::default());
@@ -570,7 +693,10 @@ fn values_on_rows(
                 line_from: 0,
                 band_from: 0,
             });
-            out_refs.push(id.clone());
+            out_refs.push(MatrixRowRef {
+                cells: cells_of(RowValues::None),
+                ..id.clone()
+            });
         }
         for (v, name) in names.iter().enumerate() {
             let mut cells = vec![GridCell::default(); row_cols];
@@ -583,11 +709,15 @@ fn values_on_rows(
                     cell.indent = indent + s.indent;
                 }
             }
+            // Each cell keeps the formatting of the value column it comes from.
             cells.extend((0..m.columns.len()).map(|c| {
-                row.cells
-                    .get(row_cols + c * vc + v)
-                    .cloned()
-                    .unwrap_or_default()
+                let from = row_cols + c * vc + v;
+                let mut cell = row.cells.get(from).cloned().unwrap_or_default();
+                if let Some(column) = model.columns.get(from) {
+                    cell.align = cell.align.or(Some(column.align));
+                    cell.own = Some(OwnColors::of(column));
+                }
+                cell
             }));
             rows.push(GridRow {
                 cells,
@@ -595,17 +725,34 @@ fn values_on_rows(
                 line_from: 0,
                 band_from: 0,
             });
-            out_refs.push(id.clone());
+            out_refs.push(MatrixRowRef {
+                cells: cells_of(RowValues::One(v)),
+                ..id.clone()
+            });
         }
     }
-    for (index, row) in rows.iter_mut().enumerate() {
+    for ((index, row), id) in rows.iter_mut().enumerate().zip(&out_refs) {
         for (c, cell) in row.cells.iter_mut().enumerate() {
-            cell.hit = Some((c, index));
+            cell.hit = (!id.blank).then_some((c, index));
         }
     }
-    let columns = (0..row_cols + m.columns.len())
-        .filter_map(|c| model.columns.get(c).cloned())
-        .collect();
+    // One column per column header, with the size, sort and kind of its
+    // first value's; the values' own formatting went to their cells.
+    let mut columns: Vec<GridColumn> = model.columns.iter().take(row_cols).cloned().collect();
+    columns.extend((0..m.columns.len()).map(|c| {
+        let first = model
+            .columns
+            .get(row_cols + c * vc)
+            .cloned()
+            .unwrap_or_default();
+        GridColumn {
+            header_align: s.header_align.unwrap_or(TextAlign::Left),
+            font_color: None,
+            back_color: None,
+            applies: Applies::default(),
+            ..first
+        }
+    }));
     (
         GridModel {
             columns,
@@ -796,9 +943,8 @@ fn model<'m>(
         cells
     });
     let whole = MatrixRowRef {
-        level: None,
-        path: Vec::new(),
         subtotal: true,
+        ..MatrixRowRef::default()
     };
     if s.outline
         && let Some(cells) = total.take()
@@ -818,12 +964,7 @@ fn model<'m>(
     if m.row_levels.is_empty() && !m.values.is_empty() {
         let mut cells = vec![GridCell::default(); row_cols];
         cells.extend(b.value_cells(&m.rows, false));
-        let id = MatrixRowRef {
-            level: None,
-            path: Vec::new(),
-            subtotal: false,
-        };
-        b.push(cells, RowKind::Data, id, Some(&m.rows));
+        b.push(cells, RowKind::Data, MatrixRowRef::default(), Some(&m.rows));
     }
     let total = total.map(|cells| GridRow {
         cells,
@@ -981,7 +1122,7 @@ impl<'m> RowBuilder<'_, 'm> {
     ) {
         let index = self.rows.len();
         for (c, cell) in cells.iter_mut().enumerate() {
-            cell.hit = Some((c, index));
+            cell.hit = (!r.blank).then_some((c, index));
         }
         self.rows.push(GridRow {
             cells,
@@ -1051,6 +1192,7 @@ impl<'m> RowBuilder<'_, 'm> {
                 level: child.level.or(Some(depth)),
                 path: child_path.clone(),
                 subtotal: first,
+                ..MatrixRowRef::default()
             };
             if stepped {
                 let blank = expanded && !first;
@@ -1126,9 +1268,9 @@ impl<'m> RowBuilder<'_, 'm> {
         let mut cells = self.header(cells);
         cells.extend(self.value_cells(node, false));
         let id = MatrixRowRef {
-            level: None,
             path: path.to_vec(),
             subtotal: true,
+            ..MatrixRowRef::default()
         };
         self.push(cells, RowKind::Subtotal, id, Some(node));
     }
@@ -1138,9 +1280,8 @@ impl<'m> RowBuilder<'_, 'm> {
         let mut cells = self.header(Vec::new());
         cells.resize(self.row_cols + self.value_cols, GridCell::default());
         let id = MatrixRowRef {
-            level: None,
-            path: Vec::new(),
-            subtotal: false,
+            blank: true,
+            ..MatrixRowRef::default()
         };
         self.push(cells, RowKind::Data, id, None);
     }

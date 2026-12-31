@@ -1615,6 +1615,174 @@ fn blank_rows_follow_every_group_and_the_first_total() {
     assert_eq!(gaps("'Tabular'"), [1, 1, 2, 1, 2]);
 }
 
+/// Row `label`'s ref among the `visible_rows` of `f` (every level open).
+fn row_ref(f: &Fixture, label: &str) -> matrix::MatrixRowRef {
+    let opts = matrix::MatrixOptions {
+        expand_depth: Some(usize::MAX),
+        ..matrix::MatrixOptions::default()
+    };
+    matrix::visible_rows(&f.ctx(), &opts)
+        .into_iter()
+        .find(|r| r.path.last().is_some_and(|v| v.formatted == label))
+        .unwrap_or_else(|| panic!("no row {label}"))
+}
+
+fn cell_at(cell: usize, value: usize, column: usize) -> Option<matrix::MatrixCellRef> {
+    Some(matrix::MatrixCellRef {
+        cell,
+        value,
+        column,
+    })
+}
+
+#[test]
+fn matrix_rows_map_their_grid_columns_to_the_cells_of_their_group() {
+    // Compact: one row-header column; outline and tabular: one per level.
+    for (objects, headers) in [
+        (json!({}), 1),
+        (layout_of("'Outline'", "false"), 2),
+        (layout_of("'Tabular'", "false"), 2),
+    ] {
+        let f = matrix_fixture(objects.clone());
+        let tent = row_ref(&f, "Tent");
+        assert_eq!(tent.cell(headers - 1), None, "{objects}");
+        assert_eq!(tent.cell(headers), cell_at(0, 0, 0), "{objects}");
+        assert_eq!(tent.cell(headers + 2), cell_at(2, 0, 2), "{objects}");
+        assert_eq!(tent.cell(headers + 3), None, "{objects}");
+        let drawn = hit_kinds(&render_visual(&f.ctx()).unwrap());
+        let last = drawn.iter().filter_map(|h| match h {
+            HitKind::DataPoint { series, .. } => Some(*series),
+            _ => None,
+        });
+        assert_eq!(last.max(), Some(headers + 2), "{objects}");
+    }
+}
+
+#[test]
+fn values_on_rows_map_each_column_to_the_value_of_their_row() {
+    let mut dv = two_values_view(
+        vec![0],
+        vec![
+            node(0, "Camping", &[30, 4, 31, 5], vec![]),
+            node(0, "Hiking", &[20, 5, 21, 6], vec![]),
+        ],
+    );
+    dv.metadata.push(meta("Channel", DataType::String, false));
+    let m = dv.matrix.as_mut().unwrap();
+    m.column_levels = vec![3];
+    m.columns = vec![
+        MatrixColumn {
+            path: vec![text("Online")],
+            is_total: false,
+        },
+        MatrixColumn {
+            path: vec![],
+            is_total: true,
+        },
+    ];
+    m.rows.cells = vec![int(50), int(9), int(52), int(11)];
+    let objects = json!({"values": [{"properties": {"valuesOnRow": lit("true")}}]});
+    let f = Fixture::new(
+        visual("m1", "pivotTable", objects),
+        Rect::new(0.0, 0.0, 600.0, 400.0),
+        dv,
+    );
+
+    let refs = matrix::visible_rows(&f.ctx(), &matrix::MatrixOptions::default());
+
+    let camping: Vec<_> = refs
+        .iter()
+        .filter(|r| r.path.first().is_some_and(|v| v.formatted == "Camping"))
+        .collect();
+    assert_eq!(camping.len(), 3, "the group's row, then one per value");
+    assert_eq!(camping[0].cell(1), None);
+    assert_eq!(camping[1].cell(1), cell_at(0, 0, 0));
+    assert_eq!(camping[2].cell(1), cell_at(1, 1, 0));
+    assert_eq!(camping[2].cell(2), cell_at(3, 1, 1));
+    assert_eq!(camping[2].cell(3), None);
+    // The Returns row of Camping draws its own value under each column.
+    let g = render_visual(&f.ctx()).unwrap();
+    let returns = text_nodes(&g)
+        .into_iter()
+        .filter(|t| t.text == "Returns")
+        .min_by(|a, b| a.y.total_cmp(&b.y))
+        .unwrap()
+        .y;
+    let mut cells: Vec<_> = text_nodes(&g)
+        .into_iter()
+        .filter(|t| t.y == returns && t.anchor == TextAnchor::End)
+        .collect();
+    cells.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let cells: Vec<&str> = cells.iter().map(|t| t.text.as_str()).collect();
+    assert_eq!(cells, ["4", "5"]);
+}
+
+#[test]
+fn blank_matrix_rows_have_no_cells_and_no_hit_regions() {
+    for values_on_row in [false, true] {
+        for layout in ["'Outline'", "'Tabular'"] {
+            let mut objects = layout_of(layout, "true");
+            if values_on_row {
+                objects["values"] = json!([{"properties": {"valuesOnRow": lit("true")}}]);
+            }
+            let f = matrix_fixture(objects);
+            let refs = matrix::visible_rows(&f.ctx(), &matrix::MatrixOptions::default());
+            let blank: Vec<usize> = (0..refs.len()).filter(|&i| refs[i].blank).collect();
+            assert!(!blank.is_empty(), "{layout} {values_on_row}");
+            for &i in &blank {
+                assert!(refs[i].path.is_empty() && (0..8).all(|s| refs[i].cell(s).is_none()));
+            }
+            let hits = hit_kinds(&render_visual(&f.ctx()).unwrap());
+            assert!(!hits.is_empty());
+            for h in hits {
+                if let HitKind::DataPoint { index, .. } = h {
+                    assert!(!blank.contains(&index), "{layout} {values_on_row}: {index}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_matrix_queries_the_level_below_the_rows_its_reader_expands() {
+    use pbi_model::Page;
+    use pbi_render::visuals::PageViewState;
+    use std::borrow::Cow;
+    // No active level and no saved expansion: only the first level is
+    // queried.
+    let f = matrix_fixture(json!({}));
+    let camping = matrix::MatrixOptions {
+        toggled: vec![vec!["Camping".into()]],
+        ..matrix::MatrixOptions::default()
+    };
+    let page = Page {
+        visuals: vec![f.visual.clone()],
+        ..Page::default()
+    };
+    let mut view = PageViewState::new();
+    assert!(matches!(
+        view.query_state(&page, &f.state),
+        Cow::Borrowed(_)
+    ));
+
+    view.visual_mut("m1").matrix = camping.clone();
+    let query = view.query_state(&page, &f.state);
+
+    let drill = query.drill.get("m1").unwrap();
+    assert_eq!((drill.first, drill.last), (0, 1));
+    assert!(matrix::query_drill(&f.visual, &query, &camping).is_none());
+    // Drawn from that data with the saved range: only Camping is open.
+    let shown = texts(&matrix::render_with(&f.ctx(), &camping).unwrap());
+    assert!(shown.contains(&"Tent".to_owned()), "{shown:?}");
+    assert!(!shown.contains(&"Boots".to_owned()), "{shown:?}");
+    let all = matrix::MatrixOptions {
+        expand_depth: Some(1),
+        ..matrix::MatrixOptions::default()
+    };
+    let shown = texts(&matrix::render_with(&f.ctx(), &all).unwrap());
+    assert!(shown.contains(&"Boots".to_owned()), "{shown:?}");
+}
+
 #[test]
 fn a_total_that_runs_on_over_empty_headers_does_not_widen_its_column() {
     let widths = |name: &'static str| {

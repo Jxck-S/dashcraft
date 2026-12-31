@@ -372,6 +372,70 @@ fn the_colour_of_a_column_applies_to_the_cells_it_is_switched_on_for() {
 }
 
 #[test]
+fn values_on_rows_keep_the_formatting_of_their_own_value_under_every_column() {
+    let red = Color::parse("#C00000").unwrap();
+    let green = Color::parse("#00A000").unwrap();
+    let drawn_by = |years: bool| {
+        let mut fields = vec![("Rows", col("Region"))];
+        if years {
+            fields.push(("Columns", col("Year")));
+        }
+        fields.extend([
+            ("Values", measure("Total Sales")),
+            ("Values", measure("Margin")),
+        ]);
+        let objects = json!({
+            "values": [{"properties": {"valuesOnRow": prop("true")}}],
+            "columnFormatting": [
+                {"properties": {"fontColor": color("#C00000")},
+                 "selector": {"metadata": "Sales.Total Sales"}},
+                {"properties": {"fontColor": color("#00A000"), "styleTotal": prop("true")},
+                 "selector": {"metadata": "Sales.Margin"}}
+            ]
+        });
+        drawn(visual(
+            "m",
+            "pivotTable",
+            (0.0, 0.0, 600.0, 600.0),
+            fields,
+            objects,
+        ))
+    };
+
+    for years in [false, true] {
+        let g = drawn_by(years);
+        // Body values above the grand total: sales ($) red, margins green.
+        let all = text_nodes(&g);
+        let top = all.iter().find(|t| t.text == "Region").unwrap().y;
+        let grand = all
+            .iter()
+            .filter(|t| t.text == "Total" && t.anchor == TextAnchor::Start)
+            .map(|t| t.y)
+            .fold(0.0, f64::max);
+        let body: Vec<&&TextNode> = all
+            .iter()
+            .filter(|t| t.anchor == TextAnchor::End && t.y > top && t.y < grand)
+            .collect();
+        assert!(body.len() >= 8, "{:?}", texts(&g));
+        for t in body {
+            let want = if t.text.starts_with('$') { red } else { green };
+            assert_eq!(t.style.color, want, "{} (years: {years})", t.text);
+        }
+        // The grand total: only the margin is switched on for totals.
+        assert_ne!(text(&g, "$960").style.color, red, "years: {years}");
+        assert_eq!(text(&g, "280").style.color, green, "years: {years}");
+    }
+
+    // The total column is drawn as totals for both values (North 60, South
+    // $500 are only there).
+    let g = drawn_by(true);
+    for total in ["$500", "60", "220"] {
+        assert_eq!(text(&g, total).style.weight, 700, "{total}");
+    }
+    assert_eq!(text(&g, "170").style.weight, 400);
+}
+
+#[test]
 fn a_collapsed_column_level_has_a_button_in_its_headers() {
     let expanders = |saved: Json| {
         let mut v = matrix("Total Sales", Json::Null);

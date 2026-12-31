@@ -457,6 +457,27 @@ pub(crate) struct GridCell {
     pub cf: Option<Box<CellStyle>>,
     /// Drawn instead of text: the picture a value holds as a data URI.
     pub image: Option<Arc<ImageResource>>,
+    /// `Some`: the `columnFormatting` colors to use instead of the column's
+    /// (a matrix with its values on rows: the cell's value field's).
+    pub own: Option<OwnColors>,
+}
+
+/// A value field's own colors (`columnFormatting`) and what they apply to.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct OwnColors {
+    pub font_color: Option<Color>,
+    pub back_color: Option<Color>,
+    pub applies: Applies,
+}
+
+impl OwnColors {
+    pub(crate) fn of(column: &GridColumn) -> Self {
+        Self {
+            font_color: column.font_color,
+            back_color: column.back_color,
+            applies: column.applies,
+        }
+    }
 }
 
 impl GridCell {
@@ -1678,8 +1699,11 @@ impl<'m, 'f> Grid<'m, 'f> {
             {
                 text_style.color = color;
             }
-            let own = column.filter(|c| c.applies.to(row.kind));
-            if let Some(fc) = own.and_then(|c| c.font_color) {
+            let own = cell
+                .own
+                .or_else(|| column.map(OwnColors::of))
+                .filter(|o| o.applies.to(row.kind));
+            if let Some(fc) = own.and_then(|o| o.font_color) {
                 text_style.color = fc;
             }
             let cf = cell.cf.as_deref();
@@ -1690,7 +1714,7 @@ impl<'m, 'f> Grid<'m, 'f> {
             let edge = x.round();
             let cell_rect = Rect::new(edge, y, (x + w).round() - edge, h);
             let back = own
-                .and_then(|c| c.back_color)
+                .and_then(|o| o.back_color)
                 .or(if cell.row_header && row.kind == RowKind::Data {
                     self.style.row_header_bg
                 } else {

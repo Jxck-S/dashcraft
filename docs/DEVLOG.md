@@ -16,6 +16,7 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   - `conditional::icons`: arrows are drawn as rimmed strokes.
 - **Why**: several `pivotTable` settings were read but not drawn, or not read at all, and text in wide tables drifted by a few pixels per column, so that columns and line breaks ended up elsewhere than in the service.
 - **Numbers**: 20 new tests in `tests/grid_settings.rs` run a visual's definition through query and drawing on a synthetic model, 15 more in `tests/visuals_grids.rs`. Five Acme render snapshots changed, all in their table or matrix only. Scroll steps take as long as before (P01, P08); the first render of a 50 000-row table (P02) takes 5% longer, 321 ms against 306 ms (target 1,000).
+- **Review fixes** (maintainer, before merge): with values on rows, each cell keeps its own value's `columnFormatting`, and widths, sort and the total flag come from the right column; expanding a row of a matrix that queries only its first level now queries the level below (`matrix::query_drill`, `PageViewState::query_state`, used by `pbi-ops` canvas jobs); tooltips and copy read the cell the grid drew (`MatrixRowRef::cell`, for every layout and values on rows), and blank separator rows have no hit or tooltip. Tests: 4 in `visuals_grids.rs`, 1 in `grid_settings.rs`, and 2 through `Registry::execute` in `pbi-ops/tests/canvas.rs`.
 
 ### CodeQL: ABF storage-name counter renamed
 
