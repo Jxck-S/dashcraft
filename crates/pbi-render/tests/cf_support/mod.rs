@@ -21,7 +21,7 @@
 
 use std::sync::Arc;
 
-use arrow::array::{ArrayRef, Int64Array, StringArray};
+use arrow::array::{ArrayRef, Int64Array, StringArray, TimestampMicrosecondArray};
 use arrow::record_batch::RecordBatch;
 use pbi_engine::Engine;
 use pbi_model::{
@@ -44,6 +44,9 @@ pub fn model() -> Model {
     ] {
         sales.columns.push(Column::data(name, dt));
     }
+    let mut day = Column::data("Day", DataType::DateTime);
+    day.format_string = Some("yyyy-mm-dd".into());
+    sales.columns.push(day);
     let mut add = |name: &str, expr: &str, format: Option<&str>| {
         let mut m = Measure::new(name, expr);
         m.format_string = format.map(str::to_owned);
@@ -125,6 +128,17 @@ fn ints(values: &[i64]) -> ArrayRef {
     Arc::new(Int64Array::from(values.to_vec()))
 }
 
+/// Dates (`yyyy-mm-dd`) as a column.
+fn days(values: &[&str]) -> ArrayRef {
+    let micros = values.iter().map(|day| {
+        let day: chrono::NaiveDate = day.parse().unwrap();
+        day.and_time(chrono::NaiveTime::MIN)
+            .and_utc()
+            .timestamp_micros()
+    });
+    Arc::new(TimestampMicrosecondArray::from_iter_values(micros))
+}
+
 pub fn env() -> QueryEnv {
     let model = model();
     let mut engine = Engine::new(&model);
@@ -149,6 +163,18 @@ pub fn env() -> QueryEnv {
         ("Year", ints(&[2025, 2026, 2026, 2025, 2026, 2026, 2025])),
         ("Amount", ints(&[100, 150, 50, 200, 300, 120, 40])),
         ("Cost", ints(&[80, 90, 70, 150, 130, 100, 60])),
+        (
+            "Day",
+            days(&[
+                "2025-01-10",
+                "2026-01-10",
+                "2026-03-05",
+                "2025-03-05",
+                "2026-04-01",
+                "2026-05-01",
+                "2025-02-01",
+            ]),
+        ),
     ])
     .unwrap();
     let calc = RecordBatch::try_from_iter([

@@ -46,7 +46,6 @@ const NO_TITLE_TYPES: &[&str] = &[
     "image",
     "actionButton",
     "slicer",
-    "advancedSlicerVisual",
     "listSlicer",
     "textSlicer",
     "card",

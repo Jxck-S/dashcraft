@@ -243,7 +243,7 @@ impl Command for CanvasScroll {
         CommandMeta {
             id: "canvas.scroll",
             title: "Scroll a visual",
-            summary: "Scrolls a table, matrix or slicer list by a delta (clamped to its range) and returns the re-rendered page.",
+            summary: "Scrolls a table, matrix, slicer or card by a delta (clamped to its range) and returns the re-rendered page.",
             examples: &[(
                 "Scroll a table down",
                 r#"{"docId": "d1", "page": "1", "visual": "a1b2c3", "dy": 200}"#,
@@ -844,8 +844,8 @@ impl Command for CanvasToggleMatrixRow {
     fn meta() -> CommandMeta {
         CommandMeta {
             id: "canvas.toggleMatrixRow",
-            title: "Expand/collapse a matrix row",
-            summary: "Expands or collapses the matrix row of a cell hit and returns the re-rendered page.",
+            title: "Expand/collapse a row",
+            summary: "Expands or collapses the matrix row of a cell hit, or the row of a slicer over several fields, and returns the re-rendered page.",
             long_running: true,
             examples: &[(
                 "Toggle a row",

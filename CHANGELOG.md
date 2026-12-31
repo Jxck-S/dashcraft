@@ -6,17 +6,26 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ### Added
 
+- Slicers over several fields: a tree with the saved expansion, whose rows open and close in the canvas (also to fields the report does not query yet) and select every value below them; a dropdown names a single chosen pair with its fields.
+- Relative date picker slicers (`RelativeDatePicker`): the button, the days and the period in words, and a popup with the relative controls and both dates. Relative periods can count from the first or last date in the data.
+- Button slicers: fill, text and outline per state, shapes, a grid or cards, scrolling or paging arrows. Horizontal lists page too.
+- New cards in a row, a column or a grid with a scrollbar, and a display unit and decimals per measure; new cards and multi-row cards scroll in the canvas.
 - Matrices: the outline and tabular layouts (`general.layout`), values on rows, subtotals per level and their position, blank rows between groups, unbanded row headers, saved column widths per header, and expand buttons in column headers.
 - Tables and matrices: columns that grow to fit, `columnFormatting` for headers, values, subtotals and totals separately, decimals per column, a field's own format string, and pictures from values that hold an image data URI.
 
 ### Changed
 
+- Slicers and cards are laid out closer to the Power BI service: headers, boxes, rows, checkboxes, ranges, tiles, and the places of values and labels. Texts that do not fit end in an ellipsis instead of being cut or shrunk, and a card without a display unit shows the unit that fits (`2.02K`), as Power BI's Auto does.
+- A slicer marks the values that a selection saved for another column or only for its first field keeps.
 - Tables and matrices are laid out closer to the Power BI service: cell padding, column widths, sort-arrow strip, row banding from the theme, expand/collapse boxes, scrollbars and conditional-formatting arrows. The total row of a table stays in view while the rows scroll.
 - A matrix without a saved expansion state shows its active row levels expanded, as Power BI does.
 - `SUMMARIZECOLUMNS` evaluates measures that combine aggregations (ratios, `IF`, variables, `CALCULATE` with fixed filters, `SUMX` over a stored table) in one pass over the data for all groups instead of once per group, and leaves out the combinations that have no rows before it evaluates anything. An iterator that calls a measure for every row (`SUMX(Sales, [Total])`) reads the row instead of filtering the model per row. A matrix of 1,000 products by 6 regions with four such measures over 1 million rows takes about half a second (new perf scenario P26); over 100,000 rows it went from 4.8 s to 65 ms. What the one pass does not cover is still evaluated per group.
 
 ### Fixed
 
+- A matrix row that the report saved open closes at the first click.
+- "Expand all" on a matrix keeps the rows that were opened by hand open. Its row headers copy their own label, also in the compact layout, and an empty cell of an open group shows and copies no hidden subtotal.
+- A single text or number on a card is formatted as in a table.
 - The bands of tables and matrices follow the theme, so rows stay readable on a dark one.
 - A matrix keeps its column headers when the grand total is blank, and keeps a group that has a value of its own when its details are blank.
 - `SUMMARIZECOLUMNS` no longer drops a group because of a filter on another table that the measure removes, such as `CALCULATE([Amount], REMOVEFILTERS(Sales))` under a filter on `Sales`.

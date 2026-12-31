@@ -20,6 +20,8 @@
 //! page and visual filters are [`VisualFilters::value_conditions`] (applied
 //! to the visual's rows).
 
+use std::borrow::Cow;
+
 use pbi_engine::FilterContext;
 use pbi_model::{Condition, Filter, InteractionKind, Page, Report, Visual};
 
@@ -112,6 +114,7 @@ pub(crate) fn page_filter_base(
     ] {
         for f in list {
             let f = state.filters.apply(level, f);
+            let f = anchored(env, &filters, f, &QueryLimits::default());
             let plan = builder.plan(&f);
             apply_plan(&mut filters, &mut top_n, scope, &f, plan);
         }
@@ -152,6 +155,7 @@ pub(crate) fn visual_filters_with_base(
     let name = super::export::source_name(&visual.name);
     for f in &visual.filters {
         let f = state.filters.apply(FilterLevel::Visual(name), f);
+        let f = anchored(env, &out, f, limits);
         let plan = builder.plan(&f);
         apply_plan(&mut out, &mut top_n, WarningScope::Visual, &f, plan);
     }
@@ -198,7 +202,7 @@ pub(crate) fn visual_filters_with_base(
             Some(InteractionKind::HighlightFilter) => note_highlight(&mut out, &slicer.name),
             _ => {}
         }
-        apply_slicer(&builder, &mut out, slicer, selection);
+        apply_slicer(env, &mut out, slicer, selection, limits);
     }
 
     if let Some(points) = &state.selected_points
@@ -244,6 +248,27 @@ pub(crate) fn visual_filters_with_base(
     out
 }
 
+/// `filter` with a condition that counts from a date in the data counting
+/// from that date ([`QueryEnv::anchored`]).
+fn anchored<'f>(
+    env: &QueryEnv,
+    out: &VisualFilters,
+    filter: Cow<'f, Filter>,
+    limits: &QueryLimits,
+) -> Cow<'f, Filter> {
+    let condition = filter
+        .condition
+        .as_ref()
+        .and_then(|c| env.anchored(&out.context, c, limits));
+    match condition {
+        Some(condition) => Cow::Owned(Filter {
+            condition: Some(condition),
+            ..filter.into_owned()
+        }),
+        None => filter,
+    }
+}
+
 fn apply_plan(
     out: &mut VisualFilters,
     top_n: &mut Vec<Pending>,
@@ -282,11 +307,13 @@ fn apply_plan(
 }
 
 fn apply_slicer(
-    builder: &FilterBuilder<'_>,
+    env: &QueryEnv,
     out: &mut VisualFilters,
     slicer: &Visual,
     selection: &SlicerSelection,
+    limits: &QueryLimits,
 ) {
+    let builder = &env.builder();
     let warn = |message: String| {
         QueryWarning::new(WarningScope::Slicer, message).with_source(slicer.name.clone())
     };
@@ -309,7 +336,8 @@ fn apply_slicer(
     }
     if let Some(condition) = &selection.condition {
         let mut plan = FilterPlan::default();
-        builder.plan_condition(condition, &mut plan);
+        let anchored = env.anchored(&out.context, condition, limits);
+        builder.plan_condition(anchored.as_ref().unwrap_or(condition), &mut plan);
         for f in plan.filters {
             out.context.add(f);
         }

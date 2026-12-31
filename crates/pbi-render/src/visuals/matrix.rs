@@ -252,12 +252,25 @@ pub fn query_drill(
 
 /// Expansion settings.
 #[derive(Debug, Clone)]
-struct Expansion {
+pub(super) struct Expansion {
     depth: usize,
     toggled: Vec<Vec<String>>,
 }
 
 impl Expansion {
+    /// The open rows of a slicer that queries `shown` levels for every value:
+    /// the saved ones, changed by the reader's `toggled` rows.
+    pub(super) fn of_slicer(ctx: &VisualCtx<'_>, shown: usize, toggled: &[Vec<String>]) -> Self {
+        let open = shown.saturating_sub(1);
+        let mut e = persisted_expansion(ctx, "Values").unwrap_or(Self {
+            depth: open,
+            toggled: Vec::new(),
+        });
+        e.depth = e.depth.min(open);
+        e.toggled.extend(toggled.iter().cloned());
+        e
+    }
+
     fn from(ctx: &VisualCtx<'_>, opts: &MatrixOptions, levels: usize) -> Self {
         // Levels queried only for the rows the reader expanded
         // ([`query_drill`]) stay closed elsewhere.
@@ -272,7 +285,7 @@ impl Expansion {
             },
             None => {
                 // Without a saved state every level that is shown is open.
-                let mut e = persisted_expansion(ctx).unwrap_or(Self {
+                let mut e = persisted_expansion(ctx, "Rows").unwrap_or(Self {
                     depth: open,
                     toggled: Vec::new(),
                 });
@@ -283,9 +296,11 @@ impl Expansion {
         }
     }
 
-    fn expanded(&self, depth: usize, path: &[String]) -> bool {
-        let toggled = self.toggled.iter().any(|t| t.as_slice() == path);
-        (depth < self.depth) != toggled
+    /// Whether the row with the labels `path`, at `depth`, is open.
+    pub(super) fn expanded(&self, depth: usize, path: &[String]) -> bool {
+        // A row the report saved open and the reader closed is in there twice.
+        let toggled = self.toggled.iter().filter(|t| t.as_slice() == path);
+        (depth < self.depth) != (toggled.count() % 2 == 1)
     }
 }
 
@@ -298,9 +313,10 @@ fn next_level_unpinned(ctx: &VisualCtx<'_>, shown: usize) -> bool {
         .is_some_and(|level| level.get("isPinned").and_then(as_bool) != Some(true))
 }
 
-/// Best-effort read of `visual.expansionStates` (see module docs).
-fn persisted_expansion(ctx: &VisualCtx<'_>) -> Option<Expansion> {
-    let state = expansion_state(ctx.visual, "Rows")?;
+/// Best-effort read of `visual.expansionStates` for the levels of `role`
+/// (see module docs).
+fn persisted_expansion(ctx: &VisualCtx<'_>, role: &str) -> Option<Expansion> {
+    let state = expansion_state(ctx.visual, role)?;
     let mut e = Expansion {
         depth: 0,
         toggled: Vec::new(),
@@ -461,8 +477,13 @@ fn build(
         columns: m.columns.len(),
         shows: RowValues::Columns,
     };
-    for r in &mut refs {
-        r.cells = cells;
+    for (r, node) in refs.iter_mut().zip(&nodes) {
+        // An open group whose subtotals are hidden or below it shows no
+        // values in its own row.
+        r.cells = MatrixCells {
+            shows: node.map_or(RowValues::None, |_| cells.shows),
+            ..cells
+        };
     }
     if o.bool("values", "valuesOnRow").unwrap_or(false) && !m.values.is_empty() {
         let names = m.values.iter().map(|&v| {

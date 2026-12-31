@@ -106,6 +106,8 @@
 
   const width = $derived(rendered?.width || page.width)
   const height = $derived(rendered?.height || page.height)
+  /** Diameter of a range handle, as the slicer draws it (page units). */
+  const HANDLE_SIZE = 26
   const px = (v: number) => `${Math.round(v * zoom * 100) / 100}px`
   const byName = $derived(new Map(page.visuals.map((v) => [v.name, v])))
   const selectedDto = $derived(page.visuals.find((v) => v.id === selectedVisualId) ?? null)
@@ -343,7 +345,7 @@
     const hit = hitOf(event)
     if (!hit && inOverlay(event)) return
     tip = null
-    if (hit?.kind === 'dataPoint' && (event.target as Element).closest('.pbi-expander')) {
+    if (hit && (event.target as Element).closest('.pbi-expander')) {
       void toggleRow(hit.id)
       return
     }
@@ -1193,8 +1195,8 @@
       {/if}
       {#each rangeSlicers as { visual, range: r } (visual)}
         {#each [['low', r.lowBox], ['high', r.highBox]] as const as [which, box] (which)}
+          {@const v = handleValue(visual, r, which)}
           {#if box}
-            {@const v = handleValue(visual, r, which)}
             <input
               class="chrome-control range-box"
               type="text"
@@ -1210,28 +1212,30 @@
               }}
               onclick={(e) => e.stopPropagation()}
             />
-            {@const t = r.track}
-            {#if t && v != null && r.min != null && r.max != null}
-              <div
-                class="chrome-control range-handle"
-                class:dragging={drag?.visual === visual && drag.which === which}
-                role="slider"
-                tabindex="0"
-                aria-label={r.single ? 'Value' : which === 'low' ? 'Range start' : 'Range end'}
-                aria-valuemin={r.min}
-                aria-valuemax={r.max}
-                aria-valuenow={v}
-                aria-valuetext={rangeText(r, v)}
-                style:left={px(handleX(r, v) - 7)}
-                style:top={px(t.y + t.height / 2 - 7)}
-                onpointerdown={(e) => handleDown(e, visual, which, r)}
-                onpointermove={(e) => handleMove(e, r)}
-                onpointerup={(e) => handleUp(e, r)}
-                onpointercancel={() => (drag = null)}
-                onkeydown={(e) => handleKey(e, visual, which, r)}
-                onclick={(e) => e.stopPropagation()}
-              ></div>
-            {/if}
+          {/if}
+          {@const t = r.track}
+          {#if t && (box || (!r.lowBox && !r.highBox)) && v != null && r.min != null && r.max != null}
+            <div
+              class="chrome-control range-handle"
+              class:dragging={drag?.visual === visual && drag.which === which}
+              role="slider"
+              tabindex="0"
+              aria-label={r.single ? 'Value' : which === 'low' ? 'Range start' : 'Range end'}
+              aria-valuemin={r.min}
+              aria-valuemax={r.max}
+              aria-valuenow={v}
+              aria-valuetext={rangeText(r, v)}
+              style:left={px(handleX(r, v))}
+              style:top={px(t.y + t.height / 2)}
+              style:width={px(HANDLE_SIZE)}
+              style:height={px(HANDLE_SIZE)}
+              onpointerdown={(e) => handleDown(e, visual, which, r)}
+              onpointermove={(e) => handleMove(e, r)}
+              onpointerup={(e) => handleUp(e, r)}
+              onpointercancel={() => (drag = null)}
+              onkeydown={(e) => handleKey(e, visual, which, r)}
+              onclick={(e) => e.stopPropagation()}
+            ></div>
           {/if}
         {/each}
       {/each}
@@ -1633,9 +1637,8 @@
 
   .range-handle {
     box-sizing: border-box;
-    width: 14px;
-    height: 14px;
-    border: 1px solid #605e5c;
+    transform: translate(-50%, -50%);
+    border: 2px solid #605e5c;
     border-radius: 50%;
     background: #fff;
     cursor: grab;

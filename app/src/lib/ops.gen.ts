@@ -692,19 +692,19 @@ export interface CanvasHitParams {
   hitId: string
 }
 
-/** Interactive geometry of a slicer, table or matrix. */
+/** Interactive geometry of a slicer, table, matrix or card that scrolls. */
 export interface CanvasInteractionOut {
   visual: string
-  /** `slicer`, `table` or `matrix`. */
+  /** `slicer`, `table`, `matrix` or `card`. */
   kind: string
   scroll: ScrollOut | null
   /** Slicers: `dropdown`, `list`, `tile`, `range` or `relative`. */
   slicerMode: string | null
   /** Slicer header band. */
   header: RectOut | null
-  /** Collapsed dropdown box. */
+  /** Collapsed dropdown box, or the button of a relative date picker. */
   dropdown: RectOut | null
-  /** The open dropdown popup (in the overlay), `null` when closed. */
+  /** The open popup (in the overlay), `null` when closed. */
   popup: RectOut | null
   /** Search box, when the slicer has one. */
   search: RectOut | null
@@ -6943,7 +6943,10 @@ export interface RuleOutcomeOut {
 /** A value of a filter rule. */
 export type RuleValue = string | number | boolean
 
-/** Scroll position and range of a table / matrix body or slicer list. */
+/**
+ * Scroll position and range of a table / matrix body, a slicer's list or
+ * tiles, or a card.
+ */
 export interface ScrollOut {
   x: number
   y: number
@@ -8946,7 +8949,7 @@ export interface OpsCommands {
   'canvas.render': { params: CanvasRenderParams; output: CanvasPageOut }
   /** Applies a click on a hit region (slicer item, data point, button, dropdown) and returns the re-rendered page and any button action. */
   'canvas.click': { params: CanvasClickParams; output: CanvasChangeOut }
-  /** Scrolls a table, matrix or slicer list by a delta (clamped to its range) and returns the re-rendered page. */
+  /** Scrolls a table, matrix, slicer or card by a delta (clamped to its range) and returns the re-rendered page. */
   'canvas.scroll': { params: CanvasScrollParams; output: CanvasChangeOut }
   /** Replaces a slicer's selection by value (no hit ids needed) and returns the re-rendered page. */
   'canvas.setSlicer': { params: CanvasSetSlicerParams; output: CanvasPageOut }
@@ -8968,7 +8971,7 @@ export interface OpsCommands {
   'canvas.applySlicers': { params: CanvasApplySlicersParams; output: CanvasPageOut }
   /** Filters a slicer's list (or open dropdown) by a search text and returns the re-rendered page. */
   'canvas.setSlicerSearch': { params: CanvasSearchParams; output: CanvasPageOut }
-  /** Expands or collapses the matrix row of a cell hit and returns the re-rendered page. */
+  /** Expands or collapses the matrix row of a cell hit, or the row of a slicer over several fields, and returns the re-rendered page. */
   'canvas.toggleMatrixRow': { params: CanvasHitParams; output: CanvasPageOut }
   /** Closes the open slicer dropdowns of a page. */
   'canvas.closePopups': { params: CanvasClosePopupsParams; output: CanvasChangeOut }
@@ -9556,7 +9559,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     canvasRender: (params: CanvasRenderParams, options?: O) => run('canvas.render', params, options),
     /** Applies a click on a hit region (slicer item, data point, button, dropdown) and returns the re-rendered page and any button action. */
     canvasClick: (params: CanvasClickParams, options?: O) => run('canvas.click', params, options),
-    /** Scrolls a table, matrix or slicer list by a delta (clamped to its range) and returns the re-rendered page. */
+    /** Scrolls a table, matrix, slicer or card by a delta (clamped to its range) and returns the re-rendered page. */
     canvasScroll: (params: CanvasScrollParams, options?: O) => run('canvas.scroll', params, options),
     /** Replaces a slicer's selection by value (no hit ids needed) and returns the re-rendered page. */
     canvasSetSlicer: (params: CanvasSetSlicerParams, options?: O) => run('canvas.setSlicer', params, options),
@@ -9578,7 +9581,7 @@ export function makeOps<O = undefined>(run: OpsRunner<O>) {
     canvasApplySlicers: (params: CanvasApplySlicersParams, options?: O) => run('canvas.applySlicers', params, options),
     /** Filters a slicer's list (or open dropdown) by a search text and returns the re-rendered page. */
     canvasSetSlicerSearch: (params: CanvasSearchParams, options?: O) => run('canvas.setSlicerSearch', params, options),
-    /** Expands or collapses the matrix row of a cell hit and returns the re-rendered page. */
+    /** Expands or collapses the matrix row of a cell hit, or the row of a slicer over several fields, and returns the re-rendered page. */
     canvasToggleMatrixRow: (params: CanvasHitParams, options?: O) => run('canvas.toggleMatrixRow', params, options),
     /** Closes the open slicer dropdowns of a page. */
     canvasClosePopups: (params: CanvasClosePopupsParams, options?: O) => run('canvas.closePopups', params, options),

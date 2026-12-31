@@ -434,7 +434,13 @@ async fn acme_second_culture_relabels_and_is_recreated_byte_identical() {
         let caption = label["caption"].as_str().unwrap();
         let measure = label["measure"].as_str().unwrap();
         let formatted = label["formatted"].as_str().unwrap();
-        assert!(svg.contains(caption), "{caption}");
+        // A caption that is wider than its card ends in an ellipsis.
+        let shown = svg.contains(&format!(">{caption}<"))
+            || svg.split('…').rev().skip(1).any(|part| {
+                let cut = part.rsplit('>').next().unwrap();
+                cut.chars().count() > 10 && caption.starts_with(cut)
+            });
+        assert!(shown, "{caption}");
         assert!(!svg.contains(&format!(">{measure}<")), "{measure}");
         assert!(svg.contains(formatted), "{formatted}");
     }

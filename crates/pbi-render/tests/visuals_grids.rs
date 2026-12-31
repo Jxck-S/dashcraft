@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use pbi_engine::Value;
-use pbi_model::{DataType, FieldExpr, PropValue, SortDirection, SortItem, Visual};
+use pbi_model::{DataType, FieldExpr, Projection, PropValue, SortDirection, SortItem, Visual};
 use pbi_render::dataview::{
     Categorical, CategoryColumn, CellValue, ColumnMeta, DataView, DataViewKind, FieldRef,
     FieldRefKind, Matrix, MatrixColumn, MatrixNode, SlicerData, TableData,
@@ -213,6 +213,80 @@ fn dropdown_objects() -> Json {
     })
 }
 
+fn drawn(visual_type: &str, objects: Json, content: Rect, dv: DataView) -> Group {
+    let f = Fixture::new(visual("s", visual_type, objects), content, dv);
+    render_visual(&f.ctx()).unwrap()
+}
+
+fn tiles(g: &Group) -> Vec<Rect> {
+    let of = |n: &Node| match n {
+        Node::Group(t) => t.id.as_ref().and(t.children.first()).cloned(),
+        _ => None,
+    };
+    nodes(g)
+        .into_iter()
+        .filter_map(of)
+        .filter_map(|n| match n {
+            Node::Rect(r) => Some(r.rect),
+            _ => None,
+        })
+        .collect()
+}
+
+fn buttons(layout: Json, content: Rect, names: &[&str]) -> Group {
+    let objects = json!({"layout": [{"properties": layout}]});
+    drawn(
+        "advancedSlicerVisual",
+        objects,
+        content,
+        slicer_view(names, all_selected()),
+    )
+}
+
+fn picker(objects: Json, period: Vec<CellValue>, content: Rect) -> Group {
+    let mut objects = objects;
+    objects["data"] = json!([{"properties": {"mode": lit("'RelativeDatePicker'")}}]);
+    let mut dv = slicer_view(&[], all_selected());
+    dv.metadata[0] = meta("Day", DataType::DateTime, false);
+    dv.slicer = Some(SlicerData {
+        all_selected: period.is_empty(),
+        period,
+        ..SlicerData::default()
+    });
+    drawn("slicer", objects, content, dv)
+}
+
+/// A field that a slicer shows.
+fn shown_field(name: &str) -> Projection {
+    Projection {
+        role: "Values".into(),
+        display_name: Some(name.into()),
+        active: Some(true),
+        ..Projection::default()
+    }
+}
+
+fn two_levels(selected: Vec<usize>) -> DataView {
+    let mut dv = slicer_view(
+        &["Coffee", "Coffee", "Tea"],
+        SlicerData {
+            all_selected: selected.is_empty(),
+            selected,
+            ..SlicerData::default()
+        },
+    );
+    dv.metadata.push(meta("Product", DataType::String, false));
+    dv.categorical
+        .as_mut()
+        .unwrap()
+        .categories
+        .push(CategoryColumn {
+            meta_idx: 1,
+            values: ["Latte", "Mocha", "Green"].map(text).to_vec(),
+        });
+    dv
+}
+
 /// A 216×72 slicer (1px border + 5px padding → 204×60 content).
 fn slicer_fixture(objects: Json, dv: DataView) -> Fixture {
     Fixture::new(
@@ -234,16 +308,16 @@ fn dropdown_slicer_shows_bold_header_all_and_chevron() {
     assert_eq!(t[0].style.weight, 700);
     assert_eq!(
         (t[0].style.family.as_str(), t[0].style.size_pt),
-        ("DIN", 10.0)
+        ("Segoe UI Semibold", 12.0)
     );
     // Header 8px inside the content box, baseline 13px below its top.
-    assert_eq!((t[0].x, t[0].y), (36.0, 165.0));
+    assert_eq!((t[0].x, t[0].y), (36.0, 169.0));
     // "All" in the secondary text color, inside the box.
     assert_eq!(t[1].style.color, Color::rgb(0x60, 0x5E, 0x5C));
     let layout = slicer::layout(&f.ctx(), &SlicerOptions::default());
     assert_eq!(layout.mode, SlicerMode::Dropdown);
-    assert_eq!(layout.dropdown, Some(Rect::new(33.0, 175.0, 194.0, 27.0)));
-    assert_eq!((t[1].x, t[1].y), (39.0, 194.0));
+    assert_eq!(layout.dropdown, Some(Rect::new(33.0, 180.0, 194.0, 27.0)));
+    assert_eq!((t[1].x, t[1].y), (39.0, 200.0));
     // The box toggles the popup; no item hit ids while collapsed.
     assert_eq!(hit_kinds(&g), [HitKind::Button]);
     let chevron = nodes(&g)
@@ -287,7 +361,7 @@ fn dropdown_summary_follows_the_selection() {
 }
 
 #[test]
-fn slicer_header_ellipsizes_below_about_210px() {
+fn long_slicer_headers_end_in_an_ellipsis() {
     let mut dv = slicer_view(&["Retail"], all_selected());
     dv.metadata[0].display_name = "Customer Segment Group".into();
     let header = |width: f64| {
@@ -298,8 +372,7 @@ fn slicer_header_ellipsizes_below_about_210px() {
         );
         texts(&render_visual(&f.ctx()).unwrap())[0].clone()
     };
-    assert_eq!(header(216.0), "Customer Segment Group");
-    assert_eq!(header(212.0), "Customer Segment Group");
+    assert_eq!(header(246.0), "Customer Segment Group");
     let short = header(205.0);
     assert!(short.ends_with('…'), "{short}");
     assert!(header(150.0).len() < short.len());
@@ -361,7 +434,10 @@ fn inverted_mode_checks_everything_and_single_select_uses_radios() {
     let boxes = groups_with_class(&g, "pbi-checkbox");
     assert!(boxes.len() == 2 && boxes.iter().all(|b| b.children.len() == 2));
 
-    let objects = json!({"data": [{"properties": {"mode": lit("'Basic'")}}]});
+    let objects = json!({
+        "data": [{"properties": {"mode": lit("'Basic'")}}],
+        "selection": [{"properties": {"strictSingleSelect": lit("true")}}]
+    });
     let sel = SlicerData {
         selected: vec![1],
         values: vec![vec![text("B")]],
@@ -423,7 +499,7 @@ fn long_lists_scroll_with_a_scrollbar() {
     let layout = slicer::layout(&f.ctx(), &SlicerOptions::default());
     assert!(layout.max_scroll > 0.0);
     let g = render_visual(&f.ctx()).unwrap();
-    assert!(has_fill(&g, Color::rgb(0xAE, 0xAD, 0xAC)));
+    assert!(has_fill(&g, Color::rgb(0x8A, 0x8A, 0x8A)));
     let shown = texts(&g);
     assert!(shown.contains(&"Item 00".to_owned()) && !shown.contains(&"Item 39".to_owned()));
     let end = SlicerOptions {
@@ -1883,4 +1959,470 @@ fn group_totals_can_stand_below_their_rows_or_be_switched_off() {
         names(off),
         ["Camping", "Tent", "Stove", "Hiking", "Boots", "Total"]
     );
+}
+
+// ---------------------------------------------------------------------------
+// Slicers: buttons, trees, ranges and date pickers
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_button_slicer_has_three_columns_whatever_the_most_tiles_setting_says() {
+    let names = ["A", "B", "C", "D"];
+    let content = Rect::new(0.0, 0.0, 500.0, 130.0);
+
+    let plain = tiles(&buttons(json!({}), content, &names));
+    let most = tiles(&buttons(json!({"maxTiles": lit("5L")}), content, &names));
+
+    assert_eq!(plain, most);
+    assert_eq!((plain[0].y, plain[3].x), (plain[2].y, plain[0].x));
+    assert!(plain[3].y > plain[0].bottom());
+}
+
+#[test]
+fn a_button_slicer_with_a_grid_fills_its_content() {
+    let grid = json!({"layout": [{"properties": {
+        "style": lit("'Table'"), "columnCount": lit("2L"), "rowCount": lit("2L")
+    }}]});
+    let content = Rect::new(0.0, 0.0, 200.0, 100.0);
+
+    let g = drawn(
+        "advancedSlicerVisual",
+        grid,
+        content,
+        slicer_view(&["A", "B", "C", "D"], all_selected()),
+    );
+
+    assert_eq!(texts(&g), ["A", "B", "C", "D"]);
+    let t = tiles(&g);
+    assert_eq!((t[0].y, t[2].x), (t[1].y, t[0].x));
+    assert!(t[3].right() > 195.0 && t[3].bottom() > 95.0, "{t:?}");
+}
+
+#[test]
+fn a_date_picker_with_a_fixed_period_names_its_days() {
+    let content = Rect::new(0.0, 0.0, 400.0, 120.0);
+    let days = || vec![text("1/1/2026"), text("7/1/2026")];
+
+    let fixed = texts(&picker(json!({}), days(), content));
+    let open = texts(&picker(json!({}), Vec::new(), content));
+    let quiet = json!({"relativeText": [{"properties": {"show": lit("false")}}]});
+    let quiet = texts(&picker(quiet, days(), content));
+
+    assert_eq!(fixed[0], "Day");
+    assert!(fixed[1].contains("1/1/2026") && fixed[1].contains("7/1/2026"));
+    assert!(fixed[2].starts_with("Selected: "), "{fixed:?}");
+    assert_eq!(open, ["Day", "No filters applied"]);
+    assert_eq!(quiet, fixed[..2]);
+}
+
+#[test]
+fn a_dropdown_names_the_fields_of_a_chosen_pair() {
+    let pick = SlicerData {
+        selected: vec![1],
+        values: vec![vec![text("Coffee"), text("Mocha")]],
+        ..SlicerData::default()
+    };
+    let mut dv = two_levels(vec![1]);
+    dv.slicer = Some(pick);
+
+    let g = drawn(
+        "slicer",
+        dropdown_objects(),
+        Rect::new(0.0, 0.0, 500.0, 60.0),
+        dv,
+    );
+
+    assert_eq!(texts(&g)[1], "Coffee (Loyalty Tier) + Mocha (Product)");
+}
+
+#[test]
+fn a_horizontal_list_shows_the_tiles_that_fit_and_an_arrow_for_the_rest() {
+    let across = json!({
+        "data": [{"properties": {"mode": lit("'Basic'")}}],
+        "general": [{"properties": {"orientation": lit("1D")}}]
+    });
+    let picked = SlicerData {
+        selected: vec![1],
+        values: vec![vec![text("Tuesday")]],
+        ..SlicerData::default()
+    };
+    let days = slicer_view(&["Monday", "Tuesday", "Wednesday", "Thursday"], picked);
+    let paths = |g: &Group| {
+        let all = nodes(g).into_iter();
+        all.filter(|n| matches!(n, Node::Path(_))).count()
+    };
+
+    let narrow = Rect::new(0.0, 0.0, 280.0, 60.0);
+    let few = drawn("slicer", across.clone(), narrow, days.clone());
+    let wide = Rect::new(0.0, 0.0, 900.0, 60.0);
+    let all = drawn("slicer", across, wide, days);
+
+    assert!(has_fill(&few, Color::rgb(0x33, 0x33, 0x33)));
+    assert!(tiles(&few).len() < 4 && paths(&few) == 1);
+    assert_eq!((tiles(&all).len(), paths(&all)), (4, 0));
+}
+
+#[test]
+fn a_low_date_range_has_a_smaller_header_unless_its_size_is_set() {
+    let mut dv = slicer_view(&[], all_selected());
+    dv.metadata[0] = meta("Score", DataType::Int64, false);
+    dv.categorical.as_mut().unwrap().categories[0].values = vec![int(5), int(40)];
+    let size = |height: f64, objects: Json| {
+        let mut v = visual("s", "slicer", objects);
+        v.position.height = height;
+        let f = Fixture::new(v, Rect::new(0.0, 0.0, 300.0, height), dv.clone());
+        text_nodes(&render_visual(&f.ctx()).unwrap())[0]
+            .style
+            .size_pt
+    };
+    let set = json!({"header": [{"properties": {"fontSize": lit("20D")}}]});
+
+    assert_eq!(size(100.0, json!({})), size(200.0, json!({})) * 0.75);
+    assert_eq!(size(100.0, set), 20.0);
+}
+
+#[test]
+fn a_low_dropdown_is_cut_off_at_the_edge_of_the_visual() {
+    let mut f = Fixture::new(
+        visual("s", "slicer", dropdown_objects()),
+        Rect::new(5.0, 5.0, 190.0, 35.0),
+        slicer_view(&["A"], all_selected()),
+    );
+    f.frame.inner = Rect::new(0.0, 0.0, 200.0, 45.0);
+
+    let g = render_visual(&f.ctx()).unwrap();
+
+    let clip = g.clip.as_ref().unwrap().rect;
+    assert_eq!((clip.y, clip.bottom()), (5.0, 45.0));
+}
+
+#[test]
+fn a_range_that_does_not_fit_shows_a_filter_icon() {
+    let mut dv = slicer_view(&[], all_selected());
+    dv.metadata[0] = meta("Score", DataType::Int64, false);
+    dv.categorical.as_mut().unwrap().categories[0].values = vec![int(5), int(40)];
+    let shown = |height: f64| {
+        let f = Fixture::new(
+            visual("s", "slicer", json!({})),
+            Rect::new(0.0, 0.0, 200.0, height),
+            dv.clone(),
+        );
+        render_visual(&f.ctx()).unwrap()
+    };
+    let small = shown(40.0);
+    assert_eq!(texts(&small), ["Score"]);
+    assert!(format!("{small:?}").contains("pbi-slicer-small"));
+    assert_eq!(texts(&shown(54.0)), ["Score", "5", "40"]);
+}
+
+#[test]
+fn a_slicer_with_two_fields_opens_as_a_collapsed_tree() {
+    let list = json!({"data": [{"properties": {"mode": lit("'Basic'")}}]});
+    let content = Rect::new(0.0, 0.0, 300.0, 200.0);
+
+    let mut v = visual("s", "slicer", list);
+    v.projections = ["Loyalty Tier", "Product"]
+        .map(|name| Projection {
+            role: "Values".into(),
+            display_name: Some(name.into()),
+            ..Projection::default()
+        })
+        .to_vec();
+    let outer = slicer_view(&["Coffee", "Tea"], all_selected());
+
+    let g = render_visual(&Fixture::new(v, content, outer).ctx()).unwrap();
+
+    assert_eq!(texts(&g), ["Loyalty Tier, Product", "Coffee", "Tea"]);
+}
+
+#[test]
+fn a_slicer_with_two_fields_shows_the_values_that_were_saved_open() {
+    let list = json!({"data": [{"properties": {"mode": lit("'Basic'")}}]});
+    let content = Rect::new(0.0, 0.0, 300.0, 200.0);
+    let level = |collapsed: bool, opened: Json| {
+        let mut v = visual("s", "slicer", list.clone());
+        let state = json!([{
+            "roles": ["Values"],
+            "levels": [
+                {"queryRefs": ["T.Loyalty Tier"], "isCollapsed": collapsed},
+                {"queryRefs": ["T.Product"], "isCollapsed": true}
+            ],
+            "root": opened
+        }]);
+        v.extra
+            .insert("expansionStates".into(), PropValue::Json(state));
+        v.projections = vec![shown_field("Loyalty Tier"), shown_field("Product")];
+        render_visual(&Fixture::new(v, content, two_levels(vec![1])).ctx()).unwrap()
+    };
+
+    let all = level(false, json!({}));
+    let tea = json!({"children": [
+        {"identityValues": [{"Literal": {"Value": "'Tea'"}}], "isToggled": true}
+    ]});
+    let one = level(true, tea);
+
+    assert_eq!(
+        texts(&all)[1..],
+        ["Coffee", "Latte", "Mocha", "Tea", "Green"]
+    );
+    assert_eq!(texts(&one)[1..], ["Coffee", "Tea", "Green"]);
+    let left = |name: &str| text_nodes(&all).iter().find(|t| t.text == name).unwrap().x;
+    assert!(left("Latte") > left("Coffee"));
+}
+
+#[test]
+fn buttons_that_do_not_fit_scroll_or_page() {
+    let content = Rect::new(0.0, 0.0, 400.0, 90.0);
+    let view = || slicer_view(&["A", "B", "C", "D"], all_selected());
+    let with = |style: Option<&str>| {
+        let mut objects = json!({"layout": [{"properties": {"rowCount": lit("1L")}}]});
+        if let Some(style) = style {
+            objects["overFlow"] = json!([{"properties": {"overFlowStyle": lit(style)}}]);
+        }
+        drawn("advancedSlicerVisual", objects, content, view())
+    };
+    let thumb = |g: &Group| has_fill(g, Color::rgb(0x8A, 0x8A, 0x8A));
+
+    let (plain, pages) = (with(None), with(Some("0D")));
+
+    assert!(thumb(&plain) && !thumb(&pages));
+    assert!(nodes(&pages).iter().any(|n| matches!(n, Node::Path(_))));
+    assert_eq!((tiles(&pages)[0].y, tiles(&plain)[0].y), (20.5, 0.5));
+}
+
+#[test]
+fn cards_of_a_button_slicer_stand_as_far_apart_as_set() {
+    let content = Rect::new(0.0, 0.0, 500.0, 60.0);
+    let apart = |style: &str, space: Option<&str>| {
+        let mut layout = json!({"style": lit(style), "rowCount": lit("1L")});
+        if let Some(space) = space {
+            layout["cellPadding"] = lit(space);
+        }
+        let t = tiles(&buttons(layout, content, &["A", "B", "C"]));
+        t[1].x - t[0].right()
+    };
+
+    let set = apart("'Cards'", Some("20D"));
+    let unset = apart("'Cards'", None);
+    let table = apart("'Table'", Some("20D"));
+
+    assert!((set - unset - 12.0).abs() < 1.5, "{set} {unset}");
+    assert!(table < 2.0, "{table}");
+}
+
+#[test]
+fn empty_button_places_are_kept_only_when_fit_to_space_is_off() {
+    let content = Rect::new(0.0, 0.0, 500.0, 60.0);
+    let right = |fits: &str| {
+        let grid = json!({"columnCount": lit("5L"), "rowCount": lit("1L"), "autoGrid": lit(fits)});
+        tiles(&buttons(grid, content, &["A", "B"]))[1].right()
+    };
+
+    assert!(right("true") > 490.0);
+    assert!(right("false") < 200.0);
+}
+
+#[test]
+fn every_button_of_an_overflowing_slicer_can_be_scrolled_into_view() {
+    let content = Rect::new(0.0, 0.0, 400.0, 90.0);
+    let seen = |style: &str, scroll: f64| {
+        let objects = json!({
+            "layout": [{"properties": {"rowCount": lit("1L")}}],
+            "overFlow": [{"properties": {"overFlowStyle": lit(style)}}]
+        });
+        let view = slicer_view(&["A", "B", "C", "D"], all_selected());
+        let f = Fixture::new(visual("s", "advancedSlicerVisual", objects), content, view);
+        let opts = SlicerOptions {
+            scroll,
+            ..SlicerOptions::default()
+        };
+        let g = slicer::render_with(&f.ctx(), &opts).unwrap();
+        let shown: Vec<String> = text_nodes(&g).iter().map(|t| t.text.clone()).collect();
+        (shown, slicer::layout(&f.ctx(), &opts).max_scroll)
+    };
+
+    for style in ["0D", "1D"] {
+        let (first, max_scroll) = seen(style, 0.0);
+        let (last, _) = seen(style, max_scroll);
+
+        assert!(max_scroll > 0.0);
+        assert_eq!(
+            (first, last),
+            (
+                vec!["A".into(), "B".into(), "C".into()],
+                vec!["D".to_string()]
+            )
+        );
+    }
+}
+
+#[test]
+fn the_button_of_a_date_picker_follows_its_settings() {
+    let content = Rect::new(0.0, 0.0, 400.0, 120.0);
+    let first = |settings: Json| {
+        let button = json!({"calendarButton": [{"properties": settings}]});
+        let g = picker(button, vec![text("1"), text("2")], content);
+        let boxes = nodes(&g)
+            .into_iter()
+            .filter(|n| matches!(n, Node::Rect(r) if r.stroke.is_some()))
+            .count();
+        (boxes, text_nodes(&g)[1].x)
+    };
+
+    let (boxed, near) = first(json!({}));
+    let (bare, _) = first(json!({"strokeShow": lit("false")}));
+    let (_, far) = first(json!({"iconSize": lit("40D")}));
+
+    assert!(boxed > bare);
+    assert!((far - near - 20.0).abs() < 0.01, "{near} {far}");
+}
+
+#[test]
+fn the_corners_of_a_button_are_a_share_of_its_height_and_move_its_text() {
+    let shown = |height: f64| {
+        let objects = json!({
+            "layout": [{"properties": {"rowCount": lit("1L")}}],
+            "shapeCustomRectangle": [{"properties": {
+                "tileShape": lit("'rectangleRounded'"),
+                "rectangleRoundedCurve": lit("50L")
+            }}]
+        });
+        let content = Rect::new(0.0, 0.0, 600.0, height);
+        let view = slicer_view(&["A"], all_selected());
+        let g = drawn("advancedSlicerVisual", objects, content, view);
+        let (tile, radius) = nodes(&g)
+            .into_iter()
+            .find_map(|n| match n {
+                Node::Rect(r) if r.radius > 0.0 => Some((r.rect, r.radius)),
+                _ => None,
+            })
+            .unwrap();
+        let text = nodes(&g)
+            .into_iter()
+            .find_map(|n| match n {
+                Node::Text(t) => Some(t.x),
+                _ => None,
+            })
+            .unwrap();
+        (radius / tile.height, text)
+    };
+
+    let (low, high) = (shown(50.0), shown(100.0));
+
+    assert!((low.0 - 0.5).abs() < 0.02, "{low:?}");
+    assert!((high.0 - 0.5).abs() < 0.02, "{high:?}");
+    assert!(high.1 > low.1 + 5.0, "{low:?} {high:?}");
+}
+
+#[test]
+fn the_days_of_a_narrow_date_picker_go_on_a_second_line() {
+    let days = || vec![text("Thursday 1 January"), text("Wednesday 1 July")];
+
+    let wide = texts(&picker(
+        json!({}),
+        days(),
+        Rect::new(0.0, 0.0, 600.0, 120.0),
+    ));
+    let narrow = texts(&picker(
+        json!({}),
+        days(),
+        Rect::new(0.0, 0.0, 200.0, 160.0),
+    ));
+
+    assert_eq!(wide.len(), 3);
+    assert!(narrow.len() > 3, "{narrow:?}");
+}
+
+#[test]
+fn the_end_a_date_range_leaves_open_is_locked() {
+    let mut dv = slicer_view(&[], all_selected());
+    dv.metadata[0] = meta("Score", DataType::Int64, false);
+    dv.categorical.as_mut().unwrap().categories[0].values = vec![int(5), int(40)];
+    let shown = |mode: &str| {
+        let list = json!({"data": [{"properties": {"mode": lit(mode)}}]});
+        let f = Fixture::new(
+            visual("s", "slicer", list),
+            Rect::new(0.0, 0.0, 300.0, 100.0),
+            dv.clone(),
+        );
+        let layout = slicer::layout(&f.ctx(), &SlicerOptions::default());
+        let range = layout.range.unwrap();
+        let g = render_visual(&f.ctx()).unwrap();
+        let ink: Vec<Color> = text_nodes(&g)[1..].iter().map(|t| t.style.color).collect();
+        (
+            texts(&g),
+            ink,
+            range.low_box.is_some(),
+            range.high_box.is_some(),
+        )
+    };
+
+    let (words, both, ..) = shown("'Between'");
+    let (before, locked, low, high) = shown("'Before'");
+
+    assert_eq!(words, ["Score", "5", "40"]);
+    assert_eq!(before, words);
+    assert_eq!(both[0], both[1]);
+    assert_ne!(locked[0], locked[1]);
+    assert_eq!((low, high), (false, true));
+}
+
+#[test]
+fn the_tiles_of_a_horizontal_slicer_have_room_around_their_text() {
+    let years: Vec<String> = (2025..2037).map(|y| y.to_string()).collect();
+    let years: Vec<&str> = years.iter().map(String::as_str).collect();
+    let shown = |blank: Option<CellValue>, width: f64, height: f64| {
+        let mut view = slicer_view(&years, all_selected());
+        view.categorical.as_mut().unwrap().categories[0]
+            .values
+            .extend(blank);
+        let objects = json!({
+            "data": [{"properties": {"mode": lit("'Basic'")}}],
+            "general": [{"properties": {"orientation": lit("1D")}}],
+            "items": [{"properties": {"textSize": lit("9D")}}]
+        });
+        let content = Rect::new(0.0, 0.0, width, height);
+        let g = drawn("slicer", objects, content, view);
+        let first = text_nodes(&g)[1].x;
+        let tiles = text_nodes(&g).len() - 1;
+        let rows = text_nodes(&g)[1..].iter().filter(|t| t.x == first).count();
+        (tiles / rows, rows)
+    };
+    let blank = CellValue::new(Value::Blank, "(Blank)");
+
+    let plain = shown(None, 444.0, 60.0);
+    let with_blank = shown(Some(blank), 444.0, 60.0);
+    let (low, high) = (shown(None, 300.0, 146.0), shown(None, 300.0, 152.0));
+
+    assert_eq!((plain, with_blank), ((8, 1), (6, 1)));
+    assert_eq!((low.1, high.1), (2, 3));
+}
+
+#[test]
+fn tiles_fill_the_columns_of_a_high_slicer_from_top_to_bottom() {
+    let across = json!({
+        "data": [{"properties": {"mode": lit("'Basic'")}}],
+        "general": [{"properties": {"orientation": lit("1D")}}]
+    });
+    let names: Vec<String> = (1..=12).map(|i| i.to_string()).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let place = |content: Rect| {
+        let g = drawn(
+            "slicer",
+            across.clone(),
+            content,
+            slicer_view(&names, all_selected()),
+        );
+        let all: Vec<(String, f64, f64)> = text_nodes(&g)[1..]
+            .iter()
+            .map(|t| (t.text.clone(), t.x, t.y))
+            .collect();
+        let columns = all.iter().filter(|t| (t.2 - all[0].2).abs() < 0.01).count();
+        let second = (all[1].1 - all[0].1).abs() < 0.01;
+        (all.len(), columns, second)
+    };
+
+    assert_eq!(place(Rect::new(0.0, 0.0, 330.0, 220.0)), (12, 3, true));
+    assert_eq!(place(Rect::new(0.0, 0.0, 200.0, 140.0)), (6, 3, true));
+    assert_eq!(place(Rect::new(0.0, 0.0, 900.0, 60.0)), (12, 12, false));
 }

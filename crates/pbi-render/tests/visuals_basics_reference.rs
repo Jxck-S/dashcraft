@@ -61,7 +61,11 @@ fn every_card_shows_its_expected_value_on_the_rendered_page() {
                     .unwrap_or_else(|| panic!("{visual}: no data"));
                 let label = label(dv, measure);
                 let texts = visual_texts(&rendered.scene, visual);
-                let shown = texts.windows(2).any(|w| w[0] == want && w[1] == label);
+                // A label that is wider than its card ends in an ellipsis.
+                let shown = texts.windows(2).any(|w| {
+                    let cut = w[1].strip_suffix('…');
+                    w[0] == want && (w[1] == label || cut.is_some_and(|l| label.starts_with(l)))
+                });
                 rows.push(format!(
                     "{short:<9} {name:<18} {:<12} {label:<26} expected {want:>12}  {}",
                     card["visualType"].as_str().unwrap_or_default(),

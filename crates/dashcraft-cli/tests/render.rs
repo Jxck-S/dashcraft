@@ -213,11 +213,19 @@ fn mini_pbip(root: &Path) -> PathBuf {
             ]}}]}}),
         ),
         card("overview", "total", (10.0, 60.0, 180.0, 90.0), "Total"),
-        card(
+        visual(
             "overview",
             "refreshed",
             (200.0, 60.0, 220.0, 90.0),
-            "Refreshed",
+            json!({
+                "visualType": "cardVisual",
+                "query": {"queryState": {"Data": {"projections": [
+                    projection(measure("Sales", "Refreshed"), "Sales.Refreshed", "Refreshed")
+                ]}}},
+                "objects": {"value": [{"properties": {
+                    "fontSize": {"expr": {"Literal": {"Value": "14D"}}}
+                }}]}
+            }),
         ),
         visual(
             "overview",

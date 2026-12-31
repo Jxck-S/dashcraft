@@ -353,6 +353,10 @@ pub struct SlicerData {
     pub all_selected: bool,
     /// Selected values, including ones not in the current list.
     pub values: Vec<Vec<CellValue>>,
+    /// The first and the last day a date condition keeps, for a slicer that
+    /// shows them (empty otherwise).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub period: Vec<CellValue>,
 }
 
 /// A decomposition tree (`decompositionTreeVisual`): the analysed value at

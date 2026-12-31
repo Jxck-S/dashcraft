@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Online / Online Overview (FitToPage, 1280×720, 14 visuals)
-page svg: 35950 bytes, fnv1a 46c4b53d35849e4b
+page svg: 35034 bytes, fnv1a 9b2289953349931e
 
 a7c66460647c2f31f219 shape 1280×64 at (0, 0): svg c2d49bb7ac205d20, 0 data points
 
@@ -14,7 +14,7 @@ ec2cae0a6609976b1686 textbox 680×48 at (24, 8): svg 9be9917af2ff54e8, 0 data po
 dc3526a14816153b5bf4 actionButton 120×36 at (1136, 14): svg ba057a781bea260d, 0 data points
   | Reset
 
-a7ffc46c144f47dfb492 slicer 200×300 at (24, 76): svg 35c4edb80904855d, 0 data points
+a7ffc46c144f47dfb492 slicer 200×300 at (24, 76): svg 4171081d9eb0cf2b, 0 data points
   | Loyalty tier
   | Select all
   | (Blank)
@@ -23,7 +23,7 @@ a7ffc46c144f47dfb492 slicer 200×300 at (24, 76): svg 35c4edb80904855d, 0 data p
   | Silver
   | Unassigned
 
-3d4874ac0bcfb9c0f53d cardVisual 1016×124 at (240, 76): svg 166aa539396566ca, 0 data points
+3d4874ac0bcfb9c0f53d cardVisual 1016×124 at (240, 76): svg 37c57a32a11a8a5c, 0 data points
   | $235,768.30
   | Total Sales
   | 1,024
@@ -35,12 +35,12 @@ a7ffc46c144f47dfb492 slicer 200×300 at (24, 76): svg 35c4edb80904855d, 0 data p
   | $230.24
   | Avg Order Value
 
-f251dbc74c2b67f5305d card 240×124 at (240, 216): svg 583f3cc6f97888d7, 0 data points
+f251dbc74c2b67f5305d card 240×124 at (240, 216): svg 177bfaeaadd31266, 0 data points
   | Mobile sessions
   | 678
   | Sessions
 
-c359151cf9df2b5ad588 cardVisual 500×124 at (496, 216): svg cd0950574c3ac3b3, 0 data points
+c359151cf9df2b5ad588 cardVisual 500×124 at (496, 216): svg 48f604cd4f4501ef, 0 data points
   | 8.6%
   | Conversion Rate
   | 8.0

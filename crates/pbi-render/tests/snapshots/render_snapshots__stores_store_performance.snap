@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Stores / Store Performance (FitToPage, 1280×720, 14 visuals)
-page svg: 105807 bytes, fnv1a 5b8ae07c9a872a5b
+page svg: 106522 bytes, fnv1a ec2aa5a49f8c20ab
 
 9b2792b8239b52dc5cbc shape 1280×64 at (0, 0): svg db72110097218115, 0 data points
 
@@ -17,16 +17,16 @@ aeed43591f2afff982af actionButton 120×36 at (1000, 14): svg a2c3d091879cd6dc, 0
 dc300d95929adff1db1a actionButton 120×36 at (1136, 14): svg a39eeb0a3e3317d5, 0 data points
   | All regions
 
-ba3b1b7c5a9cede8452c slicer 240×64 at (24, 76): svg e18372f946dca89e, 0 data points
+ba3b1b7c5a9cede8452c slicer 240×64 at (24, 76): svg cb746fca33e2279f, 0 data points
   | Region
   | West
 
-6aecd77deab2cb76c2e5 slicer 240×64 at (24, 148): svg 37d5a875feebe35c, 0 data points
+6aecd77deab2cb76c2e5 slicer 240×64 at (24, 148): svg 02ec28d50de7b321, 0 data points
   | Order date
-  | 2025-01-01
-  | 2025-12-31
+  | 1/1/2025
+  | 12/31/2025
 
-c81376feb163c3047446 cardVisual 976×136 at (280, 76): svg ed62aa2ecae2b08b, 0 data points
+c81376feb163c3047446 cardVisual 976×136 at (280, 76): svg 54f02a62c1370007, 0 data points
   | $111,981.75
   | Total Sales
   | $102,500

@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Overview / Executive Summary (FitToPage, 1280×720, 14 visuals)
-page svg: 42943 bytes, fnv1a ce272f477812cde7
+page svg: 42325 bytes, fnv1a 792710c3e2dd7de1
 
 923adeb43119cf2eccfc shape 1280×64 at (0, 0): svg 0ba2991a9d328fe6, 0 data points
 
@@ -16,17 +16,17 @@ page svg: 42943 bytes, fnv1a ce272f477812cde7
   | Product Detail
   | Time Intelligence
 
-5db7384676d59b0fb322 slicer 360×64 at (24, 76): svg 5cafd873ff7f03d7, 0 data points
+5db7384676d59b0fb322 slicer 360×64 at (24, 76): svg 75f771ad37d78eb6, 0 data points
   | Year
   | (Blank)
   | 2024
   | 2025
 
-578558f36aded7690edd slicer 220×64 at (400, 76): svg a3ec0e5aa4a25462, 0 data points
+578558f36aded7690edd slicer 220×64 at (400, 76): svg 5f7e1468c3b13c53, 0 data points
   | Region
   | All
 
-f7a9c9413fef68532313 cardVisual 1000×124 at (24, 152): svg 19a8fb69f684deb6, 0 data points
+f7a9c9413fef68532313 cardVisual 1000×124 at (24, 152): svg 4debc624de694b00, 0 data points
   | $457,432.15
   | Total Sales
   | 2,024
@@ -38,7 +38,7 @@ f7a9c9413fef68532313 cardVisual 1000×124 at (24, 152): svg 19a8fb69f684deb6, 0 
   | 374
   | Active Customers
 
-d1534ca5259c4de6151d card 216×124 at (1040, 152): svg 221b259cb7b9a385, 0 data points
+d1534ca5259c4de6151d card 216×124 at (1040, 152): svg 9f7e3f4b46ea0c29, 0 data points
   | Sales (dynamic format)
   | $457.4K
   | Sales (Scaled)

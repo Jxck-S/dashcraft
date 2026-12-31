@@ -7,6 +7,20 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-30
 
+### Slicers and cards: layouts, trees and scrolling as in the service
+
+- **What** (`pbi-render`, `pbi-ops`, `app`):
+  - `visuals::slicer`: button slicers lay out their tiles with `layout`, `overFlow` and the shape settings, and go through them with arrows; horizontal lists scroll; date pickers show their range boxes, handles and saved period; a slicer over several fields is a tree with rows to open (`slicer::tree`). Icons, tiles, dates and the tree are modules of their own.
+  - `visuals::card`: tiles and rows that do not fit scroll instead of shrinking (`CardOptions`), text places and automatic display units as in the service.
+  - `query`: a slicer queries down to the level its reader opened or its selection reaches (`drill::drilled_visual`); a saved selection of fewer fields than the slicer shows marks the rows below it; relative periods keep their anchor.
+  - `pbi-ops` canvas: a click on a tree row selects every value below it, partly selected rows are completed first, and the choice survives closing the row, saving and opening the report. The wheel scrolls cards and tiles.
+  - Matrix corrections: "Expand all" keeps rows that were opened by hand open; every row header copies its own label (`canvas.contextMenu`), and an open group without a subtotal in its row has no value in its tooltip (`MatrixCells::shows`).
+- **Why**: slicers over several fields showed one flat list of joined values, tiles and card rows that did not fit were left out without a way to reach them, and `cardVisual` text drifted from the service.
+- **Interactive side**: opening, clicking, scrolling, saving and copying are covered through `Registry::execute` in `pbi-ops/tests/canvas.rs`; the render cache keys the new view state (open rows, scroll of cards and tiles).
+- **Fixture**: the card on the tooltip page of the Acme Stores report had `maxTiles: 1`, which the service ignores; it now says `orientation: 1`, which is what the page meant.
+- **Numbers**: 56 new tests, 11 of them through `Registry::execute`. Eight Acme render snapshots changed, all in their slicers and cards only. P01, P02, P07 and P08 are the same before and after (two runs each on a 4-core Linux container: P02 544 and 544 ms before, 544 and 518 ms after; P07 4.01 and 3.74 ms before, 3.97 and 3.70 ms after).
+- **Open**: see `GAPS.md` for the slicer and card settings that are still not drawn.
+
 ### `SUMMARIZECOLUMNS`: composed measures in one pass, two lost-group fixes
 
 - **What**: four `pbi-dax` modules beside `eval/fast.rs`. `grouped.rs` walks an expression once and

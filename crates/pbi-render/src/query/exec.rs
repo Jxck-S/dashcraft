@@ -20,13 +20,13 @@ use crate::theme::as_bool;
 use crate::visuals::table::grid::column_property;
 
 use super::context::{VisualFilters, visual_filters};
-use super::filter::{ColumnRef, Pred, coerce_value, compile_pred};
-use super::interaction::InteractionState;
+use super::filter::{ColumnRef, Pred, coerce_literal, coerce_value, compile_pred};
+use super::interaction::{InteractionState, SlicerSelection, persisted_selection};
 use super::plan::{
     PlannedField, RoleKind, Shape, SortKey, ValueExpr, plan_cf_inputs, plan_fields, same_field,
     shape_of, sort_keys, sorts_by_value_by_default, value_field,
 };
-use super::{QueryEnv, QueryLimits, VisualQueryError};
+use super::{QueryEnv, QueryLimits, VisualQueryError, relative};
 
 mod decomp;
 
@@ -797,10 +797,12 @@ impl Exec<'_> {
         self.infer_types(&rows, &layout);
         let row = rows.into_iter().next();
         if let [only] = values.as_slice() {
-            let cell = match &row {
-                Some(r) => self.cell_at(r, &layout, *only, true),
-                None => self.cell(Value::Blank, *only, true),
-            };
+            // BLANK reads "(Blank)" here; any other value as in a table.
+            let cell = row
+                .as_ref()
+                .map(|r| self.cell_at(r, &layout, *only, false))
+                .filter(|cell| !cell.is_blank())
+                .unwrap_or_else(|| self.cell(Value::Blank, *only, true));
             return Ok(DataView {
                 kind: DataViewKind::Single,
                 single: Some(cell),
@@ -856,7 +858,7 @@ impl Exec<'_> {
             ..SlicerData::default()
         };
         if let Some(sel) = state.shown_selection(&self.visual.name) {
-            let wanted: Vec<Vec<ValueKey>> = sel
+            let wanted: HashSet<Vec<ValueKey>> = sel
                 .values
                 .iter()
                 .map(|t| {
@@ -866,6 +868,12 @@ impl Exec<'_> {
                         .collect()
                 })
                 .collect();
+            // A slicer that also queries the levels its reader opened has
+            // longer rows than its selection.
+            let widths: HashSet<usize> = wanted.iter().map(Vec::len).filter(|w| *w > 0).collect();
+            if let Some(condition) = &sel.condition {
+                slicer.period = self.selected_period(condition, groups.first());
+            }
             slicer.inverted = sel.inverted;
             slicer.all_selected = sel.is_all();
             slicer.selected = rows
@@ -873,21 +881,17 @@ impl Exec<'_> {
                 .enumerate()
                 .filter(|(_, r)| {
                     let k = keys_of(r.get(..cols.len()).unwrap_or_default());
-                    wanted.contains(&k)
+                    (widths.iter()).any(|&w| k.get(..w).is_some_and(|k| wanted.contains(k)))
                 })
                 .map(|(i, _)| i)
                 .collect();
-            slicer.values = sel
-                .values
-                .iter()
-                .map(|t| {
-                    t.iter()
-                        .zip(&groups)
-                        .zip(&cols)
-                        .map(|((v, &f), c)| self.cell(coerce_value(v, &c.data_type), f, true))
-                        .collect()
-                })
-                .collect();
+            slicer.values = self.chosen_cells(&sel.values, &groups, &cols);
+            if let Some(condition) = &sel.condition {
+                self.choose_by_condition(condition, &layout, (&rows, &cols), &mut slicer)?;
+            }
+            if self.saved_without_key(sel, &cols) {
+                slicer.selected.clear();
+            }
         }
         Ok(DataView {
             kind: DataViewKind::Categorical,
@@ -900,6 +904,127 @@ impl Exec<'_> {
             slicer: Some(slicer),
             ..DataView::default()
         })
+    }
+
+    /// The first and last day of a date condition as cells of `field`: a
+    /// relative one, or a fixed one on a slicer that shows its days.
+    fn selected_period(&self, condition: &Condition, field: Option<&usize>) -> Vec<CellValue> {
+        let query = self.env;
+        let anchored = query.anchored(&self.filters.context, condition, self.limits);
+        let relative = query
+            .now
+            .and_then(|now| relative::period(anchored.as_ref().unwrap_or(condition), now));
+        let period = relative.or_else(|| {
+            relative::shows_period(self.visual)
+                .then(|| relative::fixed_period(condition))
+                .flatten()
+        });
+        let (Some((first, last)), Some(&field)) = (period, field) else {
+            return Vec::new();
+        };
+        [first, last]
+            .map(|day| {
+                let micros = day.and_utc().timestamp_micros();
+                self.cell(Value::DateTime(micros), field, true)
+            })
+            .to_vec()
+    }
+
+    /// Whether the slicer's saved filter is on another column than the one its
+    /// field groups by ([`pbi_model::Column::group_by_columns`]): Power BI
+    /// then filters, but marks no item.
+    fn saved_without_key(&self, sel: &SlicerSelection, cols: &[ColumnRef]) -> bool {
+        let [col] = cols else {
+            return false;
+        };
+        let by = (self.env.model.column(&col.table, &col.column))
+            .map(|c| c.group_by_columns())
+            .unwrap_or_default();
+        if by.is_empty() || sel.is_all() {
+            return false;
+        }
+        let on_key = match &sel.condition {
+            Some(Condition::In { exprs, .. }) => {
+                exprs.len() == by.len()
+                    && exprs.iter().zip(&by).all(|(e, name)| {
+                        same_field(e, &FieldExpr::column(col.table.clone(), name.clone()))
+                    })
+            }
+            Some(_) => true,
+            None => false,
+        };
+        !on_key && matches!(persisted_selection(self.visual), Ok(Some(saved)) if saved == *sel)
+    }
+
+    /// The selected tuples as cells of the slicer's fields.
+    fn chosen_cells(
+        &self,
+        values: &[Vec<Value>],
+        groups: &[usize],
+        cols: &[ColumnRef],
+    ) -> Vec<Vec<CellValue>> {
+        values
+            .iter()
+            .map(|t| {
+                t.iter()
+                    .zip(groups)
+                    .zip(cols)
+                    .map(|((v, &f), c)| self.cell(coerce_value(v, &c.data_type), f, true))
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Marks the rows that an `In` condition keeps, on any columns: the
+    /// slicer's own, only its first ones, or others of the same table.
+    fn choose_by_condition(
+        &mut self,
+        condition: &Condition,
+        layout: &Layout,
+        (rows, cols): (&[Row], &[ColumnRef]),
+        slicer: &mut SlicerData,
+    ) -> Result<(), VisualQueryError> {
+        let (inner, inverted) = match condition {
+            Condition::Not(inner) => (inner.as_ref(), true),
+            other => (other, false),
+        };
+        let Condition::In { exprs, values } = inner else {
+            return Ok(());
+        };
+        let mut context = self.filters.context.clone();
+        let builder = self.env.builder();
+        if builder.add_condition(inner, &mut context).is_err() {
+            return Ok(());
+        }
+        let outer = exprs.len() < cols.len()
+            && exprs.iter().zip(cols).all(|(field, col)| {
+                builder
+                    .resolve_column(field)
+                    .is_ok_and(|resolved| resolved.dax() == col.dax())
+            });
+        let width = cols.len();
+        let kept = self.run_in(layout, &context)?;
+        let tuple = |row: &Row| row.get(..width).unwrap_or_default().to_vec();
+        let keys: HashSet<Vec<ValueKey>> = kept.iter().map(|r| keys_of(&tuple(r))).collect();
+        slicer.selected = (rows.iter().enumerate())
+            .filter(|(_, r)| keys.contains(&keys_of(&tuple(r))))
+            .map(|(i, _)| i)
+            .collect();
+        slicer.inverted = inverted;
+        let chosen: Vec<Vec<Value>> = if outer {
+            values
+                .iter()
+                .map(|t| {
+                    t.iter()
+                        .filter_map(|literal| Some(coerce_literal(&literal.value().ok()?, None)))
+                        .collect()
+                })
+                .collect()
+        } else {
+            kept.iter().map(tuple).collect()
+        };
+        slicer.values = self.chosen_cells(&chosen, &layout.group_fields, cols);
+        Ok(())
     }
 
     fn category_columns(&self, rows: &[Row], layout: &Layout) -> Vec<CategoryColumn> {

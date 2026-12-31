@@ -921,8 +921,10 @@ fn maximize_bookmarks_and_focus_mode_fill_the_page() {
 fn card_visual(name: &str, height: f64) -> Visual {
     let mut v = visual(name, "cardVisual", (24.0, 152.0, 153.07, height));
     v.objects = json!({
-        "value": [{"properties": {"fontSize": lit("24D"), "fontFamily": lit("'Calibri'")}, "selector": {"id": "default"}}],
-        "label": [{"properties": {"fontSize": lit("10D")}, "selector": {"id": "default"}}],
+        "value": [{"properties": {"fontSize": lit("24D"), "fontFamily": lit("'Calibri'"), "labelDisplayUnits": lit("1D")}, "selector": {"id": "default"}}],
+        "label": [{"properties": {"fontSize": lit("10D"), "position": lit("'belowValue'")}, "selector": {"id": "default"}}],
+        "layout": [{"properties": {"paddingUniform": lit("12L")}, "selector": {"id": "default"}}],
+        "spacing": [{"properties": {"verticalSpacing": lit("2L")}, "selector": {"id": "default"}}],
         "padding": [{"properties": {"paddingUniform": lit("6L")}, "selector": {"id": "default"}}],
         "outline": [{"properties": {"show": lit("false")}, "selector": {"id": "default"}}],
         "border": [{"properties": {"show": lit("false")}, "selector": {"id": "default"}}]
@@ -965,8 +967,8 @@ fn short_cards_clip_the_label_and_default_cards_draw_a_tile_border() {
     let data = Ok(single("Order Count", int(2024)));
     let (g, _) = render_one(&card_visual("tall", 100.0), Some(&data));
     assert_eq!(visible_texts(&g), ["2024", "Order Count"]);
-    let (g, _) = render_one(&card_visual("short", 80.0), Some(&data));
-    assert_eq!(visible_texts(&g), ["2024"], "label clipped below ~100px");
+    let (g, _) = render_one(&card_visual("short", 48.0), Some(&data));
+    assert_eq!(visible_texts(&g), ["2024"]);
 
     let mut plain = visual("plain", "cardVisual", (0.0, 0.0, 200.0, 120.0));
     plain.objects =
@@ -986,7 +988,7 @@ fn short_cards_clip_the_label_and_default_cards_draw_a_tile_border() {
 fn cards_with_several_values_blank_and_errors() {
     let blank = Ok(single("Avg Order Value", CellValue::blank()));
     let (g, _) = render_one(&card_visual("b", 100.0), Some(&blank));
-    text_of(&texts(&g), "(Blank)");
+    text_of(&texts(&g), "--");
 
     let table = DataView {
         kind: DataViewKind::Table,
@@ -1007,7 +1009,7 @@ fn cards_with_several_values_blank_and_errors() {
     let (g, _) = render_one(&wide, Some(&Ok(table)));
     let all = texts(&g);
     let x678 = text_of(&all, "678").0;
-    let xb = text_of(&all, "(Blank)").0;
+    let xb = text_of(&all, "--").0;
     assert!(xb > x678 + 150.0, "tiles side by side: {x678} {xb}");
     text_of(&all, "Store Orders");
 
@@ -1264,4 +1266,405 @@ fn image_visual_and_page_background_image_render_and_rasterize() {
     assert!(red(200, 150));
     // The unresolvable web image shows the placeholder, not red.
     assert!(!red(1000, 550));
+}
+
+// ---------------------------------------------------------------------------
+// Cards
+// ---------------------------------------------------------------------------
+
+fn tiles_card(count: usize, size: (f64, f64), layout: Json) -> Visual {
+    let mut v = visual("card", "cardVisual", (0.0, 0.0, size.0, size.1));
+    v.projections = (1..=count)
+        .map(|n| pbi_model::Projection {
+            role: "Data".into(),
+            query_ref: format!("T.V{n}"),
+            ..pbi_model::Projection::default()
+        })
+        .collect();
+    v.objects = json!({"layout": [{"properties": layout}],
+        "value": [{"properties": {"fontSize": lit("12D")}, "selector": {"id": "default"}}]});
+    v
+}
+
+fn tiles_data(count: usize) -> DataView {
+    let metadata = (1..=count).map(|n| {
+        let mut m = meta(&format!("V{n}"), "Data", true);
+        m.query_ref = format!("T.V{n}");
+        m
+    });
+    DataView {
+        kind: DataViewKind::Table,
+        metadata: metadata.collect(),
+        table: Some(pbi_render::dataview::TableData {
+            columns: (0..count).collect(),
+            rows: vec![vec![int(1_234_567); count]],
+            totals: None,
+            hidden: Vec::new(),
+        }),
+        ..DataView::default()
+    }
+}
+
+fn tiles_of(v: &Visual, count: usize) -> (Vec<Rect>, Option<Rect>) {
+    let (g, _) = render_one(v, Some(&Ok(tiles_data(count))));
+    // Tiles that scroll are in a clipped group.
+    let rects = g
+        .children
+        .iter()
+        .flat_map(|c| match c {
+            Node::Group(shown) => shown.children.as_slice(),
+            other => std::slice::from_ref(other),
+        })
+        .filter_map(|c| match c {
+            Node::Rect(r) => Some(r),
+            _ => None,
+        });
+    let (tiles, bars): (Vec<_>, Vec<_>) = rects.partition(|r| r.stroke.is_some());
+    (
+        tiles.iter().map(|r| r.rect).collect(),
+        bars.first().map(|r| r.rect),
+    )
+}
+
+fn grid(tiles: &[Rect]) -> (usize, usize) {
+    let distinct = |values: Vec<f64>| {
+        let mut values = values;
+        values.sort_by(f64::total_cmp);
+        values.dedup();
+        values.len()
+    };
+    (
+        distinct(tiles.iter().map(|r| r.x).collect()),
+        distinct(tiles.iter().map(|r| r.y).collect()),
+    )
+}
+
+#[test]
+fn a_card_lays_its_tiles_out_by_orientation() {
+    let shown = |layout: Json| {
+        let (tiles, bar) = tiles_of(&tiles_card(7, (400.0, 300.0), layout), 7);
+        (grid(&tiles), bar.is_some())
+    };
+
+    assert_eq!(shown(json!({})), ((7, 1), false));
+    assert_eq!(shown(json!({"columnCount": lit("2L")})), ((2, 1), true));
+    assert_eq!(shown(json!({"maxTiles": lit("2L")})), ((7, 1), false));
+    assert_eq!(shown(json!({"orientation": lit("1D")})), ((1, 3), true));
+    assert_eq!(shown(json!({"orientation": lit("0D")})), ((5, 2), false));
+    let pairs = json!({"orientation": lit("0D"), "columnCount": lit("2L")});
+    assert_eq!(shown(pairs), ((2, 3), true));
+    let two_rows = json!({"orientation": lit("1D"), "rowCount": lit("2L")});
+    assert_eq!(shown(two_rows), ((1, 2), true));
+    let four_rows =
+        json!({"orientation": lit("0D"), "columnCount": lit("2L"), "rowCount": lit("4L")});
+    assert_eq!(shown(four_rows), ((2, 4), false));
+}
+
+#[test]
+fn six_values_share_a_low_card_evenly() {
+    let layout = json!({"orientation": lit("0D"), "columnCount": lit("2L")});
+    let v = tiles_card(6, (300.0, 130.0), layout);
+
+    let (tiles, bar) = tiles_of(&v, 6);
+
+    assert_eq!(grid(&tiles), (2, 3));
+    assert!(bar.is_none());
+    assert!(tiles.iter().all(|t| t.bottom() <= 130.0));
+}
+
+#[test]
+fn a_measure_of_a_card_has_its_own_display_unit() {
+    let mut v = tiles_card(2, (600.0, 120.0), json!({}));
+    v.objects["value"].as_array_mut().unwrap().push(json!({
+        "properties": {"labelDisplayUnits": lit("1D")}, "selector": {"metadata": "T.V2"}}));
+
+    let (g, _) = render_one(&v, Some(&Ok(tiles_data(2))));
+
+    let shown = visible_texts(&g);
+    assert!(shown.contains(&"1234567".to_owned()), "{shown:?}");
+    assert!(shown.iter().any(|t| t.ends_with('M')), "{shown:?}");
+}
+
+#[test]
+fn a_measure_of_a_card_has_its_own_number_of_decimals() {
+    let mut v = tiles_card(2, (600.0, 120.0), json!({}));
+    let own = |measure: &str, properties: Json| json!({"properties": properties, "selector": {"metadata": measure}});
+    v.objects["value"].as_array_mut().unwrap().extend([
+        own("T.V1", json!({"labelPrecision": lit("1L")})),
+        own(
+            "T.V2",
+            json!({"labelPrecision": lit("3L"), "labelDisplayUnits": lit("1000D")}),
+        ),
+    ]);
+
+    let (g, _) = render_one(&v, Some(&Ok(tiles_data(2))));
+
+    let shown = visible_texts(&g);
+    assert!(shown.contains(&"1.2M".to_owned()), "{shown:?}");
+    assert!(shown.contains(&"1,234.567K".to_owned()), "{shown:?}");
+}
+
+#[test]
+fn a_very_narrow_tile_keeps_the_first_character_of_its_value() {
+    let v = tiles_card(7, (300.0, 160.0), json!({}));
+
+    let (g, _) = render_one(&v, Some(&Ok(tiles_data(7))));
+
+    let shown = visible_texts(&g);
+    assert_eq!(shown.iter().filter(|t| t.starts_with('1')).count(), 7);
+    assert_eq!(shown.iter().filter(|t| t.starts_with('V')).count(), 7);
+}
+
+#[test]
+fn a_classic_card_too_low_for_its_value_keeps_it_centred() {
+    let data = Ok(single("Order Count", int(2024)));
+    let middle = |height: f64| {
+        let mut v = visual("card", "card", (0.0, 0.0, 300.0, height));
+        v.objects = json!({
+            "categoryLabels": [{"properties": {"show": lit("false")}}],
+            "labels": [{"properties": {"fontSize": lit("30D"), "labelDisplayUnits": lit("1D")}}]
+        });
+        let (g, content) = render_one(&v, Some(&data));
+        text_of(&texts(&g), "2024").1.y - content.center().1
+    };
+    assert!((middle(40.0) - middle(200.0)).abs() < 1e-6);
+}
+
+#[test]
+fn the_value_and_label_of_a_classic_card_stand_where_the_service_puts_them() {
+    let data = Ok(single("Order Count", int(2024)));
+    let baselines = |value: &str, label: &str| {
+        let mut v = visual("card", "card", (0.0, 0.0, 300.0, 160.0));
+        v.objects = json!({
+            "labels": [{"properties": {"fontSize": lit(value), "labelDisplayUnits": lit("1D")}}],
+            "categoryLabels": [{"properties": {"fontSize": lit(label)}}]
+        });
+        let (g, content) = render_one(&v, Some(&data));
+        let all = texts(&g);
+        let value = text_of(&all, "2024").1.y;
+        (
+            value - content.center().1,
+            text_of(&all, "Order Count").1.y - value,
+        )
+    };
+
+    for (value, label, measured) in [
+        ("12D", "12D", (-6.5, 29.0)),
+        ("20D", "12D", (-1.2, 29.0)),
+        ("36D", "12D", (9.5, 29.0)),
+        ("20D", "8D", (1.8, 23.0)),
+        ("12D", "24D", (-17.5, 51.0)),
+    ] {
+        let (up, down) = baselines(value, label);
+        assert!((up - measured.0).abs() < 0.05, "{value} {label}: {up}");
+        assert!((down - measured.1).abs() < 0.05, "{value} {label}: {down}");
+    }
+}
+
+#[test]
+fn a_card_cuts_a_long_value_with_an_ellipsis_and_keeps_its_size() {
+    let long = CellValue::new(
+        Value::string("Saturday 31 December 2050"),
+        "Saturday 31 December 2050",
+    );
+    let data = Ok(single("Latest Order", long));
+
+    for kind in ["card", "cardVisual"] {
+        let mut v = visual("card", kind, (0.0, 0.0, 200.0, 120.0));
+        let size = json!([{"properties": {"fontSize": lit("20D")}}]);
+        v.objects = json!({"labels": size, "value": size});
+        let (g, _) = render_one(&v, Some(&data));
+        let all = texts(&g);
+        let value = all.iter().find(|t| t.1.text.starts_with("Satur")).unwrap();
+        assert!(value.1.text.ends_with('…'), "{kind}: {}", value.1.text);
+        assert_eq!(value.1.style.size_pt, 20.0);
+    }
+}
+
+#[test]
+fn a_shown_tile_outline_is_grey_and_pushes_the_text_in() {
+    let data = Ok(single("Order Count", int(2024)));
+    let drawn = |show: &str| {
+        let mut v = visual("card", "cardVisual", (0.0, 0.0, 200.0, 120.0));
+        v.objects = json!({"outline": [{"properties": {"show": lit(show)}}]});
+        render_one(&v, Some(&data)).0
+    };
+    let (with, without) = (drawn("true"), drawn("false"));
+    let x = |g: &Group| text_of(&texts(g), "Order Count").0;
+
+    assert_eq!(x(&with) - x(&without), 1.0);
+    let grey = |c: &Node| {
+        matches!(c, Node::Rect(r) if r.stroke.as_ref()
+            .is_some_and(|s| s.color == Color::rgb(0xB3, 0xB0, 0xAD)))
+    };
+    assert!(with.children.iter().any(grey));
+}
+
+#[test]
+fn a_counted_card_shows_two_decimals_with_a_display_unit() {
+    let count = |n: i64| {
+        let mut dv = single("Count of Order", int(n));
+        dv.metadata[0].source.aggregation = Some(pbi_model::AggregationFunction::CountNonNull);
+        dv.metadata[0].format_string = Some("0".into());
+        let v = visual("card", "card", (0.0, 0.0, 300.0, 120.0));
+        visible_texts(&render_one(&v, Some(&Ok(dv))).0)[0].clone()
+    };
+
+    assert_eq!(count(16_801), "16.80K");
+    assert_eq!(count(801), "801");
+}
+
+fn multi_row_card(size: (f64, f64), cards: usize, objects: Json) -> (Group, Rect) {
+    multi_row_card_of(
+        &["Store", "Orders", "Returns", "Visits"],
+        size,
+        cards,
+        objects,
+    )
+}
+
+fn multi_row_card_of(
+    columns: &[&str],
+    size: (f64, f64),
+    cards: usize,
+    objects: Json,
+) -> (Group, Rect) {
+    let mut v = visual("cards", "multiRowCard", (0.0, 0.0, size.0, size.1));
+    v.objects = objects;
+    let row = |n: usize| {
+        let name = format!("Store {n}");
+        let cells = [
+            CellValue::new(Value::string(name.as_str()), name.as_str()),
+            int(30),
+            int(4),
+            int(500),
+        ];
+        cells[..columns.len()].to_vec()
+    };
+    let mut metadata: Vec<_> = (columns.iter().enumerate())
+        .map(|(i, name)| meta(name, "Values", i > 0))
+        .collect();
+    metadata[0].data_type = Some(pbi_model::DataType::String);
+    let data = DataView {
+        kind: DataViewKind::Table,
+        metadata,
+        table: Some(TableData {
+            columns: (0..columns.len()).collect(),
+            rows: (1..=cards).map(row).collect(),
+            totals: None,
+            hidden: Vec::new(),
+        }),
+        ..DataView::default()
+    };
+    render_one(&v, Some(&Ok(data)))
+}
+
+fn filled_rects(g: &Group) -> Vec<Rect> {
+    let rects = g.children.iter().filter_map(|c| match c {
+        Node::Rect(r) => Some(r.rect),
+        _ => None,
+    });
+    rects.collect()
+}
+
+#[test]
+fn a_multi_row_card_has_as_many_columns_as_fit() {
+    let lines = |width: f64| {
+        let inset = 400.0 - multi_row_card((400.0, 400.0), 1, json!({})).1.width;
+        let (g, _) = multi_row_card((width + inset, 400.0), 1, json!({}));
+        let all = texts(&g);
+        let y = |text: &str| text_of(&all, text).1.y;
+        [y("4") > y("30"), y("500") > y("4")]
+    };
+
+    assert_eq!(lines(12.0 + 3.0 * 114.0), [false, false]);
+    assert_eq!(lines(12.0 + 3.0 * 114.0 - 1.0), [false, true]);
+    assert_eq!(lines(12.0 + 2.0 * 114.0 - 1.0), [true, true]);
+}
+
+#[test]
+fn the_cards_of_a_multi_row_card_stand_their_padding_apart() {
+    let gap = |objects: Json| {
+        let bars = filled_rects(&multi_row_card((400.0, 600.0), 2, objects).0);
+        assert_eq!(bars.len(), 2);
+        bars[1].y - bars[0].bottom()
+    };
+
+    assert_eq!(gap(json!({})), 20.0);
+    let padding = json!({"card": [{"properties": {"cardPadding": lit("5D")}}]});
+    assert_eq!(gap(padding), 5.0);
+}
+
+#[test]
+fn a_multi_row_card_shows_a_scrollbar_only_for_cards_out_of_view() {
+    let shown = |cards: usize| {
+        let (g, content) = multi_row_card((400.0, 200.0), cards, json!({}));
+        let rects = filled_rects(&g);
+        let at_edge = rects.iter().filter(|r| r.right() == content.right());
+        at_edge.count()
+    };
+
+    assert_eq!(shown(1), 0);
+    assert_eq!(shown(6), 1);
+}
+
+#[test]
+fn a_multi_row_card_also_scrolls_over_the_gap_below_its_last_card() {
+    let drawn = |height: f64, cards: usize| {
+        let (g, content) = multi_row_card((400.0, height), cards, json!({}));
+        let rects = filled_rects(&g);
+        let thumb = rects.iter().find(|r| r.right() == content.right());
+        (rects[0].height, content.height, thumb.map(|r| r.height))
+    };
+    let (card, content, _) = drawn(600.0, 2);
+    let inset = 600.0 - content;
+    let gap = 20.0;
+
+    let with_gap = drawn(2.0 * (card + gap) + inset, 2);
+    let without_gap = drawn(2.0 * card + gap + inset, 2);
+    let nearly = drawn(2.0 * (card + gap) + inset - 2.0, 2);
+    let single = drawn(card + inset, 1);
+
+    assert_eq!(with_gap.2, None);
+    assert!(without_gap.2.is_some());
+    assert_eq!(nearly.2, Some(nearly.1 - 12.0));
+    assert_eq!(single.2, None);
+}
+
+#[test]
+fn a_multi_row_card_of_one_text_column_shows_only_titles() {
+    let (g, _) = multi_row_card_of(&["Store"], (400.0, 300.0), 2, json!({}));
+
+    let all = texts(&g);
+    let shown: Vec<_> = all.iter().map(|t| t.1.text.as_str()).collect();
+    assert_eq!(shown, ["Store 1", "Store 2"]);
+    assert!(all.iter().all(|t| t.1.style.weight == 600));
+}
+
+#[test]
+fn a_multi_row_card_fills_each_card_with_its_background() {
+    let background = json!({"card": [{"properties": {
+        "cardBackground": {"solid": {"color": lit("'#DDEEFF'")}}, "barShow": lit("false")}}]});
+
+    let (g, content) = multi_row_card((400.0, 600.0), 2, background);
+    let rects = filled_rects(&g);
+
+    assert_eq!(rects.len(), 2);
+    assert!(
+        rects
+            .iter()
+            .all(|r| r.x == content.x && r.width == content.width)
+    );
+}
+
+#[test]
+fn the_title_of_a_multi_row_card_is_semibold_unless_bold_is_off() {
+    let weight = |objects: Json| {
+        let (g, _) = multi_row_card((400.0, 300.0), 1, objects);
+        text_of(&texts(&g), "Store 1").1.style.weight
+    };
+
+    assert_eq!(weight(json!({})), 600);
+    let own = json!({"cardTitle": [{"properties": {"bold": lit("false")}}]});
+    assert_eq!(weight(own), 400);
 }

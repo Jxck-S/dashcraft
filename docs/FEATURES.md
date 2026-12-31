@@ -42,7 +42,7 @@ plan to close them is in [DESKTOP-PLAN.md](DESKTOP-PLAN.md).
 **Desktop app** ([app/README.md](../app/README.md))
 
 - Power BI Desktop's layout: ribbon, view rail (Report, Table, Model, DAX query, TMDL), Filters / Visualizations / Data / Selection / Properties panes, page tabs, status bar, recent files. Commands DashCraft does not support yet are shown disabled.
-- Interactive report canvas: slicers (single and multi-select, dropdowns, search), cross-filtering per `visualInteractions`, tooltips, table and matrix scrolling, matrix expand/collapse, Back and page-navigation buttons.
+- Interactive report canvas: slicers (single and multi-select, dropdowns, search), cross-filtering per `visualInteractions`, tooltips, scrolling of tables, matrices, slicers and cards, expanding and collapsing of matrix and slicer rows, Back and page-navigation buttons.
 - Modeling (M10): new calculated tables, columns and measures, Enter data tables, column and measure properties (data type with the loaded data converted, format presets and dynamic format strings, KPIs, sort by column, summarize by, display folders), hierarchies, the relationships editor with ambiguity checks, groups and bins, auto date/time, Model view editing (drag to relate, layout tabs) and Table view editing, all undoable and saved to PBIP.
 - DAX query view, read-only Transform data editor, Model view diagram, local data cache banner with Refresh from source, Modeling → View as, File → Export (PBIP or PBIT), Options → AI.
 - Open by dialog, drag and drop, command line or file association (`.pbix`, `.pbit`, `.pbip`, `.bim`, `.vpax`).
@@ -75,11 +75,11 @@ Levels: **Supported** (called Full in VISUALS.md): the common formatting objects
 | `shape`, `basicShape` | Supported | 22 shape kinds, fill, outline, rotation, text | None |
 | `actionButton` | Supported | Shape, vector icon, text; actions Back, page navigation, bookmark, drillthrough, Web URL, Q&A, apply/clear all slicers | Back, page navigation, bookmark (page, slicers, cross-filter) and Clear all slicers run; Web URL shown with Copy link, never opened; drillthrough, Q&A "not available" |
 | `pageNavigator`, `bookmarkNavigator` | Supported | One button per page or bookmark (horizontal, vertical, grid; hidden/tooltip pages and bookmark groups per the formatting), the current one selected | Goes to the page or applies the bookmark |
-| `cardVisual` (new card) | Supported | Tiles grid, value/label styles, inner tile border, label clipping below ~100 px, reference labels, accent bar | None |
-| `card`, `multiRowCard` | Supported | Legacy card value and category label; multi-row card blocks with accent bar | None |
+| `cardVisual` (new card) | Supported | Tiles in a row, column or grid, value/label styles, display unit and decimals per measure, inner tile border, reference labels, accent bar, scrollbar | Scroll |
+| `card`, `multiRowCard` | Supported | Legacy card value and category label; multi-row card with title, columns of fields, accent bar, background and scrollbar | Scroll (multi-row card) |
 | `kpi` | Partial | Indicator, goal and status color, trend area on the `TrendLine` axis | None |
-| `slicer` | Supported (list, dropdown, tile); Partial (range, relative date) | Header, search box, Select all, single/multi-select, scrollbar | Select, Ctrl+click, Select all, dropdown, search, scroll, clear; range sliders not interactive |
-| `advancedSlicerVisual` (button slicer) | Partial | Drawn as tiles | Tile selection |
+| `slicer` | Supported | Header, search box, Select all, single/multi-select, several fields as a tree, scrollbar, value boxes and slider, relative date picker | Select, Ctrl+click, Select all, dropdown, search, scroll, clear, open and close rows, range boxes and handles, relative periods |
+| `advancedSlicerVisual` (button slicer) | Partial | Tiles with shape, fill, text and outline per state, scrollbar or paging arrows | Tile selection, scroll, paging |
 | `tableEx`, `table` | Supported | Auto-sized columns, word wrap, banding, grid lines, totals, per-column formatting, sort arrows; conditional formatting | Row click cross-filters; scroll; tooltips |
 | `pivotTable`, `matrix` | Supported | Compact, outline or tabular rows, values on rows, subtotals per level, grand total, column hierarchies, `+`/`−` buttons, sort-by columns; conditional formatting | Row click cross-filters (row path); expand/collapse; scroll; tooltips |
 | `pieChart`, `donutChart` | Supported | Leader-line labels with the service's placement and truncation, legend, `dataPoint` colors, inner radius | Slice click cross-filters; tooltips |

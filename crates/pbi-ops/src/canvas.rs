@@ -48,22 +48,26 @@ use pbi_render::dataview::{
 };
 use pbi_render::images::{ImageResource, ImageSource, MAX_IMAGE_BYTES, decode_image};
 use pbi_render::layout::{FrameOptions, auto_title};
+use pbi_render::query::drillthrough::literal;
 use pbi_render::query::persist;
-use pbi_render::query::relative::{RelativeAnchor, RelativeDateSpec, RelativePeriod};
+use pbi_render::query::relative::{self, RelativeAnchor, RelativeDateSpec, RelativePeriod};
 use pbi_render::query::{
     DATA_TABLE_SUFFIX, DrillAction, DrillthroughPage, FocusState, InteractionState, PointField,
     PointSelection, QueryEnv, QueryLimits, QueryReduction, ReportModels, SlicerSelection,
-    VisualTable, allows_cross_report_drillthrough, cross_report_targets, drill_through,
-    drillthrough_page, is_slicer_type, slicer_fields, source_name, synced_slicers, tooltip_state,
-    visual_tooltip_page,
+    VisualTable, allows_cross_report_drillthrough, coerce_literal, cross_report_targets,
+    drill_through, drillthrough_page, in_condition, is_slicer_type, slicer_fields, source_name,
+    synced_slicers, tooltip_state, visual_tooltip_page,
 };
 use pbi_render::scene::{HitId, HitKind, HitRegion, Rect};
 use pbi_render::svg::{SvgOptions, to_svg};
 use pbi_render::theme::{Theme, ThemeResolver};
 use pbi_render::visuals::button::{self, ButtonAction};
 use pbi_render::visuals::charts::{self, ChartData};
+use pbi_render::visuals::matrix::RowValues;
 use pbi_render::visuals::navigator::{self, Navigation};
-use pbi_render::visuals::slicer::{SELECT_ALL_INDEX, SlicerMode};
+use pbi_render::visuals::slicer::{
+    self, NEXT_TILES_INDEX, PREVIOUS_TILES_INDEX, SELECT_ALL_INDEX, SlicerLayout, SlicerMode,
+};
 use pbi_render::visuals::table::GridScroll;
 use pbi_render::visuals::{
     InteractivePage, PageData, PageRenderOptions, PageViewState, VisualInteraction,
@@ -293,7 +297,8 @@ pub struct DrillOut {
     pub can_drill_down: bool,
 }
 
-/// Scroll position and range of a table / matrix body or slicer list.
+/// Scroll position and range of a table / matrix body, a slicer's list or
+/// tiles, or a card.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ScrollOut {
@@ -305,21 +310,21 @@ pub struct ScrollOut {
     pub viewport: RectOut,
 }
 
-/// Interactive geometry of a slicer, table or matrix.
+/// Interactive geometry of a slicer, table, matrix or card that scrolls.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CanvasInteractionOut {
     pub visual: String,
-    /// `slicer`, `table` or `matrix`.
+    /// `slicer`, `table`, `matrix` or `card`.
     pub kind: String,
     pub scroll: Option<ScrollOut>,
     /// Slicers: `dropdown`, `list`, `tile`, `range` or `relative`.
     pub slicer_mode: Option<String>,
     /// Slicer header band.
     pub header: Option<RectOut>,
-    /// Collapsed dropdown box.
+    /// Collapsed dropdown box, or the button of a relative date picker.
     pub dropdown: Option<RectOut>,
-    /// The open dropdown popup (in the overlay), `null` when closed.
+    /// The open popup (in the overlay), `null` when closed.
     pub popup: Option<RectOut>,
     /// Search box, when the slicer has one.
     pub search: Option<RectOut>,
@@ -1770,11 +1775,18 @@ fn is_value_field(field: &FieldExpr) -> bool {
     field.is_measure() || matches!(field, FieldExpr::Aggregation { .. })
 }
 
+/// Cards whose tiles or rows can scroll.
+fn is_scrolled_card(visual_type: &str) -> bool {
+    matches!(visual_type, "cardVisual" | "multiRowCard")
+}
+
 fn interaction_out(i: &VisualInteraction, job: &Job, apply_button: bool) -> CanvasInteractionOut {
     let kind = if is_slicer_type(&i.visual_type) {
         "slicer"
     } else if matches!(i.visual_type.as_str(), "pivotTable" | "matrix") {
         "matrix"
+    } else if is_scrolled_card(&i.visual_type) {
+        "card"
     } else {
         "table"
     };
@@ -2246,7 +2258,7 @@ pub async fn drillthrough(
     Ok((action, page))
 }
 
-/// `canvas.scroll`: scrolls a table, matrix or slicer list by a delta in
+/// `canvas.scroll`: scrolls a table, matrix, slicer or card by a delta in
 /// page units.
 ///
 /// # Errors
@@ -2268,14 +2280,14 @@ pub async fn scroll(
 }
 
 /// `canvas.toggleMatrixRow`: expands or collapses the matrix row of a cell
-/// hit.
+/// hit, or the row of a slicer over several fields.
 ///
 /// # Errors
-/// `invalidParams` when the hit is not a matrix cell.
+/// `invalidParams` when the hit is neither.
 pub async fn toggle_matrix_row(target: &Target, hit: &str) -> Result<CanvasPageOut, OpError> {
     let hit = decode_hit(hit)?;
     ensure_rendered(target).await?;
-    target.update(|entry, _, _| apply_matrix_toggle(entry, &hit))??;
+    target.update(|entry, _, _| apply_row_toggle(entry, &hit))??;
     render(target).await
 }
 
@@ -2337,6 +2349,15 @@ pub async fn drill(
             .is_some_and(|p| p.source == v.name)
         {
             state.selected_points = None;
+        }
+        if action == DrillAction::Expand
+            && let Some(shown) = pbi_render::query::drill_state(v, &state)
+        {
+            // Rows are toggled against the shown levels: one that was opened
+            // by hand would close when its level opens.
+            let open = shown.last.saturating_sub(shown.first);
+            let toggled = &mut entry.view.visual_mut(&v.name).matrix.toggled;
+            toggled.retain(|path| path.len() > open);
         }
         entry.set_state(state);
         Ok::<(), OpError>(())
@@ -2467,7 +2488,7 @@ pub async fn set_range(
         let slicer = resolve::slicer(page, visual, field)?;
         let field = single_field(slicer)?;
         let data_type = field_type(&model, &field);
-        let condition = if pbi_render::visuals::slicer::is_single_value(&theme, slicer) {
+        let condition = if slicer::is_single_value(&theme, slicer) {
             single_value_condition(&field, data_type.as_ref(), low.or(high))?
         } else {
             range_condition(&field, data_type.as_ref(), low, high)?
@@ -2521,10 +2542,20 @@ pub async fn set_relative_date(
             )));
         }
         let mut state = entry.state.clone();
-        let selection = spec.map(|spec| SlicerSelection {
-            values: Vec::new(),
-            inverted: false,
-            condition: Some(spec.normalized().condition(&field)),
+        // A period that counts from the last date in the data still does.
+        let current = state
+            .shown_selection(&slicer.name)
+            .and_then(|s| s.condition.as_ref());
+        let selection = spec.map(|spec| {
+            let condition = spec.normalized().condition(&field);
+            SlicerSelection {
+                values: Vec::new(),
+                inverted: false,
+                condition: Some(match current {
+                    Some(old) => relative::counted_like(&condition, old),
+                    None => condition,
+                }),
+            }
         });
         let deferred = SlicerApply::of(report, page, &state, &theme).deferred();
         let applied = choose(&mut state, deferred, &slicer.name, selection);
@@ -2758,10 +2789,21 @@ pub fn context_menu(target: &Target, hit: &str) -> Result<ContextMenuOut, OpErro
         };
         let interaction = last.interaction(&hit.visual);
         let lines = tooltip_lines(visual, dv, interaction, *series, *index);
+        // The value's name in the header of a row of values.
+        let value_name = interaction
+            .and_then(|i| i.matrix_rows.get(*index))
+            .and_then(|row| match row.cells.shows {
+                RowValues::One(value) if *series + 1 == row.cells.header_cols => Some(value),
+                _ => None,
+            })
+            .and_then(|value| dv.matrix.as_ref()?.values.get(value))
+            .and_then(|&meta| dv.meta(meta))
+            .map(|meta| meta.display_name.clone());
         if lines.is_empty() {
+            out.copy_value = value_name;
             return Ok(out);
         }
-        out.copy_value = match visual.visual_type.as_str() {
+        out.copy_value = value_name.or_else(|| match visual.visual_type.as_str() {
             "tableEx" | "table" => lines.get(*series).map(|l| l.value.clone()),
             "pivotTable" | "matrix" => {
                 let row = interaction.and_then(|i| i.matrix_rows.get(*index));
@@ -2769,7 +2811,17 @@ pub fn context_menu(target: &Target, hit: &str) -> Result<ContextMenuOut, OpErro
                 if row.is_some_and(|r| r.cell(*series).is_some()) && lines.len() > path {
                     lines.last().map(|l| l.value.clone())
                 } else {
-                    lines.get(*series).map(|l| l.value.clone())
+                    // The compact layout has every level in one column.
+                    let headers = row.map_or(0, |r| r.cells.header_cols);
+                    let level = if headers == 1 {
+                        path.checked_sub(1)
+                    } else {
+                        Some(*series)
+                    };
+                    level
+                        .filter(|&level| *series < headers && level < path)
+                        .and_then(|level| lines.get(level))
+                        .map(|l| l.value.clone())
                 }
             }
             t if charts::handles(t) => ChartData::from_dataview(dv)
@@ -2777,7 +2829,7 @@ pub fn context_menu(target: &Target, hit: &str) -> Result<ContextMenuOut, OpErro
                 .get(*series)
                 .map(|s| s.formatted(*index).to_owned()),
             _ => None,
-        };
+        });
         let clean = |s: &str| s.replace(['\t', '\r', '\n'], " ");
         let header: Vec<String> = lines.iter().map(|l| clean(&l.label)).collect();
         let values: Vec<String> = lines.iter().map(|l| clean(&l.value)).collect();
@@ -2949,13 +3001,29 @@ fn range_condition(
 /// Filters pane text of a range or relative slicer condition: `is in the
 /// last 3 months`, `is between 2025-01-01 and 2025-03-31`, `is at least 10`.
 fn condition_summary(c: &Condition) -> Option<String> {
-    if let Some(spec) = RelativeDateSpec::from_condition(c) {
+    if let Some((spec, moved)) = RelativeDateSpec::from_moved_condition(&relative::from_now(c))
+        .filter(|_| relative::is_relative(c))
+    {
         let d = spec.describe();
-        return Some(if spec.anchor == RelativeAnchor::This {
+        let mut text = if spec.anchor == RelativeAnchor::This {
             format!("is in {d}")
         } else {
             format!("is in the {d}")
-        });
+        };
+        if let Some((n, unit)) = moved {
+            let direction = if n < 0 { "back" } else { "ahead" };
+            let unit = format!("{unit:?}").to_ascii_lowercase();
+            let s = if n.unsigned_abs() == 1 { "" } else { "s" };
+            text.push_str(&format!(
+                ", moved {} {unit}{s} {direction}",
+                n.unsigned_abs()
+            ));
+        }
+        if let Some((_, last)) = relative::data_anchor(c) {
+            let which = if last { "last" } else { "first" };
+            text.push_str(&format!(", counted from the {which} date in the data"));
+        }
+        return Some(text);
     }
     let text = |f: &FieldExpr, exclusive_end: bool| -> Option<String> {
         let FieldExpr::Literal(l) = f else {
@@ -3240,13 +3308,23 @@ fn apply_click(
             s.scroll = 0.0;
             changed = true;
         }
+        HitKind::SlicerItem {
+            index: PREVIOUS_TILES_INDEX,
+        } if slicer => changed |= page_tiles(entry, &visual.name, -1.0)?,
+        HitKind::SlicerItem {
+            index: NEXT_TILES_INDEX,
+        } if slicer => changed |= page_tiles(entry, &visual.name, 1.0)?,
         HitKind::SlicerItem { index } if slicer => {
             let last = entry.last()?;
             let dv = last.dataview(&visual.name).ok_or_else(|| {
                 OpError::invalid_params(format!("slicer {} has no data to click", visual.name))
             })?;
+            let layout = last
+                .interaction(&visual.name)
+                .and_then(|i| i.slicer.as_ref());
             let current = entry.state.shown_selection(&visual.name);
-            let (next, single) = slicer_click(current, visual, theme, dv, *index, mods.ctrl)?;
+            let (next, single) =
+                slicer_click(current, visual, theme, dv, layout, *index, mods.ctrl)?;
             let mut state = entry.state.clone();
             let deferred = SlicerApply::of(report, page, &state, theme).deferred();
             let next = (next != SlicerSelection::default()).then_some(next);
@@ -3444,26 +3522,164 @@ fn tuples_match(a: &[Value], b: &[Value]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| values_match(x, y))
 }
 
-/// The values of slicer row `index` (one per category column).
-fn slicer_tuple(dv: &DataView, index: usize) -> Option<Vec<Value>> {
-    let cat = dv.categorical.as_ref()?;
-    let tuple: Option<Vec<Value>> = cat
-        .categories
-        .iter()
-        .map(|c| c.values.get(index).map(|v| v.raw.clone()))
-        .collect();
-    tuple.filter(|t| !t.is_empty())
+/// What two tuples share when [`tuples_match`].
+fn tuple_key(tuple: &[Value]) -> Vec<String> {
+    let key = |v| value_to_json(v).to_string();
+    tuple.iter().map(key).collect()
 }
 
-/// The selection after clicking slicer row `index`, and whether the slicer
+fn tuple_keys(tuples: &[Vec<Value>]) -> HashSet<Vec<String>> {
+    tuples.iter().map(|t| tuple_key(t)).collect()
+}
+
+/// The first `width` values of every row of a slicer that starts with `path`,
+/// each once.
+fn slicer_tuples(dv: &DataView, path: &[Value], width: usize) -> Vec<Vec<Value>> {
+    let Some(cat) = dv.categorical.as_ref() else {
+        return Vec::new();
+    };
+    let mut seen = HashSet::new();
+    (0..cat.len())
+        .filter_map(|row| {
+            let tuple: Vec<Value> = cat
+                .categories
+                .iter()
+                .take(width)
+                .map(|c| c.values.get(row).map(|v| v.raw.clone()))
+                .collect::<Option<_>>()?;
+            let below = tuple
+                .get(..path.len())
+                .is_some_and(|t| tuples_match(t, path));
+            (below && seen.insert(tuple_key(&tuple))).then_some(tuple)
+        })
+        .collect()
+}
+
+/// The values of a clicked slicer item, from the first field down: a row of a
+/// slicer over several fields stands for every value below it.
+fn slicer_path(dv: &DataView, layout: Option<&SlicerLayout>, index: usize) -> Option<Vec<Value>> {
+    let rows = layout.map_or(&[][..], |l| &l.tree_rows);
+    let path: Vec<Value> = if rows.is_empty() {
+        let cat = dv.categorical.as_ref()?;
+        cat.categories
+            .iter()
+            .map(|c| c.values.get(index).map(|v| v.raw.clone()))
+            .collect::<Option<_>>()?
+    } else {
+        rows.get(index)?
+            .path
+            .iter()
+            .map(|cell| cell.raw.clone())
+            .collect()
+    };
+    (!path.is_empty()).then_some(path)
+}
+
+/// What a slicer has selected, as values of its first fields.
+struct Chosen {
+    tuples: Vec<Vec<Value>>,
+    /// The tuples are the ones left out.
+    inverted: bool,
+}
+
+impl Chosen {
+    /// `selection` of the slicer that queried `fields` for `dv`. A range or
+    /// another condition than a list of values counts as none.
+    fn of(selection: &SlicerSelection, fields: &[FieldExpr], dv: &DataView) -> Self {
+        let Some(condition) = &selection.condition else {
+            return Self {
+                tuples: selection.values.clone(),
+                inverted: selection.inverted,
+            };
+        };
+        let none = Self {
+            tuples: Vec::new(),
+            inverted: false,
+        };
+        let Some((Condition::In { exprs, values }, inverted)) = in_condition(condition) else {
+            return none;
+        };
+        if fields.starts_with(exprs) {
+            let types = |i: usize| {
+                let cat = dv.categorical.as_ref()?.categories.get(i)?;
+                dv.meta(cat.meta_idx)?.data_type.as_ref()
+            };
+            let tuples = values
+                .iter()
+                .map(|tuple| {
+                    (tuple.iter().enumerate())
+                        .map(|(i, l)| Some(coerce_literal(&l.value().ok()?, types(i))))
+                        .collect::<Option<Vec<Value>>>()
+                })
+                .collect::<Option<_>>();
+            return tuples.map_or(none, |tuples| Self { tuples, inverted });
+        }
+        // A list of values of other columns: the rows it marks.
+        let marked = dv.slicer.as_ref().map_or(&[][..], |s| &s.selected);
+        let tuples = marked
+            .iter()
+            .filter_map(|&row| slicer_path(dv, None, row))
+            .collect();
+        Self { tuples, inverted }
+    }
+
+    fn width(&self) -> usize {
+        self.tuples.iter().map(Vec::len).max().unwrap_or(0)
+    }
+
+    /// The same values as tuples of `width` fields.
+    fn widened(self, dv: &DataView, width: usize) -> Self {
+        let mut tuples: Vec<Vec<Value>> = Vec::with_capacity(self.tuples.len());
+        for tuple in self.tuples {
+            if tuple.len() >= width {
+                tuples.push(tuple);
+            } else {
+                tuples.extend(slicer_tuples(dv, &tuple, width));
+            }
+        }
+        Self { tuples, ..self }
+    }
+
+    /// The selection of `fields`: values for the `saved` fields of the slicer,
+    /// a condition when it reaches below them.
+    fn selection(self, fields: &[FieldExpr], saved: usize) -> SlicerSelection {
+        let width = self.width();
+        if width <= saved {
+            return SlicerSelection {
+                values: self.tuples,
+                inverted: self.inverted,
+                condition: None,
+            };
+        }
+        let list = Condition::In {
+            exprs: fields.iter().take(width).cloned().collect(),
+            values: self
+                .tuples
+                .iter()
+                .map(|tuple| tuple.iter().map(literal).collect())
+                .collect(),
+        };
+        SlicerSelection {
+            condition: Some(if self.inverted {
+                Condition::Not(Box::new(list))
+            } else {
+                list
+            }),
+            ..SlicerSelection::default()
+        }
+    }
+}
+
+/// The selection after clicking slicer item `index`, and whether the slicer
 /// behaves as single select (a dropdown then closes). Same rules as Power
 /// BI: "Single select", "Multi-select with Ctrl" (default), plain toggles,
-/// inverted "Select all" mode.
+/// inverted "Select all" mode. A row with rows below it selects them all.
 fn slicer_click(
     current: Option<&SlicerSelection>,
     visual: &Visual,
     theme: &ThemeResolver,
     dv: &DataView,
+    layout: Option<&SlicerLayout>,
     index: usize,
     ctrl: bool,
 ) -> Result<(SlicerSelection, bool), OpError> {
@@ -3475,61 +3691,63 @@ fn slicer_click(
         .bool("data", "isInvertedSelectionMode")
         .or_else(|| o.bool("general", "isInvertedSelectionMode"))
         .unwrap_or(false);
-    let current = current.cloned().unwrap_or_default();
+    let none = SlicerSelection::default();
+    let current = current.unwrap_or(&none);
     let all_checked = current.is_all() && (inverted_mode || current.inverted);
     if index == SELECT_ALL_INDEX {
-        let next = if all_checked {
-            SlicerSelection::default()
-        } else {
-            SlicerSelection {
-                inverted: true,
-                ..SlicerSelection::default()
-            }
+        let next = SlicerSelection {
+            inverted: !all_checked,
+            ..none
         };
         return Ok((next, false));
     }
-    let tuple = slicer_tuple(dv, index)
+    let path = slicer_path(dv, layout, index)
         .ok_or_else(|| OpError::invalid_params(format!("the slicer has no row {index}")))?;
-    let only = |values: Vec<Vec<Value>>, inverted: bool| SlicerSelection {
-        values,
-        inverted,
-        condition: None,
-    };
+    let fields: Vec<FieldExpr> = dv
+        .categorical
+        .iter()
+        .flat_map(|cat| &cat.categories)
+        .map_while(|c| field_of(visual, dv.meta(c.meta_idx)?))
+        .collect();
+    let saved = slicer_fields(visual).len();
+    let chosen = Chosen::of(current, &fields, dv);
     let replace = strict || (ctrl_mode && !ctrl);
+    let width = if replace { 0 } else { chosen.width() };
+    let width = width.max(path.len()).max(saved);
+    let clicked = slicer_tuples(dv, &path, width);
     if replace {
-        let only_this = !current.inverted
-            && current.condition.is_none()
-            && current.values.len() == 1
-            && current
-                .values
-                .first()
-                .is_some_and(|t| tuples_match(t, &tuple));
-        let next = if only_this && !strict {
-            SlicerSelection::default()
-        } else {
-            only(vec![tuple], false)
+        let only_this = !chosen.inverted
+            && chosen.tuples.len() == clicked.len()
+            && tuple_keys(&chosen.tuples) == tuple_keys(&clicked);
+        if only_this && !strict {
+            return Ok((SlicerSelection::default(), true));
+        }
+        let next = Chosen {
+            tuples: clicked,
+            inverted: false,
         };
-        return Ok((next, true));
+        return Ok((next.selection(&fields, saved), true));
     }
-    let next = if current.condition.is_some() {
-        only(vec![tuple], false)
-    } else if all_checked {
-        only(vec![tuple], true)
+    let mut next = chosen.widened(dv, width);
+    if all_checked {
+        next.inverted = true;
+    }
+    let listed = tuple_keys(&next.tuples);
+    let listed = |t: &Vec<Value>| listed.contains(&tuple_key(t));
+    // A row that is partly selected is selected as a whole.
+    let remove = if next.inverted {
+        clicked.iter().any(listed)
     } else {
-        let mut values = current.values.clone();
-        match values.iter().position(|t| tuples_match(t, &tuple)) {
-            Some(i) => {
-                values.remove(i);
-            }
-            None => values.push(tuple),
-        }
-        if values.is_empty() && !current.inverted {
-            SlicerSelection::default()
-        } else {
-            only(values, current.inverted)
-        }
+        clicked.iter().all(listed)
     };
-    Ok((next, false))
+    if remove {
+        let clicked = tuple_keys(&clicked);
+        next.tuples.retain(|t| !clicked.contains(&tuple_key(t)));
+    } else {
+        let missing: Vec<Vec<Value>> = clicked.into_iter().filter(|t| !listed(t)).collect();
+        next.tuples.extend(missing);
+    }
+    Ok((next.selection(&fields, saved), false))
 }
 
 /// The model field of a DataView column (measures and aggregations have
@@ -3706,6 +3924,19 @@ fn clamp(v: f64, max: f64) -> f64 {
     }
 }
 
+/// Scrolls the tiles of slicer `name` a page back (`-1.0`) or on (`1.0`).
+fn page_tiles(entry: &mut PageEntry, name: &str, direction: f64) -> Result<bool, OpError> {
+    let page = entry
+        .last()?
+        .interaction(name)
+        .and_then(|i| i.slicer.as_ref())
+        .map_or(0.0, |s| s.page);
+    let by = direction * page;
+    apply_scroll(entry, name, 0.0, by)
+}
+
+/// Where a scroll by `dx`, `dy` of `visual` leaves it: tables, matrices and
+/// cards in both directions, a slicer along its list or its tiles.
 fn apply_scroll(entry: &mut PageEntry, visual: &str, dx: f64, dy: f64) -> Result<bool, OpError> {
     let last = entry.last()?;
     let Some(info) = last.interaction(visual) else {
@@ -3718,12 +3949,20 @@ fn apply_scroll(entry: &mut PageEntry, visual: &str, dx: f64, dy: f64) -> Result
     let view = entry.view.visual_mut(visual);
     let (x, y) = if is_slicer_type(kind) {
         (0.0, view.slicer.scroll)
+    } else if is_scrolled_card(kind) {
+        (view.card.scroll.x, view.card.scroll.y)
     } else if matches!(kind, "pivotTable" | "matrix") {
         (view.matrix.scroll.x, view.matrix.scroll.y)
     } else {
         (view.table.scroll.x, view.table.scroll.y)
     };
     let (x0, y0) = (clamp(x, range.max_x), clamp(y, range.max_y));
+    // A slicer has one offset, also for tiles that scroll across.
+    let dy = if is_slicer_type(kind) && dy == 0.0 {
+        dx
+    } else {
+        dy
+    };
     let (x1, y1) = (
         clamp(x0 + finite(dx), range.max_x),
         clamp(y0 + finite(dy), range.max_y),
@@ -3733,6 +3972,8 @@ fn apply_scroll(entry: &mut PageEntry, visual: &str, dx: f64, dy: f64) -> Result
     }
     if is_slicer_type(kind) {
         view.slicer.scroll = y1;
+    } else if is_scrolled_card(kind) {
+        view.card.scroll = GridScroll { x: x1, y: y1 };
     } else if matches!(kind, "pivotTable" | "matrix") {
         view.matrix.scroll = GridScroll { x: x1, y: y1 };
     } else {
@@ -3750,9 +3991,23 @@ fn row_label(cell: &CellValue) -> String {
     }
 }
 
-fn apply_matrix_toggle(entry: &mut PageEntry, hit: &HitId) -> Result<(), OpError> {
+/// Opens or closes the row of a matrix cell or of an item of a slicer over
+/// several fields.
+fn apply_row_toggle(entry: &mut PageEntry, hit: &HitId) -> Result<(), OpError> {
+    if let HitKind::SlicerItem { index } = hit.kind {
+        let last = entry.last()?;
+        let row = last
+            .interaction(&hit.visual)
+            .and_then(|i| i.slicer.as_ref()?.tree_rows.get(index))
+            .ok_or_else(|| OpError::invalid_params(format!("the slicer has no row {index}")))?;
+        if row.open.is_some() {
+            let key = row.key();
+            toggle_key(&mut entry.view.visual_mut(&hit.visual).slicer.toggled, key);
+        }
+        return Ok(());
+    }
     let HitKind::DataPoint { index, .. } = hit.kind else {
-        return Err(OpError::invalid_params("not a matrix cell"));
+        return Err(OpError::invalid_params("not a matrix cell or slicer row"));
     };
     let last = entry.last()?;
     let row = last
@@ -3766,14 +4021,18 @@ fn apply_matrix_toggle(entry: &mut PageEntry, hit: &HitId) -> Result<(), OpError
         return Ok(());
     }
     let key: Vec<String> = row.path.iter().map(row_label).collect();
-    let toggled = &mut entry.view.visual_mut(&hit.visual).matrix.toggled;
+    toggle_key(&mut entry.view.visual_mut(&hit.visual).matrix.toggled, key);
+    Ok(())
+}
+
+/// Adds `key`, or removes it when it is there.
+fn toggle_key(toggled: &mut Vec<Vec<String>>, key: Vec<String>) {
     match toggled.iter().position(|t| *t == key) {
         Some(i) => {
             toggled.remove(i);
         }
         None => toggled.push(key),
     }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -4098,41 +4357,44 @@ fn selections(
             field: fields.first().and_then(FieldExpr::query_ref),
             reason: reason.to_owned(),
         };
-        let formatted = data
+        // The selected values as the slicer shows them.
+        let shown: Option<Vec<String>> = data
             .get(&v.name)
             .and_then(|r| r.as_ref().ok())
             .and_then(|dv| dv.slicer.as_ref())
-            .filter(|s| s.values.len() == sel.values.len())
             .map(|s| {
-                s.values
-                    .iter()
-                    .map(|t| {
-                        t.iter()
-                            .map(|c| cell_text(Some(c), true))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    })
-                    .collect::<Vec<_>>()
+                let text = |c: &CellValue| cell_text(Some(c), true);
+                let tuple = |t: &Vec<CellValue>| t.iter().map(text).collect::<Vec<_>>().join(", ");
+                s.values.iter().map(tuple).collect()
             });
-        let texts = formatted.unwrap_or_else(|| {
-            sel.values
-                .iter()
-                .map(|t| t.iter().map(value_label).collect::<Vec<_>>().join(", "))
-                .collect()
-        });
+        let list = |texts: &[String], inverted: bool| {
+            let not = if inverted { "not " } else { "" };
+            format!("is {not}{}", list_summary(texts))
+        };
         let mut summary = if sel.values.is_empty() {
             String::new()
-        } else if sel.inverted {
-            format!("is not {}", list_summary(&texts))
         } else {
-            format!("is {}", list_summary(&texts))
+            let texts = shown
+                .clone()
+                .filter(|texts| texts.len() == sel.values.len())
+                .unwrap_or_else(|| {
+                    let tuple =
+                        |t: &Vec<Value>| t.iter().map(value_label).collect::<Vec<_>>().join(", ");
+                    sel.values.iter().map(tuple).collect()
+                });
+            list(&texts, sel.inverted)
         };
         if let Some(condition) = &sel.condition {
             if !summary.is_empty() {
                 summary.push_str("; ");
             }
+            // A list of values below the slicer's fields or of another column.
+            let listed = in_condition(condition)
+                .zip(shown.filter(|texts| !texts.is_empty()))
+                .map(|((_, inverted), texts)| list(&texts, inverted));
             summary.push_str(
-                &condition_summary(condition)
+                &listed
+                    .or_else(|| condition_summary(condition))
                     .unwrap_or_else(|| "has a range or advanced condition".to_owned()),
             );
             spec.unsupported.push(unsupported(

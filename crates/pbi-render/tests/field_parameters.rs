@@ -419,3 +419,38 @@ fn a_field_parameter_entry_out_of_range_is_ignored_with_a_warning() {
     assert_eq!(s.len(), 1);
     assert_eq!(s[0].0, "Stores");
 }
+
+#[test]
+fn a_saved_choice_marks_its_item_only_when_it_is_on_the_hidden_column() {
+    let env = fp_env();
+    let marked = |columns: &[(&str, &str)]| {
+        let mut report = report();
+        let exprs: Vec<_> = columns
+            .iter()
+            .map(|(name, _)| {
+                json!({"Column": {
+                    "Expression": {"SourceRef": {"Source": "m"}}, "Property": name
+                }})
+            })
+            .collect();
+        let values: Vec<_> = columns
+            .iter()
+            .map(|(_, value)| json!({"Literal": {"Value": format!("'{value}'")}}))
+            .collect();
+        report.pages[0].visuals[0].objects = json!({"general": [{"properties": {"filter": {"filter": {
+            "Version": 2,
+            "From": [{"Name": "m", "Entity": "Metric", "Type": 0}],
+            "Where": [{"Condition": {"In": {"Expressions": exprs, "Values": [values]}}}]
+        }}}}]});
+        let (state, problems) = InteractionState::from_page(&report.pages[0]);
+        assert_eq!(problems, Vec::<String>::new());
+        let view = query(&env, &report, "metric", &state);
+        view.slicer.unwrap().selected
+    };
+
+    let shown = marked(&[("Metric", "Orders")]);
+    let hidden = marked(&[("Metric Fields", "''Stores''[Order Count]")]);
+
+    assert_eq!(shown, Vec::<usize>::new());
+    assert_eq!(hidden, [1]);
+}
