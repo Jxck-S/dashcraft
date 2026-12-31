@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Overview / Product Detail (FitToWidth, 1280×1080, 13 visuals)
-page svg: 57043 bytes, fnv1a 409e9305f80753eb
+page svg: 56285 bytes, fnv1a ea13b39168cabf23
 
 59abfff274b9da052748 shape 1280×64 at (0, 0): svg 0438c1e51ea41997, 0 data points
 
@@ -46,7 +46,7 @@ deefdb166d949b468007 slicer 220×90 at (24, 316): svg d0c9cd77eaa6a530, 0 data p
   | 0
   | Unknown Product Orders
 
-919615d40ce0dca8a7ba pivotTable 760×284 at (260, 222): svg 7c907128655201ca, 8 data points
+919615d40ce0dca8a7ba pivotTable 760×284 at (260, 222): svg 4c63023d015f5fcc, 8 data points
   | Sales by category and subcategory
   | Camping
   | $168,564.50
@@ -65,7 +65,7 @@ deefdb166d949b468007 slicer 220×90 at (24, 316): svg d0c9cd77eaa6a530, 0 data p
   | 2,299
   | 45.4%
 
-fc4760750cac58a5aa34 tableEx 620×300 at (24, 522): svg a996d33b3be8688e, 40 data points
+fc4760750cac58a5aa34 tableEx 620×300 at (24, 522): svg 0b0e23b8e5de9e80, 40 data points
   | Top 10 products by sales
   | Juniper Synthetic Bag
   | $27,670.95

@@ -104,8 +104,8 @@ fn page() -> Page {
                 "matrix",
                 "pivotTable",
                 vec![
-                    projection("Rows", col("Stores", "Format")),
-                    projection("Rows", col("Stores", "Store Name")),
+                    active(projection("Rows", col("Stores", "Format"))),
+                    active(projection("Rows", col("Stores", "Store Name"))),
                     projection("Columns", col("Orders", "Payment")),
                     projection("Values", measure("Order Count")),
                 ],
@@ -765,6 +765,11 @@ fn row_limits_truncate() {
     assert_eq!(dv.table.unwrap().rows.len(), 2);
 }
 
+fn active(mut p: pbi_model::Projection) -> pbi_model::Projection {
+    p.active = Some(true);
+    p
+}
+
 #[test]
 fn matrices_have_subtotals_at_every_level() {
     let env = env();
@@ -809,6 +814,67 @@ fn matrices_have_subtotals_at_every_level() {
         .collect();
     assert_eq!(stores, ["Store 1", "Store 2"]);
     assert_eq!(flagship.children[0].level, Some(1));
+}
+
+#[test]
+fn matrix_totals_can_be_switched_off_per_level() {
+    let env = env();
+    let totals = |per_level: &str, disabled: &str| {
+        let mut page = page();
+        let matrix = page.visuals.iter_mut().find(|v| v.name == "matrix");
+        matrix.unwrap().objects = json!({"subTotals": [
+            {"properties": {per_level: {"expr": {"Literal": {"Value": "true"}}}}},
+            {"properties": {"levelSubtotalEnabled": {"expr": {"Literal": {"Value": "false"}}}},
+             "selector": {"metadata": disabled}}
+        ]});
+        let dv = query(&env, &report(page), "matrix", &InteractionState::new());
+        let m = dv.matrix.unwrap();
+        (m.row_total, m.columns.iter().any(|c| c.is_total))
+    };
+
+    assert_eq!(totals("perRowLevel", "Stores.Format"), (false, true));
+    assert_eq!(totals("perRowLevel", "Stores.Store Name"), (true, true));
+    assert_eq!(totals("perColumnLevel", "Orders.Payment"), (true, false));
+}
+
+#[test]
+fn a_matrix_group_with_a_value_stays_when_its_details_are_blank() {
+    let mut model = query_support::model();
+    model.tables[0].measures.push(pbi_model::Measure::new(
+        "Group Only",
+        "IF(ISINSCOPE(Stores[Store Name]), BLANK(), 7)",
+    ));
+    let env = query_support::env_with(model, Vec::new());
+    let mut page = page();
+    page.visuals = vec![visual(
+        "groups",
+        "pivotTable",
+        vec![
+            projection("Rows", col("Stores", "Format")),
+            projection("Rows", col("Stores", "Store Name")),
+            projection("Values", measure("Group Only")),
+        ],
+    )];
+
+    let dv = query(&env, &report(page), "groups", &InteractionState::new());
+
+    let rows = dv.matrix.unwrap().rows.children;
+    let shown: Vec<(&str, usize)> = rows
+        .iter()
+        .map(|n| {
+            let name = n.value.as_ref().unwrap().formatted.as_str();
+            (name, n.children.len())
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("(Blank)", 0),
+            ("Flagship", 0),
+            ("Outlet", 0),
+            ("Pop-up", 0)
+        ]
+    );
 }
 
 #[test]

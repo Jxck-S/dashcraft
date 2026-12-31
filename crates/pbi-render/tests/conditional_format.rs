@@ -10,7 +10,6 @@ mod cf_support;
 use cf_support::*;
 use pbi_engine::Value;
 use pbi_model::{Page, Visual};
-use pbi_render::conditional::icons;
 use pbi_render::dataview::{CellValue, DataView};
 use pbi_render::query::{InteractionState, QueryEnv, QueryLimits};
 use pbi_render::scene::{Color, Group, HitId, Node};
@@ -305,10 +304,17 @@ fn table_gradients_field_values_data_bars_and_icons() {
                 _ => None,
             })
             .expect("icon");
-        fills(icon)[0].clone()
+        nodes(icon)
+            .into_iter()
+            .filter_map(|n| match n {
+                Node::Path(p) => p.stroke.as_ref().map(|s| s.color.to_hex()),
+                _ => None,
+            })
+            .next_back()
+            .expect("arrow")
     };
-    assert_eq!(icon_color(0), icons::GREEN.to_hex());
-    assert_eq!(icon_color(3), icons::RED.to_hex());
+    assert_eq!(icon_color(0), "#64B178");
+    assert_eq!(icon_color(3), "#F36D5F");
     // Data bars on Margin (20, 60, 220, -20): the axis sits at 20/240 of
     // the bar area; West's bar is red and left of it.
     let bar_rects = |i: usize| -> Vec<(String, f64, f64)> {

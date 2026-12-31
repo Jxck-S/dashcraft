@@ -714,6 +714,9 @@ struct LastRender {
     page: Arc<Page>,
     /// The "view as" culture whose captions label the data.
     culture: Option<String>,
+    /// The state `data` was queried with when the view widened it
+    /// ([`PageViewState::query_state`]).
+    query: Option<InteractionState>,
     data: Arc<PageData>,
     interactions: Vec<VisualInteraction>,
 }
@@ -876,6 +879,9 @@ struct Job {
     key: PageKey,
     generation: u32,
     state: InteractionState,
+    /// The state to query with when the view widens `state` (rows of a
+    /// matrix expanded below its shown levels).
+    query: Option<InteractionState>,
     is_default: bool,
     problems: Vec<String>,
     view: PageViewState,
@@ -930,6 +936,10 @@ impl CanvasStore {
                 state_version: version,
                 cancel: cancel.clone(),
             });
+            let query = match entry.view.query_state(page, &entry.state) {
+                Cow::Borrowed(_) => None,
+                Cow::Owned(query) => Some(query),
+            };
             let cached = entry
                 .last
                 .as_ref()
@@ -938,6 +948,7 @@ impl CanvasStore {
                         && Arc::ptr_eq(&l.snapshot, &env.snapshot)
                         && Arc::ptr_eq(&l.model, &env.model)
                         && l.culture.as_deref() == culture
+                        && l.query.as_ref().map(|q| &q.drill) == query.as_ref().map(|q| &q.drill)
                 })
                 .map(|l| Arc::clone(&l.data));
             Job {
@@ -945,6 +956,7 @@ impl CanvasStore {
                 generation: entry.generation,
                 is_default: entry.state == entry.initial,
                 state: entry.state.clone(),
+                query,
                 problems: entry.problems.clone(),
                 view: entry.view.clone(),
                 viewport: entry.viewport,
@@ -1531,7 +1543,13 @@ fn run_job(
     };
     let data = match &job.cached {
         Some(d) => Arc::clone(d),
-        None => Arc::new(query_page_data(&env, report, page, &job.state, &limits)),
+        None => Arc::new(query_page_data(
+            &env,
+            report,
+            page,
+            job.query.as_ref().unwrap_or(&job.state),
+            &limits,
+        )),
     };
     if job.cancel.is_cancelled() {
         return Err(superseded());
@@ -1561,6 +1579,7 @@ fn run_job(
         model: env.model,
         page: shown,
         culture: job.culture.clone(),
+        query: job.query.clone(),
         data,
         interactions: rendered.interactions,
     };
@@ -2719,7 +2738,6 @@ pub async fn visual_data(
 /// `notFound`.
 pub fn context_menu(target: &Target, hit: &str) -> Result<ContextMenuOut, OpError> {
     let hit = decode_hit(hit)?;
-    let theme = target.theme();
     target.update(|entry, _, page| {
         let last = entry.last()?;
         let visual = match page.visual(&hit.visual) {
@@ -2739,17 +2757,16 @@ pub fn context_menu(target: &Target, hit: &str) -> Result<ContextMenuOut, OpErro
             return Ok(out);
         };
         let interaction = last.interaction(&hit.visual);
-        let lines = tooltip_lines(visual, &theme, dv, interaction, *series, *index);
+        let lines = tooltip_lines(visual, dv, interaction, *series, *index);
         if lines.is_empty() {
             return Ok(out);
         }
         out.copy_value = match visual.visual_type.as_str() {
             "tableEx" | "table" => lines.get(*series).map(|l| l.value.clone()),
             "pivotTable" | "matrix" => {
-                let path = interaction
-                    .and_then(|i| i.matrix_rows.get(*index))
-                    .map_or(0, |r| r.path.len());
-                if lines.len() > path {
+                let row = interaction.and_then(|i| i.matrix_rows.get(*index));
+                let path = row.map_or(0, |r| r.path.len());
+                if row.is_some_and(|r| r.cell(*series).is_some()) && lines.len() > path {
                     lines.last().map(|l| l.value.clone())
                 } else {
                     lines.get(*series).map(|l| l.value.clone())
@@ -3057,7 +3074,6 @@ pub async fn reset_page(target: &Target) -> Result<CanvasPageOut, OpError> {
 /// `invalidParams` for a malformed hit id or a page never rendered.
 pub fn tooltip(target: &Target, hit: &str) -> Result<Vec<TooltipLineOut>, OpError> {
     let hit = decode_hit(hit)?;
-    let theme = target.theme();
     target.update(|entry, _, page| {
         let last = entry.last()?;
         let Some(visual) = page
@@ -3071,14 +3087,7 @@ pub fn tooltip(target: &Target, hit: &str) -> Result<Vec<TooltipLineOut>, OpErro
         else {
             return Ok(Vec::new());
         };
-        let mut lines = tooltip_lines(
-            visual,
-            &theme,
-            dv,
-            last.interaction(&hit.visual),
-            *series,
-            *index,
-        );
+        let mut lines = tooltip_lines(visual, dv, last.interaction(&hit.visual), *series, *index);
         lines.truncate(MAX_TOOLTIP_LINES);
         Ok(lines)
     })?
@@ -3790,7 +3799,6 @@ fn line(label: &str, value: String) -> TooltipLineOut {
 
 fn tooltip_lines(
     visual: &Visual,
-    theme: &ThemeResolver,
     dv: &DataView,
     interaction: Option<&VisualInteraction>,
     series: usize,
@@ -3823,34 +3831,27 @@ fn tooltip_lines(
             ) else {
                 return Vec::new();
             };
+            if row.blank {
+                return Vec::new();
+            }
             let mut lines: Vec<TooltipLineOut> = matrix
                 .row_levels
                 .iter()
                 .zip(&row.path)
                 .map(|(&mi, cell)| line(&label(mi), cell_text(Some(cell), true)))
                 .collect();
-            let stepped = theme
-                .visual(visual)
-                .objects()
-                .bool("rowHeaders", "stepped")
-                .unwrap_or(true);
-            let header_cols = if stepped {
-                1
-            } else {
-                matrix.row_levels.len().max(1)
-            };
-            if let (Some(k), Some(node)) = (
-                series.checked_sub(header_cols),
-                find_node(&matrix.rows, &row.path),
-            ) && let Some(cell) = node.cells.get(k)
+            // The cell the render drew in grid column `series` (layouts and
+            // values on rows move them).
+            if let Some(at) = row.cell(series)
+                && let Some(node) = find_node(&matrix.rows, &row.path)
+                && let Some(cell) = node.cells.get(at.cell)
             {
-                let values = matrix.values.len().max(1);
                 let mut name = matrix
                     .values
-                    .get(k % values)
+                    .get(at.value)
                     .map(|&mi| label(mi))
                     .unwrap_or_default();
-                if let Some(col) = matrix.columns.get(k / values) {
+                if let Some(col) = matrix.columns.get(at.column) {
                     let path: Vec<String> = col.path.iter().map(row_label).collect();
                     if !path.is_empty() {
                         name = format!("{name} ({})", path.join(", "));
@@ -4292,6 +4293,7 @@ mod tests {
             model: Arc::clone(&env.model),
             page: Arc::new(Page::default()),
             culture: job.culture.clone(),
+            query: job.query.clone(),
             data: Arc::new(PageData::default()),
             interactions: Vec::new(),
         }

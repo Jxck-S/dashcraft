@@ -81,7 +81,7 @@ Levels: **Supported** (called Full in VISUALS.md): the common formatting objects
 | `slicer` | Supported (list, dropdown, tile); Partial (range, relative date) | Header, search box, Select all, single/multi-select, scrollbar | Select, Ctrl+click, Select all, dropdown, search, scroll, clear; range sliders not interactive |
 | `advancedSlicerVisual` (button slicer) | Partial | Drawn as tiles | Tile selection |
 | `tableEx`, `table` | Supported | Auto-sized columns, word wrap, banding, grid lines, totals, per-column formatting, sort arrows; conditional formatting | Row click cross-filters; scroll; tooltips |
-| `pivotTable`, `matrix` | Supported | Stepped or tabular rows, subtotals, grand total, column hierarchies, `+`/`−` buttons, sort-by columns; conditional formatting | Row click cross-filters (row path); expand/collapse; scroll; tooltips |
+| `pivotTable`, `matrix` | Supported | Compact, outline or tabular rows, values on rows, subtotals per level, grand total, column hierarchies, `+`/`−` buttons, sort-by columns; conditional formatting | Row click cross-filters (row path); expand/collapse; scroll; tooltips |
 | `pieChart`, `donutChart` | Supported | Leader-line labels with the service's placement and truncation, legend, `dataPoint` colors, inner radius | Slice click cross-filters; tooltips |
 | Bar and column charts (clustered, stacked, 100% stacked) | Supported | Axes with nice ticks, gridlines, titles, data labels, legend, category scrolling | Bar click cross-filters; tooltips |
 | `lineChart`, `areaChart`, `stackedAreaChart` | Supported | Categorical or continuous (date/number) axis, markers, line styles | Point click cross-filters; tooltips |

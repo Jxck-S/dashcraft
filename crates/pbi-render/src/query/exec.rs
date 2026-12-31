@@ -2,7 +2,7 @@
 //! evaluation with the visual's filter context, sorting, limits and
 //! DataView assembly per query shape.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 use pbi_dax::DaxError;
@@ -16,6 +16,8 @@ use crate::dataview::{
     HiddenValues, Matrix, MatrixColumn, MatrixNode, QueryWarning, SlicerData, TableData,
     ValueColumn, WarningScope,
 };
+use crate::theme::as_bool;
+use crate::visuals::table::grid::column_property;
 
 use super::context::{VisualFilters, visual_filters};
 use super::filter::{ColumnRef, Pred, coerce_value, compile_pred};
@@ -1170,6 +1172,9 @@ impl Exec<'_> {
         let mut grid: Vec<Vec<Level>> = Vec::with_capacity(r + 1);
         let mut leaves: Vec<Row> = Vec::new();
         let mut column_tuples: Vec<Row> = Vec::new();
+        let mut known_columns: HashSet<Vec<ValueKey>> = HashSet::new();
+        // Groups with a value of their own while none of their details has one.
+        let mut lone_rows: Vec<Row> = Vec::new();
         for i in 0..=r {
             let mut level = Vec::with_capacity(c + 1);
             for j in 0..=c {
@@ -1188,11 +1193,20 @@ impl Exec<'_> {
                         .map(|row| row.iter().take(r).cloned().collect())
                         .collect();
                 }
-                if i == 0 && j == c {
-                    column_tuples = result
-                        .iter()
-                        .map(|row| row.iter().take(c).cloned().collect())
-                        .collect();
+                if (1..r).contains(&i) && j == 0 {
+                    lone_rows.extend(
+                        result
+                            .iter()
+                            .map(|row| row.iter().take(i).cloned().collect()),
+                    );
+                }
+                if j == c && c > 0 {
+                    for row in &result {
+                        let tuple: Row = row.iter().skip(i).take(c).cloned().collect();
+                        if known_columns.insert(keys_of(&tuple)) {
+                            column_tuples.push(tuple);
+                        }
+                    }
                 }
                 let width = i + j;
                 let formats = vals_all
@@ -1209,6 +1223,21 @@ impl Exec<'_> {
                 level.push(Level { rows, formats });
             }
             grid.push(level);
+        }
+        if !lone_rows.is_empty() {
+            let detailed: HashSet<Vec<ValueKey>> = leaves
+                .iter()
+                .flat_map(|leaf| (1..r).map(|n| keys_of(leaf.get(..n).unwrap_or_default())))
+                .collect();
+            // The deepest first, so a group with a group below it counts as detailed.
+            let mut seen = detailed;
+            for row in lone_rows.into_iter().rev() {
+                if seen.contains(&keys_of(&row)) {
+                    continue;
+                }
+                seen.extend((1..=row.len()).map(|n| keys_of(row.get(..n).unwrap_or_default())));
+                leaves.push(row);
+            }
         }
         if leaves.len() > self.limits.max_rows {
             leaves.sort_by(|a, b| {
@@ -1254,7 +1283,10 @@ impl Exec<'_> {
                 &column_orders,
                 &mut columns,
             );
-            if column_subtotals {
+            if column_subtotals
+                && (columns.len() != 1 || self.per_level("perColumnLevel"))
+                && self.level_total(&cols_f, "perColumnLevel")
+            {
                 columns.push((Vec::new(), true));
             }
             let cap = self.limits.max_categories;
@@ -1296,11 +1328,36 @@ impl Exec<'_> {
                 columns: headers,
                 rows: root,
                 row_subtotals,
+                row_total: row_subtotals && self.level_total(&rows_f, "perRowLevel"),
                 column_subtotals,
                 hidden,
             }),
             ..DataView::default()
         })
+    }
+
+    /// Whether `subTotals` has a switch per level (`perRowLevel`, `perColumnLevel`).
+    fn per_level(&self, name: &str) -> bool {
+        pbi_pbir::objects::bool_property(&self.visual.objects, "subTotals", name) == Some(true)
+    }
+
+    /// Whether the totals over the first of `fields` show: with totals per level
+    /// (`subTotals.perRowLevel`, `perColumnLevel`) each level has its own switch.
+    fn level_total(&self, fields: &[usize], per_level: &str) -> bool {
+        !self.per_level(per_level)
+            || fields
+                .first()
+                .and_then(|&f| self.fields.get(f))
+                .and_then(|level| {
+                    column_property(
+                        &self.visual.objects,
+                        "subTotals",
+                        "levelSubtotalEnabled",
+                        &level.meta.query_ref,
+                    )
+                })
+                .and_then(as_bool)
+                .unwrap_or(true)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1337,6 +1394,7 @@ impl Exec<'_> {
             if last {
                 out.push((prefix.clone(), false));
             } else {
+                let before = out.len();
                 self.column_headers(
                     &sub,
                     cols_f,
@@ -1347,7 +1405,14 @@ impl Exec<'_> {
                     orders,
                     out,
                 );
-                if subtotals {
+                let own = self.per_level("perColumnLevel");
+                if subtotals
+                    && out.len() > before + usize::from(!own)
+                    && self.level_total(
+                        cols_f.get(depth + 1..).unwrap_or_default(),
+                        "perColumnLevel",
+                    )
+                {
                     out.push((prefix.clone(), true));
                 }
             }
@@ -1390,7 +1455,9 @@ impl Exec<'_> {
         if d < ctx.rows_f.len() {
             let mut groups: IndexMap<ValueKey, (Value, Vec<&Row>)> = IndexMap::new();
             for leaf in leaves {
-                let v = leaf.get(d).cloned().unwrap_or_default();
+                let Some(v) = leaf.get(d).cloned() else {
+                    continue;
+                };
                 groups
                     .entry(ValueKey::from(&v))
                     .or_insert_with(|| (v, Vec::new()))

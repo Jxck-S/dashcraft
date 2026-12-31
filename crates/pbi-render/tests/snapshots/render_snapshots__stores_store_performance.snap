@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Stores / Store Performance (FitToPage, 1280×720, 14 visuals)
-page svg: 106070 bytes, fnv1a 62cf713899e63347
+page svg: 105807 bytes, fnv1a 5b8ae07c9a872a5b
 
 9b2792b8239b52dc5cbc shape 1280×64 at (0, 0): svg db72110097218115, 0 data points
 
@@ -38,7 +38,7 @@ c81376feb163c3047446 cardVisual 976×136 at (280, 76): svg ed62aa2ecae2b08b, 0 d
   | $50,094.88
   | Gross Margin
 
-d4431298c2010cc0f494 tableEx 560×236 at (24, 228): svg 07a7aa52fa4b1f04, 20 data points
+d4431298c2010cc0f494 tableEx 560×236 at (24, 228): svg 50675a9229c16f40, 20 data points
   | Stores (target = the store's region target)
   | Seattle Flagship
   | West

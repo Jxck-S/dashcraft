@@ -2006,3 +2006,278 @@ async fn reading_state_is_saved_with_the_report() {
     assert_eq!(err.code, OpErrorCode::Unsupported, "{err:?}");
     assert!(err.message.contains("persistent filters"), "{err:?}");
 }
+
+// ------------------------------------------------------------- matrices
+
+/// Replaces the Details page of [`mini_pbip`] by one tall pivot table
+/// `matrix`: Rows Region and Item (marked `active` when `active`), Values
+/// Total and Sum of Amount.
+fn write_matrix(dir: &std::path::Path, active: bool, objects: Value) {
+    let field = |kind: &str, name: &str| json!({kind: {"Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": name}});
+    let mut rows = [("Region", "Sales.Region"), ("Item", "Sales.Item")]
+        .map(|(name, query_ref)| {
+            json!({"field": field("Column", name), "queryRef": query_ref, "nativeQueryRef": name})
+        });
+    if active {
+        for p in &mut rows {
+            p["active"] = json!(true);
+        }
+    }
+    let details = dir.join("Mini.Report/definition/pages/details");
+    std::fs::remove_dir_all(details.join("visuals/table")).unwrap();
+    std::fs::write(
+        details.join("page.json"),
+        json!({"name": "details", "displayName": "Details", "displayOption": "FitToPage", "width": 640, "height": 1500})
+            .to_string(),
+    )
+    .unwrap();
+    let path = details.join("visuals/matrix/visual.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let amount = json!({"field": {"Aggregation": {"Expression": field("Column", "Amount"), "Function": 0}},
+        "queryRef": "Sum(Sales.Amount)", "nativeQueryRef": "Sum of Amount"});
+    let body = json!({
+        "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.4.0/schema.json",
+        "name": "matrix",
+        "position": {"x": 10, "y": 10, "z": 0, "width": 620, "height": 1480, "tabOrder": 0},
+        "visual": {"visualType": "pivotTable", "query": {"queryState": {
+            "Rows": {"projections": rows},
+            "Values": {"projections": [
+                {"field": field("Measure", "Total"), "queryRef": "Sales.Total", "nativeQueryRef": "Total"},
+                amount
+            ]}
+        }}, "objects": objects}
+    });
+    std::fs::write(path, body.to_string()).unwrap();
+}
+
+/// The `(series, index, id)` of the matrix's cell hits.
+fn matrix_cells(page: &Value) -> Vec<(usize, usize, String)> {
+    page["hitRegions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|h| h["id"].as_str())
+        .filter_map(|id| {
+            let rest = id.strip_prefix("matrix|dataPoint|")?;
+            let (series, index) = rest.split_once('|')?;
+            Some((series.parse().ok()?, index.parse().ok()?, id.to_owned()))
+        })
+        .collect()
+}
+
+async fn tooltip_of(r: &Runner, doc: &str, hit: &str) -> Vec<(String, String)> {
+    let tip = r
+        .run(
+            "canvas.tooltip",
+            json!({"docId": doc, "page": "Details", "hitId": hit}),
+        )
+        .await;
+    tip["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["label"].as_str().unwrap().to_owned(),
+                l["value"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// The sum of `Amount` over the rows of a matrix group (its Region and Item
+/// tooltip lines).
+fn group_sum(lines: &[(String, String)]) -> String {
+    let of = |label: &str| lines.iter().find(|l| l.0 == label).map(|l| l.1.clone());
+    let (region, item) = (of("Region"), of("Item"));
+    (1..=60_i64)
+        .filter(|i| {
+            region
+                .as_deref()
+                .is_none_or(|r| r == ["East", "West", "North"][(i % 3) as usize])
+                && item.as_deref().is_none_or(|n| n == format!("Item {i:02}"))
+        })
+        .sum::<i64>()
+        .to_string()
+}
+
+/// Expanding a row of a matrix that shows only its first level (no
+/// `active` levels, no saved expansion) queries the level below it.
+#[tokio::test(flavor = "multi_thread")]
+async fn expanding_a_matrix_row_shows_the_groups_below_it() {
+    let dir = tmp_dir("pbi-ops-matrix-");
+    let pbip = mini_pbip(dir.path());
+    write_matrix(dir.path(), false, json!({}));
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip})).await;
+    let page = r
+        .run("canvas.render", json!({"docId": doc, "page": "Details"}))
+        .await;
+    let svg = page["svg"].as_str().unwrap();
+    assert!(svg.contains(">East<") && !svg.contains(">Item "), "{svg}");
+    let first = matrix_cells(&page)
+        .into_iter()
+        .find(|c| (c.0, c.1) == (0, 0))
+        .unwrap()
+        .2;
+    let region = tooltip_of(&r, &doc, &first).await[0].1.clone();
+
+    let open = r
+        .run(
+            "canvas.toggleMatrixRow",
+            json!({"docId": doc, "page": "Details", "hitId": first}),
+        )
+        .await;
+
+    assert_eq!(open["isDefault"], true, "expanding is view state");
+    let svg = open["svg"].as_str().unwrap();
+    let items = svg.matches(">Item ").count();
+    assert_eq!(items, 20, "{svg}");
+    let child = matrix_cells(&open)
+        .into_iter()
+        .find(|c| (c.0, c.1) == (1, 1))
+        .unwrap()
+        .2;
+    let lines = tooltip_of(&r, &doc, &child).await;
+    assert_eq!(lines[0], ("Region".to_owned(), region.clone()), "{lines:?}");
+    assert_eq!(lines[1].0, "Item", "{lines:?}");
+    assert_eq!(
+        lines[2],
+        ("Total".to_owned(), group_sum(&lines)),
+        "{lines:?}"
+    );
+    // The other groups stay closed (the compact layout's pinned grand total
+    // has no data points).
+    let rows = matrix_cells(&open).iter().map(|c| c.1).max().unwrap();
+    assert_eq!(rows + 1, 3 + 20, "three groups and twenty items");
+
+    let first = matrix_cells(&open)
+        .into_iter()
+        .find(|c| (c.0, c.1) == (0, 0))
+        .unwrap()
+        .2;
+    let closed = r
+        .run(
+            "canvas.toggleMatrixRow",
+            json!({"docId": doc, "page": "Details", "hitId": first}),
+        )
+        .await;
+    assert!(!closed["svg"].as_str().unwrap().contains(">Item "));
+}
+
+/// Expanding every row after opening one closes the opened one (it is
+/// toggled against the new level), even though the query returns the same
+/// data before and after: the render cache keys matrices by their drill.
+#[tokio::test(flavor = "multi_thread")]
+async fn expanding_all_after_one_matrix_row_redraws_the_matrix() {
+    let dir = tmp_dir("pbi-ops-matrix-");
+    let pbip = mini_pbip(dir.path());
+    write_matrix(dir.path(), false, json!({}));
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip})).await;
+    let page = r
+        .run("canvas.render", json!({"docId": doc, "page": "Details"}))
+        .await;
+    let first = matrix_cells(&page)
+        .into_iter()
+        .find(|c| (c.0, c.1) == (0, 0))
+        .unwrap()
+        .2;
+    let open = r
+        .run(
+            "canvas.toggleMatrixRow",
+            json!({"docId": doc, "page": "Details", "hitId": first}),
+        )
+        .await;
+    assert_eq!(open["svg"].as_str().unwrap().matches(">Item ").count(), 20);
+
+    let all = r
+        .run(
+            "canvas.drill",
+            json!({"docId": doc, "page": "Details", "visual": "matrix", "action": "expand"}),
+        )
+        .await;
+
+    let svg = all["svg"].as_str().unwrap();
+    assert_eq!(svg.matches(">Item ").count(), 40, "{svg}");
+}
+
+/// Tooltips and copied values name the cell drawn under the pointer in
+/// every layout, with the values on rows and next to blank rows (which
+/// have no data points).
+#[tokio::test(flavor = "multi_thread")]
+async fn matrix_tooltips_and_copies_follow_the_layout() {
+    let lit = |raw: &str| json!({"expr": {"Literal": {"Value": raw}}});
+    let layout = |name: &str, blank: bool, on_rows: bool| {
+        let mut objects = json!({
+            "general": [{"properties": {"layout": lit(name)}}],
+            "blankRows": [{"properties": {"showBlankRows": lit(&blank.to_string())}}]
+        });
+        if on_rows {
+            objects["values"] = json!([{"properties": {"valuesOnRow": lit("true")}}]);
+        }
+        objects
+    };
+    let names = ["Total", "Sum of Amount"];
+    for (name, headers) in [("'Compact'", 1), ("'Outline'", 2), ("'Tabular'", 2)] {
+        for (blank, on_rows) in [(false, false), (true, false), (true, true)] {
+            let case = format!("{name} blank rows {blank}, values on rows {on_rows}");
+            let dir = tmp_dir("pbi-ops-matrix-");
+            let pbip = mini_pbip(dir.path());
+            write_matrix(dir.path(), true, layout(name, blank, on_rows));
+            let r = Runner::new();
+            let doc = r.open(json!({"path": pbip})).await;
+            let page = r
+                .run("canvas.render", json!({"docId": doc, "page": "Details"}))
+                .await;
+            let mut cells = matrix_cells(&page);
+            cells.sort();
+            assert!(cells.len() > 40, "{case}");
+
+            let mut on_rows_names = Vec::new();
+            let mut grand = 0;
+            for (series, index, hit) in &cells {
+                let lines = tooltip_of(&r, &doc, hit).await;
+                let path = lines
+                    .iter()
+                    .take_while(|l| l.0 == "Region" || l.0 == "Item")
+                    .count();
+                let Some((label, value)) = lines.get(path) else {
+                    continue;
+                };
+                assert_eq!(lines.len(), path + 1, "{case}: {lines:?}");
+                assert_eq!(*value, group_sum(&lines), "{case}: {lines:?}");
+                if on_rows {
+                    assert_eq!(*series, headers, "{case}: {lines:?}");
+                    on_rows_names.push((*index, label.clone()));
+                } else {
+                    let at = series.checked_sub(headers).unwrap_or(9);
+                    assert_eq!(names.get(at), Some(&label.as_str()), "{case}: {hit}");
+                }
+                grand += usize::from(path == 0);
+                let menu = r
+                    .run(
+                        "canvas.contextMenu",
+                        json!({"docId": doc, "page": "Details", "hitId": hit}),
+                    )
+                    .await;
+                assert_eq!(menu["copyValue"], *value, "{case}: {menu}");
+            }
+            // Only the grand total shows the totals of every row.
+            assert!(grand <= 2, "{case}: {grand}");
+            if on_rows {
+                // Each value's row names that value.
+                on_rows_names.sort();
+                let labels: Vec<&str> = on_rows_names.iter().map(|n| n.1.as_str()).collect();
+                assert!(labels.len() > 10, "{case}");
+                for pair in labels.chunks(2) {
+                    assert_eq!(pair, &names[..pair.len()], "{case}: {labels:?}");
+                }
+            }
+            // Blank rows are left out of the hit regions.
+            let rows: std::collections::BTreeSet<usize> = cells.iter().map(|c| c.1).collect();
+            let last = rows.iter().max().copied().unwrap();
+            assert_eq!(rows.len() < last + 1, blank, "{case}");
+        }
+    }
+}

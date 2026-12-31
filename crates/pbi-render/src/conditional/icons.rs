@@ -64,6 +64,41 @@ pub struct Icon {
     pub color: Color,
 }
 
+/// Fill and rim colors of an arrow.
+fn arrow_colors(color: Color) -> (Color, Color) {
+    match color {
+        GREEN => (Color::rgb(0x64, 0xB1, 0x78), Color::rgb(0x30, 0x5A, 0x3B)),
+        RED => (Color::rgb(0xF3, 0x6D, 0x5F), Color::rgb(0x93, 0x0F, 0x00)),
+        other => (other, super::color::lerp(other, Color::BLACK, 0.5)),
+    }
+}
+
+/// An up arrow of size `s`, turned clockwise by `degrees` about `centre`.
+fn arrow(g: &mut Group, centre: (f64, f64), s: f64, degrees: f64, color: Color) {
+    let (fill, rim) = arrow_colors(color);
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let at = |x: f64, y: f64| {
+        let (dx, dy) = (x * s / 16.0, y * s / 16.0);
+        (
+            centre.0 + dx * cos - dy * sin,
+            centre.1 + dx * sin + dy * cos,
+        )
+    };
+    let apex = at(0.0, -5.1);
+    for (color, width, inset) in [(rim, 3.0, 0.0), (fill, 1.0, 1.0)] {
+        let wing = 5.9 - inset * std::f64::consts::FRAC_1_SQRT_2;
+        let stroke = Stroke::new(color, width * s / 16.0);
+        let (left, right) = (at(-wing, wing - 5.1), at(wing, wing - 5.1));
+        let mut head = PathBuilder::new();
+        head.move_to(left.0, left.1)
+            .line_to(apex.0, apex.1)
+            .line_to(right.0, right.1);
+        g.push(PathNode::new(head.build()).stroke(stroke.clone()));
+        let tail = at(0.0, 7.3 - inset);
+        g.line(apex.0, apex.1, tail.0, tail.1, stroke);
+    }
+}
+
 /// Words of an icon name: split at non-alphanumerics, lowercase → uppercase
 /// and letter ↔ digit boundaries, lowercased.
 fn words(name: &str) -> Vec<String> {
@@ -273,39 +308,12 @@ impl Icon {
                     None,
                 );
             }
-            IconShape::ArrowUp => {
-                g.push(PathNode::new(poly(&ARROW_UP)).fill(fill));
-            }
-            IconShape::ArrowDown => {
-                let pts: Vec<(f64, f64)> =
-                    ARROW_UP.iter().map(|(px, py)| (*px, 1.0 - py)).collect();
-                g.push(PathNode::new(poly(&pts)).fill(fill));
-            }
-            IconShape::ArrowRight | IconShape::ArrowLeft => {
-                let flip = self.shape == IconShape::ArrowLeft;
-                let pts: Vec<(f64, f64)> = ARROW_UP
-                    .iter()
-                    .map(|(px, py)| if flip { (*py, *px) } else { (1.0 - py, *px) })
-                    .collect();
-                g.push(PathNode::new(poly(&pts)).fill(fill));
-            }
-            IconShape::ArrowUpRight | IconShape::ArrowDownRight => {
-                // The up arrow turned clockwise by 45° or 135° about the centre.
-                let deg: f64 = if self.shape == IconShape::ArrowUpRight {
-                    45.0
-                } else {
-                    135.0
-                };
-                let (sin, cos) = deg.to_radians().sin_cos();
-                let pts: Vec<(f64, f64)> = ARROW_UP
-                    .iter()
-                    .map(|(px, py)| {
-                        let (dx, dy) = (px - 0.5, py - 0.5);
-                        (0.5 + dx * cos - dy * sin, 0.5 + dx * sin + dy * cos)
-                    })
-                    .collect();
-                g.push(PathNode::new(poly(&pts)).fill(fill));
-            }
+            IconShape::ArrowUp => arrow(&mut g, (cx, cy), s, 0.0, self.color),
+            IconShape::ArrowUpRight => arrow(&mut g, (cx, cy), s, 45.0, self.color),
+            IconShape::ArrowRight => arrow(&mut g, (cx, cy), s, 90.0, self.color),
+            IconShape::ArrowDownRight => arrow(&mut g, (cx, cy), s, 135.0, self.color),
+            IconShape::ArrowDown => arrow(&mut g, (cx, cy), s, 180.0, self.color),
+            IconShape::ArrowLeft => arrow(&mut g, (cx, cy), s, 270.0, self.color),
             IconShape::Flag => {
                 let w = (s * 0.1).max(1.0);
                 g.rect(
@@ -381,17 +389,6 @@ impl Icon {
         g
     }
 }
-
-/// An up arrow in the unit box (head and shaft).
-const ARROW_UP: [(f64, f64); 7] = [
-    (0.5, 0.06),
-    (0.92, 0.5),
-    (0.64, 0.5),
-    (0.64, 0.94),
-    (0.36, 0.94),
-    (0.36, 0.5),
-    (0.08, 0.5),
-];
 
 /// A five-pointed star of outer radius `r` centred on `(cx, cy)`.
 fn star_path(cx: f64, cy: f64, r: f64) -> PathData {

@@ -4,6 +4,21 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ## [Unreleased]
 
+### Added
+
+- Matrices: the outline and tabular layouts (`general.layout`), values on rows, subtotals per level and their position, blank rows between groups, unbanded row headers, saved column widths per header, and expand buttons in column headers.
+- Tables and matrices: columns that grow to fit, `columnFormatting` for headers, values, subtotals and totals separately, decimals per column, a field's own format string, and pictures from values that hold an image data URI.
+
+### Changed
+
+- Tables and matrices are laid out closer to the Power BI service: cell padding, column widths, sort-arrow strip, row banding from the theme, expand/collapse boxes, scrollbars and conditional-formatting arrows. The total row of a table stays in view while the rows scroll.
+- A matrix without a saved expansion state shows its active row levels expanded, as Power BI does.
+
+### Fixed
+
+- The bands of tables and matrices follow the theme, so rows stay readable on a dark one.
+- A matrix keeps its column headers when the grand total is blank, and keeps a group that has a value of its own when its details are blank.
+
 ## [0.8.0] — 2026-12-29 — PBIX writing, analysis and new visuals (BIcraft port)
 
 Ports [BIcraft](https://github.com/digorpeptra/BIcraft) (MIT OR Apache-2.0, at `688fe94`; [ADR-0031](docs/adr/0031-bicraft-port-and-platform-expansion.md)) where it was ahead of DashCraft:

@@ -329,6 +329,8 @@ pub struct Matrix {
     /// Show subtotal rows and the grand-total row (`subTotals.rowSubtotals`;
     /// their cells are always computed).
     pub row_subtotals: bool,
+    /// The grand total row shows.
+    pub row_total: bool,
     /// Column subtotals and the grand-total column are in
     /// [`Matrix::columns`] (`subTotals.columnSubtotals`).
     pub column_subtotals: bool,
