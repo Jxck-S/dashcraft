@@ -713,10 +713,24 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
             None => by_table.push((t.clone(), vec![(pos, c.clone())])),
         }
     }
+    // Each group table lists its values under the filters (outer ones and filter arguments
+    // alike) that reach it through its expanded table. A filter that reaches it only by
+    // cross-filtering (a column filter on another table, a bidirectional relationship) hides a
+    // value only through the expressions.
+    let graph = i.snapshot.graph_for(&fctx);
+    let listed: Vec<Arc<FilterContext>> = by_table
+        .iter()
+        .map(|(t, _)| {
+            fctx.expanded_to(&graph, t)
+                .map_or_else(|| Arc::clone(&fctx), Arc::new)
+        })
+        .collect();
     let width = group.len();
     if rollups.is_empty() && !pairs.is_empty() {
         let exprs: Vec<(&Expr, bool)> = pairs.iter().map(|(_, e, ig)| (*e, *ig)).collect();
-        if let Some(rows) = fast::summarize_columns(i, env, &fctx, &group, &by_table, &exprs)? {
+        if let Some(rows) =
+            fast::summarize_columns(i, env, &fctx, &group, &by_table, &listed, &exprs)?
+        {
             let columns = summarize_columns_header(i, &group, &rollups, &pairs);
             return tbl(i, VirtualTable::materialized(columns, rows));
         }
@@ -741,7 +755,10 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         None
     };
     if let Some(base) = common_base {
-        let vis = i.snapshot.visible_shared(&fctx, &base)?;
+        let filter = fctx.expanded_to(&graph, &base);
+        let vis = i
+            .snapshot
+            .visible_shared(filter.as_ref().unwrap_or(fctx.as_ref()), &base)?;
         let refs: Vec<ColumnRef> = group
             .iter()
             .map(|(t, c)| ColumnRef::new(t.as_str(), c.as_str()))
@@ -751,15 +768,9 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
             .group_index(&base, &refs, &vis.rows)?
             .into_values();
     } else {
-        for (t, cols) in &by_table {
+        for ((t, cols), filter) in by_table.iter().zip(&listed) {
             let names: Vec<String> = cols.iter().map(|(_, c)| c.clone()).collect();
-            // A filter on another table hides a value only through the expressions, which can
-            // remove that filter; without expressions it hides the value itself.
-            let table_combos = if pairs.is_empty() {
-                visible_combos(i, &fctx, t, &names)?
-            } else {
-                visible_combos(i, &fctx.only_on(t), t, &names)?
-            };
+            let table_combos = visible_combos(i, filter, t, &names)?;
             if occurring.is_some() {
                 shown.push((cols.iter().map(|(pos, _)| *pos).collect(), table_combos));
                 continue;

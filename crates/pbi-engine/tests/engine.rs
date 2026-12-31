@@ -336,6 +336,40 @@ fn table_filters_filter_the_expanded_table() {
 }
 
 #[test]
+fn expanded_to_leaves_out_filters_that_only_cross_filter() {
+    let e = engine();
+    let express = ColumnFilter::equals("Orders", "Ship Mode", "Express");
+    let ctx = central().with(express.clone());
+    // Stores is in the expanded Orders table, so both filters reach Orders.
+    assert_eq!(ctx.expanded_to(e.graph(), "Orders"), None);
+    // The Orders filter reaches Stores only through the bidirectional relationship.
+    let stores = ctx.expanded_to(e.graph(), "Stores").unwrap();
+    assert_eq!(stores, central());
+    assert_eq!(rows(&e.visible_rows(&stores, "Stores").unwrap()), [0, 1]);
+    assert_eq!(rows(&e.visible_rows(&ctx, "Stores").unwrap()), [0]);
+
+    // An expanded table filter on Orders filters Stores' columns, unless it was removed there.
+    let order3 = FilterContext::new().with(TableFilter::new("Orders", RowSet::from_rows(7, [3])));
+    assert_eq!(order3.expanded_to(e.graph(), "Stores"), None);
+    let mut removed = order3.clone();
+    removed.remove_table("Stores");
+    assert_eq!(rows(&e.visible_rows(&removed, "Stores").unwrap()), [2]);
+    let left = removed.expanded_to(e.graph(), "Stores").unwrap();
+    assert!(left.is_empty());
+    assert_eq!(e.visible_rows(&left, "Stores").unwrap().count(), 5);
+
+    let overridden = FilterContext::new()
+        .with(express)
+        .with_relationship_override(RelationshipOverride::CrossFilter(
+            0,
+            CrossFilterDirection::Both,
+        ));
+    let left = overridden.expanded_to(e.graph(), "Stores").unwrap();
+    assert!(left.is_empty());
+    assert_eq!(left.relationship_overrides().len(), 1);
+}
+
+#[test]
 fn group_by_columns_of_related_one_side_tables() {
     let e = engine();
     let all = RowSet::all(7);

@@ -939,6 +939,11 @@ async fn acme_visuals() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn acme_filters() {
+    run_suite("acme-filters").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn acme_calcgroup_rls() {
     run_suite("acme-calcgroup-rls").await;
 }

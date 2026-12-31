@@ -9,6 +9,7 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 
 ### Fixed
 - `SUMMARIZECOLUMNS` no longer drops a group because of a filter on another table that the measure removes, such as `CALCULATE([Amount], REMOVEFILTERS(Sales))` under a filter on `Sales`.
+- `SUMMARIZECOLUMNS` lists group values like Power BI Desktop: filters (outer ones and filter arguments) restrict a group column only when they reach its table through the expanded table, not by cross-filtering over a bidirectional relationship, with or without expressions (new ground-truth suite `acme-filters`).
 - In a snowflake (`Sales` → `Products` → `Categories`), a row without a match in `Products` now counts under the blank `Categories` group too, instead of being missing from it.
 
 ## [0.8.0] — 2026-12-29 — PBIX writing, analysis and new visuals (BIcraft port)

@@ -488,14 +488,35 @@ impl FilterContext {
         self.filters.iter().any(|f| names_eq(f.table(), table))
     }
 
-    /// Only the filters that are directly on `table`, without relationship overrides.
-    #[must_use]
-    pub fn only_on(&self, table: &str) -> Self {
-        let mut own = Self::new();
-        for f in self.filters.iter().filter(|f| names_eq(f.table(), table)) {
-            own.add(f.clone());
+    /// The filters that restrict `table` through expanded tables: the
+    /// filters on `table` and on the tables of its expanded table, and the
+    /// expanded table filters that restrict one of those tables (their
+    /// expanded table contains `table` or shares a table with its expanded
+    /// table). Filters that reach `table` only by cross-filtering
+    /// (bidirectional relationships) are left out; relationship overrides
+    /// stay. `None` when nothing is left out. `graph` is the graph in effect
+    /// for this context (`EngineSnapshot::graph_for`).
+    pub fn expanded_to(&self, graph: &RelationshipGraph, table: &str) -> Option<FilterContext> {
+        let in_expanded = |t: &str| graph.expanded_path(table, t).is_some();
+        let reaches = |f: &Filter| {
+            in_expanded(f.table())
+                || matches!(f, Filter::Table(t) if graph
+                    .expanded_tables(&t.table)
+                    .iter()
+                    .any(|(u, _)| t.expands_to(u) && in_expanded(u)))
+        };
+        if self.filters.iter().all(reaches) {
+            return None;
         }
-        own
+        Some(FilterContext {
+            filters: self
+                .filters
+                .iter()
+                .filter(|f| reaches(f))
+                .cloned()
+                .collect(),
+            relationships: self.relationships.clone(),
+        })
     }
 
     /// Column filters on `table[column]`.
@@ -803,22 +824,6 @@ mod tests {
         assert!(!t.expands_to("stores"));
         ctx.clear();
         assert!(ctx.is_empty());
-    }
-
-    #[test]
-    fn only_on_keeps_the_filters_of_one_table() {
-        let color = ColumnFilter::equals("Products", "Color", "red");
-        let rows = TableFilter::new("Products", RowSet::all(3));
-        let ctx = FilterContext::new()
-            .with(color.clone())
-            .with(ColumnFilter::equals("Stores", "Region", "West"))
-            .with(rows.clone());
-
-        assert_eq!(
-            ctx.only_on("products").filters(),
-            [color.into(), rows.into()]
-        );
-        assert!(ctx.only_on("Orders").is_empty());
     }
 
     #[test]

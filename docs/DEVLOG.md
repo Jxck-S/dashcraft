@@ -18,9 +18,10 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   the row. `axes.rs` numbers the group values, so that rows and groups are matched on integers.
   Everything else falls back to the general path, per expression; memory counts towards the
   query's cap and a pass that does not fit falls back too. `pbi-engine`: `group_index_within`,
-  `FilterContext::only_on`.
-- **Fixed on the way**: the group values now come from each group table's own filters, so a filter
-  on another table that the measure removes hides no group; and the blank row of a table gives the
+  `FilterContext::expanded_to`.
+- **Fixed on the way**: the group values now come only from the filters that reach each group table
+  through its expanded table, so a filter on another table that the measure removes hides no group;
+  and the blank row of a table gives the
   tables beyond it a blank row too (snowflake), so that rows without a match no longer disappear
   there. `random_star` in `tests/engine.rs` expected the old behaviour and is adjusted.
 - **Why**: plain aggregations were already grouped in one pass, but one `DIVIDE` or `CALCULATE`
@@ -29,7 +30,17 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   cloud machine: 488 ms (median) over 1 M rows, where the general path did not finish within a
   minute; over 100 000 rows 4.76 s → 65 ms. P04 and P18 unchanged. Differential tests compare the
   one pass with the general path on random models (`eval/fast/tests.rs`). Ground truth: every
-  recorded case still matches. None covers the two fixes yet.
+  recorded case still matches, and the new `acme-filters` suite covers the two fixes.
+- **Review fixes** (maintainer, before merge): the PR listed group values under each group table's
+  own filters only, so a filter on the fact table (outer, `FILTER(Orders, …)` argument or context
+  transition) no longer restricted a dimension's groups. Power BI Desktop 2.161, recorded in the
+  new `acme-filters` ground-truth suite (11 cases), uses one rule with and without expressions:
+  outer filters and filter arguments restrict a group table's values only when they reach it
+  through its expanded table, never by cross-filtering over a bidirectional relationship.
+  `FilterContext::expanded_to` replaces `only_on`; the differential test checks every filter
+  argument on every group column, and `model_features.rs` has three tests of the rule. The
+  pre-existing no-expression path also cross-filtered over bidirectional relationships; it now
+  follows the same rule. P18 52 ms and P26 336 ms on a Windows x86-64 desktop.
 
 ### CodeQL: ABF storage-name counter renamed
 

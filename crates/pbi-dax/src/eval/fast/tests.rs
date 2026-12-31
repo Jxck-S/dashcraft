@@ -1006,6 +1006,115 @@ fn summarizecolumns_under_row_context_and_transition() {
     }
 }
 
+/// With no expression or expressions that are never BLANK, `SUMMARIZECOLUMNS` lists every
+/// combination of the values that the filters (outer ones from `CALCULATE` or context transition,
+/// and filter arguments alike) leave on each group table, counting only the filters that reach
+/// it through its expanded table, not by bidirectional cross-filtering. One group column per
+/// table, so that the number of rows is the product of the numbers of values.
+#[test]
+fn group_values_keep_the_filters_that_reach_them_through_expanded_tables() {
+    // Without bidirectional cross-filtering, filters reach a table only through its expanded
+    // table.
+    const ONE_WAY: &str = "CROSSFILTER(Fact[K1], Dim1[K1], OneWay), \
+                           CROSSFILTER(Fact[K2], Dim2[K2], OneWay), \
+                           CROSSFILTER(Dim2[K3], Dim3[K3], OneWay), \
+                           CROSSFILTER(Fact2[K1], Dim1[K1], OneWay)";
+    const GROUP: &[&[&str]] = &[
+        &["Fact[Cat]"],
+        &["Dim1[Color]"],
+        &["Dim2[Region]", "Dim1[Color]"],
+        &["Dim3[Zone]", "Fact[Cat]"],
+        &["Dim1[Size]", "Fact2[M]"],
+        &["Other[Z]", "Dim3[Zone]"],
+    ];
+    const ARGS: &[&str] = &[
+        "",
+        "Fact[N] > 0",
+        "TREATAS({\"a\"}, Fact[Cat])",
+        "TREATAS({1, 2}, Dim1[Size])",
+        "TREATAS({\"n\"}, Dim2[Region])",
+        "FILTER(Fact, Fact[N] <> 2)",
+    ];
+    // Evaluated as is, or per row of an iterator after a context transition.
+    const AROUND: &[(&str, &str)] = &[
+        ("", ""),
+        ("CONCATENATEX(VALUES(Dim1[Size]), CALCULATE(", "), \"|\")"),
+        ("CONCATENATEX(VALUES(Dim3[Zone]), CALCULATE(", "), \"|\")"),
+        (
+            "CONCATENATEX(FILTER(Fact, Fact[N] <> 1), CALCULATE(",
+            "), \"|\")",
+        ),
+    ];
+    let mut hits = 0;
+    for seed in 0..16u64 {
+        let fx = random_fixture(seed);
+        let mut rng = Rng(seed + 7000);
+        for group in GROUP {
+            for context in CONTEXTS {
+                let arg = rng.pick(ARGS);
+                let (before, after) = rng.pick(AROUND);
+                // Without expressions, columns of several tables only keep the combinations
+                // that exist, so leave them out only for one table.
+                let expr = if group.len() == 1 {
+                    rng.pick(&["1", "[S] + 0", ""])
+                } else {
+                    rng.pick(&["1", "[S] + 0"])
+                };
+                let wrap = |scalar: String| {
+                    let nested = format!("{before}{scalar}{after}");
+                    if context.is_empty() {
+                        nested
+                    } else {
+                        format!("CALCULATE({nested}, {context})")
+                    }
+                };
+                let inner = if arg.is_empty() {
+                    String::new()
+                } else {
+                    format!(", {arg}")
+                };
+                let extension = if expr.is_empty() {
+                    String::new()
+                } else {
+                    format!(", \"v\", {expr}")
+                };
+                let columns = group.join(", ");
+                let got = wrap(format!(
+                    "COUNTROWS(SUMMARIZECOLUMNS({columns}{inner}{extension})) + 0"
+                ));
+                let want = wrap(
+                    group
+                        .iter()
+                        .map(|g| {
+                            format!(
+                                "(COUNTROWS(CALCULATETABLE(VALUES({g}){inner}, {ONE_WAY})) + 0)"
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" * "),
+                );
+                check(&fx, seed, &got);
+                let (got_text, _) = run(&fx, &got, true);
+                let (want_text, _) = run(&fx, &want, true);
+                assert!(!want_text.starts_with("ERROR"), "{want}: {want_text}");
+                assert_eq!(got_text, want_text, "seed {seed}:\n{got}\n{want}");
+                // The same grouping with an aggregation (BLANK without rows): fast path,
+                // in the general path's order.
+                let first = group.first().copied().unwrap_or_default();
+                hits += check(
+                    &fx,
+                    seed,
+                    &wrap(format!(
+                        "CONCATENATEX(SUMMARIZECOLUMNS({columns}{inner}, \"v\", SUM(Fact[N])), \
+                         {first} & \"=\" & [v], \";\")"
+                    )),
+                );
+            }
+        }
+    }
+    assert!(hits > 0, "the fast path never ran");
+}
+
 #[test]
 fn query_measures_and_functions_use_the_same_paths() {
     let queries = [
