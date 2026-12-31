@@ -328,7 +328,7 @@ fn extract_table(it: &Interp, table: &TableValue, max_rows: usize) -> Result<Pre
         it.tick()?;
         let mut row_vals = Vec::with_capacity(col_count);
         for (col_idx, col_ty) in col_types.iter().enumerate() {
-            let cell = match table.cell(row_idx, col_idx) {
+            let cell = match table.peek(row_idx, col_idx) {
                 Some(lazy) => match lazy.force(it) {
                     Ok(v) => scalar_to_cell(&unwrap_meta(v), Some(col_ty)),
                     Err(e) if is_fatal_eval_error(&e) => return Err(e),

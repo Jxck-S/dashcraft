@@ -33,8 +33,8 @@
 //!   row) passes it, which is what the group index groups by;
 //! - every combination found among the visible rows of `F` is also a
 //!   combination `SUMMARIZECOLUMNS` would build from the values that the
-//!   filters reaching each group table through its expanded table leave
-//!   (checked; it also gives the output order);
+//!   filters with columns of each group table leave (checked; it also gives
+//!   the output order);
 //! - rows of `F` that relate to a blank row on the way to a group table
 //!   with no blank row of its own are left out: propagation drops the
 //!   blank row of a table that has none, so every filter on that group
@@ -245,8 +245,7 @@ pub(crate) fn summarize_columns(
     {
         // `SUMMARIZECOLUMNS` lists the combinations of one table in order of
         // first appearance among its rows visible in `fctx` (shared when every
-        // filter reaches that table through its expanded table): the index's
-        // order.
+        // filter has columns of that table): the index's order.
         (0..index.len()).collect()
     } else {
         match combination_order(i, by_table, listed, &index)? {

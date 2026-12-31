@@ -229,6 +229,42 @@ impl Interp {
         Ok(())
     }
 
+    /// Checks the rows of a table; one that is packed may have more of them.
+    pub(crate) fn check_table(&self, rows: usize, packed: bool) -> Result<(), MError> {
+        let max = self.opts.limits.max_table_rows;
+        if !packed {
+            self.check_rows(rows)
+        } else if rows > max {
+            Err(MError::limit(LimitKind::Rows, max as u64))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Checks the size of the tables appended to each other, before that is done.
+    pub(crate) fn check_combined(&self, tables: &[&TableValue]) -> Result<(), MError> {
+        let sum = |of: fn(&TableValue) -> usize| {
+            tables
+                .iter()
+                .fold(0, |sum, t| usize::saturating_add(sum, of(t)))
+        };
+        let packed = ops::combines_packed(tables.iter().copied());
+        self.check_table(sum(TableValue::row_count), packed)?;
+        if packed {
+            self.check_table_bytes(sum(TableValue::bytes))?;
+        }
+        Ok(())
+    }
+
+    /// Checks the memory of a packed table or column.
+    pub(crate) fn check_table_bytes(&self, bytes: usize) -> Result<(), MError> {
+        let max = self.opts.limits.max_table_bytes;
+        if bytes > max {
+            return Err(MError::limit(LimitKind::TableBytes, max as u64));
+        }
+        Ok(())
+    }
+
     pub(crate) fn check_bytes(&self, n: usize) -> Result<(), MError> {
         if u64::try_from(n).unwrap_or(u64::MAX) > self.opts.limits.max_binary_bytes {
             return Err(MError::limit(
@@ -746,9 +782,7 @@ impl Interp {
                 match (a.plain(), b.plain()) {
                     (Value::Text(x), Value::Text(y)) => self.check_bytes(x.len() + y.len())?,
                     (Value::List(x), Value::List(y)) => self.check_rows(x.len() + y.len())?,
-                    (Value::Table(x), Value::Table(y)) => {
-                        self.check_rows(x.row_count() + y.row_count())?;
-                    }
+                    (Value::Table(x), Value::Table(y)) => self.check_combined(&[x, y])?,
                     _ => {}
                 }
                 ops::arithmetic(op, &a, &b)
@@ -883,8 +917,11 @@ impl Interp {
                     "The field '{field}' of the record wasn't found."
                 ))),
             },
-            Value::Table(tb) => match tb.column_by_name(field) {
-                Some(cells) => Ok(Value::List(ListValue::new(cells.to_vec()))),
+            Value::Table(tb) => match tb.column_index(field).and_then(|i| tb.columns().get(i)) {
+                Some(column) => {
+                    self.check_rows(column.len())?;
+                    Ok(Value::List(ListValue::new(column.to_vec())))
+                }
                 None if optional => Ok(Value::Null),
                 None => Err(stdlib::missing_column(field)),
             },
@@ -975,6 +1012,7 @@ impl Interp {
         key: &RecordValue,
         optional: bool,
     ) -> Result<Value, MError> {
+        self.check_rows(tb.row_count())?;
         let mut criteria = Vec::with_capacity(key.len());
         for (name, slot) in key.iter() {
             let ci = tb
@@ -1126,6 +1164,13 @@ impl Interp {
                     args.into_iter().map(Value::into_plain).collect()
                 };
                 a.resize(n.params.len(), Value::Null);
+                for t in a.iter().filter_map(Value::as_table) {
+                    if t.row_count() > self.opts.limits.max_rows
+                        && !stdlib::table::reads_packed(&n.name)
+                    {
+                        self.check_rows(t.row_count())?;
+                    }
+                }
                 match &n.imp {
                     NativeImpl::Static(func) => func(self, &a),
                     NativeImpl::Dyn(func) => func(self, &a),
@@ -1196,10 +1241,10 @@ impl Interp {
                 let mut columns = Vec::with_capacity(t.column_count());
                 for c in t.columns() {
                     self.tick()?;
-                    match self.resolve_slots(c)? {
-                        Some(cells) => {
+                    match c.map_loose(|cells| self.resolve_slots(cells))? {
+                        Some(column) => {
                             changed = true;
-                            columns.push(Arc::new(cells));
+                            columns.push(column);
                         }
                         None => columns.push(c.clone()),
                     }

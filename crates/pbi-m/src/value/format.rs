@@ -307,8 +307,8 @@ fn render_into(v: &Value, depth: usize, max_items: usize, out: &mut String) {
                     if c > 0 {
                         out.push_str(", ");
                     }
-                    if let Some(cell) = t.cell(r, c) {
-                        render_slot(cell, depth - 1, max_items, out);
+                    if let Some(cell) = t.peek(r, c) {
+                        render_slot(&cell, depth - 1, max_items, out);
                     }
                 }
                 out.push('}');

@@ -103,7 +103,7 @@ pub use refs::{FreeCall, FreeNames, RenameError, free_names, rename_query, secti
 pub use span::{Span, line_col};
 
 pub use connectors::{BlobEntry, BlobResolver, MapBlobResolver, NoBlobResolver};
-pub use eval::arrow::table_to_record_batch;
+pub use eval::arrow::{table_into_record_batch, table_to_record_batch};
 pub use eval::{Clock, Engine, EvalOptions, FixedClock, Limits, SystemClock};
 pub use merror::{ErrorFields, LimitKind, Location, MError, ResolverError, ResolverErrorKind};
 pub use stdlib::library_names;

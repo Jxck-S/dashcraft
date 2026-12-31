@@ -105,6 +105,7 @@ mod axes;
 mod budget;
 mod calc;
 mod calcgroup;
+mod compared;
 mod context;
 mod deps;
 mod error;

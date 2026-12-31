@@ -127,10 +127,10 @@ pub(crate) fn evaluate_table(
     let mut batches = Vec::with_capacity(exprs.len());
     for src in exprs {
         let value = engine.evaluate_query(src, shared)?;
-        let Some(table) = value.as_table() else {
+        let kind = value.kind().name();
+        let pbi_m::Value::Table(table) = value.into_plain() else {
             return Err(MError::expression(format!(
-                "The query returned a value of type {} instead of a table.",
-                value.kind().name()
+                "The query returned a value of type {kind} instead of a table."
             )));
         };
         batches.push(to_model_batch(table, columns)?);
@@ -161,7 +161,7 @@ fn model_schema(columns: &[ColumnSpec]) -> Schema {
 
 /// Projects an M table onto the model's source columns and converts it.
 pub(crate) fn to_model_batch(
-    table: &TableValue,
+    table: TableValue,
     columns: &[ColumnSpec],
 ) -> Result<RecordBatch, MError> {
     let missing: Vec<&str> = columns
@@ -211,14 +211,15 @@ pub(crate) fn to_model_batch(
             .collect(),
         sources
             .iter()
-            .map(|(_, i, _)| Arc::new(table.column(*i).map(<[_]>::to_vec).unwrap_or_default()))
-            .collect(),
+            .filter_map(|(_, i, _)| table.columns().get(*i).cloned())
+            .collect::<Vec<_>>(),
     )?;
+    drop(table);
     let expected: Vec<(String, ArrowType)> = sources
         .iter()
         .map(|(s, _, t)| (s.clone(), t.clone()))
         .collect();
-    let batch = pbi_m::table_to_record_batch(&projected, Some(&expected))?;
+    let batch = pbi_m::table_into_record_batch(projected, Some(&expected))?;
     let mut fields = Vec::with_capacity(columns.len());
     let mut arrays: Vec<ArrayRef> = Vec::with_capacity(columns.len());
     for c in columns {

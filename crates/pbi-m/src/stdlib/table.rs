@@ -5,18 +5,25 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hasher};
 use std::sync::Arc;
 
+use arrow::array::{ArrayRef, AsArray};
+use arrow::compute::{max, min};
+use arrow::datatypes::{DataType as ArrowType, Int64Type};
+
 use super::args::{
     arg, catch, count_arg, func_arg, items, names_arg, option, record_arg, req_func, req_list,
     req_table, req_text,
 };
+use super::row_fn::{for_each_row, matching_rows, windows_of};
 use super::{Builder, MissingField, missing_column};
 use crate::ast::PrimitiveType;
 use crate::eval::interp::{Interp, convert_error};
 use crate::merror::MError;
+use crate::value::column::{Chunk, ColumnBuilder};
 use crate::value::format::value_to_text;
 use crate::value::ops::{combine_tables, equals_with, hash_value, sort_compare};
 use crate::value::{
-    FunctionKind, FunctionValue, Lazy, ListValue, RecordValue, TableValue, TypeValue, Value,
+    Column, Facet, FunctionKind, FunctionValue, Lazy, ListValue, RecordValue, TableValue,
+    TypeValue, Value,
 };
 
 pub(super) fn register(b: &mut Builder) {
@@ -157,6 +164,54 @@ pub(super) fn register(b: &mut Builder) {
     );
 }
 
+/// The functions that go through a packed table without unpacking it, and so take tables of up to
+/// `max_table_rows` rows. Every other function gets at most `max_rows`.
+pub(crate) fn reads_packed(function: &str) -> bool {
+    matches!(
+        function,
+        "Table.AddColumn"
+            | "Table.AddIndexColumn"
+            | "Table.AddKey"
+            | "Table.Buffer"
+            | "Table.ColumnCount"
+            | "Table.ColumnNames"
+            | "Table.DuplicateColumn"
+            | "Table.First"
+            | "Table.FirstValue"
+            | "Table.FirstN"
+            | "Table.HasColumns"
+            | "Table.IsEmpty"
+            | "Table.Keys"
+            | "Table.Last"
+            | "Table.LastN"
+            | "Table.PartitionKey"
+            | "Table.PrefixColumns"
+            | "Table.Range"
+            | "Table.RemoveColumns"
+            | "Table.RemoveFirstN"
+            | "Table.RenameColumns"
+            | "Table.ReorderColumns"
+            | "Table.ReplaceKeys"
+            | "Table.ReplacePartitionKey"
+            | "Table.ReplaceValue"
+            | "Table.RowCount"
+            | "Table.SelectColumns"
+            | "Table.SelectRows"
+            | "Table.Skip"
+            | "Table.StopFolding"
+            | "Table.TransformColumnNames"
+            | "Table.TransformColumns"
+            | "Table.TransformColumnTypes"
+            | "Value.As"
+            | "Value.Is"
+            | "Value.Metadata"
+            | "Value.RemoveMetadata"
+            | "Value.ReplaceMetadata"
+            | "Value.ReplaceType"
+            | "Value.Type"
+    )
+}
+
 fn identity(_: &Interp, args: &[Value]) -> Result<Value, MError> {
     Ok(arg(args, 0).clone())
 }
@@ -191,24 +246,27 @@ pub(super) fn table_value(t: TableValue) -> Result<Value, MError> {
 }
 
 /// Builds a table whose columns are (name, type, cells).
-pub(super) fn build(
+pub(super) fn build<C: Into<Column>>(
     it: &Interp,
-    cols: Vec<(Arc<str>, TypeValue, Arc<Vec<Lazy>>)>,
+    cols: Vec<(Arc<str>, TypeValue, C)>,
 ) -> Result<TableValue, MError> {
-    let rows = cols.first().map_or(0, |c| c.2.len());
-    it.check_rows(rows)?;
     let mut names = Vec::with_capacity(cols.len());
     let mut types = Vec::with_capacity(cols.len());
     let mut cells = Vec::with_capacity(cols.len());
     for (n, t, c) in cols {
         names.push(n);
         types.push(t);
-        cells.push(c);
+        cells.push(c.into());
     }
-    TableValue::new(names, types, cells)
+    let table = TableValue::new::<Column>(names, types, cells)?;
+    it.check_table(table.row_count(), table.is_packed())?;
+    if table.columns().iter().any(Column::is_packed) {
+        it.check_table_bytes(table.bytes())?;
+    }
+    Ok(table)
 }
 
-pub(super) fn columns_of(t: &TableValue) -> Vec<(Arc<str>, TypeValue, Arc<Vec<Lazy>>)> {
+pub(super) fn columns_of(t: &TableValue) -> Vec<(Arc<str>, TypeValue, Column)> {
     t.column_names()
         .iter()
         .zip(t.column_types())
@@ -217,8 +275,8 @@ pub(super) fn columns_of(t: &TableValue) -> Vec<(Arc<str>, TypeValue, Arc<Vec<La
         .collect()
 }
 
-pub(super) fn null_column(rows: usize) -> Arc<Vec<Lazy>> {
-    Arc::new(vec![Lazy::Value(Value::Null); rows])
+pub(super) fn null_column(rows: usize) -> Column {
+    Column::nulls(rows)
 }
 
 /// `Table.SelectColumns` semantics, also used by `table[[a], [b]]`.
@@ -386,14 +444,7 @@ pub(super) fn condition_holds(it: &Interp, f: &FunctionValue, row: Value) -> Res
 fn select_rows(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     let t = req_table(args, 0)?;
     let f = req_func(args, 1)?;
-    let mut keep = Vec::new();
-    for (i, row) in t.rows().enumerate() {
-        it.tick()?;
-        if condition_holds(it, f, Value::Record(row))? {
-            keep.push(i);
-        }
-    }
-    table_value(t.take_rows(&keep))
+    table_value(t.take_ascending(&matching_rows(it, t, f)?))
 }
 
 /// Parses `{old, new}` or `{{old, new}, ...}` (also used for `{col, fn[, type]}` lists).
@@ -449,22 +500,64 @@ fn rename_columns(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     table_value(build(it, cols)?)
 }
 
-/// Maps a column's cells through `f` (cell errors are kept; callback errors become cell
-/// errors).
+/// Maps a column's cells through `f` (cell errors are kept; `f` turns its own errors into cell
+/// errors). A packed column gives a packed one.
 fn map_cells(
     it: &Interp,
-    cells: &[Lazy],
-    mut f: impl FnMut(Value) -> Result<Value, MError>,
-) -> Result<Arc<Vec<Lazy>>, MError> {
-    let mut out = Vec::with_capacity(cells.len());
-    for c in cells {
-        it.tick()?;
-        out.push(match c.force(it) {
-            Ok(v) => catch(f(v))?,
-            Err(e) => catch(Err(e))?,
-        });
+    column: &Column,
+    mut f: impl FnMut(usize, Value) -> Result<Lazy, MError>,
+) -> Result<Column, MError> {
+    let mut out = Cells::new(it, column.is_packed(), column.len());
+    let mut window = Vec::new();
+    for rows in windows_of(column.len()) {
+        column.window(rows.clone(), &mut window);
+        for (row, c) in rows.zip(&window) {
+            it.tick()?;
+            out.push(match c.force(it) {
+                Ok(v) => f(row, v)?,
+                Err(e) => catch(Err(e))?,
+            })?;
+        }
     }
-    Ok(Arc::new(out))
+    out.finish()
+}
+
+/// The cells of a new column, packed when the table it is for is.
+enum Cells<'a> {
+    Loose(Vec<Lazy>),
+    Packed(&'a Interp, ColumnBuilder),
+}
+
+impl<'a> Cells<'a> {
+    fn new(it: &'a Interp, packed: bool, rows: usize) -> Self {
+        if packed {
+            Cells::Packed(it, ColumnBuilder::default())
+        } else {
+            Cells::Loose(Vec::with_capacity(rows))
+        }
+    }
+
+    fn push(&mut self, cell: Lazy) -> Result<(), MError> {
+        match self {
+            Cells::Loose(cells) => cells.push(cell),
+            Cells::Packed(it, builder) => {
+                builder.push(cell);
+                it.check_table_bytes(builder.bytes())?;
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> Result<Column, MError> {
+        match self {
+            Cells::Loose(cells) => Ok(Arc::new(cells).into()),
+            Cells::Packed(it, mut builder) => {
+                builder.flush();
+                it.check_table_bytes(builder.bytes())?;
+                Ok(builder.finish())
+            }
+        }
+    }
 }
 
 fn transform_columns(it: &Interp, args: &[Value]) -> Result<Value, MError> {
@@ -498,7 +591,7 @@ fn transform_columns(it: &Interp, args: &[Value]) -> Result<Value, MError> {
             Some(Value::Null) | None => TypeValue::any(),
             Some(other) => return Err(convert_error(other, "Type")),
         };
-        let cells = map_cells(it, &t.columns()[i], |v| it.call(f, &[v]))?;
+        let cells = map_cells(it, &t.columns()[i], |_, v| catch(it.call(f, &[v])))?;
         if let Some(c) = cols.get_mut(i) {
             c.1 = ty;
             c.2 = cells;
@@ -508,7 +601,7 @@ fn transform_columns(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     if let Some(f) = default {
         for (i, c) in cols.iter_mut().enumerate() {
             if !transformed[i] {
-                c.2 = map_cells(it, &t.columns()[i], |v| it.call(f, &[v]))?;
+                c.2 = map_cells(it, &t.columns()[i], |_, v| catch(it.call(f, &[v])))?;
                 c.1 = TypeValue::any();
             }
         }
@@ -555,15 +648,58 @@ fn transform_column_types(it: &Interp, args: &[Value]) -> Result<Value, MError> 
                 _ => continue,
             }
         };
-        let cells = map_cells(it, &cols[i].2.clone(), |v| {
-            super::convert::convert_to_type_in(it, &v, ty, culture)
-        })?;
-        if let Some(c) = cols.get_mut(i) {
-            c.1 = ty.clone();
-            c.2 = cells;
+        let Some(c) = cols.get_mut(i) else { continue };
+        if !holds_type(&c.2, ty) {
+            c.2 = map_cells(it, &c.2, |_, v| {
+                catch(super::convert::convert_to_type_in(it, &v, ty, culture))
+            })?;
         }
+        c.1 = ty.clone();
     }
     table_value(build(it, cols)?)
+}
+
+/// Whether converting `column` to `ty` would leave every cell as it is.
+fn holds_type(column: &Column, ty: &TypeValue) -> bool {
+    column.chunks().is_some_and(|chunks| {
+        chunks.iter().all(|c| match c {
+            Chunk::Arrow(a) => array_holds_type(a, ty),
+            Chunk::Cells(_) => false,
+        })
+    })
+}
+
+/// [`holds_type`] of one chunk.
+fn array_holds_type(array: &ArrayRef, ty: &TypeValue) -> bool {
+    let ints = matches!(
+        array.data_type(),
+        ArrowType::Int8 | ArrowType::Int16 | ArrowType::Int32 | ArrowType::Int64
+    );
+    match ty.base() {
+        _ if array.data_type() == &ArrowType::Null => true,
+        PrimitiveType::Text => array.data_type() == &ArrowType::Utf8,
+        PrimitiveType::Logical => array.data_type() == &ArrowType::Boolean,
+        PrimitiveType::Date => array.data_type() == &ArrowType::Date32,
+        PrimitiveType::DateTime => matches!(array.data_type(), ArrowType::Timestamp(_, None)),
+        PrimitiveType::Number => match ty.facet_kind() {
+            None | Some(Facet::Double) => {
+                ints || matches!(
+                    array.data_type(),
+                    ArrowType::Float64 | ArrowType::Decimal128(..)
+                )
+            }
+            Some(Facet::Int64) => {
+                ints && !array.data_type().equals_datatype(&ArrowType::Int64)
+                    || array.as_primitive_opt::<Int64Type>().is_some_and(|a| {
+                        let exact = -(1i64 << 53)..=1i64 << 53;
+                        min(a).is_none_or(|v| exact.contains(&v))
+                            && max(a).is_none_or(|v| exact.contains(&v))
+                    })
+            }
+            Some(_) => false,
+        },
+        _ => false,
+    }
 }
 
 pub(super) fn type_arg(args: &[Value], i: usize) -> Result<TypeValue, MError> {
@@ -589,13 +725,10 @@ fn add_column(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     let f = req_func(args, 2)?;
     let ty = type_arg(args, 3)?;
     check_new_name(t, name)?;
-    let mut cells = Vec::with_capacity(t.row_count());
-    for row in t.rows() {
-        it.tick()?;
-        cells.push(catch(it.call(f, &[Value::Record(row)]))?);
-    }
+    let mut cells = Cells::new(it, t.is_packed(), t.row_count());
+    for_each_row(it, t, f, |r| cells.push(catch(r)?))?;
     let mut cols = columns_of(t);
-    cols.push((Arc::from(name), ty, Arc::new(cells)));
+    cols.push((Arc::from(name), ty, cells.finish()?));
     table_value(build(it, cols)?)
 }
 
@@ -609,11 +742,12 @@ fn add_index_column(it: &Interp, args: &[Value]) -> Result<Value, MError> {
         Value::Null => TypeValue::facet(crate::value::Facet::Int64),
         _ => type_arg(args, 4)?,
     };
-    let cells = (0..t.row_count())
-        .map(|i| Lazy::Value(Value::Number(start + step * i as f64)))
-        .collect();
+    let mut cells = Cells::new(it, t.is_packed(), t.row_count());
+    for i in 0..t.row_count() {
+        cells.push(Lazy::Value(Value::Number(start + step * i as f64)))?;
+    }
     let mut cols = columns_of(t);
-    cols.push((Arc::from(name), ty, Arc::new(cells)));
+    cols.push((Arc::from(name), ty, cells.finish()?));
     table_value(build(it, cols)?)
 }
 
@@ -1009,7 +1143,7 @@ pub(super) fn leading(
 fn first_n(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     let t = req_table(args, 0)?;
     let n = leading(it, t, arg(args, 1), 0)?.min(t.row_count());
-    table_value(t.take_rows(&(0..n).collect::<Vec<_>>()))
+    table_value(t.take_ascending(&(0..n).collect::<Vec<_>>()))
 }
 
 fn last_n(it: &Interp, args: &[Value]) -> Result<Value, MError> {
@@ -1031,13 +1165,13 @@ fn last_n(it: &Interp, args: &[Value]) -> Result<Value, MError> {
         _ => count_arg(args, 1)?.unwrap_or(1),
     }
     .min(rows);
-    table_value(t.take_rows(&(rows - n..rows).collect::<Vec<_>>()))
+    table_value(t.take_ascending(&(rows - n..rows).collect::<Vec<_>>()))
 }
 
 fn skip(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     let t = req_table(args, 0)?;
     let n = leading(it, t, arg(args, 1), 1)?.min(t.row_count());
-    table_value(t.take_rows(&(n..t.row_count()).collect::<Vec<_>>()))
+    table_value(t.take_ascending(&(n..t.row_count()).collect::<Vec<_>>()))
 }
 
 fn range(_: &Interp, args: &[Value]) -> Result<Value, MError> {
@@ -1045,7 +1179,7 @@ fn range(_: &Interp, args: &[Value]) -> Result<Value, MError> {
     let offset = count_arg(args, 1)?.unwrap_or(0).min(t.row_count());
     let count = count_arg(args, 2)?.unwrap_or(usize::MAX);
     let end = offset.saturating_add(count).min(t.row_count());
-    table_value(t.take_rows(&(offset..end).collect::<Vec<_>>()))
+    table_value(t.take_ascending(&(offset..end).collect::<Vec<_>>()))
 }
 
 fn first(_: &Interp, args: &[Value]) -> Result<Value, MError> {
@@ -1234,16 +1368,7 @@ fn replace_value(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     let mut out = columns_of(t);
     for name in &cols {
         let ci = t.column_index(name).ok_or_else(|| missing_column(name))?;
-        let mut cells = Vec::with_capacity(t.row_count());
-        for (r, cell) in t.columns()[ci].iter().enumerate() {
-            it.tick()?;
-            let v = match cell.force(it) {
-                Ok(v) => v,
-                Err(e) => {
-                    cells.push(catch(Err(e))?);
-                    continue;
-                }
-            };
+        let cells = map_cells(it, &t.columns()[ci], |r, v| {
             let (o, n) = if row_dependent {
                 let row = Value::Record(t.row(r).unwrap_or_else(RecordValue::empty));
                 let eval = |x: &Value| match x {
@@ -1254,10 +1379,10 @@ fn replace_value(it: &Interp, args: &[Value]) -> Result<Value, MError> {
             } else {
                 (old.clone(), new.clone())
             };
-            cells.push(catch(it.call(replacer, &[v, o, n]))?);
-        }
+            catch(it.call(replacer, &[v, o, n]))
+        })?;
         if let Some(c) = out.get_mut(ci) {
-            c.2 = Arc::new(cells);
+            c.2 = cells;
         }
     }
     table_value(build(it, out)?)
@@ -1266,15 +1391,13 @@ fn replace_value(it: &Interp, args: &[Value]) -> Result<Value, MError> {
 fn combine(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     let list = items(it, req_list(args, 0)?)?;
     let mut tables = Vec::with_capacity(list.len());
-    let mut rows = 0usize;
     for v in &list {
         let Value::Table(t) = v else {
             return Err(convert_error(v, "Table"));
         };
-        rows = rows.saturating_add(t.row_count());
         tables.push(t.clone());
     }
-    it.check_rows(rows)?;
+    it.check_combined(&tables.iter().collect::<Vec<_>>())?;
     let combined = combine_tables(&tables)?;
     match arg(args, 1) {
         Value::Null => table_value(combined),
@@ -1309,7 +1432,7 @@ fn fill(it: &Interp, args: &[Value], down: bool) -> Result<Value, MError> {
             }
         }
         if let Some(c) = out.get_mut(ci) {
-            c.2 = Arc::new(cells);
+            c.2 = Arc::new(cells).into();
         }
     }
     table_value(build(it, out)?)
@@ -1334,8 +1457,9 @@ fn replace_error_values(it: &Interp, args: &[Value]) -> Result<Value, MError> {
         };
         let name = text_of(name)?;
         let ci = t.column_index(&name).ok_or_else(|| missing_column(&name))?;
+        let column = &t.columns()[ci];
         let mut cells = Vec::with_capacity(t.row_count());
-        for c in t.columns()[ci].iter() {
+        for c in column.iter() {
             cells.push(match c.force(it) {
                 Ok(v) => Lazy::Value(v),
                 Err(e) if e.is_catchable() => Lazy::Value(replacement.clone()),
@@ -1343,7 +1467,7 @@ fn replace_error_values(it: &Interp, args: &[Value]) -> Result<Value, MError> {
             });
         }
         if let Some(c) = out.get_mut(ci) {
-            c.2 = Arc::new(cells);
+            c.2 = Arc::new(cells).into();
         }
     }
     table_value(build(it, out)?)

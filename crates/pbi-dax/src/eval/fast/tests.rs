@@ -20,6 +20,7 @@ use pbi_model::{
 };
 
 use crate::eval::EvalOptions;
+use crate::eval::compared::compared;
 use crate::eval::interp::{Interp, Val, parse};
 
 /// Deterministic xorshift64* generator.
@@ -584,6 +585,8 @@ const REPLACED: &[&str] = &[
     "\"v\", CALCULATE(SUMX(VALUES(Dim1[Color]), [S]), ALL(Dim1))",
     "\"v\", CALCULATE([S], VALUES(Dim1[Color]), ALL(Fact[Cat]))",
     "\"v\", CALCULATE([S], KEEPFILTERS(Dim1[Color] = \"red\"), Fact[Cat] = \"b\")",
+    "\"v\", CALCULATE([S], Dim1[Color] <> MAXX(Dim2, Dim2[Region]))",
+    "\"v\", CALCULATE([S], Dim2[Region] <= MAXX(FILTER(Fact, Fact[N] > 0), Fact[Cat])), \"w\", CALCULATE([S], Dim1[Color] <= MAXX(Dim1, Dim1[K1]))",
 ];
 
 /// `CALCULATE` filters on other columns than the group columns, or on both.
@@ -609,6 +612,18 @@ const BESIDE: &[&str] = &[
     "\"v\", CALCULATE([S], Fact[Cat] = SELECTEDVALUE(Fact[Cat], \"a\"), ALL(Dim1))",
     "\"v\", CALCULATE([S], ALL(Fact[Dt])) * 1",
     "\"v\", CALCULATE([Cnt], Dim1[Size] = 2, REMOVEFILTERS(Dim1[Color]))",
+    "\"v\", CALCULATE([S], Fact[N] IN VALUES(Dim2[K2]))",
+    "\"v\", CALCULATE([S], NOT Dim1[Size] IN CALCULATETABLE(VALUES(Dim2[K2]), ALL(Dim2)))",
+    "\"v\", CALCULATE([S], Fact[N] <= MAXX(SELECTCOLUMNS(Fact, \"K\", Fact[N]), Fact[N]))",
+    "\"v\", CALCULATE([S], Fact[N] < MAXX(SELECTCOLUMNS(Fact, \"K\", Fact[N]), Fact[N]))",
+    "\"v\", CALCULATE([S], Fact[N] <= MAXX(UNION(VALUES(Dim2[K2]), VALUES(Fact[N])), [K2]))",
+    "\"v\", CALCULATE([S], Fact[N] < SUMX(Dim2, Dim2[K2]))",
+    "\"v\", CALCULATE([S], Dim1[Size] <= MAXX(FILTER(ALL(Dim2), Dim2[K2] < 2), Dim2[K2] + 1))",
+    "\"v\", CALCULATE([S], Fact[N] < DIVIDE(MAX(Dim2[K2]), 2))",
+    "\"v\", CALCULATE([S], IF(Fact[N] > 100, SUMX(Dim2, ERROR(\"x\")), Fact[N]) < SUMX(Dim2, Dim2[K2]))",
+    "\"v\", CALCULATE([S], Fact[N] < MAX(Dim2[K2]))",
+    "\"v\", CALCULATE([S], Dim1[Size] >= MIN(Fact[N]), Dim2[K2] IN {MAX(Dim1[Size]), 0})",
+    "\"v\", CALCULATE([S], REMOVEFILTERS(), Fact[N] < MIN(Dim2[K2]))",
 ];
 
 /// Group columns with subtotals.
@@ -1008,20 +1023,30 @@ fn summarizecolumns_under_row_context_and_transition() {
 
 /// With no expression or expressions that are never BLANK, `SUMMARIZECOLUMNS` lists every
 /// combination of the values that the filters (outer ones from `CALCULATE` or context transition,
-/// and filter arguments alike) leave on each group table, counting only the filters that reach
-/// it through its expanded table, not by bidirectional cross-filtering. One group column per
-/// table, so that the number of rows is the product of the numbers of values.
+/// and filter arguments alike) leave on each group table, counting only the filters that have
+/// columns of that table. One group column per table, so that the number of rows is the product
+/// of the numbers of values. Of several tables, a filter argument with the rows of a table that
+/// all of them belong to keeps the combinations of those rows.
 #[test]
-fn group_values_keep_the_filters_that_reach_them_through_expanded_tables() {
-    // Without bidirectional cross-filtering, filters reach a table only through its expanded
-    // table.
+fn group_values_keep_the_filters_that_have_columns_of_their_table() {
+    // Without bidirectional cross-filtering, the filters that reach a table without having
+    // columns of it are those on the tables it is related to (`TO_ONE`).
     const ONE_WAY: &str = "CROSSFILTER(Fact[K1], Dim1[K1], OneWay), \
                            CROSSFILTER(Fact[K2], Dim2[K2], OneWay), \
                            CROSSFILTER(Dim2[K3], Dim3[K3], OneWay), \
                            CROSSFILTER(Fact2[K1], Dim1[K1], OneWay)";
+    const TO_ONE: &[(&str, &str)] = &[
+        (
+            "Fact",
+            "REMOVEFILTERS(Dim1), REMOVEFILTERS(Dim2), REMOVEFILTERS(Dim3), ",
+        ),
+        ("Fact2", "REMOVEFILTERS(Dim1), "),
+        ("Dim2", "REMOVEFILTERS(Dim3), "),
+    ];
     const GROUP: &[&[&str]] = &[
         &["Fact[Cat]"],
         &["Dim1[Color]"],
+        &["Dim2[Region]"],
         &["Dim2[Region]", "Dim1[Color]"],
         &["Dim3[Zone]", "Fact[Cat]"],
         &["Dim1[Size]", "Fact2[M]"],
@@ -1034,6 +1059,9 @@ fn group_values_keep_the_filters_that_reach_them_through_expanded_tables() {
         "TREATAS({1, 2}, Dim1[Size])",
         "TREATAS({\"n\"}, Dim2[Region])",
         "FILTER(Fact, Fact[N] <> 2)",
+        "FILTER(Dim1, Dim1[Size] <> 2)",
+        "FILTER(Dim2, Dim2[Region] <> \"n\")",
+        "TREATAS({(\"a\", 1)}, Fact[Cat], Fact[N])",
     ];
     // Evaluated as is, or per row of an iterator after a context transition.
     const AROUND: &[(&str, &str)] = &[
@@ -1053,13 +1081,7 @@ fn group_values_keep_the_filters_that_reach_them_through_expanded_tables() {
             for context in CONTEXTS {
                 let arg = rng.pick(ARGS);
                 let (before, after) = rng.pick(AROUND);
-                // Without expressions, columns of several tables only keep the combinations
-                // that exist, so leave them out only for one table.
-                let expr = if group.len() == 1 {
-                    rng.pick(&["1", "[S] + 0", ""])
-                } else {
-                    rng.pick(&["1", "[S] + 0"])
-                };
+                let expr = rng.pick(&["1", "[S] + 0", ""]);
                 let wrap = |scalar: String| {
                     let nested = format!("{before}{scalar}{after}");
                     if context.is_empty() {
@@ -1082,17 +1104,30 @@ fn group_values_keep_the_filters_that_reach_them_through_expanded_tables() {
                 let got = wrap(format!(
                     "COUNTROWS(SUMMARIZECOLUMNS({columns}{inner}{extension})) + 0"
                 ));
-                let want = wrap(
-                    group
+                let listed: Vec<String> = group
+                    .iter()
+                    .map(|g| {
+                        let removed = TO_ONE
+                            .iter()
+                            .find(|(table, _)| g.split('[').next() == Some(table))
+                            .map_or("", |(_, removed)| removed);
+                        let own = format!("CALCULATETABLE(VALUES({g}), {removed}{ONE_WAY})");
+                        format!("CALCULATETABLE({own}{inner})")
+                    })
+                    .collect();
+                let is_of_fact = !group
+                    .iter()
+                    .any(|g| g.starts_with("Fact2") || g.starts_with("Other"));
+                let want = wrap(match listed.as_slice() {
+                    [a, b] if arg.starts_with("FILTER(Fact,") && is_of_fact => format!(
+                        "COUNTROWS(INTERSECT(CROSSJOIN({a}, {b}), SUMMARIZE({arg}, {columns}))) + 0"
+                    ),
+                    _ => listed
                         .iter()
-                        .map(|g| {
-                            format!(
-                                "(COUNTROWS(CALCULATETABLE(VALUES({g}){inner}, {ONE_WAY})) + 0)"
-                            )
-                        })
+                        .map(|values| format!("(COUNTROWS({values}) + 0)"))
                         .collect::<Vec<_>>()
                         .join(" * "),
-                );
+                });
                 check(&fx, seed, &got);
                 let (got_text, _) = run(&fx, &got, true);
                 let (want_text, _) = run(&fx, &want, true);
@@ -1384,4 +1419,30 @@ fn typed_scan_stops_on_cancel() {
     assert!(matches!(totals.sum(), pbi_engine::Value::Double(_)));
     flag.store(true, Ordering::Relaxed);
     assert!(matches!(sum.sum_numbers(&interp), Err(DaxError::Cancelled)));
+}
+
+/// What a condition reads: its own table, and every aggregation that is the same for all rows
+/// one time.
+#[test]
+fn a_condition_works_out_its_aggregations_once() {
+    let fx = random_fixture(1);
+    let opts = EvalOptions::default();
+    let interp = Interp::with_options(&fx.snapshot, &fx.model, &opts);
+
+    for (condition, once) in [
+        ("Fact[N] < SUMX(Dim2, Dim2[K2] * [S])", 1),
+        (
+            "Fact[N] < MAX(Dim2[K2]) + SUMX(FILTER(Dim2, [S] > 1), MAX(Fact[N]))",
+            2,
+        ),
+        ("Fact[N] + 1 IN VALUES(Dim2[K2])", 1),
+        ("Fact[N] IN {MAX(Dim2[K2]), Fact[Id]}", 1),
+        ("Fact[N] < MAX(Fact[Id], 3)", 0),
+    ] {
+        let condition = parse(condition).unwrap();
+        let read = compared(&interp, &opts.env(), &condition).unwrap();
+
+        assert_eq!(read.totals.len(), once, "{condition:?}");
+        assert!(read.columns.iter().all(|(t, _)| t == "Fact"));
+    }
 }

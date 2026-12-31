@@ -336,27 +336,40 @@ fn table_filters_filter_the_expanded_table() {
 }
 
 #[test]
-fn expanded_to_leaves_out_filters_that_only_cross_filter() {
+fn with_columns_of_leaves_out_filters_that_come_through_a_relationship() {
     let e = engine();
     let express = ColumnFilter::equals("Orders", "Ship Mode", "Express");
     let ctx = central().with(express.clone());
-    // Stores is in the expanded Orders table, so both filters reach Orders.
-    assert_eq!(ctx.expanded_to(e.graph(), "Orders"), None);
-    // The Orders filter reaches Stores only through the bidirectional relationship.
-    let stores = ctx.expanded_to(e.graph(), "Stores").unwrap();
+
+    // The Stores filter reaches Orders, but has none of its columns, and the other way around.
+    let orders = ctx.with_columns_of(e.graph(), "Orders").unwrap();
+    assert_eq!(orders, FilterContext::new().with(express.clone()));
+    let stores = ctx.with_columns_of(e.graph(), "Stores").unwrap();
     assert_eq!(stores, central());
     assert_eq!(rows(&e.visible_rows(&stores, "Stores").unwrap()), [0, 1]);
     assert_eq!(rows(&e.visible_rows(&ctx, "Stores").unwrap()), [0]);
+    assert_eq!(central().with_columns_of(e.graph(), "Stores"), None);
 
-    // An expanded table filter on Orders filters Stores' columns, unless it was removed there.
+    // An expanded table filter on Orders has Stores' columns, unless they were removed there.
     let order3 = FilterContext::new().with(TableFilter::new("Orders", RowSet::from_rows(7, [3])));
-    assert_eq!(order3.expanded_to(e.graph(), "Stores"), None);
+    assert_eq!(order3.with_columns_of(e.graph(), "Stores"), None);
+    assert_eq!(order3.with_columns_of(e.graph(), "Orders"), None);
     let mut removed = order3.clone();
     removed.remove_table("Stores");
     assert_eq!(rows(&e.visible_rows(&removed, "Stores").unwrap()), [2]);
-    let left = removed.expanded_to(e.graph(), "Stores").unwrap();
+    let left = removed.with_columns_of(e.graph(), "Stores").unwrap();
     assert!(left.is_empty());
     assert_eq!(e.visible_rows(&left, "Stores").unwrap().count(), 5);
+
+    // A table filter on the one side has no columns of the many side.
+    let store0 = FilterContext::new().with(TableFilter::new("Stores", RowSet::from_rows(5, [0])));
+    assert_eq!(store0.with_columns_of(e.graph(), "Stores"), None);
+    assert!(
+        store0
+            .with_columns_of(e.graph(), "Orders")
+            .unwrap()
+            .is_empty()
+    );
 
     let overridden = FilterContext::new()
         .with(express)
@@ -364,7 +377,7 @@ fn expanded_to_leaves_out_filters_that_only_cross_filter() {
             0,
             CrossFilterDirection::Both,
         ));
-    let left = overridden.expanded_to(e.graph(), "Stores").unwrap();
+    let left = overridden.with_columns_of(e.graph(), "Stores").unwrap();
     assert!(left.is_empty());
     assert_eq!(left.relationship_overrides().len(), 1);
 }

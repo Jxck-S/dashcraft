@@ -102,7 +102,7 @@ fn arithmetic_follows_the_tabular_rules() {
                 Some(Double),
             ),
             ("RELATED(Products[Unit Cost]) / 2", Some(Decimal)),
-            ("2 / RELATED(Products[Unit Cost])", Some(Decimal)),
+            ("2 / RELATED(Products[Unit Cost])", Some(Double)),
             (
                 "RELATED(Products[Unit Cost]) / RELATED(Products[List Price])",
                 Some(Double),
@@ -196,6 +196,7 @@ fn aggregations_and_scalar_functions() {
             ("AVERAGE(Orders[Quantity])", Some(Double)),
             ("AVERAGE(Returns[Refund Amount])", Some(Decimal)),
             ("AVERAGEX(Orders, Orders[Quantity])", Some(Double)),
+            ("AVERAGEX(Returns, Returns[Refund Amount])", Some(Decimal)),
             ("MIN(Orders[Order Date])", Some(DateTime)),
             ("MAX(Orders[Status])", Some(Text)),
             ("MAX(1, 2.5)", Some(Double)),

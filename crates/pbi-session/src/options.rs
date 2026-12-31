@@ -45,6 +45,16 @@ impl Default for SessionLimits {
     }
 }
 
+impl SessionLimits {
+    /// The limits for evaluating one query: a table may take no more than the memory cap.
+    pub(crate) fn query(&self) -> pbi_m::Limits {
+        pbi_m::Limits {
+            max_table_bytes: self.m.max_table_bytes.min(self.max_memory_bytes),
+            ..self.m
+        }
+    }
+}
+
 /// Options of [`Session::open`](crate::Session::open).
 #[derive(Debug, Clone, Default)]
 pub struct SessionOptions {

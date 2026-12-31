@@ -99,7 +99,7 @@ fn table_to_model_batch(table: &TableValue, columns: &[ColumnSpec]) -> Result<Re
 
     let aligned =
         TableValue::new(mapped_names, mapped_types, mapped_cols).map_err(|e| e.to_string())?;
-    to_model_batch(&aligned, columns).map_err(|e| e.to_string())
+    to_model_batch(aligned, columns).map_err(|e| e.to_string())
 }
 
 /// Inspects worksheets and defined tables in an `.xlsx` source without opening a document.

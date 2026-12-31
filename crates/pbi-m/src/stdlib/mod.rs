@@ -17,6 +17,7 @@ mod list;
 mod number;
 pub mod parquet;
 mod record;
+mod row_fn;
 mod spatial;
 pub(crate) mod table;
 mod table_ops;

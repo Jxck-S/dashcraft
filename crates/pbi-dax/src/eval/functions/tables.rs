@@ -15,10 +15,11 @@ use pbi_model::names::{name_key, names_eq};
 
 use super::aggregate::{cmp_keys, order_specs, sort_positions};
 use super::{Builtin, arg, arity, name_arg, opt_arg, scalar_fn, table_fn};
+use crate::eval::budget::key_heap_bytes;
 use crate::eval::context::{Env, RowFrame, Shadow, VarValue};
 use crate::eval::error::{DaxError, Result};
 use crate::eval::fast;
-use crate::eval::filters::FilterSpec;
+use crate::eval::filters::{FilterArgs, FilterSpec};
 use crate::eval::grouped::Grouped;
 use crate::eval::interp::{Interp, Val};
 use crate::eval::occurring::Occurring;
@@ -697,6 +698,7 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         })
         .collect();
     let fa = i.collect_filter_args(env, &filter_args, "SUMMARIZECOLUMNS")?;
+    let together = Together::plan(i, &fa, &group)?;
     let fctx = Arc::new(i.apply_filter_args(&env.filter, fa));
     let shadow = if nonvisual {
         let visual = i.collect_filter_args(env, &visual_args, "SUMMARIZECOLUMNS")?;
@@ -714,23 +716,23 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         }
     }
     // Each group table lists its values under the filters (outer ones and filter arguments
-    // alike) that reach it through its expanded table. A filter that reaches it only by
-    // cross-filtering (a column filter on another table, a bidirectional relationship) hides a
-    // value only through the expressions.
+    // alike) that have columns of that table. Any other filter hides a value only through the
+    // expressions, also one on a table that this table is related to.
     let graph = i.snapshot.graph_for(&fctx);
     let listed: Vec<Arc<FilterContext>> = by_table
         .iter()
         .map(|(t, _)| {
-            fctx.expanded_to(&graph, t)
+            fctx.with_columns_of(&graph, t)
                 .map_or_else(|| Arc::clone(&fctx), Arc::new)
         })
         .collect();
     let width = group.len();
     if rollups.is_empty() && !pairs.is_empty() {
         let exprs: Vec<(&Expr, bool)> = pairs.iter().map(|(_, e, ig)| (*e, *ig)).collect();
-        if let Some(rows) =
+        if let Some(mut rows) =
             fast::summarize_columns(i, env, &fctx, &group, &by_table, &listed, &exprs)?
         {
+            together.iter().for_each(|t| t.keep(&mut rows));
             let columns = summarize_columns_header(i, &group, &rollups, &pairs);
             return tbl(i, VirtualTable::materialized(columns, rows));
         }
@@ -745,56 +747,32 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     // Per group table the positions of its columns and its values; only when `occurring`
     // combines them.
     let mut shown = Vec::new();
-    let common_base = if by_table.len() > 1 && pairs.is_empty() {
-        i.snapshot.table_names().into_iter().find(|b| {
-            by_table
-                .iter()
-                .all(|(t, _)| i.snapshot.graph().expanded_path(b, t).is_some())
-        })
-    } else {
-        None
-    };
-    if let Some(base) = common_base {
-        let filter = fctx.expanded_to(&graph, &base);
-        let vis = i
-            .snapshot
-            .visible_shared(filter.as_ref().unwrap_or(fctx.as_ref()), &base)?;
-        let refs: Vec<ColumnRef> = group
-            .iter()
-            .map(|(t, c)| ColumnRef::new(t.as_str(), c.as_str()))
-            .collect();
-        combos = i
-            .snapshot
-            .group_index(&base, &refs, &vis.rows)?
-            .into_values();
-    } else {
-        for ((t, cols), filter) in by_table.iter().zip(&listed) {
-            let names: Vec<String> = cols.iter().map(|(_, c)| c.clone()).collect();
-            let table_combos = visible_combos(i, filter, t, &names)?;
-            if occurring.is_some() {
-                shown.push((cols.iter().map(|(pos, _)| *pos).collect(), table_combos));
-                continue;
-            }
-            if combos.len().saturating_mul(table_combos.len()) > MAX_GENERATED_ROWS {
-                return Err(DaxError::evaluation(
-                    "SUMMARIZECOLUMNS: the result is too large",
-                ));
-            }
-            let mut next = Vec::with_capacity(combos.len() * table_combos.len());
-            for base in &combos {
-                for tc in &table_combos {
-                    let mut row = base.clone();
-                    for ((pos, _), v) in cols.iter().zip(tc) {
-                        if let Some(slot) = row.get_mut(*pos) {
-                            *slot = v.clone();
-                        }
-                    }
-                    next.push(row);
-                }
-                i.check_cancel()?;
-            }
-            combos = next;
+    for ((t, cols), filter) in by_table.iter().zip(&listed) {
+        let names: Vec<String> = cols.iter().map(|(_, c)| c.clone()).collect();
+        let table_combos = visible_combos(i, filter, t, &names)?;
+        if occurring.is_some() {
+            shown.push((cols.iter().map(|(pos, _)| *pos).collect(), table_combos));
+            continue;
         }
+        if combos.len().saturating_mul(table_combos.len()) > MAX_GENERATED_ROWS {
+            return Err(DaxError::evaluation(
+                "SUMMARIZECOLUMNS: the result is too large",
+            ));
+        }
+        let mut next = Vec::with_capacity(combos.len() * table_combos.len());
+        for base in &combos {
+            for tc in &table_combos {
+                let mut row = base.clone();
+                for ((pos, _), v) in cols.iter().zip(tc) {
+                    if let Some(slot) = row.get_mut(*pos) {
+                        *slot = v.clone();
+                    }
+                }
+                next.push(row);
+            }
+            i.check_cancel()?;
+        }
+        combos = next;
     }
 
     // Detail rows first, then every subtotal level (rolled-up columns BLANK).
@@ -842,12 +820,17 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         let _level = i.memory_scope();
         let rows_before = out_rows.len();
         // Per level, as a subtotal can have a value while none of its details has one.
-        let level = match &occurring {
+        let mut level = match &occurring {
             Some(occurring) => occurring
                 .among(i, width, &kept, &shown, MAX_GENERATED_ROWS)?
                 .ok_or_else(|| DaxError::evaluation("SUMMARIZECOLUMNS: the result is too large"))?,
             None => distinct_level(i, &combos, &rolled)?,
         };
+        for t in &together {
+            if t.columns.iter().all(|c| kept.contains(c)) {
+                t.keep(&mut level);
+            }
+        }
         let mut cenv = env.with_filter(Arc::clone(&fctx));
         cenv.shadow = Some(shadow.clone());
         cenv.scope = Arc::clone(&scope);
@@ -900,6 +883,88 @@ fn summarizecolumns(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     }
     let columns = summarize_columns_header(i, &group, &rollups, &pairs);
     tbl(i, VirtualTable::materialized(columns, out_rows))
+}
+
+/// The combinations of group columns of several tables that one filter argument keeps:
+/// `FILTER(Sales, …)` leaves the products and stores that have such a sale together, not every
+/// kept product with every kept store. Power BI does this for the filter arguments of
+/// `SUMMARIZECOLUMNS` only, not for a filter around it.
+struct Together {
+    /// Positions of the group columns.
+    columns: Vec<usize>,
+    combinations: HashSet<Vec<ValueKey>>,
+}
+
+impl Together {
+    fn plan(
+        i: &Interp<'_>,
+        filters: &FilterArgs,
+        group: &[(String, String)],
+    ) -> Result<Vec<Together>> {
+        let graph = i.snapshot.graph();
+        let mut out = Vec::new();
+        for (spec, _) in &filters.filters {
+            let (filter, listed) = match spec {
+                FilterSpec::Column(_) => continue,
+                FilterSpec::Table(filter) => (filter, None),
+                FilterSpec::Tuple { filter, columns } => (filter, Some(columns)),
+            };
+            let columns: Vec<usize> = (0..group.len())
+                .filter(|n| {
+                    group.get(*n).is_some_and(|(t, c)| {
+                        graph.expanded_path(&filter.table, t).is_some()
+                            && listed.is_none_or(|listed| {
+                                listed
+                                    .iter()
+                                    .any(|(lt, lc)| names_eq(lt, t) && names_eq(lc, c))
+                            })
+                    })
+                })
+                .collect();
+            let refs: Vec<ColumnRef> = columns
+                .iter()
+                .filter_map(|n| group.get(*n))
+                .map(|(t, c)| ColumnRef::new(t.as_str(), c.as_str()))
+                .collect();
+            let is_one_table = refs
+                .iter()
+                .zip(refs.iter().skip(1))
+                .all(|(a, b)| names_eq(&a.table, &b.table));
+            if is_one_table {
+                continue;
+            }
+            let (index, _) = i.group_index(&filter.table, &refs, &filter.rows)?;
+            let values = index.into_values();
+            let mut combinations = HashSet::with_capacity(values.len());
+            for row in &values {
+                let key: Vec<ValueKey> = row.iter().map(ValueKey::from).collect();
+                let heap: usize = key.iter().map(key_heap_bytes).sum();
+                i.charge_bytes(size_of::<Vec<ValueKey>>() + size_of_val(key.as_slice()) + heap)?;
+                combinations.insert(key);
+            }
+            if filter.include_blank_row {
+                combinations.insert(vec![ValueKey::from(&Value::Blank); columns.len()]);
+            }
+            out.push(Together {
+                columns,
+                combinations,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Leaves the combinations of this filter in `rows`, which start with the group columns.
+    fn keep(&self, rows: &mut Vec<Vec<Value>>) {
+        rows.retain(|row| {
+            let key: Vec<ValueKey> = self
+                .columns
+                .iter()
+                .filter_map(|n| row.get(*n))
+                .map(ValueKey::from)
+                .collect();
+            self.combinations.contains(&key)
+        });
+    }
 }
 
 /// The combinations of one subtotal level: rolled-up columns BLANK, each combination once.

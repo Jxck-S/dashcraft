@@ -29,8 +29,8 @@ Any other function name fails with `DaxError::UnsupportedFunction` (shown as
 | `FALSE` | supported | |
 | `BLANK` | supported | |
 | `ISBLANK` | supported | |
-| `IFERROR` | supported | Cancellation, depth and cycle errors are not swallowed. |
-| `ISERROR` | supported | |
+| `IFERROR` | supported | Infinity and `NaN` count as errors (`IFERROR(1 / 0, 9)` is 9). Cancellation, depth and cycle errors are not swallowed. |
+| `ISERROR` | supported | TRUE for infinity and `NaN` too. |
 | `ISNUMBER` | supported | |
 | `ISTEXT` | supported | |
 | `ISNONTEXT` | supported | |
@@ -55,9 +55,9 @@ Any other function name fails with `DaxError::UnsupportedFunction` (shown as
 | `USERCULTURE` | supported | Returns the evaluation context's culture (`EvalContext::culture`, falling back to `model.culture`, else `en-US`). |
 | `ISAFTER` | supported | Scalar form: `(value, start[, ASC\|DESC], …)` compared pair by pair. |
 | `ISONORAFTER` | supported | As `ISAFTER`; equal tuples count. |
-| `BITAND` | supported | 64-bit integers (arguments truncated). |
-| `BITOR` | supported | |
-| `BITXOR` | supported | |
+| `BITAND` | supported | 64-bit integers (arguments truncated). BLANK when either is BLANK. |
+| `BITOR` | supported | BLANK when both are BLANK. |
+| `BITXOR` | supported | BLANK when both are BLANK. |
 | `BITLSHIFT` | supported | A negative shift goes right; shifts of 64 bits or more give 0 (−1 for negative numbers shifted right). |
 | `BITRSHIFT` | supported | Arithmetic (sign-keeping) shift. |
 
@@ -72,16 +72,16 @@ Any other function name fails with `DaxError::UnsupportedFunction` (shown as
 | `ROUNDUP` | supported | |
 | `ROUNDDOWN` | supported | |
 | `TRUNC` | supported | |
-| `MOD` | supported | |
-| `POWER` | supported | |
+| `MOD` | supported | BLANK for a BLANK number, also with divisor 0. |
+| `POWER` | supported | As `^`: an error without a finite result (`0 ^ 0`, `0 ^ -1`); a negative number has odd roots. |
 | `SQRT` | supported | |
 | `SIGN` | supported | |
 | `CURRENCY` | supported | Rounds to 4 decimals (fixed decimal). |
 | `PI` | supported | |
 | `SQRTPI` | supported | |
 | `EXP` | supported | |
-| `LN` | supported | `LN(BLANK())` is `LN(0)`, an error (as every math function, BLANK counts as 0). |
-| `LOG` | supported | Base 10 by default; base 2 and 10 use exact `log2`/`log10`. |
+| `LN` | supported | `LN(BLANK())` is minus infinity, while `LN(0)` is an error (as in the service; also `LOG` and `LOG10`). |
+| `LOG` | supported | Base 10 by default (a BLANK base is an error); base 2 and 10 use exact `log2`/`log10`. |
 | `LOG10` | supported | |
 | `SIN` | supported | |
 | `COS` | supported | |
@@ -105,9 +105,9 @@ Any other function name fails with `DaxError::UnsupportedFunction` (shown as
 | `COMBIN` | supported | Whole number (`Double` past 64 bits). |
 | `COMBINA` | supported | |
 | `PERMUT` | supported | |
-| `GCD` | supported | Two arguments (as in DAX), non-negative and below 2^53. |
-| `LCM` | supported | |
-| `QUOTIENT` | supported | |
+| `GCD` | supported | Two arguments (as in DAX), non-negative and below 2^53; BLANK when both are BLANK. |
+| `LCM` | supported | As `GCD`. |
+| `QUOTIENT` | supported | BLANK for a BLANK number, also with divisor 0. |
 | `EVEN` | supported | |
 | `ODD` | supported | |
 | `MROUND` | supported | Same signs required; BLANK number gives BLANK. |
@@ -119,11 +119,11 @@ Any other function name fails with `DaxError::UnsupportedFunction` (shown as
 | `PRODUCT` | supported | |
 | `PRODUCTX` | supported | |
 | `MEDIAN` | supported | Error over dates, as in Desktop. |
-| `MEDIANX` | supported | |
+| `MEDIANX` | supported | A BLANK result counts as 0; the median is BLANK when it is such a result. |
 | `PERCENTILE.INC` | supported | |
 | `PERCENTILE.EXC` | supported | |
-| `PERCENTILEX.INC` | supported | A BLANK result counts as 0. |
-| `PERCENTILEX.EXC` | supported | A BLANK result counts as 0 (Desktop ground truth). |
+| `PERCENTILEX.INC` | supported | A BLANK result counts as 0; the percentile is BLANK when it is such a result. |
+| `PERCENTILEX.EXC` | supported | A BLANK result counts as 0 (Desktop ground truth); as `PERCENTILEX.INC`. |
 | `STDEV.S` | supported | BLANK without values, NaN for one value. |
 | `STDEV.P` | supported | |
 | `STDEVX.S` | supported | BLANK without values, NaN for one value. |
@@ -274,24 +274,24 @@ errors.
 | `COMBINEVALUES` | supported | |
 | `SUBSTITUTE` | supported | |
 | `REPLACE` | supported | |
-| `REPT` | supported | Result capped at 1 Mi characters; `""` for 0 times. |
+| `REPT` | supported | Result capped at 1 Mi characters; `""` for 0 times, BLANK for BLANK text. |
 | `SEARCH` | supported | Case-insensitive, `?`/`*`/`~` wildcards. |
 | `FIND` | supported | Case-sensitive. |
-| `CONTAINSSTRING` | supported | |
+| `CONTAINSSTRING` | supported | FALSE in BLANK or empty text, whatever is looked for. |
 | `CONTAINSSTRINGEXACT` | supported | |
 | `EXACT` | supported | |
 | `VALUE` | supported | |
 | `FORMAT` | partial | Full format-string support (`pbi_dax::format_value`) across 39 bundled cultures (`pbi-locale`) plus language fallback (`en-US` on unknown tags). |
 | `FIXED` | supported | |
 | `UNICHAR` | supported | |
-| `UNICODE` | supported | |
+| `UNICODE` | supported | BLANK for BLANK or empty text. |
 
 ## Date and time
 
 | Function | Status | Notes |
 |---|---|---|
-| `DATE` | supported | |
-| `TIME` | supported | |
+| `DATE` | supported | Years 0–49 are 2000–2049, 50–99 are 1950–1999, below 0 count from 1900. Months and days roll over, but day 0 is an error. BLANK for three BLANKs. |
+| `TIME` | supported | Parts are rounded and roll over; a part over 32,767 or a negative time is an error. BLANK for three BLANKs. |
 | `DATEVALUE` | partial | ISO (`yyyy-mm-dd`) and US (`m/d/yyyy`) text only. |
 | `TIMEVALUE` | partial | `hh:mm[:ss] [AM/PM]` text. |
 | `NOW` | supported | Local clock. |
@@ -305,12 +305,12 @@ errors.
 | `HOUR` | supported | |
 | `MINUTE` | supported | |
 | `SECOND` | supported | |
-| `WEEKDAY` | supported | Return types 1, 2, 3. |
-| `WEEKNUM` | supported | Return types 1, 2, 11–17, 21 (ISO). |
+| `WEEKDAY` | supported | Return types 1, 2, 3, 11 (BLANK is an error). |
+| `WEEKNUM` | supported | Return types 1, 2, 11–17, 21 (ISO); BLANK is an error. |
 | `EOMONTH` | supported | `months` rounded. |
 | `EDATE` | supported | `months` rounded, as in Desktop. |
 | `DATEDIFF` | supported | Counts interval boundaries; negative when the end is earlier. |
-| `YEARFRAC` | supported | Bases 0 (US 30/360 with Excel's end-of-February rules), 1 (actual/actual), 2, 3, 4 (European 30/360); whole days, either order. |
+| `YEARFRAC` | supported | Bases 0 (US 30/360 with Excel's end-of-February rules), 1 (actual/actual), 2, 3, 4 (European 30/360); whole days, either order; BLANK for two BLANK dates. |
 | `NETWORKDAYS` | supported | Weekend codes 1–7, 11–17 (text is converted to a number, so `"0000011"` is code 11, as in Desktop); holidays as a one-column table; negative when the end is earlier. |
 | `CALENDAR` | supported | Capped at 1,000,000 days. |
 | `CALENDARAUTO` | supported | Scans the date/time columns of loaded tables, skipping calculated columns and tables. |
@@ -388,8 +388,8 @@ which DashCraft does not evaluate yet. A calendar reference raises a typed
 |---|---|---|
 | `SUM` | supported | |
 | `AVERAGE` | supported | |
-| `MIN` | supported | One- and two-argument forms; a BLANK argument compares as 0 and is returned as BLANK. |
-| `MAX` | supported | One- and two-argument forms; a BLANK argument compares as 0 and is returned as BLANK. |
+| `MIN` | supported | One- and two-argument forms; a BLANK argument compares as 0 and is returned as BLANK, except next to an equal value (`MIN(BLANK(), 0)` is 0). |
+| `MAX` | supported | As `MIN`. |
 | `COUNT` | supported | |
 | `COUNTA` | supported | |
 | `COUNTBLANK` | supported | Does not count the relationship blank row (Desktop ground truth). |
@@ -533,7 +533,12 @@ only as unknown functions.
 Math, trigonometry and distribution functions convert their arguments like
 DAX's implicit conversion (booleans 0/1, numeric text parsed) with BLANK as
 0 (FALSE for flags); the rounding-to-a-multiple functions (`MROUND`,
-`CEILING`, `FLOOR`, `ISO.CEILING`) keep a BLANK number BLANK, like `ROUND`.
+`CEILING`, `FLOOR`, `ISO.CEILING`) keep a BLANK number BLANK, like `ROUND`,
+and functions that give 0 for 0 mostly give BLANK for BLANK (`SIN`, `INT`,
+`EVEN`). A fixed decimal divided by a whole or real number, or multiplied by
+a real one, stays a fixed decimal, rounded half away from zero; divided by a
+fixed decimal it is a real. `tests/blank_results.rs` holds some 600 answers
+of the Power BI service.
 Arguments outside a function's domain are errors ("an argument has an
 invalid value (…)"), and so are results that overflow or are not numbers
 ("the result is too large or too small"): unlike `/`, these functions never
@@ -576,8 +581,14 @@ return infinities or `NaN`.
 - `DEFINE COLUMN`, `EXPR` (lazy) parameters of user-defined functions,
   regional `FORMAT` cultures beyond the 39 bundled in `pbi-locale` (fall
   back by language or to `en-US`).
-- **Auto-exist** in `SUMMARIZECOLUMNS` is only approximated (cross product
-  of the visible values per table, empty rows removed by the measures).
+- **`SUMMARIZECOLUMNS`** combines the values of each group table, and the expressions remove
+  the empty rows. The values of a table are those under the filters that have columns of it
+  (a column filter on it, or the rows of a table that is related to it); a filter argument with
+  columns of several group tables also keeps only its own combinations. In subtotals that
+  last rule applies only while all those columns are shown.
+- **Infinity and `NaN`** are written as `Infinity` and `NaN` (Power BI: `inf`, `-nan(ind)`),
+  `INT` and `ROUND` pass them on (Power BI: an error), and `NaN = NaN` is TRUE. A fixed decimal
+  that is too large turns into a real number (Power BI: an error).
 
 ## Fast paths
 

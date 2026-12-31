@@ -1,21 +1,22 @@
 //! Columnar table values.
 //!
-//! A [`TableValue`] stores one `Arc`-shared vector of [`Lazy`] cells per column, so column
-//! operations (select, rename, reorder, add) share untouched columns. Rows are materialized as
-//! [`RecordValue`]s on demand and share the table's [`Keys`]. The abstraction (`row_count`,
-//! `column`, `rows`) is what a later streaming / Arrow-backed / query-folding implementation
-//! must provide.
+//! A [`TableValue`] stores one shared [`Column`] of [`Lazy`] cells per column, so column
+//! operations (select, rename, reorder, add) share untouched columns. Rows are materialized
+//! as [`RecordValue`]s on demand and share the table's [`Keys`].
 
 use std::fmt;
 use std::sync::Arc;
 
 use crate::merror::MError;
-use crate::value::{Keys, Lazy, RecordValue, TableKey, TableType, TypeKind, TypeValue, Value};
+use crate::value::column::WINDOW_ROWS;
+use crate::value::{
+    Column, Keys, Lazy, RecordValue, TableKey, TableType, TypeKind, TypeValue, Value,
+};
 
 struct TableData {
     keys: Arc<Keys>,
     types: Vec<TypeValue>,
-    columns: Vec<Arc<Vec<Lazy>>>,
+    columns: Vec<Column>,
     rows: usize,
     constraints: Option<Arc<Constraints>>,
 }
@@ -34,20 +35,21 @@ pub struct TableValue(Arc<TableData>);
 impl TableValue {
     /// Builds a table from named columns of equal length. `types` may be shorter than `names`
     /// (missing column types are `any`).
-    pub fn new(
+    pub fn new<C: Into<Column>>(
         names: Vec<Arc<str>>,
         types: Vec<TypeValue>,
-        columns: Vec<Arc<Vec<Lazy>>>,
+        columns: Vec<C>,
     ) -> Result<Self, MError> {
         let keys = Arc::new(Keys::try_new(names)?);
         Self::from_parts(keys, types, columns)
     }
 
-    pub fn from_parts(
+    pub fn from_parts<C: Into<Column>>(
         keys: Arc<Keys>,
         mut types: Vec<TypeValue>,
-        columns: Vec<Arc<Vec<Lazy>>>,
+        columns: Vec<C>,
     ) -> Result<Self, MError> {
+        let columns: Vec<Column> = columns.into_iter().map(Into::into).collect();
         if columns.len() != keys.len() {
             return Err(MError::Internal(format!(
                 "table has {} column names but {} columns",
@@ -55,7 +57,7 @@ impl TableValue {
                 columns.len()
             )));
         }
-        let rows = columns.first().map_or(0, |c| c.len());
+        let rows = columns.first().map_or(0, Column::len);
         if columns.iter().any(|c| c.len() != rows) {
             return Err(MError::Internal("table columns differ in length".into()));
         }
@@ -89,7 +91,7 @@ impl TableValue {
         Self::new(
             names,
             Vec::new(),
-            columns.into_iter().map(Arc::new).collect(),
+            columns.into_iter().map(Arc::new).collect::<Vec<_>>(),
         )
     }
 
@@ -98,7 +100,7 @@ impl TableValue {
         Self::new(
             names,
             Vec::new(),
-            (0..n).map(|_| Arc::new(Vec::new())).collect(),
+            (0..n).map(|_| Arc::new(Vec::new())).collect::<Vec<_>>(),
         )
     }
 
@@ -124,14 +126,14 @@ impl TableValue {
 
     /// The cells of column `i`.
     pub fn column(&self, i: usize) -> Option<&[Lazy]> {
-        self.0.columns.get(i).map(|c| c.as_slice())
+        self.0.columns.get(i).map(|c| c.cells().as_slice())
     }
 
     pub fn column_by_name(&self, name: &str) -> Option<&[Lazy]> {
         self.column_index(name).and_then(|i| self.column(i))
     }
 
-    pub(crate) fn columns(&self) -> &[Arc<Vec<Lazy>>] {
+    pub fn columns(&self) -> &[Column] {
         &self.0.columns
     }
 
@@ -143,9 +145,27 @@ impl TableValue {
         &self.0.types
     }
 
+    /// A copy of the cell at `row`, `col`, without unpacking the column.
+    pub(crate) fn peek(&self, row: usize, col: usize) -> Option<Lazy> {
+        self.0.columns.get(col).and_then(|c| c.get_cell(row))
+    }
+
     /// The cell at `row`, `col`.
     pub fn cell(&self, row: usize, col: usize) -> Option<&Lazy> {
         self.0.columns.get(col).and_then(|c| c.get(row))
+    }
+
+    /// Memory that the columns take.
+    pub(crate) fn bytes(&self) -> usize {
+        self.0
+            .columns
+            .iter()
+            .fold(0, |sum, c| usize::saturating_add(sum, c.bytes()))
+    }
+
+    /// Whether every column is packed (see [`Column`]).
+    pub(crate) fn is_packed(&self) -> bool {
+        self.0.columns.iter().all(Column::is_packed)
     }
 
     /// Row `i` as a record.
@@ -157,13 +177,38 @@ impl TableValue {
             .0
             .columns
             .iter()
-            .map(|c| c.get(i).cloned().unwrap_or(Lazy::Value(Value::Null)))
+            .map(|c| c.get_cell(i).unwrap_or(Lazy::Value(Value::Null)))
             .collect();
         Some(RecordValue::new(self.0.keys.clone(), values))
     }
 
     pub fn rows(&self) -> impl Iterator<Item = RecordValue> + '_ {
-        (0..self.0.rows).filter_map(|i| self.row(i))
+        let all: Vec<usize> = (0..self.column_count()).collect();
+        self.rows_of(self.0.keys.clone(), all)
+    }
+
+    /// The rows as records of the cells of `columns`, named by `keys`.
+    pub(crate) fn rows_of(
+        &self,
+        keys: Arc<Keys>,
+        columns: Vec<usize>,
+    ) -> impl Iterator<Item = RecordValue> + '_ {
+        let mut windows: Vec<Vec<Lazy>> = columns.iter().map(|_| Vec::new()).collect();
+        (0..self.0.rows).map(move |row| {
+            let at = row % WINDOW_ROWS;
+            if at == 0 {
+                for (&c, w) in columns.iter().zip(&mut windows) {
+                    if let Some(c) = self.0.columns.get(c) {
+                        c.window(row..row.saturating_add(WINDOW_ROWS), w);
+                    }
+                }
+            }
+            let values = windows
+                .iter()
+                .map(|w| w.get(at).cloned().unwrap_or(Lazy::Value(Value::Null)))
+                .collect();
+            RecordValue::new(keys.clone(), values)
+        })
     }
 
     /// The table type (`type table [col = T, ...]`), with its keys and partition key.
@@ -222,26 +267,38 @@ impl TableValue {
 
     /// A table with the rows at `indices` (in that order).
     pub(crate) fn take_rows(&self, indices: &[usize]) -> TableValue {
+        let columns = self.0.columns.iter().map(|c| c.take(indices)).collect();
+        self.with_rows(columns, indices.len())
+    }
+
+    /// The rows at `indices`, which are ascending and unique; packed columns stay packed.
+    pub(crate) fn take_ascending(&self, indices: &[usize]) -> TableValue {
         let columns = self
             .0
             .columns
             .iter()
-            .map(|c| {
-                Arc::new(
-                    indices
-                        .iter()
-                        .map(|&i| c.get(i).cloned().unwrap_or(Lazy::Value(Value::Null)))
-                        .collect::<Vec<_>>(),
-                )
-            })
+            .map(|c| c.take_ascending(indices))
             .collect();
+        self.with_rows(columns, indices.len())
+    }
+
+    /// The same table with other cells: `rows` per column.
+    fn with_rows(&self, columns: Vec<Column>, rows: usize) -> TableValue {
         TableValue(Arc::new(TableData {
             keys: self.0.keys.clone(),
             types: self.0.types.clone(),
             columns,
-            rows: indices.len(),
+            rows,
             constraints: self.0.constraints.clone(),
         }))
+    }
+
+    /// The columns, taken out of the table when nothing else uses it.
+    pub fn into_columns(mut self) -> Vec<Column> {
+        match Arc::get_mut(&mut self.0) {
+            Some(data) => std::mem::take(&mut data.columns),
+            None => self.0.columns.clone(),
+        }
     }
 
     /// A table with the same columns and the given types.

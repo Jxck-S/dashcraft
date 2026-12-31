@@ -91,7 +91,7 @@ impl Session {
         let eval_options = EvalOptions {
             resolver: self.resolver(),
             clock: self.clock(),
-            limits: self.limits().m,
+            limits: self.limits().query(),
             cancel: Arc::new(AtomicBool::new(false)),
         };
         preview_m_query(

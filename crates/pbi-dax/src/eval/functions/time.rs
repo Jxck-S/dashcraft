@@ -93,6 +93,9 @@ pub(super) const BUILTINS: &[Builtin] = &[
     scalar_fn("CLOSINGBALANCEWEEK", closingbalanceweek),
 ];
 
+/// The largest hour, minute or second that `TIME` takes.
+const MAX_TIME_PART: i64 = 32_767;
+
 /// Upper bound on the rows of `CALENDAR`/`CALENDARAUTO`.
 const MAX_CALENDAR_DAYS: i64 = 1_000_000;
 
@@ -201,8 +204,12 @@ fn datetime_arg(
 
 /// Integer argument, rounded (BLANK → 0).
 fn int_arg(i: &Interp<'_>, env: &Env, f: &str, args: &[Expr], n: usize) -> Result<i64> {
-    let v = i.scalar(env, arg(f, args, n)?)?;
-    Ok(ops::to_f64(&v)?.map_or(0, |x| x.round().clamp(-1.0e15, 1.0e15) as i64))
+    whole_number(&i.scalar(env, arg(f, args, n)?)?)
+}
+
+/// A value as an integer, rounded (BLANK → 0).
+fn whole_number(v: &Value) -> Result<i64> {
+    Ok(ops::to_f64(v)?.map_or(0, |x| x.round().clamp(-1.0e15, 1.0e15) as i64))
 }
 
 /// Day number of the DAX zero date, 1899-12-30 (what BLANK dates mean).
@@ -474,35 +481,31 @@ fn datediff(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     ok(Value::Integer(diff))
 }
 
-/// Date argument for date-part functions (BLANK is serial 0, 1899-12-30).
-fn date_part_day(i: &Interp<'_>, env: &Env, f: &str, args: &[Expr]) -> Result<i64> {
-    let us = match datetime_arg(i, env, f, args, 0)? {
-        Some(us) => us,
-        None => match ops::date_from_serial(0.0) {
-            Value::DateTime(us) => us,
-            _ => 0,
-        },
-    };
-    Ok(day_of(us))
+/// Date argument for date-part functions (`None`: BLANK).
+fn date_part_day(i: &Interp<'_>, env: &Env, f: &str, args: &[Expr]) -> Result<Option<i64>> {
+    Ok(datetime_arg(i, env, f, args, 0)?.map(day_of))
 }
 
 fn weekday(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("WEEKDAY", args, 1, 2)?;
-    let day = date_part_day(i, env, "WEEKDAY", args)?;
+    let Some(day) = date_part_day(i, env, "WEEKDAY", args)? else {
+        return ok(Value::Blank);
+    };
     let kind = match opt_arg(args, 1) {
-        Some(e) => ops::to_i64(&i.scalar(env, e)?)?.unwrap_or(1),
+        // BLANK is no return type.
+        Some(e) => ops::to_i64(&i.scalar(env, e)?)?.unwrap_or(0),
         None => 1,
     };
     let sun0 = dow(day);
     let mon0 = (sun0 + 6) % 7;
     ok(Value::Integer(match kind {
         1 => sun0 + 1,
-        2 => mon0 + 1,
+        2 | 11 => mon0 + 1,
         3 => mon0,
         _ => {
             return Err(DaxError::argument(
                 "WEEKDAY",
-                "the return type must be 1, 2 or 3",
+                "the return type must be 1, 2, 3 or 11",
             ));
         }
     }))
@@ -534,9 +537,11 @@ fn iso_week(day: i64) -> i64 {
 
 fn weeknum(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("WEEKNUM", args, 1, 2)?;
-    let day = date_part_day(i, env, "WEEKNUM", args)?;
+    let Some(day) = date_part_day(i, env, "WEEKNUM", args)? else {
+        return ok(Value::Blank);
+    };
     let kind = match opt_arg(args, 1) {
-        Some(e) => ops::to_i64(&i.scalar(env, e)?)?.unwrap_or(1),
+        Some(e) => ops::to_i64(&i.scalar(env, e)?)?.unwrap_or(0),
         None => 1,
     };
     let start = match kind {
@@ -632,8 +637,13 @@ fn actual_actual(start: i64, end: i64) -> f64 {
 /// days; the dates may come in either order.
 fn yearfrac(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("YEARFRAC", args, 2, 3)?;
-    let a = day_arg(i, env, "YEARFRAC", args, 0)?;
-    let b = day_arg(i, env, "YEARFRAC", args, 1)?;
+    let a = datetime_arg(i, env, "YEARFRAC", args, 0)?;
+    let b = datetime_arg(i, env, "YEARFRAC", args, 1)?;
+    if a.is_none() && b.is_none() {
+        return ok(Value::Blank);
+    }
+    let day = |us: Option<i64>| us.map_or_else(zero_day, day_of);
+    let (a, b) = (day(a), day(b));
     let basis = match opt_arg(args, 2) {
         Some(e) => ops::to_f64(&i.scalar(env, e)?)?.unwrap_or(0.0).trunc(),
         None => 0.0,
@@ -784,11 +794,24 @@ fn timevalue(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
 
 fn time(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("TIME", args, 3, 3)?;
-    let h = int_arg(i, env, "TIME", args, 0)?;
-    let m = int_arg(i, env, "TIME", args, 1)?;
-    let s = int_arg(i, env, "TIME", args, 2)?;
-    let secs = (h * 3600 + m * 60 + s).rem_euclid(86_400);
-    ok(time_value(secs * 1_000_000))
+    let out_of_range = || DaxError::argument("TIME", "a part is over 32767, or the time negative");
+    let (mut secs, mut blank) = (0_i64, true);
+    for (a, unit) in args.iter().zip([3600, 60, 1]) {
+        let v = i.scalar(env, a)?;
+        blank &= v.is_blank();
+        let n = whole_number(&v)?;
+        if n > MAX_TIME_PART {
+            return Err(out_of_range());
+        }
+        secs += n * unit;
+    }
+    if blank {
+        return ok(Value::Blank);
+    }
+    if secs < 0 {
+        return Err(out_of_range());
+    }
+    ok(time_value(secs % 86_400 * 1_000_000))
 }
 
 fn calendar_table(start: i64, end: i64) -> Result<VirtualTable> {

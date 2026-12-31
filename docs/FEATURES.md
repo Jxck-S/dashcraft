@@ -20,7 +20,7 @@ plan to close them is in [DESKTOP-PLAN.md](DESKTOP-PLAN.md).
 
 **Report Renderer**
 
-- Each visual's `queryState`, report/page/visual filters, slicer selections and cross-filter selections become a DAX `SUMMARIZECOLUMNS` query (a slicer's list is `VALUES`, as in Power BI's slicer queries); results are Power BI-shaped DataViews.
+- Each visual's `queryState`, report/page/visual filters, slicer selections and cross-filter selections become a DAX `SUMMARIZECOLUMNS` query (the list of a slicer, or of a visual without values, is `VALUES`, `DISTINCT` or `SUMMARIZE`, as in Power BI's queries); results are Power BI-shaped DataViews.
 - Built-in Rust visuals draw into a scene graph, serialized to deterministic SVG (app) and PNG (CLI, tests) with bundled fonts only (Selawik for Segoe UI, Carlito for Calibri).
 - Themes (base and custom, `ThemeDataColor`, `visualStyles`, text classes), page display options, z-order, groups and container chrome; conditional formatting and dynamic format strings.
 - Service rendering quirks emulated ([docs/VISUALS.md](VISUALS.md)); verified by render snapshots and expected values of the example, and by SSIM only where optional local golden images exist.

@@ -2,7 +2,12 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
+use arrow::array::{ArrayRef, Float64Array};
+use arrow::record_batch::RecordBatch;
+use parquet::arrow::ArrowWriter;
+use pbi_m::{BlobEntry, BlobResolver, ResolverError};
 use pbi_session::{
     CancellationToken, FilterSpec, PreviewCellValue, PreviewContent, Session, SessionError,
     SessionLimits, SessionOptions, WorkbookItemKind, XlsxOptions,
@@ -302,4 +307,56 @@ in
     assert_eq!(t2.rows.len(), 1);
     assert_eq!(t2.rows[0][0], PreviewCellValue::Text("B".into()));
     assert_eq!(t2.rows[0][2], PreviewCellValue::Number(15.0));
+}
+
+#[derive(Debug)]
+struct OneFile(Vec<u8>);
+
+impl BlobResolver for OneFile {
+    fn list(&self, _container_url: &str) -> Result<Vec<BlobEntry>, ResolverError> {
+        Ok(vec![BlobEntry {
+            name: "data.parquet".to_owned(),
+            size: None,
+            modified: None,
+        }])
+    }
+
+    fn open(&self, _container_url: &str, _name: &str) -> Result<Vec<u8>, ResolverError> {
+        Ok(self.0.clone())
+    }
+}
+
+#[tokio::test]
+async fn a_preview_stops_at_the_memory_limit_of_the_session() {
+    let values: ArrayRef = Arc::new((0..20_000).map(f64::from).collect::<Float64Array>());
+    let batch = RecordBatch::try_from_iter([("Amount", values)]).unwrap();
+    let mut bytes = Vec::new();
+    let mut writer = ArrowWriter::try_new(&mut bytes, batch.schema(), None).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+    let dir = TempDir::new("m_prev_memory");
+    let pbip = write_mini_model(dir.path());
+    let query = r#"let B = AzureStorage.Blobs("https://example.invalid") in Parquet.Document(B{[Name="data.parquet"]}[Content])"#;
+
+    let mut rows = Vec::new();
+    for max_memory_bytes in [100 * 1024, 10 * 1024 * 1024] {
+        let options = SessionOptions {
+            resolver: Some(Arc::new(OneFile(bytes.clone()))),
+            limits: SessionLimits {
+                max_memory_bytes,
+                ..SessionLimits::default()
+            },
+            ..SessionOptions::default()
+        };
+        let session = Session::open(&pbip, options).unwrap();
+        let preview = session
+            .preview_m_steps(query, None, Some(10), CancellationToken::new())
+            .await;
+        rows.push(preview.ok().map(|p| match p.content {
+            PreviewContent::Table(t) => t.total_rows,
+            other => panic!("{other:?}"),
+        }));
+    }
+
+    assert_eq!(rows, [None, Some(Some(20_000))]);
 }

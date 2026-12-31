@@ -295,7 +295,7 @@ fn path(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
             "both columns must belong to the same table",
         ));
     }
-    let Some(start) = i.frame_value(env, Some(&t), &id_col) else {
+    let Some(start) = i.frame_value_of(env, &t, &id_col) else {
         return Err(DaxError::argument(
             "PATH",
             "needs a row context on the table (use it in a calculated column or an iterator)",

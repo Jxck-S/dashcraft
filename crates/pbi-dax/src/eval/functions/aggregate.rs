@@ -138,7 +138,10 @@ fn two_arg(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str, want: Ordering) ->
         (false, true) => (a.clone(), zero_like(&a)),
         (false, false) => (a.clone(), b.clone()),
     };
-    ok(if cb.dax_cmp(&ca)? == want { b } else { a })
+    // Of two equal ones, the value that is not BLANK: `MAX(BLANK(), 0)` = 0.
+    let order = cb.dax_cmp(&ca)?;
+    let takes_second = order == want || (order == Ordering::Equal && a.is_blank());
+    ok(if takes_second { b } else { a })
 }
 
 fn min(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {

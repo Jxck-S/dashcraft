@@ -20,10 +20,12 @@ use pbi_model::ColumnRef;
 use pbi_model::names::{name_key, names_eq};
 
 use super::budget::{key_heap_bytes, value_heap_bytes};
+use super::compared::OF_COLUMN;
 use super::context::Env;
 use super::error::Result;
+use super::functions;
 use super::interp::Interp;
-use crate::syntax::{BinaryOp, Expr, ExprKind, UnaryOp, for_each_expr};
+use crate::syntax::{BinaryOp, Expr, ExprKind, UnaryOp};
 
 /// Deepest expression (measures included) that is examined.
 const MAX_DEPTH: usize = 48;
@@ -769,28 +771,50 @@ impl Proof<'_, '_> {
         }
     }
 
-    /// Whether `e` is a true/false condition on one table (another one is an error, which has to
-    /// be reported); the columns it reads include those it filters.
+    /// Whether `e` is a true/false condition on columns of one table (another one is an error,
+    /// which has to be reported). It filters the columns it compares, and not those that an
+    /// aggregation in it reads.
     fn replaced_by_condition(&self, e: &Expr, free: &mut Vec<usize>) -> bool {
-        let is_condition = match (&e.unparen().kind, e.as_call()) {
-            (ExprKind::Binary { .. }, _) => true,
-            (ExprKind::Unary { op, .. }, _) => *op == UnaryOp::Not,
-            (_, Some((name, _))) => matches!(name, "AND" | "ISBLANK" | "NOT" | "OR"),
-            _ => false,
-        };
-        let mut known = is_condition;
-        let mut of: Option<&str> = None;
-        for_each_expr(e, |x| {
-            known &= match &x.kind {
-                ExprKind::ColumnRef { table, .. } => {
-                    let table = table.as_deref().unwrap_or_default();
-                    names_eq(of.get_or_insert(table), table) && self.replaced_column(x, free)
+        let mut compared = Vec::new();
+        self.compares(e, &mut compared)
+            && compared
+                .first()
+                .is_some_and(|(of, _)| compared.iter().all(|(table, _)| names_eq(of, table)))
+            && compared
+                .into_iter()
+                .all(|(table, column)| self.replaced_by_column(table, column, free))
+    }
+
+    /// Whether `e` only has functions of values, columns (which go to `compared`) and
+    /// aggregations of a column or of the rows of a table.
+    fn compares<'e>(&self, e: &'e Expr, compared: &mut Vec<(&'e str, &'e str)>) -> bool {
+        match &e.kind {
+            ExprKind::ColumnRef {
+                table: Some(table),
+                column,
+            } => {
+                compared.push((table, column));
+                return true;
+            }
+            ExprKind::ColumnRef { table: None, .. }
+            | ExprKind::TableRef { .. }
+            | ExprKind::Var { .. } => return false,
+            ExprKind::Call { name, .. } if self.i.is_udf(name) => return false,
+            ExprKind::Call { name, args, .. } => match (name.as_str(), args.as_slice()) {
+                ("COUNTROWS", [of]) => {
+                    return matches!(of.unparen().kind, ExprKind::TableRef { .. });
                 }
-                ExprKind::TableRef { .. } => false,
-                ExprKind::Call { name, .. } => !self.i.is_udf(name),
-                _ => true,
-            };
-        });
-        known
+                (name, [of]) if OF_COLUMN.contains(&name) => {
+                    return matches!(
+                        of.unparen().kind,
+                        ExprKind::ColumnRef { table: Some(_), .. }
+                    );
+                }
+                (name, _) if !functions::takes_values(name) => return false,
+                _ => {}
+            },
+            _ => {}
+        }
+        e.children().into_iter().all(|e| self.compares(e, compared))
     }
 }
