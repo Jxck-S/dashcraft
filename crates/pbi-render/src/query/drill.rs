@@ -21,12 +21,14 @@
 use std::borrow::Cow;
 
 use pbi_engine::Value;
-use pbi_model::{FieldExpr, InteractionKind, Page, Projection, Report, Visual};
+use pbi_model::{Condition, FieldExpr, InteractionKind, Page, Projection, Report, Visual};
 use serde::{Deserialize, Serialize};
 
 use crate::dataview::value_serde;
 
-use super::interaction::{InteractionState, PointField, PointSelection};
+use super::interaction::{
+    InteractionState, PointField, PointSelection, in_condition, slicer_fields,
+};
 use super::plan::same_field;
 
 /// Chart roles that can form a drill hierarchy, in order of preference.
@@ -263,6 +265,9 @@ pub fn drill(
 /// `active`, and sort items on hidden levels moved to the first shown
 /// level.
 pub(crate) fn drilled_visual<'a>(visual: &'a Visual, state: &InteractionState) -> Cow<'a, Visual> {
+    if super::is_slicer_type(&visual.visual_type) {
+        return widened_slicer(visual, state);
+    }
     let Some((role, levels)) = drill_levels(visual) else {
         return Cow::Borrowed(visual);
     };
@@ -306,6 +311,41 @@ pub(crate) fn drilled_visual<'a>(visual: &'a Visual, state: &InteractionState) -
         out.sort = sort;
     }
     Cow::Owned(out)
+}
+
+/// `slicer` with more of its levels marked `active`: those its reader opened
+/// (its entry in [`InteractionState::drill`], which only the canvas sets:
+/// [`crate::visuals::slicer::query_drill`]) and those down to its selected
+/// values, so that a closed row shows as partly selected.
+fn widened_slicer<'a>(slicer: &'a Visual, state: &InteractionState) -> Cow<'a, Visual> {
+    let opened = state.drill.get(&slicer.name).map(|d| d.last + 1);
+    let selected = state
+        .shown_selection(&slicer.name)
+        .and_then(|s| in_condition(s.condition.as_ref()?))
+        .and_then(|(list, _)| match list {
+            Condition::In { exprs, .. } if lists_levels(slicer, exprs) => Some(exprs.len()),
+            _ => None,
+        });
+    let queried = slicer_fields(slicer).len();
+    let Some(wanted) = opened.max(selected).filter(|n| *n > queried) else {
+        return Cow::Borrowed(slicer);
+    };
+    let mut out = slicer.clone();
+    let levels = out.projections.iter_mut().filter(|p| p.role == "Values");
+    for (i, p) in levels.enumerate() {
+        p.active = Some(i < wanted);
+    }
+    Cow::Owned(out)
+}
+
+/// Whether `exprs` are the first fields of `slicer`, shown or not.
+fn lists_levels(slicer: &Visual, exprs: &[FieldExpr]) -> bool {
+    let levels: Vec<_> = slicer.projections_for("Values").collect();
+    exprs.len() <= levels.len()
+        && exprs
+            .iter()
+            .zip(levels)
+            .all(|(e, p)| same_field(e, &p.field))
 }
 
 /// `true` when drilling `visual` filters the other visuals of its page:

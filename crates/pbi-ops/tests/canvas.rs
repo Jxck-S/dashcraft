@@ -8,6 +8,7 @@ mod common;
 use base64::Engine as _;
 use common::{MINI_TOTAL, Runner, mini_pbip, tmp_dir};
 use pbi_ops::OpErrorCode;
+use pbi_render::visuals::slicer::{NEXT_TILES_INDEX, PREVIOUS_TILES_INDEX};
 use serde_json::{Value, json};
 
 fn hit<'a>(page: &'a Value, prefix: &str) -> &'a str {
@@ -786,7 +787,10 @@ async fn report_level_measures_render() {
             "query": {"queryState": {"Values": {"projections": [{
                 "field": {"Measure": {"Expression": {"SourceRef": {"Schema": "extension", "Entity": "Sales"}}, "Property": measure}},
                 "queryRef": format!("Sales.{measure}"), "nativeQueryRef": measure
-            }]}}}
+            }]}}},
+            "objects": {"labels": [{"properties": {
+                "labelDisplayUnits": {"expr": {"Literal": {"Value": "1D"}}}
+            }}]}
         })
     };
     write_visual(dir.path(), "overview", "twice", false, card("Twice"));
@@ -2165,11 +2169,11 @@ async fn expanding_a_matrix_row_shows_the_groups_below_it() {
     assert!(!closed["svg"].as_str().unwrap().contains(">Item "));
 }
 
-/// Expanding every row after opening one closes the opened one (it is
-/// toggled against the new level), even though the query returns the same
-/// data before and after: the render cache keys matrices by their drill.
+/// Expanding every row after opening one keeps that one open, even though
+/// the query returns the same data before and after: the render cache keys
+/// matrices by their drill.
 #[tokio::test(flavor = "multi_thread")]
-async fn expanding_all_after_one_matrix_row_redraws_the_matrix() {
+async fn expanding_all_after_one_matrix_row_opens_every_row() {
     let dir = tmp_dir("pbi-ops-matrix-");
     let pbip = mini_pbip(dir.path());
     write_matrix(dir.path(), false, json!({}));
@@ -2199,7 +2203,95 @@ async fn expanding_all_after_one_matrix_row_redraws_the_matrix() {
         .await;
 
     let svg = all["svg"].as_str().unwrap();
-    assert_eq!(svg.matches(">Item ").count(), 40, "{svg}");
+    assert_eq!(svg.matches(">Item ").count(), 60, "{svg}");
+}
+
+/// A row opened below the level that "Expand all" opens stays open.
+#[tokio::test(flavor = "multi_thread")]
+async fn expanding_all_keeps_the_rows_opened_below_the_new_level() {
+    let dir = tmp_dir("pbi-ops-matrix-");
+    let pbip = mini_pbip(dir.path());
+    write_matrix(dir.path(), false, json!({}));
+    let path = dir
+        .path()
+        .join("Mini.Report/definition/pages/details/visuals/matrix/visual.json");
+    let mut visual: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let rows = &mut visual["visual"]["query"]["queryState"]["Rows"]["projections"];
+    let mut amount = rows[1].clone();
+    amount["field"]["Column"]["Property"] = json!("Amount");
+    amount["queryRef"] = json!("Sales.Amount");
+    amount["nativeQueryRef"] = json!("Amount");
+    rows.as_array_mut().unwrap().push(amount);
+    std::fs::write(&path, visual.to_string()).unwrap();
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip})).await;
+    r.run("canvas.render", json!({"docId": doc, "page": "Details"}))
+        .await;
+    let row_count = |page: &Value| matrix_cells(page).iter().map(|c| c.1).max().unwrap() + 1;
+    let toggle = |row: usize| {
+        let hit = format!("matrix|dataPoint|0|{row}");
+        r.run(
+            "canvas.toggleMatrixRow",
+            json!({"docId": doc, "page": "Details", "hitId": hit}),
+        )
+    };
+    let parent = toggle(0).await;
+    let child = toggle(1).await;
+    assert_eq!(
+        (row_count(&parent), row_count(&child)),
+        (3 + 20, 3 + 20 + 1)
+    );
+
+    let all = r
+        .run(
+            "canvas.drill",
+            json!({"docId": doc, "page": "Details", "visual": "matrix", "action": "expand"}),
+        )
+        .await;
+
+    assert_eq!(row_count(&all), 3 + 60 + 1, "the opened item stays open");
+}
+
+/// A header copies its own label, not the group above it; an empty cell of
+/// an open group has no value in its tooltip or to copy.
+#[tokio::test(flavor = "multi_thread")]
+async fn headers_of_a_compact_matrix_copy_their_own_label_and_empty_cells_nothing() {
+    let dir = tmp_dir("pbi-ops-matrix-");
+    let pbip = mini_pbip(dir.path());
+    let off = json!({"expr": {"Literal": {"Value": "false"}}});
+    let no_subtotals = json!({"subTotals": [{"properties": {"rowSubtotals": off}}]});
+    write_matrix(dir.path(), true, no_subtotals);
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip})).await;
+    let page = r
+        .run("canvas.render", json!({"docId": doc, "page": "Details"}))
+        .await;
+    let cells = matrix_cells(&page);
+    let copy = async |series: usize, index: usize| {
+        let hit = &cells
+            .iter()
+            .find(|c| (c.0, c.1) == (series, index))
+            .unwrap()
+            .2;
+        let lines = tooltip_of(&r, &doc, hit).await;
+        let menu = r
+            .run(
+                "canvas.contextMenu",
+                json!({"docId": doc, "page": "Details", "hitId": hit}),
+            )
+            .await;
+        (lines, menu["copyValue"].clone())
+    };
+
+    let (region, copied_region) = copy(0, 0).await;
+    let (empty, copied_empty) = copy(1, 0).await;
+    let (item, copied_item) = copy(0, 1).await;
+
+    assert_eq!((region.len(), copied_region), (1, json!(region[0].1)));
+    assert_eq!(empty, region, "no value under the pointer");
+    assert!(copied_empty.is_null(), "{copied_empty}");
+    assert_eq!(item[1].0, "Item");
+    assert_eq!(copied_item, json!(item[1].1));
 }
 
 /// Tooltips and copied values name the cell drawn under the pointer in
@@ -2262,6 +2354,16 @@ async fn matrix_tooltips_and_copies_follow_the_layout() {
                     )
                     .await;
                 assert_eq!(menu["copyValue"], *value, "{case}: {menu}");
+                if on_rows {
+                    let header = format!("matrix|dataPoint|{}|{index}", series - 1);
+                    let menu = r
+                        .run(
+                            "canvas.contextMenu",
+                            json!({"docId": doc, "page": "Details", "hitId": header}),
+                        )
+                        .await;
+                    assert_eq!(menu["copyValue"], *label, "{case}: {menu}");
+                }
             }
             // Only the grand total shows the totals of every row.
             assert!(grand <= 2, "{case}: {grand}");
@@ -2280,4 +2382,428 @@ async fn matrix_tooltips_and_copies_follow_the_layout() {
             assert_eq!(rows.len() < last + 1, blank, "{case}");
         }
     }
+}
+
+// -------------------------------------------------------- slicers and cards
+
+fn literal(value: &str) -> Value {
+    json!({"expr": {"Literal": {"Value": value}}})
+}
+
+/// A slicer over `fields` of Sales (name, whether it is shown as saved).
+fn slicer_on(fields: &[(&str, bool)], objects: Value) -> Value {
+    let projections: Vec<Value> = fields
+        .iter()
+        .map(|(name, active)| {
+            json!({
+                "field": {"Column": {
+                    "Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": name
+                }},
+                "queryRef": format!("Sales.{name}"), "nativeQueryRef": name, "active": active
+            })
+        })
+        .collect();
+    json!({
+        "visualType": "slicer",
+        "query": {"queryState": {"Values": {"projections": projections}}},
+        "objects": objects
+    })
+}
+
+/// The interaction geometry of `visual`.
+fn geometry<'a>(page: &'a Value, visual: &str) -> &'a Value {
+    page["interactions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["visual"] == visual)
+        .unwrap_or_else(|| panic!("no geometry of {visual}"))
+}
+
+fn shows(page: &Value, text: &str) -> bool {
+    page["svg"].as_str().unwrap().contains(&format!(">{text}<"))
+}
+
+/// The sum of `Amount` over the items whose number is `rest` modulo 3 (0 East,
+/// 1 West, 2 North).
+fn sum_of(rest: i64) -> i64 {
+    (1..=60).filter(|i| i % 3 == rest).sum()
+}
+
+/// The opened report with `visual` as `name` on its first page, and that page.
+async fn opened(dir: &std::path::Path, name: &str, visual: Value) -> (Runner, String, Value) {
+    let pbip = mini_pbip(dir);
+    write_visual(dir, "overview", name, false, visual);
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip})).await;
+    let page = r.run("canvas.render", json!({"docId": doc})).await;
+    (r, doc, page)
+}
+
+async fn clicked(r: &Runner, doc: &str, id: &str, ctrl: bool) -> Value {
+    r.run(
+        "canvas.click",
+        json!({"docId": doc, "hitId": id, "ctrl": ctrl}),
+    )
+    .await["page"]
+        .clone()
+}
+
+fn region_and_item() -> Value {
+    let list = json!({"data": [{"properties": {"mode": literal("'Basic'")}}]});
+    slicer_on(&[("Region", true), ("Item", false)], list)
+}
+
+/// A slicer that only queries its first field shows the values below a row
+/// once the reader opens it, and hides them again.
+#[tokio::test(flavor = "multi_thread")]
+async fn opening_a_slicer_row_shows_the_values_below_it() {
+    let dir = tmp_dir("pbi-ops-tree-");
+    let (r, doc, page) = opened(dir.path(), "region", region_and_item()).await;
+    let east = hit(&page, "region|slicerItem|0").to_owned();
+    let toggle = async || {
+        r.run(
+            "canvas.toggleMatrixRow",
+            json!({"docId": doc, "hitId": east}),
+        )
+        .await
+    };
+
+    let open = toggle().await;
+    let closed = toggle().await;
+
+    assert!(!shows(&page, "Item 03"));
+    assert!(shows(&open, "Item 03") && !shows(&open, "Item 01"));
+    assert_eq!(open["isDefault"], true, "opening is view state");
+    assert!(shows(&open, MINI_TOTAL.to_string().as_str()));
+    assert!(!shows(&closed, "Item 03"));
+    assert_eq!(closed["svg"], page["svg"]);
+}
+
+/// Values below the saved fields filter the page, a row above them selects
+/// them all, and a second click clears it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slicer_row_selects_every_value_below_it() {
+    let dir = tmp_dir("pbi-ops-tree-");
+    let (r, doc, _) = opened(dir.path(), "region", region_and_item()).await;
+    let (east, first, second) = (
+        "region|slicerItem|0",
+        "region|slicerItem|1",
+        "region|slicerItem|2",
+    );
+    r.run(
+        "canvas.toggleMatrixRow",
+        json!({"docId": doc, "hitId": east}),
+    )
+    .await;
+
+    let one = clicked(&r, &doc, first, false).await;
+    let two = clicked(&r, &doc, second, true).await;
+    let all = clicked(&r, &doc, east, true).await;
+    let none = clicked(&r, &doc, east, true).await;
+    let row = clicked(&r, &doc, east, false).await;
+    let again = clicked(&r, &doc, east, false).await;
+
+    assert!(shows(&one, "3"), "Item 03 alone");
+    assert_eq!(one["selections"][0]["summary"], "is East, Item 03");
+    assert!(shows(&two, "9"), "Item 03 and Item 06");
+    assert!(shows(&all, &sum_of(0).to_string()));
+    assert_eq!(none["selections"], json!([]));
+    assert!(shows(&row, &sum_of(0).to_string()));
+    assert_eq!(row["selections"][0]["summary"], "is East");
+    assert_eq!(again["selections"], json!([]));
+}
+
+/// A choice below the saved fields is kept when the row above it is closed,
+/// and adding a closed row to it adds that row's values.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_closed_slicer_row_adds_its_values_to_a_choice_below_another() {
+    let dir = tmp_dir("pbi-ops-tree-");
+    let (r, doc, _) = opened(dir.path(), "region", region_and_item()).await;
+    let toggle = json!({"docId": doc, "hitId": "region|slicerItem|0"});
+    r.run("canvas.toggleMatrixRow", toggle.clone()).await;
+    clicked(&r, &doc, "region|slicerItem|1", false).await;
+
+    let closed = r.run("canvas.toggleMatrixRow", toggle).await;
+    let added = clicked(&r, &doc, "region|slicerItem|1", true).await;
+
+    assert!(!shows(&closed, "Item 03") && shows(&closed, "3"));
+    assert!(shows(&added, &(sum_of(2) + 3).to_string()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_arrows_of_a_button_slicer_go_through_its_tiles() {
+    let dir = tmp_dir("pbi-ops-pager-");
+    let pbip = mini_pbip(dir.path());
+    let slicer = json!({
+        "visualType": "advancedSlicerVisual",
+        "query": {"queryState": {"Values": {"projections": [{
+            "field": {"Column": {"Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": "Item"}},
+            "queryRef": "Sales.Item", "nativeQueryRef": "Item", "active": true
+        }]}}},
+        "objects": {
+            "layout": [{"properties": {"rowCount": literal("1L"), "columnCount": literal("1L")}}],
+            "overFlow": [{"properties": {"overFlowStyle": literal("0D")}}]
+        }
+    });
+    write_visual(dir.path(), "overview", "region", false, slicer);
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip})).await;
+    let click = async |id: &str| {
+        r.run("canvas.click", json!({"docId": doc, "hitId": id}))
+            .await["page"]
+            .clone()
+    };
+    let arrow = |index: usize| format!("region|slicerItem|{index}");
+    let tile = |page: &Value| {
+        let shown = page["hitRegions"].as_array().unwrap().iter();
+        let ids = shown.filter_map(|h| h["id"].as_str()?.strip_prefix("region|slicerItem|"));
+        let mut tiles = ids
+            .filter_map(|id| id.parse().ok())
+            .filter(|n| *n < 60_usize);
+        (tiles.next().unwrap(), tiles.next())
+    };
+
+    let first = r.run("canvas.render", json!({"docId": doc})).await;
+    let mut down = Vec::new();
+    for _ in 0..12 {
+        down.push(tile(&click(&arrow(NEXT_TILES_INDEX)).await).0);
+    }
+    let chosen = click("region|slicerItem|12").await;
+    let mut up = Vec::new();
+    for _ in 0..12 {
+        up.push(tile(&click(&arrow(PREVIOUS_TILES_INDEX)).await).0);
+    }
+
+    assert_eq!(tile(&first), (0, None));
+    assert!(
+        !first["hitRegions"]
+            .to_string()
+            .contains(&arrow(PREVIOUS_TILES_INDEX))
+    );
+    assert_eq!(down, (1..=12).collect::<Vec<_>>());
+    assert_eq!(chosen["selections"][0]["kind"], "slicer");
+    assert_eq!(up, (0..12).rev().collect::<Vec<_>>());
+}
+
+/// A choice below the saved fields is saved with the report, and can be
+/// extended after opening it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_choice_below_the_saved_fields_is_saved_with_the_report() {
+    let dir = tmp_dir("pbi-ops-tree-");
+    let (r, doc, _) = opened(dir.path(), "region", region_and_item()).await;
+    r.run(
+        "canvas.toggleMatrixRow",
+        json!({"docId": doc, "hitId": "region|slicerItem|0"}),
+    )
+    .await;
+    clicked(&r, &doc, "region|slicerItem|1", false).await;
+    r.run("report.state.persist", json!({"docId": doc})).await;
+    r.run("doc.save", json!({"docId": doc})).await;
+
+    let r = Runner::new();
+    let doc = r.open(json!({"path": dir.path().join("Mini.pbip")})).await;
+    let page = r.run("canvas.render", json!({"docId": doc})).await;
+    let more = clicked(&r, &doc, "region|slicerItem|1", true).await;
+
+    assert!(shows(&page, "3"), "Item 03 alone");
+    assert!(
+        shows(&more, &(sum_of(2) + 3).to_string()),
+        "and North {:?} {}",
+        more["selections"],
+        more["svg"]
+    );
+}
+
+/// The wheel goes through the tiles of a horizontal list too.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tiles_of_a_horizontal_list_scroll() {
+    let dir = tmp_dir("pbi-ops-tiles-");
+    let across = json!({
+        "data": [{"properties": {"mode": literal("'Basic'")}}],
+        "general": [{"properties": {"orientation": literal("1D")}}]
+    });
+    let (r, doc, page) = opened(dir.path(), "region", slicer_on(&[("Item", true)], across)).await;
+    let range = geometry(&page, "region")["scroll"]["maxY"]
+        .as_f64()
+        .unwrap();
+
+    let end = r
+        .run(
+            "canvas.scroll",
+            json!({"docId": doc, "visual": "region", "dy": range}),
+        )
+        .await["page"]
+        .clone();
+    let past = r
+        .run(
+            "canvas.scroll",
+            json!({"docId": doc, "visual": "region", "dy": 50}),
+        )
+        .await;
+
+    assert!(range > 0.0);
+    assert!(shows(&page, "Item 01") && !shows(&page, "Item 60"));
+    assert!(!shows(&end, "Item 01") && shows(&end, "Item 60"));
+    assert_eq!(past["changed"], false);
+}
+
+/// Cards with more tiles or rows than fit scroll to the last one.
+#[tokio::test(flavor = "multi_thread")]
+async fn cards_scroll_to_the_tiles_and_rows_that_do_not_fit() {
+    let field = |name: &str| {
+        json!({
+            "field": {"Column": {
+                "Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": name
+            }},
+            "queryRef": format!("Sales.{name}"), "nativeQueryRef": name, "active": true
+        })
+    };
+    let rows = json!({
+        "visualType": "multiRowCard",
+        "query": {"queryState": {"Values": {"projections": [field("Item")]}}}
+    });
+    let total = |name: &str| {
+        json!({
+            "field": {"Measure": {
+                "Expression": {"SourceRef": {"Entity": "Sales"}}, "Property": "Total"
+            }},
+            "queryRef": format!("Sales.{name}"), "nativeQueryRef": name, "displayName": name
+        })
+    };
+    let tiles = json!({
+        "visualType": "cardVisual",
+        "query": {"queryState": {"Data": {"projections": [
+            total("First"), total("Second"), total("Third")
+        ]}}},
+        "objects": {"layout": [{"properties": {"columnCount": literal("1L")}}]}
+    });
+
+    for (visual, first, last, axis) in [
+        (rows, "Item 01", "Item 60", "maxY"),
+        (tiles, "First", "Third", "maxX"),
+    ] {
+        let dir = tmp_dir("pbi-ops-cards-");
+        let (r, doc, page) = opened(dir.path(), "cards", visual).await;
+        let at = geometry(&page, "cards");
+        assert_eq!(at["kind"], "card");
+        let range = at["scroll"][axis].as_f64().unwrap();
+
+        let end = r
+            .run(
+                "canvas.scroll",
+                json!({"docId": doc, "visual": "cards", "dx": range, "dy": range}),
+            )
+            .await["page"]
+            .clone();
+
+        assert!(shows(&page, first) && !shows(&page, last), "{first}");
+        assert!(!shows(&end, first) && shows(&end, last), "{last}");
+        assert_eq!(end["isDefault"], true, "scrolling is view state");
+    }
+}
+
+/// A row that the report saved open closes at the first click.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_matrix_row_that_was_saved_open_closes() {
+    let dir = tmp_dir("pbi-ops-matrix-");
+    let pbip = mini_pbip(dir.path());
+    write_matrix(dir.path(), true, json!({}));
+    let path = dir
+        .path()
+        .join("Mini.Report/definition/pages/details/visuals/matrix/visual.json");
+    let mut saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    saved["visual"]["expansionStates"] = json!([{
+        "roles": ["Rows"],
+        "levels": [
+            {"queryRefs": ["Sales.Region"], "isCollapsed": true},
+            {"queryRefs": ["Sales.Item"], "isCollapsed": true}
+        ],
+        "root": {"children": [
+            {"identityValues": [{"Literal": {"Value": "'East'"}}], "isToggled": true}
+        ]}
+    }]);
+    std::fs::write(&path, saved.to_string()).unwrap();
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip})).await;
+    let page = r
+        .run("canvas.render", json!({"docId": doc, "page": "Details"}))
+        .await;
+    let first = matrix_cells(&page)
+        .into_iter()
+        .find(|c| (c.0, c.1) == (0, 0))
+        .unwrap()
+        .2;
+
+    let closed = r
+        .run(
+            "canvas.toggleMatrixRow",
+            json!({"docId": doc, "page": "Details", "hitId": first}),
+        )
+        .await;
+
+    assert!(shows(&page, "Item 03") && !shows(&page, "Item 01"));
+    assert!(!shows(&closed, "Item 03"));
+}
+
+/// The button of a relative date picker opens its popup with the relative
+/// controls and both dates, which then set the period.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_relative_date_picker_opens_and_sets_its_period() {
+    let dir = tmp_dir("pbi-ops-picker-");
+    let pbip = mini_pbip(dir.path());
+    let tmdl = dir
+        .path()
+        .join("Mini.SemanticModel/definition/tables/Sales.tmdl");
+    let sales = std::fs::read_to_string(&tmdl).unwrap().replacen(
+        "\tcolumn Item\n",
+        "\tcolumn Day = DATE(2026, 1, Sales[Amount])\n\t\tdataType: dateTime\n\t\t\
+         formatString: yyyy-mm-dd\n\n\tcolumn Item\n",
+        1,
+    );
+    std::fs::write(&tmdl, sales).unwrap();
+    let mode = json!({"data": [{"properties": {"mode": literal("'RelativeDatePicker'")}}]});
+    let body = slicer_on(&[("Day", true)], mode);
+    write_visual(dir.path(), "overview", "day", false, body);
+    let r = Runner::new();
+    let doc = r
+        .open(json!({"path": pbip, "now": "2026-01-15T09:30:00Z"}))
+        .await;
+
+    let page = r.run("canvas.render", json!({"docId": doc})).await;
+    let button = hit(&page, "day|button").to_owned();
+    let open = clicked(&r, &doc, &button, false).await;
+    let set = r
+        .run(
+            "canvas.setRelativeDate",
+            json!({"docId": doc, "visual": "day", "anchor": "last", "duration": 3, "period": "days"}),
+        )
+        .await;
+    let range = r
+        .run(
+            "canvas.setRange",
+            json!({"docId": doc, "visual": "day", "low": "2026-01-01", "high": "2026-01-04"}),
+        )
+        .await;
+    let closed = clicked(&r, &doc, &button, false).await;
+
+    assert!(shows(&page, "No filters applied"));
+    let shut = geometry(&page, "day");
+    assert_eq!(
+        (&shut["popup"], &shut["relative"]),
+        (&Value::Null, &Value::Null)
+    );
+    let shown = geometry(&open, "day");
+    assert!(shown["popup"].is_object() && shown["range"]["lowBox"].is_object());
+    assert_eq!(shown["relative"]["anchor"], "last");
+    assert_eq!(set["selections"][0]["summary"], "is in the last 3 days");
+    assert!(shows(&set, "42"), "13 + 14 + 15 January");
+    assert_eq!(
+        range["selections"][0]["summary"],
+        "is between 2026-01-01 and 2026-01-04"
+    );
+    assert!(shows(&range, "10"), "1 to 4 January");
+    let shut = geometry(&closed, "day");
+    assert_eq!(shut["popup"], Value::Null);
+    assert_eq!(shut["range"]["highText"], "1/4/2026");
 }

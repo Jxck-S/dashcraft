@@ -387,7 +387,9 @@ pub fn mini_pbip(root: &Path) -> PathBuf {
             (10.0, 60.0, 180.0, 90.0),
             json!({"visualType": "cardVisual", "query": {"queryState": {"Data": {"projections": [
                 projection(measure("Sales", "Total"), "Sales.Total", "Total")
-            ]}}}}),
+            ]}}}, "objects": {"value": [{"properties": {
+                "labelDisplayUnits": {"expr": {"Literal": {"Value": "1D"}}}
+            }}]}}),
         ),
         visual(
             "overview",

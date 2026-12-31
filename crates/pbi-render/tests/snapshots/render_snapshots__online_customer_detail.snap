@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Online / Customer Detail (FitToWidth, 1280×960, 7 visuals)
-page svg: 38064 bytes, fnv1a 983707de1f189f49
+page svg: 37873 bytes, fnv1a 1d8fd92c6d6b5be8
 
 1f11f6d134656218a0c1 shape 1280×64 at (0, 0): svg 8bb221be624a3329, 0 data points
 
@@ -13,7 +13,7 @@ page svg: 38064 bytes, fnv1a 983707de1f189f49
 
 6bad6bbf6329e1af75c5 actionButton 48×40 at (1208, 12): svg 9691af4d4653b6f1, 0 data points
 
-170bf192d4f507117a5c cardVisual 480×124 at (24, 80): svg 237e641fde67cc9c, 0 data points
+170bf192d4f507117a5c cardVisual 480×124 at (24, 80): svg 594766ffb79ad66b, 0 data points
   | 29
   | Customer Count
   | $22,734.80

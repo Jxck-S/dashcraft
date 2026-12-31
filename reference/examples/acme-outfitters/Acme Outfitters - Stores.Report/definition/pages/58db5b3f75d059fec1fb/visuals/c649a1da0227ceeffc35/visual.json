@@ -51,7 +51,7 @@
       "layout": [
         {
           "properties": {
-            "maxTiles": {
+            "orientation": {
               "expr": {
                 "Literal": {
                   "Value": "1D"

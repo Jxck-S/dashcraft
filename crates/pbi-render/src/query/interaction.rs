@@ -503,6 +503,15 @@ impl InteractionState {
     }
 }
 
+/// The condition's `In` list, and whether it is excluded (`Not`).
+pub fn in_condition(condition: &Condition) -> Option<(&Condition, bool)> {
+    match condition {
+        Condition::Not(inner) if matches!(**inner, Condition::In { .. }) => Some((inner, true)),
+        Condition::In { .. } => Some((condition, false)),
+        _ => None,
+    }
+}
+
 /// The slicer's persisted selection, if any.
 ///
 /// # Errors

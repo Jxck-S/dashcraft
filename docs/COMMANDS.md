@@ -242,7 +242,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`render.visual`](#rendervisual) | Renders one visual of a page, cropped to its container, to SVG or PNG (with the page's filters, slicers and interactions). | L A W |
 | [`canvas.render`](#canvasrender) | Renders a page with its current interaction state: SVG, hit regions, visuals, slicer/cross-filter selections and effective filters. | M L A |
 | [`canvas.click`](#canvasclick) | Applies a click on a hit region (slicer item, data point, button, dropdown) and returns the re-rendered page and any button action. | M L A |
-| [`canvas.scroll`](#canvasscroll) | Scrolls a table, matrix or slicer list by a delta (clamped to its range) and returns the re-rendered page. | M A |
+| [`canvas.scroll`](#canvasscroll) | Scrolls a table, matrix, slicer or card by a delta (clamped to its range) and returns the re-rendered page. | M A |
 | [`canvas.setSlicer`](#canvassetslicer) | Replaces a slicer's selection by value (no hit ids needed) and returns the re-rendered page. | M L A |
 | [`canvas.setRange`](#canvassetrange) | Filters a numeric or date range slicer to a lower and/or upper bound (a date includes the whole day), or a single value slider to the value `low`, and returns the re-rendered page. | M L A |
 | [`canvas.setRelativeDate`](#canvassetrelativedate) | Filters a date slicer to a relative period ("Last 3 months", "This year", "Next 2 hours") of the session clock and returns the re-rendered page. | M L A |
@@ -253,7 +253,7 @@ Flags: **M** mutates an open document (ordered per document) · **L** long-runni
 | [`canvas.clearSelections`](#canvasclearselections) | Clears a slicer's selection ("Clear selections") or the page's cross-filter, and returns the re-rendered page. | M L A |
 | [`canvas.applySlicers`](#canvasapplyslicers) | Applies pending slicer selections (made while the page has an "Apply all slicers" button or the report adds an Apply button to slicers), and returns the re-rendered page. | M L A |
 | [`canvas.setSlicerSearch`](#canvassetslicersearch) | Filters a slicer's list (or open dropdown) by a search text and returns the re-rendered page. | M L A |
-| [`canvas.toggleMatrixRow`](#canvastogglematrixrow) | Expands or collapses the matrix row of a cell hit and returns the re-rendered page. | M L A |
+| [`canvas.toggleMatrixRow`](#canvastogglematrixrow) | Expands or collapses the matrix row of a cell hit, or the row of a slicer over several fields, and returns the re-rendered page. | M L A |
 | [`canvas.closePopups`](#canvasclosepopups) | Closes the open slicer dropdowns of a page. | M A |
 | [`canvas.reset`](#canvasreset) | Back to the report's saved slicer selections, no cross-filter, scroll and dropdowns reset; returns the re-rendered page. | M L A |
 | [`canvas.applyBookmark`](#canvasapplybookmark) | Applies a report bookmark to the canvas (page, slicers, filters, visibility, sort, drill and spotlight; all or only its target visuals) and renders the page it shows; lists the parts not applied yet. | M L A |
@@ -2667,7 +2667,7 @@ Examples:
 
 ### `canvas.scroll`
 
-**Scroll a visual.** Scrolls a table, matrix or slicer list by a delta (clamped to its range) and returns the re-rendered page.
+**Scroll a visual.** Scrolls a table, matrix, slicer or card by a delta (clamped to its range) and returns the re-rendered page.
 
 _mutates the document, agent-safe; since 0.3.0._
 
@@ -3170,7 +3170,7 @@ Examples:
 
 ### `canvas.toggleMatrixRow`
 
-**Expand/collapse a matrix row.** Expands or collapses the matrix row of a cell hit and returns the re-rendered page.
+**Expand/collapse a row.** Expands or collapses the matrix row of a cell hit, or the row of a slicer over several fields, and returns the re-rendered page.
 
 _mutates the document, long-running, agent-safe; since 0.3.0._
 

@@ -121,6 +121,7 @@ impl Fingerprint {
                     inverted,
                     all_selected,
                     values,
+                    period,
                 } = s;
                 selected.hash(h);
                 (inverted, all_selected).hash(h);
@@ -128,6 +129,7 @@ impl Fingerprint {
                 for tuple in values {
                     cells(h, tuple);
                 }
+                cells(h, period);
             }
             None => 0u8.hash(h),
         }

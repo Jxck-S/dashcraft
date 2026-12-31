@@ -111,6 +111,7 @@ pub fn render_visual_with(ctx: &VisualCtx<'_>, view: Option<&VisualViewState>) -
         return Some(common::error_content(ctx, err));
     }
     match ctx.visual.visual_type.as_str() {
+        "cardVisual" | "card" | "multiRowCard" | "kpi" => card::render_with(ctx, &view.card),
         "slicer" | "advancedSlicerVisual" => slicer::render_with(ctx, &view.slicer),
         "tableEx" | "table" => table::render_with(ctx, &view.table),
         "pivotTable" | "matrix" => matrix::render_with(ctx, &view.matrix),

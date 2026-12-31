@@ -11,7 +11,7 @@
 //!
 //! [`render_interactive_page`] renders a page with a per-visual view state
 //! ([`PageViewState`]: table / matrix scroll offsets and row expansion, open
-//! slicer dropdowns with their search text and list scroll) from query
+//! slicer dropdowns with their search text and scroll, card scroll) from query
 //! results computed separately by [`query_page_data`], so view-only changes
 //! (scrolling, opening a dropdown) re-render without re-querying. It also
 //! returns the open dropdown popups as an overlay scene (drawn above the
@@ -48,10 +48,11 @@ use crate::theme::ThemeResolver;
 
 use super::button::{self, ButtonAction};
 use super::cache::{CachedVisual, GridKey, VisualCache, VisualKey, data_fingerprint};
+use super::card::{self, CardOptions};
 use super::common::error_tooltip;
 use super::matrix::{self, MatrixOptions, MatrixRowRef};
 use super::navigator::Navigation;
-use super::slicer::{self, SlicerLayout, SlicerMode, SlicerOptions};
+use super::slicer::{self, SlicerLayout, SlicerOptions};
 use super::table::{self, TableOptions};
 use super::{VisualCtx, render_visual, render_visual_with};
 
@@ -169,16 +170,18 @@ pub fn render_report_page(
 }
 
 /// Interactive state of one visual; only the part matching its type is
-/// used (slicer, table or matrix options).
+/// used (slicer, table, matrix or card options).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct VisualViewState {
-    /// Slicers: open dropdown, search text, list scroll.
+    /// Slicers: open popup, search text, open rows, scroll.
     pub slicer: SlicerOptions,
     /// Tables: body scroll.
     pub table: TableOptions,
     /// Matrices: body scroll and row expansion.
     pub matrix: MatrixOptions,
+    /// Cards: tiles or rows that do not fit.
+    pub card: CardOptions,
 }
 
 /// Interactive state of a page's visuals by visual name. Visuals not listed
@@ -222,8 +225,9 @@ impl PageViewState {
     }
 
     /// The state to query `page` with for this view: `state` with each
-    /// matrix's row levels widened to the rows its reader expanded
-    /// ([`matrix::query_drill`]). Render with `state` itself.
+    /// matrix's row levels and each slicer's fields widened to the rows its
+    /// reader expanded ([`matrix::query_drill`], [`slicer::query_drill`]).
+    /// Render with `state` itself.
     pub fn query_state<'a>(
         &self,
         page: &Page,
@@ -233,6 +237,7 @@ impl PageViewState {
         for (name, vs) in &self.visuals {
             if let Some(visual) = page.visuals.iter().find(|v| v.name == *name)
                 && let Some(drill) = matrix::query_drill(visual, state, &vs.matrix)
+                    .or_else(|| slicer::query_drill(visual, &vs.slicer))
             {
                 out.to_mut().drill.insert(name.clone(), drill);
             }
@@ -329,12 +334,12 @@ pub struct ScrollInfo {
     pub y: f64,
     pub max_x: f64,
     pub max_y: f64,
-    /// The scrolling viewport: a table / matrix body, a slicer list or the
-    /// rows of a dropdown popup.
+    /// The scrolling viewport: a table / matrix body, a slicer's list or
+    /// tiles, the rows of a dropdown popup, or the tiles or rows of a card.
     pub viewport: Rect,
 }
 
-/// Interactive geometry of a slicer, table or matrix after rendering.
+/// Interactive geometry of a slicer, table, matrix or card after rendering.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VisualInteraction {
@@ -646,7 +651,7 @@ fn render_page_data(
     }
 }
 
-/// The open dropdown popup of a slicer in dropdown mode (`None` otherwise
+/// The open popup of a dropdown or a relative date picker (`None` otherwise
 /// or without data).
 fn dropdown_popup(ctx: &VisualCtx<'_>, opts: &SlicerOptions) -> Option<Group> {
     if !matches!(ctx.data, Some(Ok(_)))
@@ -669,8 +674,8 @@ fn clamp_scroll(v: f64, max: f64) -> f64 {
     }
 }
 
-/// Interactive geometry of a slicer, table or matrix (`None` for other
-/// visual types and failed queries).
+/// Interactive geometry of a slicer, table, matrix or card that scrolls
+/// (`None` for other visuals and failed queries).
 fn interaction(ctx: &VisualCtx<'_>, view: Option<&VisualViewState>) -> Option<VisualInteraction> {
     if !matches!(ctx.data, Some(Ok(_))) {
         return None;
@@ -687,17 +692,24 @@ fn interaction(ctx: &VisualCtx<'_>, view: Option<&VisualViewState>) -> Option<Vi
     match ctx.visual.visual_type.as_str() {
         "slicer" | "advancedSlicerVisual" => {
             let layout = slicer::layout(ctx, &vs.slicer);
-            info.scroll = layout
-                .rows
-                .filter(|_| matches!(layout.mode, SlicerMode::List | SlicerMode::Dropdown))
-                .map(|rows| ScrollInfo {
-                    x: 0.0,
-                    y: clamp_scroll(vs.slicer.scroll, layout.max_scroll),
-                    max_x: 0.0,
-                    max_y: layout.max_scroll.max(0.0),
-                    viewport: rows,
-                });
+            info.scroll = layout.rows.map(|rows| ScrollInfo {
+                x: 0.0,
+                y: clamp_scroll(vs.slicer.scroll, layout.max_scroll),
+                max_x: 0.0,
+                max_y: layout.max_scroll.max(0.0),
+                viewport: rows,
+            });
             info.slicer = Some(layout);
+        }
+        "cardVisual" | "multiRowCard" => {
+            let area = card::scroll_area(ctx, &vs.card)?;
+            info.scroll = Some(ScrollInfo {
+                x: area.scroll.x,
+                y: area.scroll.y,
+                max_x: area.max_x,
+                max_y: area.max_y,
+                viewport: area.viewport,
+            });
         }
         "tableEx" | "table" => {
             let m = table::metrics(ctx, &vs.table)?;

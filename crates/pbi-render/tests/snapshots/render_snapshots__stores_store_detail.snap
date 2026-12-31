@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Stores / Store Detail (FitToWidth, 1280×900, 6 visuals)
-page svg: 20317 bytes, fnv1a 6664bec414aeb024
+page svg: 20643 bytes, fnv1a cab200211cb48f29
 
 e75a27703fdb37682083 shape 1280×64 at (0, 0): svg 368747810bf4ec7f, 0 data points
 
@@ -11,9 +11,10 @@ e75a27703fdb37682083 shape 1280×64 at (0, 0): svg 368747810bf4ec7f, 0 data poin
   | Acme Outfitters
   |   |  Store detail (drillthrough on Region; saved: East)
 
-3b28913dac9013392389 multiRowCard 1232×280 at (24, 80): svg d81b37e05fbf6f63, 0 data points
+3b28913dac9013392389 multiRowCard 1232×280 at (24, 80): svg 275325e231bbb478, 0 data points
   | Stores in the region
   | Boston Back Bay
+  | Store Name
   | Jordan Lee
   | Store Manager
   | Boston
@@ -21,6 +22,7 @@ e75a27703fdb37682083 shape 1280×64 at (0, 0): svg 368747810bf4ec7f, 0 data poin
   | $64,315.30
   | Total Sales
   | Burlington Lakeside
+  | Store Name
   | Sam Patel
   | Store Manager
   | Burlington
@@ -28,6 +30,7 @@ e75a27703fdb37682083 shape 1280×64 at (0, 0): svg 368747810bf4ec7f, 0 data poin
   | $28,661.15
   | Total Sales
   | Philadelphia Outlet
+  | Store Name
   | Drew Kowalski
   | Store Manager
   | Philadelphia

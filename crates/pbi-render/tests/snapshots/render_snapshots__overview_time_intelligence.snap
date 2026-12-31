@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Overview / Time Intelligence (FitToPage, 1280×720, 12 visuals)
-page svg: 49904 bytes, fnv1a eacf471dc6d77b83
+page svg: 49284 bytes, fnv1a 614f552b70ece99d
 
 73a4b46ae84c53908089 shape 1280×64 at (0, 0): svg 0418e473b7439a2b, 0 data points
 
@@ -11,37 +11,37 @@ page svg: 49904 bytes, fnv1a eacf471dc6d77b83
   | Acme Outfitters
   |   |  Time intelligence
 
-b41d675081c224f256ea slicer 220×64 at (24, 76): svg 6a878bf9cfde2cde, 0 data points
+b41d675081c224f256ea slicer 220×64 at (24, 76): svg ca662df135e18dad, 0 data points
   | Month
   | 2025-06
 
-398b24904a1feb7d0755 slicer 320×64 at (260, 76): svg fb7113fe7bf267b8, 0 data points
+398b24904a1feb7d0755 slicer 320×64 at (260, 76): svg fb389b1416acbf94, 0 data points
   | Order date (relative)
   | Last
   | 10
   | Years
 
-e2ec1886bb9df4e1d51a cardVisual 300×100 at (24, 152): svg 5de07937fececcbd, 0 data points
+e2ec1886bb9df4e1d51a cardVisual 300×100 at (24, 152): svg 7d74324744b0afd5, 0 data points
   | Total Sales - Current
   | $41,267.95
   | Total Sales
 
-e1d275355b1648435593 cardVisual 300×100 at (340, 152): svg d3b3ffdcf07c72fc, 0 data points
+e1d275355b1648435593 cardVisual 300×100 at (340, 152): svg e6117106c8d3f3b7, 0 data points
   | Total Sales - YTD
   | $204,412.55
   | Total Sales
 
-bb525ba6bb81d291695d cardVisual 300×100 at (656, 152): svg 095f6042bbdbaf79, 0 data points
+bb525ba6bb81d291695d cardVisual 300×100 at (656, 152): svg 7071de2762ccd16a, 0 data points
   | Total Sales - PY
   | $35,804.75
   | Total Sales
 
-c507b8509ba0b970a4ee cardVisual 284×100 at (972, 152): svg 6c05e94d55183ef9, 0 data points
+c507b8509ba0b970a4ee cardVisual 284×100 at (972, 152): svg 3cb359d8e9f1d07d, 0 data points
   | Total Sales - YoY %
   | +15.3%
   | Total Sales
 
-24f8ad03f5a0230faab0 multiRowCard 400×200 at (24, 268): svg 3ab5bb11c926130d, 0 data points
+24f8ad03f5a0230faab0 multiRowCard 400×200 at (24, 268): svg 9e2e70b1e4487488, 0 data points
   | Same values as measures
   | $204,412.55
   | Sales YTD
@@ -50,7 +50,7 @@ c507b8509ba0b970a4ee cardVisual 284×100 at (972, 152): svg 6c05e94d55183ef9, 0 
   | +15.3%
   | Sales YoY %
   | $45,297.75
-  | Sales Prev Month
+  | Sales Prev M…
   | $40,393.90
   | Shipped Sales
 

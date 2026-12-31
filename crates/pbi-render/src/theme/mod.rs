@@ -629,6 +629,70 @@ impl<'a> PropLookup<'a> {
         })
     }
 
+    /// The first readable value of the entries for `state`: the visual's own
+    /// (`selector.id`), then the theme's (`$id`), then the property without a
+    /// state.
+    fn in_state<T>(
+        &self,
+        object: &str,
+        prop: &str,
+        state: &str,
+        read: impl Fn(&Value) -> Option<T>,
+    ) -> Option<T> {
+        let objects = match self.scope {
+            ObjectScope::Objects => self.props.objects,
+            ObjectScope::Container => self.props.container_objects,
+        };
+        let of_state = |entries: &'a Value, id: &[&str]| -> Vec<&'a Value> {
+            entries
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|e| {
+                    let found = id.iter().try_fold(*e, |v, key| v.get(key));
+                    found.and_then(Value::as_str) == Some(state)
+                })
+                .collect()
+        };
+        let own = objects
+            .get(object)
+            .map(|o| of_state(o, &["selector", "id"]))
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|e| e.get("properties")?.get(prop));
+        let theme = [self.props.visual_type, "*"]
+            .into_iter()
+            .filter_map(|t| (self.props.resolver.theme.visual_styles.get(t)?.get("*")?).get(object))
+            .flat_map(|o| of_state(o, &["$id"]))
+            .filter_map(|e| e.get(prop));
+        own.chain(theme).find_map(&read).or_else(|| {
+            self.candidates(object, prop)
+                .iter()
+                .find_map(|r| read(&r.value))
+        })
+    }
+
+    /// The color of a part in one state (`selector.id`, such as
+    /// `selection:selected`), else the one for every state.
+    pub fn state_color(&self, object: &str, prop: &str, state: &str) -> Option<Color> {
+        self.in_state(object, prop, state, |v| self.props.resolver.color(v))
+    }
+
+    /// [`Self::number`] in one state (see [`Self::state_color`]).
+    pub fn state_number(&self, object: &str, prop: &str, state: &str) -> Option<f64> {
+        self.in_state(object, prop, state, as_number)
+    }
+
+    /// [`Self::text`] in one state (see [`Self::state_color`]).
+    pub fn state_text(&self, object: &str, prop: &str, state: &str) -> Option<String> {
+        self.in_state(object, prop, state, as_text)
+    }
+
+    /// [`Self::bool`] in one state (see [`Self::state_color`]).
+    pub fn state_bool(&self, object: &str, prop: &str, state: &str) -> Option<bool> {
+        self.in_state(object, prop, state, as_bool)
+    }
+
     /// A text style from an object's font properties (`fontFamily`,
     /// `fontSize`, `fontColor` or `color`, `bold`, `italic`, `underline`)
     /// over the text class `class`.
@@ -640,7 +704,10 @@ impl<'a> PropLookup<'a> {
         {
             style.family = family;
         }
-        if let Some(size) = self.number(object, "fontSize").filter(|s| *s > 0.0) {
+        let size = self
+            .number(object, "fontSize")
+            .or_else(|| self.number(object, "textSize"));
+        if let Some(size) = size.filter(|s| *s > 0.0) {
             style.size_pt = size;
         }
         if let Some(color) = self

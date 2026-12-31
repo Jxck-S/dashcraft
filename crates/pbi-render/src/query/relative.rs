@@ -14,6 +14,11 @@
 //! - `DateSpan: {Expression, TimeUnit}`: the whole unit (day, Sunday-based
 //!   week, month, year, …) containing a moment.
 //!
+//! A condition can count from the first or last date in the data instead of
+//! from now: `ScopedEval: {Expression: {Aggregation: {Expression, Function}},
+//! Scope: []}`. [`data_anchor`] finds the column and [`from_data`] fills in
+//! its date.
+//!
 //! `TimeUnit` codes: 0 day, 1 week, 2 month, 3 year, 4 decade, 5 second,
 //! 6 minute, 7 hour. A span used as a lower bound starts at the span's
 //! start and as an upper bound ends (exclusive) at its end, so
@@ -25,7 +30,7 @@
 //! it back.
 
 use chrono::{Datelike, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Timelike};
-use pbi_model::{ComparisonKind, Condition, FieldExpr, Literal, LiteralValue};
+use pbi_model::{ComparisonKind, Condition, FieldExpr, Literal, LiteralValue, Visual};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
@@ -336,6 +341,45 @@ impl RelativeDateSpec {
         }
     }
 
+    /// [`Self::from_condition`] for a period that may also be moved as a
+    /// whole (its days, 1 month back): the number and unit it is moved by,
+    /// which come first in both bounds.
+    pub fn from_moved_condition(condition: &Condition) -> Option<(Self, Option<(i64, TimeUnit)>)> {
+        if let Some(spec) = Self::from_condition(condition) {
+            return Some((spec, None));
+        }
+        if let Condition::Comparison {
+            kind: ComparisonKind::Equal,
+            left,
+            right,
+        } = condition
+        {
+            return Self::from_moved_condition(&Condition::Between {
+                expr: left.clone(),
+                lower: right.clone(),
+                upper: right.clone(),
+            });
+        }
+        let Condition::Between { expr, lower, upper } = condition else {
+            return None;
+        };
+        let (FieldExpr::Unknown(lower), FieldExpr::Unknown(upper)) = (lower, upper) else {
+            return None;
+        };
+        let (Shape::Span(_, first) | Shape::Point(first)) = shape(lower)?;
+        let (Shape::Span(_, second) | Shape::Point(second)) = shape(upper)?;
+        let moved = first
+            .first()
+            .filter(|by| second.first() == Some(by))
+            .copied()?;
+        let spec = Self::from_condition(&Condition::Between {
+            expr: expr.clone(),
+            lower: FieldExpr::Unknown(without_first_add(lower)),
+            upper: FieldExpr::Unknown(without_first_add(upper)),
+        })?;
+        Some((spec, Some(moved)))
+    }
+
     /// Reads back a condition written by [`RelativeDateSpec::condition`]
     /// (the forms Desktop writes); `None` for anything else.
     pub fn from_condition(condition: &Condition) -> Option<Self> {
@@ -394,6 +438,20 @@ impl RelativeDateSpec {
     }
 }
 
+/// `expr` without the first number of periods added to `Now`.
+fn without_first_add(expr: &Json) -> Json {
+    if expr.pointer("/DateAdd/Expression/Now").is_some() {
+        return now_expr();
+    }
+    let mut out = expr.clone();
+    for kind in ["DateAdd", "DateSpan"] {
+        if let Some(inner) = out.get_mut(kind).and_then(|e| e.get_mut("Expression")) {
+            *inner = without_first_add(inner);
+        }
+    }
+    out
+}
+
 /// A relative bound: offsets from `Now` (innermost first), optionally
 /// wrapped in a span.
 enum Shape {
@@ -438,10 +496,180 @@ fn amount(add: &Json) -> Option<i64> {
     })
 }
 
+/// `Aggregation.Function` codes of the first and last date in the data.
+const MIN: i64 = 3;
+const MAX: i64 = 4;
+
+/// The column whose first or last date (`true`) `bound` counts from.
+fn anchor_of<'c>(field: &'c FieldExpr, bound: &FieldExpr) -> Option<(&'c FieldExpr, bool)> {
+    fn find(j: &Json, depth: usize) -> Option<&Json> {
+        if depth > MAX_DEPTH {
+            return None;
+        }
+        if let Some(scoped) = j.get("ScopedEval") {
+            let whole = scoped
+                .get("Scope")
+                .and_then(Json::as_array)
+                .is_none_or(Vec::is_empty);
+            return whole
+                .then(|| scoped.pointer("/Expression/Aggregation"))
+                .flatten();
+        }
+        let inner = j.get("DateAdd").or_else(|| j.get("DateSpan"))?;
+        find(inner.get("Expression")?, depth + 1)
+    }
+    let FieldExpr::Unknown(j) = bound else {
+        return None;
+    };
+    let aggregation = find(j, 0)?;
+    let column = aggregation
+        .pointer("/Expression/Column/Property")?
+        .as_str()?;
+    let FieldExpr::Column { property, .. } = field else {
+        return None;
+    };
+    let last = match aggregation.get("Function")?.as_i64()? {
+        MIN => false,
+        MAX => true,
+        _ => return None,
+    };
+    (column == property).then_some((field, last))
+}
+
+/// The column whose first or last date (`true`) a relative condition counts
+/// from; `None` when it counts from now.
+pub fn data_anchor(condition: &Condition) -> Option<(&FieldExpr, bool)> {
+    match condition {
+        Condition::Between { expr, lower, upper } => {
+            anchor_of(expr, lower).or_else(|| anchor_of(expr, upper))
+        }
+        Condition::Comparison { left, right, .. } => anchor_of(left, right),
+        Condition::And(a, b) | Condition::Or(a, b) => data_anchor(a).or_else(|| data_anchor(b)),
+        Condition::Not(c) => data_anchor(c),
+        _ => None,
+    }
+}
+
+/// A relative `bound` that counts from `by` instead of a date in the data.
+fn with_anchor(bound: &FieldExpr, by: &Json) -> FieldExpr {
+    match bound {
+        FieldExpr::Unknown(j) if is_relative_expr(bound) => {
+            let mut j = j.clone();
+            replace_moment(&mut j, "ScopedEval", by);
+            FieldExpr::Unknown(j)
+        }
+        _ => bound.clone(),
+    }
+}
+
+/// Replaces the moment `expr` counts from, an expression of `kind`, with `by`.
+fn replace_moment(expr: &mut Json, kind: &str, by: &Json) {
+    if expr.get(kind).is_some() {
+        *expr = by.clone();
+        return;
+    }
+    for wrapper in ["DateAdd", "DateSpan"] {
+        if let Some(inner) = expr.get_mut(wrapper).and_then(|e| e.get_mut("Expression")) {
+            replace_moment(inner, kind, by);
+        }
+    }
+}
+
+/// The `ScopedEval` of a bound that counts from a date in the data.
+fn scoped_moment(expr: &Json) -> Option<&Json> {
+    let mut at = expr;
+    for _ in 0..MAX_DEPTH {
+        if at.get("ScopedEval").is_some() {
+            return Some(at);
+        }
+        at = (at.get("DateAdd").or_else(|| at.get("DateSpan")))?.get("Expression")?;
+    }
+    None
+}
+
+/// `condition` with every bound replaced by what `fill` makes of its column and itself.
+fn with_bounds(
+    condition: &Condition,
+    fill: &mut dyn FnMut(&FieldExpr, &FieldExpr) -> FieldExpr,
+) -> Condition {
+    match condition {
+        Condition::Between { expr, lower, upper } => Condition::Between {
+            expr: expr.clone(),
+            lower: fill(expr, lower),
+            upper: fill(expr, upper),
+        },
+        Condition::Comparison { kind, left, right } => Condition::Comparison {
+            kind: *kind,
+            left: left.clone(),
+            right: fill(left, right),
+        },
+        Condition::And(a, b) => and(with_bounds(a, fill), with_bounds(b, fill)),
+        Condition::Or(a, b) => Condition::Or(
+            Box::new(with_bounds(a, fill)),
+            Box::new(with_bounds(b, fill)),
+        ),
+        Condition::Not(c) => Condition::Not(Box::new(with_bounds(c, fill))),
+        other => other.clone(),
+    }
+}
+
+/// `condition` counted from now instead of from a date in the data.
+#[must_use]
+pub fn from_now(condition: &Condition) -> Condition {
+    with_bounds(condition, &mut |_, bound| with_anchor(bound, &now_expr()))
+}
+
+/// `condition`, which counts from now, counted from the date in the data that
+/// `other` counts from, if any.
+#[must_use]
+pub fn counted_like(condition: &Condition, other: &Condition) -> Condition {
+    let mut moment = None;
+    if data_anchor(other).is_some() {
+        let _ = with_bounds(other, &mut |_, bound| {
+            if let FieldExpr::Unknown(j) = bound {
+                moment = moment.take().or_else(|| scoped_moment(j).cloned());
+            }
+            bound.clone()
+        });
+    }
+    let Some(moment) = moment else {
+        return condition.clone();
+    };
+    with_bounds(condition, &mut |_, bound| match bound {
+        FieldExpr::Unknown(j) => {
+            let mut j = j.clone();
+            replace_moment(&mut j, "Now", &moment);
+            FieldExpr::Unknown(j)
+        }
+        _ => bound.clone(),
+    })
+}
+
+/// `condition` with each date in the data replaced by the `moment` of its
+/// column (`true`: the last one).
+#[must_use]
+pub fn from_data(
+    condition: &Condition,
+    moment: &mut dyn FnMut(&FieldExpr, bool) -> Option<NaiveDateTime>,
+) -> Condition {
+    with_bounds(condition, &mut |field, bound| match anchor_of(field, bound)
+        .and_then(|(field, last)| moment(field, last))
+    {
+        Some(t) => {
+            let t = t.format("%Y-%m-%dT%H:%M:%S");
+            with_anchor(
+                bound,
+                &json!({ "Literal": { "Value": format!("datetime'{t}'") } }),
+            )
+        }
+        None => bound.clone(),
+    })
+}
+
 /// `true` if the expression is a relative date expression (`Now`,
 /// `DateAdd`, `DateSpan`).
 pub fn is_relative_expr(f: &FieldExpr) -> bool {
-    matches!(f, FieldExpr::Unknown(j) if ["Now", "DateAdd", "DateSpan"].iter().any(|k| j.get(k).is_some()))
+    matches!(f, FieldExpr::Unknown(j) if ["Now", "DateAdd", "DateSpan", "ScopedEval"].iter().any(|k| j.get(k).is_some()))
 }
 
 /// `true` if the condition has a relative bound.
@@ -449,6 +677,83 @@ pub fn is_relative(condition: &Condition) -> bool {
     let mut found = false;
     condition.visit_fields(&mut |f| found |= is_relative_expr(f));
     found
+}
+
+/// The first and the last day (moment for times) that a relative condition keeps.
+pub fn period(condition: &Condition, now: NaiveDateTime) -> Option<(NaiveDateTime, NaiveDateTime)> {
+    let last = |moment: Moment| match moment {
+        Moment::Point(t) => Some(t),
+        Moment::Span(_, end) if end.time() == NaiveTime::MIN => {
+            end.checked_sub_signed(TimeDelta::try_days(1)?)
+        }
+        Moment::Span(_, end) => Some(end),
+    };
+    match condition {
+        Condition::Between { lower, upper, .. } => {
+            let lower = bound(lower, now).ok()??;
+            Some((lower.start(), last(bound(upper, now).ok()??)?))
+        }
+        Condition::Comparison {
+            kind: ComparisonKind::Equal,
+            right,
+            ..
+        } => {
+            let moment = bound(right, now).ok()??;
+            Some((moment.start(), last(moment)?))
+        }
+        _ => None,
+    }
+}
+
+/// Whether the slicer shows the days it filters on in words (`data.mode` is
+/// `RelativeDatePicker`).
+pub(crate) fn shows_period(slicer: &Visual) -> bool {
+    pbi_pbir::objects::text_property(&slicer.objects, "data", "mode")
+        .is_some_and(|mode| mode.eq_ignore_ascii_case("relativedatepicker"))
+}
+
+/// The first and the last day that a condition with a fixed start and end keeps.
+pub(crate) fn fixed_period(condition: &Condition) -> Option<(NaiveDateTime, NaiveDateTime)> {
+    let date = |f: &FieldExpr| match f {
+        FieldExpr::Literal(literal) => match super::coerce_literal(
+            &literal.value().ok()?,
+            Some(&pbi_model::DataType::DateTime),
+        ) {
+            pbi_engine::Value::DateTime(micros) => {
+                Some(chrono::DateTime::from_timestamp_micros(micros)?.naive_utc())
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    let start = |c: &Condition| match c {
+        Condition::Comparison { kind, right, .. } => match kind {
+            ComparisonKind::GreaterThanOrEqual => date(right),
+            ComparisonKind::GreaterThan => date(right)?.checked_add_signed(TimeDelta::try_days(1)?),
+            _ => None,
+        },
+        _ => None,
+    };
+    let end = |c: &Condition| match c {
+        Condition::Comparison { kind, right, .. } => match kind {
+            ComparisonKind::LessThanOrEqual => date(right),
+            ComparisonKind::LessThan => {
+                let end = date(right)?;
+                if end.time() == NaiveTime::MIN {
+                    end.checked_sub_signed(TimeDelta::try_days(1)?)
+                } else {
+                    Some(end)
+                }
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    match condition {
+        Condition::Between { lower, upper, .. } => Some((date(lower)?, date(upper)?)),
+        Condition::And(a, b) => Some((start(a).or_else(|| start(b))?, end(b).or_else(|| end(a))?)),
+        _ => None,
+    }
 }
 
 /// A moment or a whole unit of time.

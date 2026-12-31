@@ -203,8 +203,8 @@ pub use filter::{
 };
 pub use interaction::{
     FOCUS_MARGIN, FilterLevel, FilterOverrides, FocusState, InteractionState, PointField,
-    PointSelection, SlicerSelection, is_slicer_type, persisted_selection, slicer_fields,
-    sync_group, synced_slicers,
+    PointSelection, SlicerSelection, in_condition, is_slicer_type, persisted_selection,
+    slicer_fields, sync_group, synced_slicers,
 };
 pub use persist::{filter_definition, filter_with, slicer_objects};
 pub use reduction::QueryReduction;
@@ -584,6 +584,27 @@ impl QueryEnv {
             .first()
             .map(pbi_dax::VirtualTable::rows)
             .unwrap_or_default())
+    }
+
+    /// `condition` with the first and last dates of the data under `filter`
+    /// filled in; `None` when it does not count from the data.
+    pub(crate) fn anchored(
+        &self,
+        filter: &FilterContext,
+        condition: &pbi_model::Condition,
+        limits: &QueryLimits,
+    ) -> Option<pbi_model::Condition> {
+        relative::data_anchor(condition)?;
+        Some(relative::from_data(condition, &mut |field, last| {
+            let column = self.builder().resolve_column(field).ok()?;
+            let function = if last { "MAX" } else { "MIN" };
+            let value = format!("{function}({})", column.dax());
+            let rows = self.summarize(filter, &[], &[&value], limits).ok()?;
+            let Some(Value::DateTime(micros)) = rows.first().and_then(|r| r.first()) else {
+                return None;
+            };
+            Some(chrono::DateTime::from_timestamp_micros(*micros)?.naive_utc())
+        }))
     }
 }
 
