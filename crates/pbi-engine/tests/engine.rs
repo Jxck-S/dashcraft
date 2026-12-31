@@ -336,6 +336,40 @@ fn table_filters_filter_the_expanded_table() {
 }
 
 #[test]
+fn expanded_to_leaves_out_filters_that_only_cross_filter() {
+    let e = engine();
+    let express = ColumnFilter::equals("Orders", "Ship Mode", "Express");
+    let ctx = central().with(express.clone());
+    // Stores is in the expanded Orders table, so both filters reach Orders.
+    assert_eq!(ctx.expanded_to(e.graph(), "Orders"), None);
+    // The Orders filter reaches Stores only through the bidirectional relationship.
+    let stores = ctx.expanded_to(e.graph(), "Stores").unwrap();
+    assert_eq!(stores, central());
+    assert_eq!(rows(&e.visible_rows(&stores, "Stores").unwrap()), [0, 1]);
+    assert_eq!(rows(&e.visible_rows(&ctx, "Stores").unwrap()), [0]);
+
+    // An expanded table filter on Orders filters Stores' columns, unless it was removed there.
+    let order3 = FilterContext::new().with(TableFilter::new("Orders", RowSet::from_rows(7, [3])));
+    assert_eq!(order3.expanded_to(e.graph(), "Stores"), None);
+    let mut removed = order3.clone();
+    removed.remove_table("Stores");
+    assert_eq!(rows(&e.visible_rows(&removed, "Stores").unwrap()), [2]);
+    let left = removed.expanded_to(e.graph(), "Stores").unwrap();
+    assert!(left.is_empty());
+    assert_eq!(e.visible_rows(&left, "Stores").unwrap().count(), 5);
+
+    let overridden = FilterContext::new()
+        .with(express)
+        .with_relationship_override(RelationshipOverride::CrossFilter(
+            0,
+            CrossFilterDirection::Both,
+        ));
+    let left = overridden.expanded_to(e.graph(), "Stores").unwrap();
+    assert!(left.is_empty());
+    assert_eq!(left.relationship_overrides().len(), 1);
+}
+
+#[test]
 fn group_by_columns_of_related_one_side_tables() {
     let e = engine();
     let all = RowSet::all(7);
@@ -1289,6 +1323,9 @@ fn group_index_and_aggregate_groups_match_group_by_and_aggregate() {
             let groups = e.group_by("Fact", &refs, &selected).unwrap();
             let index = e.group_index("Fact", &refs, &selected).unwrap();
             assert_eq!(index.len(), groups.len());
+            let within = |n: usize| e.group_index_within("Fact", &refs, &selected, n).is_ok();
+            assert!(within(groups.len()));
+            assert!(groups.is_empty() || !within(groups.len() - 1));
             for (g, group) in groups.iter().enumerate() {
                 assert_eq!(index.values()[g], group.values);
                 let members: Vec<usize> = index.group_rows(g).iter().map(|r| *r as usize).collect();
@@ -1409,19 +1446,19 @@ fn expanded_paths_and_reachable_rows() {
             .filters_follow_expanded_path("Orders", "Unmatched Stores")
     );
 
-    // Dim2 without a blank row: facts whose key has no Dim match relate to
-    // Dim's blank row, which no filter on Dim2 can keep.
-    for (blank_row, seed) in [(false, 1u64), (true, 2)] {
-        let e = random_star(seed, blank_row);
+    // Facts whose key has no Dim match relate to Dim's blank row, and that one to a blank
+    // row of Dim2, also when every row of Dim itself has a match there.
+    for (unmatched_dim, seed) in [(false, 1u64), (true, 2)] {
+        let e = random_star(seed, unmatched_dim);
         let n = e.row_count("Fact").unwrap();
         let all = RowSet::all(n);
-        assert_eq!(e.graph().has_blank_row("Dim2"), blank_row);
+        assert!(e.graph().has_blank_row("Dim2"));
         assert!(e.graph().has_blank_row("Dim"));
         let reachable = e.graph().rows_reachable_from("Fact", "Dim2", &all);
         let any_z = FilterContext::new().with(ColumnFilter::predicate("Dim2", "Z", |_| true));
         let visible = e.visible_rows(&any_z, "Fact").unwrap();
-        assert_eq!(reachable, visible, "Dim2 blank row: {blank_row}");
-        assert_eq!(reachable.is_all(), blank_row);
+        assert_eq!(reachable, visible, "unmatched Dim rows: {unmatched_dim}");
+        assert!(reachable.is_all());
         assert_eq!(e.graph().rows_reachable_from("Fact", "Dim", &all), all);
     }
 }

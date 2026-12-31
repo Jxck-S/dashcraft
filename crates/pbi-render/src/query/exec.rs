@@ -46,6 +46,28 @@ pub(crate) fn summarize_dax(group: &[&ColumnRef], values: &[&str]) -> String {
     }
 }
 
+/// DAX query for the existing values of `group`, as Power BI's slicer
+/// queries list them (`CALCULATETABLE(VALUES(col), filters…)`): `VALUES`
+/// for one column and `SUMMARIZE(VALUES(<table>), …)` for several columns
+/// of one table (`VALUES` keeps the blank row of unmatched keys), so filters
+/// also reach the list through bidirectional relationships (which
+/// `SUMMARIZECOLUMNS` ignores for listing). Columns of several tables use
+/// `SUMMARIZECOLUMNS`.
+pub(crate) fn values_dax(group: &[&ColumnRef]) -> String {
+    match group {
+        [c] => format!("EVALUATE VALUES({})", c.dax()),
+        [first, ..] if group.iter().all(|c| names_eq(&c.table, &first.table)) => {
+            let cols: Vec<String> = group.iter().map(|c| c.dax()).collect();
+            format!(
+                "EVALUATE SUMMARIZE(VALUES({}), {})",
+                pbi_model::dax_table_ref(&first.table),
+                cols.join(", ")
+            )
+        }
+        _ => summarize_dax(group, &[]),
+    }
+}
+
 /// A formatted cell. BLANK is `(Blank)` for categories / headers and empty
 /// for values.
 pub(crate) fn format_cell(
@@ -118,6 +140,9 @@ struct Layout {
     /// Value fields with a dynamic format string: their effective format
     /// strings follow the values in each row (text, BLANK for none).
     formats: Vec<usize>,
+    /// Without values, list the groups' existing values (a slicer) rather
+    /// than `SUMMARIZECOLUMNS` (see [`values_dax`]).
+    distinct: bool,
 }
 
 impl Layout {
@@ -575,6 +600,7 @@ impl Exec<'_> {
             having_at,
             sort,
             formats,
+            distinct: false,
         }
     }
 
@@ -592,9 +618,14 @@ impl Exec<'_> {
         if groups.is_empty() && values.is_empty() {
             return Ok(Vec::new());
         }
-        let mut rows = match self.env.summarize(context, &groups, &values, self.limits) {
+        let query = if layout.distinct && values.is_empty() {
+            values_dax(&groups)
+        } else {
+            summarize_dax(&groups, &values)
+        };
+        let mut rows = match self.env.rows(context, &query, self.limits) {
             Ok(rows) => rows,
-            Err(e) => return Err(self.diagnose(e, &summarize_dax(&groups, &values), layout)),
+            Err(e) => return Err(self.diagnose(e, &query, layout)),
         };
         if let (Some(at), Some(h)) = (layout.having_at, &self.having) {
             let g = layout.groups.len();
@@ -810,7 +841,8 @@ impl Exec<'_> {
                 .collect();
         }
         self.mark_sort(&keys);
-        let layout = self.layout(&groups, &[], &keys, true);
+        let mut layout = self.layout(&groups, &[], &keys, true);
+        layout.distinct = true;
         let mut rows = self.run(&layout)?;
         self.truncate(&mut rows, self.limits.max_rows);
         let categories = self.category_columns(&rows, &layout);

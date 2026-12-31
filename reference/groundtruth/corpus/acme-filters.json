@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "suite": "acme-filters",
+  "title": "SUMMARIZECOLUMNS group-by values under outer filters and filter arguments on other tables",
+  "fixture": "acme",
+  "requiresTables": [
+    "Orders",
+    "Customers",
+    "Products",
+    "Stores",
+    "Targets",
+    "Returns",
+    "Web Sessions",
+    "Date",
+    "Time Calc",
+    "Products Never Sold",
+    "Last Refreshed"
+  ],
+  "cases": [
+    {
+      "id": "outer/same-table",
+      "query": "EVALUATE CALCULATETABLE(SUMMARIZECOLUMNS('Products'[Product Name], \"v\", [Total Sales] + 0), 'Products'[Category] = \"Camping\")"
+    },
+    {
+      "id": "outer/bidirectional",
+      "query": "EVALUATE CALCULATETABLE(SUMMARIZECOLUMNS('Customers'[Customer Name], \"v\", [Total Sales] + 0), 'Products'[Category] = \"Camping\")"
+    },
+    {
+      "id": "outer/bidirectional-blank",
+      "query": "EVALUATE CALCULATETABLE(SUMMARIZECOLUMNS('Customers'[Customer Name], \"v\", [Total Sales]), 'Products'[Category] = \"Camping\")"
+    },
+    {
+      "id": "outer/not-reached",
+      "query": "EVALUATE CALCULATETABLE(SUMMARIZECOLUMNS('Stores'[Store Name], \"v\", [Total Sales] + 0), 'Customers'[Segment] = \"Corporate\")"
+    },
+    {
+      "id": "outer/fact-table",
+      "query": "EVALUATE CALCULATETABLE(SUMMARIZECOLUMNS('Customers'[Customer Name], \"v\", [Total Sales] + 0), FILTER('Orders', 'Orders'[Quantity] >= 5))"
+    },
+    {
+      "id": "outer/no-expression",
+      "query": "EVALUATE CALCULATETABLE(SUMMARIZECOLUMNS('Customers'[Customer Name]), 'Products'[Category] = \"Camping\")"
+    },
+    {
+      "id": "outer/context-transition",
+      "query": "EVALUATE ADDCOLUMNS(VALUES('Products'[Category]), \"Customers\", CALCULATE(COUNTROWS(SUMMARIZECOLUMNS('Customers'[Customer Name], \"v\", [Total Sales] + 0))))"
+    },
+    {
+      "id": "argument/other-table",
+      "query": "EVALUATE SUMMARIZECOLUMNS('Customers'[Customer Name], TREATAS({\"Camping\"}, 'Products'[Category]), \"v\", [Total Sales] + 0)"
+    },
+    {
+      "id": "argument/fact-table",
+      "query": "EVALUATE SUMMARIZECOLUMNS('Customers'[Customer Name], FILTER('Orders', 'Orders'[Quantity] >= 5), \"v\", [Total Sales] + 0)"
+    },
+    {
+      "id": "argument/no-expression",
+      "query": "EVALUATE SUMMARIZECOLUMNS('Customers'[Customer Name], TREATAS({\"Camping\"}, 'Products'[Category]))"
+    },
+    {
+      "id": "argument/removefilters",
+      "query": "EVALUATE SUMMARIZECOLUMNS('Customers'[Customer Name], TREATAS({\"Camping\"}, 'Products'[Category]), \"All Sales\", CALCULATE([Total Sales], REMOVEFILTERS('Products')))"
+    }
+  ]
+}

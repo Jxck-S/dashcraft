@@ -7,6 +7,46 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 
 ## 2026-12-30
 
+### `SUMMARIZECOLUMNS`: composed measures in one pass, two lost-group fixes
+
+- **What**: four `pbi-dax` modules beside `eval/fast.rs`. `grouped.rs` walks an expression once and
+  keeps a value per group: an aggregation scans its table once and groups the rows, arithmetic and
+  scalar functions are applied by the interpreter itself, and `CALCULATE` changes the context of all
+  groups when its filters do not depend on the group. `occurring.rs` proves for which tables an
+  expression is BLANK without visible rows, and then only the combinations that occur there are
+  evaluated. `rowwise.rs` rewrites an iterator whose body starts a filter context per row to read
+  the row. `axes.rs` numbers the group values, so that rows and groups are matched on integers.
+  Everything else falls back to the general path, per expression; memory counts towards the
+  query's cap and a pass that does not fit falls back too. `pbi-engine`: `group_index_within`,
+  `FilterContext::expanded_to`.
+- **Fixed on the way**: the group values now come only from the filters that reach each group table
+  through its expanded table, so a filter on another table that the measure removes hides no group;
+  and the blank row of a table gives the
+  tables beyond it a blank row too (snowflake), so that rows without a match no longer disappear
+  there. `random_star` in `tests/engine.rs` expected the old behaviour and is adjusted.
+- **Why**: plain aggregations were already grouped in one pass, but one `DIVIDE` or `CALCULATE`
+  sent the whole visual to the general path, whose cost is groups × rows.
+- **Numbers**: P26 `dax-matrix-1m` (new; 7,000 result rows, four measures) on a 4-core Linux x86-64
+  cloud machine: 488 ms (median) over 1 M rows, where the general path did not finish within a
+  minute; over 100 000 rows 4.76 s → 65 ms. P04 and P18 unchanged. Differential tests compare the
+  one pass with the general path on random models (`eval/fast/tests.rs`). Ground truth: every
+  recorded case still matches, and the new `acme-filters` suite covers the two fixes.
+- **Review fixes** (maintainer, before merge): the PR listed group values under each group table's
+  own filters only, so a filter on the fact table (outer, `FILTER(Orders, …)` argument or context
+  transition) no longer restricted a dimension's groups. Power BI Desktop 2.161, recorded in the
+  new `acme-filters` ground-truth suite (11 cases), uses one rule with and without expressions:
+  outer filters and filter arguments restrict a group table's values only when they reach it
+  through its expanded table, never by cross-filtering over a bidirectional relationship.
+  `FilterContext::expanded_to` replaces `only_on`; the differential test checks every filter
+  argument on every group column, and `model_features.rs` has three tests of the rule. The
+  pre-existing no-expression path also cross-filtered over bidirectional relationships; it now
+  follows the same rule. Slicers still cross-filter each other over bidirectional relationships:
+  Desktop's slicer query is `CALCULATETABLE(VALUES(col), filters…)` (captured with a server trace),
+  so `pbi-render` lists a slicer's values with `VALUES` (one column) or `SUMMARIZE(VALUES(table), …)`
+  (several columns of one table, such as a sort-by column; the blank row stays) instead of
+  `SUMMARIZECOLUMNS` (`exec::values_dax`). P18 52 ms and P26 336 ms on a
+  Windows x86-64 desktop.
+
 ### Tables and matrices: layouts, column formatting and places closer to the service
 
 - **What** (`pbi-render`):

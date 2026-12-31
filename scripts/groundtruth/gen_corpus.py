@@ -378,6 +378,40 @@ def acme_visuals_suite(expected: dict) -> dict:
     )
 
 
+def acme_filters_suite() -> dict:
+    """SUMMARIZECOLUMNS under outer filters (CALCULATETABLE, context transition) and filter
+    arguments, with and without expressions: which group-by values stay. A filter on Products
+    reaches Customers only by cross-filtering through the bidirectional Orders <-> Customers
+    relationship; a filter on Orders reaches it through the expanded Orders table."""
+    camping = "'Products'[Category] = \"Camping\""
+    treatas = "TREATAS({\"Camping\"}, 'Products'[Category])"
+    big = "FILTER('Orders', 'Orders'[Quantity] >= 5)"
+    queries = {
+        "outer/same-table": f"CALCULATETABLE(SUMMARIZECOLUMNS('Products'[Product Name], \"v\", [Total Sales] + 0), {camping})",
+        "outer/bidirectional": f"CALCULATETABLE(SUMMARIZECOLUMNS('Customers'[Customer Name], \"v\", [Total Sales] + 0), {camping})",
+        "outer/bidirectional-blank": f"CALCULATETABLE(SUMMARIZECOLUMNS('Customers'[Customer Name], \"v\", [Total Sales]), {camping})",
+        "outer/not-reached": "CALCULATETABLE(SUMMARIZECOLUMNS('Stores'[Store Name], \"v\", [Total Sales] + 0), "
+        "'Customers'[Segment] = \"Corporate\")",
+        "outer/fact-table": f"CALCULATETABLE(SUMMARIZECOLUMNS('Customers'[Customer Name], \"v\", [Total Sales] + 0), {big})",
+        "outer/no-expression": f"CALCULATETABLE(SUMMARIZECOLUMNS('Customers'[Customer Name]), {camping})",
+        "outer/context-transition": "ADDCOLUMNS(VALUES('Products'[Category]), \"Customers\", "
+        "CALCULATE(COUNTROWS(SUMMARIZECOLUMNS('Customers'[Customer Name], \"v\", [Total Sales] + 0))))",
+        "argument/other-table": f"SUMMARIZECOLUMNS('Customers'[Customer Name], {treatas}, \"v\", [Total Sales] + 0)",
+        "argument/fact-table": f"SUMMARIZECOLUMNS('Customers'[Customer Name], {big}, \"v\", [Total Sales] + 0)",
+        "argument/no-expression": f"SUMMARIZECOLUMNS('Customers'[Customer Name], {treatas})",
+        "argument/removefilters": f"SUMMARIZECOLUMNS('Customers'[Customer Name], {treatas}, "
+        "\"All Sales\", CALCULATE([Total Sales], REMOVEFILTERS('Products')))",
+    }
+    cases = [{"id": k, "query": f"EVALUATE {q}"} for k, q in queries.items()]
+    return suite(
+        "acme-filters",
+        "SUMMARIZECOLUMNS group-by values under outer filters and filter arguments on other tables",
+        "acme",
+        ACME_TABLES,
+        cases,
+    )
+
+
 def acme_calcgroup_rls_suite(expected: dict) -> dict:
     cg = expected["calculationGroup"]
     item_col = f"{table_ref(cg['table'])}[{cg['column']}]"
@@ -1763,6 +1797,7 @@ def main() -> int:
         acme_tables_suite(),
         acme_measures_suite(expected),
         acme_visuals_suite(expected),
+        acme_filters_suite(),
         acme_calcgroup_rls_suite(expected),
         format_suite(),
         format_cultures_suite(),

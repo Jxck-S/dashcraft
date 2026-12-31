@@ -488,6 +488,37 @@ impl FilterContext {
         self.filters.iter().any(|f| names_eq(f.table(), table))
     }
 
+    /// The filters that restrict `table` through expanded tables: the
+    /// filters on `table` and on the tables of its expanded table, and the
+    /// expanded table filters that restrict one of those tables (their
+    /// expanded table contains `table` or shares a table with its expanded
+    /// table). Filters that reach `table` only by cross-filtering
+    /// (bidirectional relationships) are left out; relationship overrides
+    /// stay. `None` when nothing is left out. `graph` is the graph in effect
+    /// for this context (`EngineSnapshot::graph_for`).
+    pub fn expanded_to(&self, graph: &RelationshipGraph, table: &str) -> Option<FilterContext> {
+        let in_expanded = |t: &str| graph.expanded_path(table, t).is_some();
+        let reaches = |f: &Filter| {
+            in_expanded(f.table())
+                || matches!(f, Filter::Table(t) if graph
+                    .expanded_tables(&t.table)
+                    .iter()
+                    .any(|(u, _)| t.expands_to(u) && in_expanded(u)))
+        };
+        if self.filters.iter().all(reaches) {
+            return None;
+        }
+        Some(FilterContext {
+            filters: self
+                .filters
+                .iter()
+                .filter(|f| reaches(f))
+                .cloned()
+                .collect(),
+            relationships: self.relationships.clone(),
+        })
+    }
+
     /// Column filters on `table[column]`.
     pub fn column_filters<'a>(
         &'a self,

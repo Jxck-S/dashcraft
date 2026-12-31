@@ -765,6 +765,290 @@ fn many_to_many_both_directions_and_related_functions() {
     assert!(err.to_string().contains("many-to-many"), "{err}");
 }
 
+#[test]
+fn a_filter_on_another_table_that_the_measure_removes_hides_no_group() {
+    let (engine, model) = m2m(CrossFilter::BothDirections);
+    let ctx = EvalContext::new(engine.snapshot(), Arc::new(model));
+    let by_region = |measure: &str| {
+        ctx.evaluate_table(&format!(
+            "SUMMARIZECOLUMNS(Targets[Region], TREATAS({{\"C2\"}}, Sales[Customer]), \"v\", {measure})"
+        ))
+        .unwrap()
+        .rows()
+    };
+
+    // Customer C2 only has a target in East.
+    assert_eq!(
+        by_region("[Amount]"),
+        vec![vec![Value::string("East"), i(5)]]
+    );
+    assert_eq!(
+        by_region("CALCULATE([Amount], REMOVEFILTERS(Sales))"),
+        vec![
+            vec![Value::string("East"), i(35)],
+            vec![Value::string("West"), i(30)],
+        ]
+    );
+}
+
+#[test]
+fn a_fact_row_without_a_match_counts_under_the_blank_group_of_a_snowflake() {
+    let mut sales = Table::new("Sales");
+    sales.columns = vec![
+        Column::data("Product", DataType::String),
+        Column::data("Amount", DataType::Int64),
+    ];
+    let mut products = Table::new("Products");
+    products.columns = vec![
+        Column::data("Product", DataType::String),
+        Column::data("Category", DataType::String),
+    ];
+    let mut categories = Table::new("Categories");
+    categories.columns = vec![Column::data("Category", DataType::String)];
+    let to = |from: &str, table: &str, key: &str| {
+        Relationship::new(from, ColumnRef::new(from, key), ColumnRef::new(table, key))
+    };
+    let model = Model {
+        tables: vec![sales, products, categories],
+        relationships: vec![
+            to("Sales", "Products", "Product"),
+            to("Products", "Categories", "Category"),
+        ],
+        ..Model::default()
+    };
+    let mut engine = Engine::new(&model);
+    engine
+        .load_table("Categories", batch(vec![("Category", texts(&["Tents"]))]))
+        .unwrap();
+    engine
+        .load_table(
+            "Products",
+            batch(vec![
+                ("Product", texts(&["Dome"])),
+                ("Category", texts(&["Tents"])),
+            ]),
+        )
+        .unwrap();
+    engine
+        .load_table(
+            "Sales",
+            batch(vec![
+                ("Product", texts(&["Dome", "Unknown"])),
+                ("Amount", ints(&[Some(10), Some(5)])),
+            ]),
+        )
+        .unwrap();
+    let ctx = EvalContext::new(engine.snapshot(), Arc::new(model));
+
+    // Once as a plain aggregation, once as an expression.
+    for amount in ["SUM(Sales[Amount])", "SUM(Sales[Amount]) + 0"] {
+        let query = format!("SUMMARIZECOLUMNS(Categories[Category], \"v\", {amount})");
+        assert_eq!(
+            ctx.evaluate_table(&query).unwrap().rows(),
+            vec![
+                vec![Value::string("Tents"), i(10)],
+                vec![Value::Blank, i(5)],
+            ],
+            "{amount}"
+        );
+    }
+}
+
+/// `Sales → Products → Categories`: Tents (Dome, Tunnel), Stoves (Burner), Bags (Mummy);
+/// sales of Dome 10 + 6 and Burner 4. `sales_products` is the cross-filtering of the
+/// `Sales → Products` relationship.
+fn catalog(sales_products: CrossFilter) -> (Engine, Model) {
+    let mut sales = Table::new("Sales");
+    sales.columns = vec![
+        Column::data("Product", DataType::String),
+        Column::data("Amount", DataType::Int64),
+    ];
+    sales.measures = vec![Measure::new("Sales", "SUM(Sales[Amount])")];
+    let mut products = Table::new("Products");
+    products.columns = vec![
+        Column::data("Product", DataType::String),
+        Column::data("Category", DataType::String),
+    ];
+    let mut categories = Table::new("Categories");
+    categories.columns = vec![Column::data("Category", DataType::String)];
+    let to = |from: &str, table: &str, key: &str| {
+        Relationship::new(from, ColumnRef::new(from, key), ColumnRef::new(table, key))
+    };
+    let mut sales_to_products = to("Sales", "Products", "Product");
+    sales_to_products.cross_filtering_behavior = sales_products;
+    let model = Model {
+        tables: vec![sales, products, categories],
+        relationships: vec![sales_to_products, to("Products", "Categories", "Category")],
+        ..Model::default()
+    };
+    let mut engine = Engine::new(&model);
+    engine
+        .load_table(
+            "Categories",
+            batch(vec![("Category", texts(&["Tents", "Stoves", "Bags"]))]),
+        )
+        .unwrap();
+    engine
+        .load_table(
+            "Products",
+            batch(vec![
+                ("Product", texts(&["Dome", "Tunnel", "Burner", "Mummy"])),
+                ("Category", texts(&["Tents", "Tents", "Stoves", "Bags"])),
+            ]),
+        )
+        .unwrap();
+    engine
+        .load_table(
+            "Sales",
+            batch(vec![
+                ("Product", texts(&["Dome", "Burner", "Dome"])),
+                ("Amount", ints(&[Some(10), Some(4), Some(6)])),
+            ]),
+        )
+        .unwrap();
+    (engine, model)
+}
+
+#[test]
+fn outer_filters_reach_the_group_columns_through_expanded_tables() {
+    let (engine, model) = catalog(CrossFilter::OneDirection);
+    let ctx = EvalContext::new(engine.snapshot(), Arc::new(model));
+    let rows = |query: &str| ctx.evaluate_table(query).unwrap().rows();
+
+    // The outer filter on Categories (in the expanded Products table) lists only the products
+    // of Tents, also with an expression that is not BLANK without sales.
+    assert_eq!(
+        rows(
+            "CALCULATETABLE(SUMMARIZECOLUMNS(Products[Product], \"x\", [Sales] + 0), \
+             Categories[Category] = \"Tents\")"
+        ),
+        vec![
+            vec![Value::string("Dome"), i(16)],
+            vec![Value::string("Tunnel"), i(0)],
+        ]
+    );
+    // A filter argument on another table does not restrict the products, the outer filter
+    // still does, with or without expressions.
+    for extension in [", \"x\", [Sales] + 0", ""] {
+        let products: Vec<Vec<Value>> = [("Dome", 16), ("Tunnel", 0)]
+            .into_iter()
+            .map(|(p, n)| {
+                let mut row = vec![Value::string(p)];
+                if !extension.is_empty() {
+                    row.push(i(n));
+                }
+                row
+            })
+            .collect();
+        assert_eq!(
+            rows(&format!(
+                "CALCULATETABLE(SUMMARIZECOLUMNS(Products[Product], \
+                 TREATAS({{\"Dome\"}}, Sales[Product]){extension}), \
+                 Categories[Category] = \"Tents\")"
+            )),
+            products,
+            "{extension}"
+        );
+    }
+    // A table filter on Sales restricts the expanded Sales table, which contains Products:
+    // as a filter argument too.
+    assert_eq!(
+        rows(
+            "SUMMARIZECOLUMNS(Products[Product], FILTER(Sales, Sales[Amount] < 5), \
+             \"x\", [Sales] + 0)"
+        ),
+        vec![vec![Value::string("Burner"), i(4)]]
+    );
+    // Context transition: the products of each category.
+    let per_category = vec![
+        vec![Value::string("Tents"), i(2)],
+        vec![Value::string("Stoves"), i(1)],
+        vec![Value::string("Bags"), i(1)],
+    ];
+    assert_eq!(
+        rows(
+            "ADDCOLUMNS(VALUES(Categories[Category]), \"n\", \
+             CALCULATE(COUNTROWS(SUMMARIZECOLUMNS(Products[Product], \"v\", 1))))"
+        ),
+        per_category
+    );
+    assert_eq!(
+        rows(
+            "ADDCOLUMNS(VALUES(Categories[Category]), \"n\", \
+             CALCULATE(COUNTROWS(SUMMARIZECOLUMNS(Products[Product], \"v\", [Sales] + 0))))"
+        ),
+        per_category
+    );
+}
+
+/// Power BI Desktop: a filter (outer or filter argument) that reaches the group table only
+/// through a bidirectional relationship does not restrict its values, with or without
+/// expressions (only the expressions see it). A table filter on the fact table does, through
+/// the expanded fact table.
+#[test]
+fn filters_do_not_cross_filter_the_group_columns() {
+    let (engine, model) = catalog(CrossFilter::BothDirections);
+    let ctx = EvalContext::new(engine.snapshot(), Arc::new(model));
+    let rows = |query: &str| ctx.evaluate_table(query).unwrap().rows();
+    let names = |products: &[&str]| -> Vec<Vec<Value>> {
+        products.iter().map(|p| vec![Value::string(*p)]).collect()
+    };
+    let all = ["Dome", "Tunnel", "Burner", "Mummy"];
+
+    let big = "Sales[Amount] > 5";
+    assert_eq!(
+        rows(&format!("CALCULATETABLE(VALUES(Products[Product]), {big})")),
+        names(&["Dome"])
+    );
+    assert_eq!(
+        rows(&format!(
+            "CALCULATETABLE(SUMMARIZECOLUMNS(Products[Product]), {big})"
+        )),
+        names(&all)
+    );
+    assert_eq!(
+        rows("SUMMARIZECOLUMNS(Products[Product], TREATAS({\"Burner\"}, Sales[Product]))"),
+        names(&all)
+    );
+    assert_eq!(
+        rows(&format!(
+            "CALCULATETABLE(SUMMARIZECOLUMNS(Products[Product]), FILTER(Sales, {big}))"
+        )),
+        names(&["Dome"])
+    );
+    assert_eq!(
+        rows(&format!(
+            "SUMMARIZECOLUMNS(Products[Product], FILTER(Sales, {big}), \"x\", [Sales] + 0)"
+        )),
+        vec![vec![Value::string("Dome"), i(16)]]
+    );
+    assert_eq!(
+        rows(&format!(
+            "CALCULATETABLE(SUMMARIZECOLUMNS(Products[Product], \"x\", [Sales] + 0), {big})"
+        )),
+        vec![
+            vec![Value::string("Dome"), i(16)],
+            vec![Value::string("Tunnel"), i(0)],
+            vec![Value::string("Burner"), i(0)],
+            vec![Value::string("Mummy"), i(0)],
+        ]
+    );
+    assert_eq!(
+        rows(&format!(
+            "CALCULATETABLE(SUMMARIZECOLUMNS(Products[Product], \"x\", [Sales]), {big})"
+        )),
+        vec![vec![Value::string("Dome"), i(16)]]
+    );
+    // Context transition does not restrict the products either.
+    assert_eq!(
+        rows(
+            "ADDCOLUMNS(VALUES(Sales[Amount]), \"n\", \
+             CALCULATE(COUNTROWS(SUMMARIZECOLUMNS(Products[Product], \"v\", [Sales] + 0))))"
+        ),
+        vec![vec![i(10), i(4)], vec![i(4), i(4)], vec![i(6), i(4)]]
+    );
+}
+
 // ---- effective user ------------------------------------------------------------
 
 #[test]
@@ -878,4 +1162,59 @@ fn field_parameter_display_column_is_part_of_a_composite_key() {
         .unwrap(),
         i(2)
     );
+}
+
+#[test]
+fn a_filter_on_a_shown_column_leaves_out_the_combinations_without_data() {
+    let mut facts = Table::new("Facts");
+    facts.columns = vec![
+        Column::data("Id", DataType::Int64),
+        Column::data("Name", DataType::String),
+        Column::data("Kind", DataType::String),
+    ];
+    let mut names = Table::new("Names");
+    names.columns = vec![Column::data("Name", DataType::String)];
+    let model = Model {
+        tables: vec![facts, names],
+        relationships: vec![Relationship::new(
+            "names",
+            ColumnRef::new("Facts", "Name"),
+            ColumnRef::new("Names", "Name"),
+        )],
+        ..Model::default()
+    };
+    let ids: Vec<i64> = (0..3_000).collect();
+    let of: Vec<String> = ids.iter().map(|n| format!("n{n}")).collect();
+    let of: Vec<&str> = of.iter().map(String::as_str).collect();
+    let kinds: Vec<&str> = ids
+        .iter()
+        .map(|n| if n % 3 == 0 { "a" } else { "b" })
+        .collect();
+    let mut engine = Engine::new(&model);
+    engine
+        .load_table("Names", batch(vec![("Name", texts(&of))]))
+        .unwrap();
+    engine
+        .load_table(
+            "Facts",
+            batch(vec![
+                (
+                    "Id",
+                    ints(&ids.iter().copied().map(Some).collect::<Vec<_>>()),
+                ),
+                ("Name", texts(&of)),
+                ("Kind", texts(&kinds)),
+            ]),
+        )
+        .unwrap();
+    let ctx = EvalContext::new(engine.snapshot(), Arc::new(model));
+
+    let table = ctx
+        .evaluate_table(
+            "SUMMARIZECOLUMNS(ROLLUPADDISSUBTOTAL(ROLLUPGROUP(Facts[Id], Names[Name], Facts[Kind]), \"t\"), \
+             \"v\", CALCULATE(COUNTROWS(Facts), Facts[Kind] = \"a\"))",
+        )
+        .unwrap();
+
+    assert_eq!(table.row_count(), 1_001);
 }

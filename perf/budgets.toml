@@ -286,3 +286,18 @@ target_ms = 500
 max_ms = 1500
 iterations = 10
 quick_iterations = 3
+
+[[scenario]]
+id = "P26"
+name = "dax-matrix-1m"
+description = """
+One matrix over the synthetic 1 000 000-row fact table of P04: SUMMARIZECOLUMNS of 1 000 \
+products by 6 regions with a subtotal per product (7 000 rows) for four measures: a ratio, a \
+share of all regions (CALCULATE with REMOVEFILTERS), a CALCULATE with a fact filter, and a \
+SUMX that starts a filter context for every row."""
+package = "pbi-dax"
+example = "perf_dax"
+target_ms = 750
+max_ms = 2000
+iterations = 10
+quick_iterations = 3

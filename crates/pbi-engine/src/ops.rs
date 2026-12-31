@@ -321,6 +321,17 @@ impl EngineSnapshot {
         columns: &[ColumnRef],
         rows: &RowSet,
     ) -> Result<GroupIndex> {
+        self.group_index_within(table, columns, rows, usize::MAX)
+    }
+
+    /// [`EngineSnapshot::group_index`] that fails at the first group past `limit`.
+    pub fn group_index_within(
+        &self,
+        table: &str,
+        columns: &[ColumnRef],
+        rows: &RowSet,
+        limit: usize,
+    ) -> Result<GroupIndex> {
         let data = self.data(table)?;
         let n = data.row_count();
         let accessors = columns
@@ -373,6 +384,11 @@ impl EngineSnapshot {
                 },
             };
             if group == next {
+                if first_keys.len() >= limit {
+                    return Err(EngineError::InvalidArgument(format!(
+                        "more than {limit} groups in {table}"
+                    )));
+                }
                 first_keys.push(key.clone());
                 sizes.push(0);
             }

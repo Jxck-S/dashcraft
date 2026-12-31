@@ -32,8 +32,9 @@
 //!   filter on `G` then keeps the rows of `F` whose related row (or blank
 //!   row) passes it, which is what the group index groups by;
 //! - every combination found among the visible rows of `F` is also a
-//!   combination `SUMMARIZECOLUMNS` would build from the visible values of
-//!   each group table (checked; it also gives the output order);
+//!   combination `SUMMARIZECOLUMNS` would build from the values that the
+//!   filters reaching each group table through its expanded table leave
+//!   (checked; it also gives the output order);
 //! - rows of `F` that relate to a blank row on the way to a group table
 //!   with no blank row of its own are left out: propagation drops the
 //!   blank row of a table that has none, so every filter on that group
@@ -185,6 +186,7 @@ fn countrows_agg(i: &Interp<'_>, env: &Env, args: &[Expr]) -> Option<SimpleAgg> 
 /// One-pass `SUMMARIZECOLUMNS` without rollups (see the module docs).
 /// `group` are the resolved group-by columns, `by_table` the same columns
 /// per table (tables in order of first appearance, with output positions),
+/// `listed` per group table the filter context that lists its values,
 /// `exprs` the extension expressions with their `IGNORE` flag, `fctx` the
 /// filter context after the filter arguments. Returns the output rows
 /// (group values, then expression values; rows whose counted values are all
@@ -195,6 +197,7 @@ pub(crate) fn summarize_columns(
     fctx: &Arc<FilterContext>,
     group: &[(String, String)],
     by_table: &[(String, Vec<(usize, String)>)],
+    listed: &[Arc<FilterContext>],
     exprs: &[(&Expr, bool)],
 ) -> Result<Option<Vec<Vec<Value>>>> {
     if !i.fast_paths
@@ -236,14 +239,17 @@ pub(crate) fn summarize_columns(
         return Ok(None);
     };
     i.check_cancel()?;
-    let order: Vec<usize> = if let [(t, _)] = by_table
+    let order: Vec<usize> = if let ([(t, _)], [own]) = (by_table, listed)
         && names_eq(t, &base)
+        && Arc::ptr_eq(own, fctx)
     {
         // `SUMMARIZECOLUMNS` lists the combinations of one table in order of
-        // first appearance among its visible rows: the index's order.
+        // first appearance among its rows visible in `fctx` (shared when every
+        // filter reaches that table through its expanded table): the index's
+        // order.
         (0..index.len()).collect()
     } else {
-        match combination_order(i, fctx, by_table, &index)? {
+        match combination_order(i, by_table, listed, &index)? {
             Some(order) => order,
             None => return Ok(None),
         }
@@ -324,19 +330,19 @@ fn group_index(
 }
 
 /// Positions of the groups of `index` in the order the general path lists
-/// their combinations (cross product of every group table's visible
-/// combinations, see `visible_combos`), or `None` when a group's values are
-/// not among them.
+/// their combinations (cross product of every group table's combinations
+/// under its filter in `listed`, see `visible_combos`), or `None` when a
+/// group's values are not among them.
 fn combination_order(
     i: &Interp<'_>,
-    fctx: &FilterContext,
     by_table: &[(String, Vec<(usize, String)>)],
+    listed: &[Arc<FilterContext>],
     index: &pbi_engine::GroupIndex,
 ) -> Result<Option<Vec<usize>>> {
     let mut ranks: Vec<Vec<usize>> = vec![Vec::with_capacity(by_table.len()); index.len()];
-    for (table, cols) in by_table {
+    for ((table, cols), filter) in by_table.iter().zip(listed) {
         let names: Vec<String> = cols.iter().map(|(_, c)| c.clone()).collect();
-        let Some(combos) = engine(table_combos(i, fctx, table, &names)) else {
+        let Some(combos) = engine(table_combos(i, filter, table, &names)) else {
             return Ok(None);
         };
         i.check_cancel()?;

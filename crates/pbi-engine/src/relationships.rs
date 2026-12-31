@@ -13,6 +13,9 @@
 //! ([`RelationshipGraph::has_blank_row`]) when any relationship, active or
 //! inactive, has unmatched many-side rows (Desktop ground truth: BLANK ship
 //! dates on an inactive relationship give the date table a blank row).
+//! That blank row has no match either, so in a snowflake (`Sales` →
+//! `Products` → `Categories`) a sale of an unknown product gives both
+//! `Products` and `Categories` a blank row.
 //!
 //! **Many-to-many relationships** (`fromCardinality` and `toCardinality`
 //! both `many`) are *limited* relationships, as in Power BI: they are
@@ -948,6 +951,24 @@ impl RelationshipGraph {
             }
             if d.kind == RelationshipKind::OneToOne && index.unreferenced_count() > 0 {
                 blank_rows.insert(name_key(&d.many.table));
+            }
+        }
+        // The blank row of a table has no match on the one side of that table's own
+        // relationships either (snowflake). Not over a one-to-one relationship: there the blank
+        // row stands for rows of the one side, which exist.
+        loop {
+            let before = blank_rows.len();
+            for (d, s) in defs.iter().zip(&states) {
+                if s.index.is_some()
+                    && s.is_usable()
+                    && d.kind != RelationshipKind::OneToOne
+                    && blank_rows.contains(&name_key(&d.many.table))
+                {
+                    blank_rows.insert(name_key(&d.one.table));
+                }
+            }
+            if blank_rows.len() == before {
+                break;
             }
         }
 

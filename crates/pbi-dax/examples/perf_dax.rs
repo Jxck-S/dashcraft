@@ -10,11 +10,16 @@
 //!   the [`COMPLETIONS`] texts, at most 100 items.
 //! - P18: the same 5 DAX measures over a synthetic 10 000 000-row fact table (with shared
 //!   `Arc<VisibleRows>` memoization avoiding per-measure bitset clones).
+//! - P26: one matrix over the P04 tables. One iteration evaluates `SUMMARIZECOLUMNS` of 1 000
+//!   products by 6 regions, with a subtotal per product, for the [`MATRIX`] measures: a ratio,
+//!   a share of all regions, a filtered `CALCULATE` and a `SUMX` that starts a filter
+//!   context per row.
 //!
 //! ```text
 //! cargo run --release -p pbi-dax --example perf_dax -- --scenario P04 --iterations 10
 //! cargo run --release -p pbi-dax --example perf_dax -- --scenario P12 --iterations 60
 //! cargo run --release -p pbi-dax --example perf_dax -- --scenario P18 --iterations 5
+//! cargo run --release -p pbi-dax --example perf_dax -- --scenario P26 --iterations 5
 //! ```
 
 #[path = "../../../perf/harness.rs"]
@@ -28,6 +33,7 @@ use std::time::Instant;
 use arrow::array::{ArrayRef, Float64Array, Int64Array, StringArray};
 use arrow::record_batch::RecordBatch;
 use harness::{Args, Outcome, ms_since, sample};
+use pbi_dax::EvalContext;
 use pbi_dax::service::{Schema, complete};
 use pbi_engine::{Engine, FilterContext, Value};
 use pbi_model::{Column, ColumnRef, DataType, Measure, Model, Relationship, Table};
@@ -39,6 +45,7 @@ fn main() -> ExitCode {
             ("P04", measures_over_1m_rows),
             ("P12", completion_on_2000_measures),
             ("P18", measures_over_10m_rows),
+            ("P26", matrix_over_1m_rows),
         ],
     )
 }
@@ -114,6 +121,54 @@ fn measures_over_rows(args: &Args, fact_rows: usize) -> Result<Outcome, String> 
         out = out.with(key, times.get(times.len() / 2).copied().unwrap_or(f64::NAN));
     }
     Ok(out)
+}
+
+/// `(column name, expression)` of the measures of the matrix.
+const MATRIX: [(&str, &str); 4] = [
+    ("Average", "DIVIDE([Amount], [Rows])"),
+    (
+        "Share",
+        "DIVIDE([Amount], CALCULATE([Amount], REMOVEFILTERS(Sales[Region])))",
+    ),
+    (
+        "Big Orders",
+        "CALCULATE([Amount], Sales[Quantity] > 50) + 0",
+    ),
+    ("Per Order", "SUMX(Sales, CALCULATE(SUM(Sales[Quantity])))"),
+];
+
+fn matrix_over_1m_rows(args: &Args) -> Result<Outcome, String> {
+    let t = Instant::now();
+    let model = model();
+    let mut engine = Engine::new(&model);
+    engine
+        .load_tables([
+            ("Sales".to_owned(), sales(FACT_ROWS)?),
+            ("Product".to_owned(), products()?),
+        ])
+        .map_err(|e| e.to_string())?;
+    let ctx = EvalContext::new(engine.snapshot(), Arc::new(model));
+    let setup_ms = ms_since(t);
+    let measures: Vec<String> = MATRIX
+        .iter()
+        .map(|(name, e)| format!("\"{name}\", {e}"))
+        .collect();
+    let matrix = format!(
+        "SUMMARIZECOLUMNS('Product'[Product], ROLLUPADDISSUBTOTAL(Sales[Region], \"Total\"), {})",
+        measures.join(", ")
+    );
+    let mut rows = 0;
+    let samples = sample(args.warmup, args.iterations, |_| {
+        let table = ctx.evaluate_table(&matrix).map_err(|e| e.to_string())?;
+        rows = table.row_count();
+        black_box(table);
+        Ok(())
+    })?;
+    Ok(Outcome::ok(samples)
+        .with("fact_rows", FACT_ROWS)
+        .with("measures", MATRIX.len())
+        .with("rows", rows)
+        .with("setup_ms", setup_ms))
 }
 
 const COMPLETION_TABLES: usize = 20;

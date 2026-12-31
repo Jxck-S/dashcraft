@@ -56,7 +56,10 @@
 //!    …)` (or `ROW(…)` without group columns) with the filter context as the
 //!    outer filter. Values are measures (`'Orders'[Total Sales]`) or
 //!    aggregations (`SUM(Orders[Quantity])`). Rows whose values
-//!    are all BLANK are dropped (SUMMARIZECOLUMNS semantics).
+//!    are all BLANK are dropped (SUMMARIZECOLUMNS semantics). A slicer's
+//!    list is `VALUES(<column>)` (or `SUMMARIZE(VALUES(<table>), …)`), as
+//!    in Power BI's slicer queries, so bidirectional relationships
+//!    cross-filter it.
 //! 3. **Post-processing**: measure filters of the report, page and visual
 //!    (rows), sort, row /
 //!    category / series limits (`truncated`), totals by re-evaluating the
@@ -566,8 +569,17 @@ impl QueryEnv {
         values: &[&str],
         limits: &QueryLimits,
     ) -> Result<Vec<Vec<Value>>, DaxError> {
-        let query = exec::summarize_dax(group, values);
-        let tables = self.eval_context(filter, limits).evaluate_query(&query)?;
+        self.rows(filter, &exec::summarize_dax(group, values), limits)
+    }
+
+    /// Rows of the first table of DAX `query` in `filter`.
+    pub(crate) fn rows(
+        &self,
+        filter: &FilterContext,
+        query: &str,
+        limits: &QueryLimits,
+    ) -> Result<Vec<Vec<Value>>, DaxError> {
+        let tables = self.eval_context(filter, limits).evaluate_query(query)?;
         Ok(tables
             .first()
             .map(pbi_dax::VirtualTable::rows)

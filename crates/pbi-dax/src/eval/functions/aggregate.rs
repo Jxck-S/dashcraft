@@ -2,6 +2,7 @@
 //! engine over the visible rows) and iterators (`SUMX`, `MAXX`, …,
 //! evaluated row by row in a row context).
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::sync::Arc;
 
@@ -13,6 +14,7 @@ use crate::eval::error::{DaxError, Result};
 use crate::eval::fast::Columnar;
 use crate::eval::interp::{Interp, Val};
 use crate::eval::ops::{self, NumAcc};
+use crate::eval::rowwise;
 use crate::eval::table::RowPos;
 use crate::syntax::{Expr, ExprKind};
 
@@ -178,11 +180,27 @@ fn countrows(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
 
 // ---- iterators -----------------------------------------------------------------
 
+/// The table and the row expression of an iterator, rewritten to read the row where possible
+/// (see [`rowwise`]).
+fn iterated<'e>(
+    i: &Interp<'_>,
+    env: &Env,
+    args: &'e [Expr],
+    f: &str,
+) -> Result<(Cow<'e, Expr>, Cow<'e, Expr>)> {
+    let (table, body) = (arg(f, args, 0)?, arg(f, args, 1)?);
+    Ok(match rowwise::rewrite(i, env, table, body) {
+        Some((table, body)) => (Cow::Owned(table), Cow::Owned(body)),
+        None => (Cow::Borrowed(table), Cow::Borrowed(body)),
+    })
+}
+
 /// Evaluates `args[1]` for every row of the table `args[0]`.
 fn iterate_values(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str) -> Result<Vec<Value>> {
     arity(f, args, 2, 2)?;
-    let table = i.iter_table(env, arg(f, args, 0)?)?;
-    let expr = arg(f, args, 1)?;
+    let (table, expr) = iterated(i, env, args, f)?;
+    let table = i.iter_table(env, &table)?;
+    let expr = expr.as_ref();
     let mut out = Vec::with_capacity(table.row_count());
     if let Some(columnar) = Columnar::compile(i, &table, expr) {
         columnar.for_each(i, |v| {
@@ -213,8 +231,9 @@ fn iterate_values(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str) -> Result<V
 fn accumulate(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str) -> Result<NumAcc> {
     let mut acc = NumAcc::default();
     arity(f, args, 2, 2)?;
-    let table = i.iter_table(env, arg(f, args, 0)?)?;
-    let expr = arg(f, args, 1)?;
+    let (table, expr) = iterated(i, env, args, f)?;
+    let table = i.iter_table(env, &table)?;
+    let expr = expr.as_ref();
     if let Some(columnar) = Columnar::compile(i, &table, expr) {
         if let Some(totals) = columnar.sum_numbers(i)? {
             return Ok(totals);
