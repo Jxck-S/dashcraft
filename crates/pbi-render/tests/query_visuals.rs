@@ -290,6 +290,27 @@ fn slicers_list_values_under_other_filters_and_show_their_selection() {
 }
 
 #[test]
+fn a_slicer_on_a_column_with_a_sort_by_column_keeps_the_blank_row() {
+    let env = env();
+    let mut page = page();
+    page.visuals.push(visual(
+        "size",
+        "slicer",
+        vec![projection("Values", col("Stores", "Size"))],
+    ));
+    let report = report(page);
+    // The order without a store adds the blank row, as in a slicer of one
+    // column (`Format`).
+    assert_eq!(
+        categories(&query(&env, &report, "size", &InteractionState::new())),
+        ["(Blank)", "Small", "Medium", "Large"]
+    );
+    let mut state = InteractionState::new();
+    state.select("payment", SlicerSelection::values(["Cash"]));
+    assert_eq!(categories(&query(&env, &report, "size", &state)), ["Large"]);
+}
+
+#[test]
 fn a_self_filter_narrows_only_its_own_visual() {
     let env = env();
     let mut page = page();

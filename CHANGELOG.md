@@ -20,7 +20,7 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 - The bands of tables and matrices follow the theme, so rows stay readable on a dark one.
 - A matrix keeps its column headers when the grand total is blank, and keeps a group that has a value of its own when its details are blank.
 - `SUMMARIZECOLUMNS` no longer drops a group because of a filter on another table that the measure removes, such as `CALCULATE([Amount], REMOVEFILTERS(Sales))` under a filter on `Sales`.
-- `SUMMARIZECOLUMNS` lists group values like Power BI Desktop: filters (outer ones and filter arguments) restrict a group column only when they reach its table through the expanded table, not by cross-filtering over a bidirectional relationship, with or without expressions (new ground-truth suite `acme-filters`).
+- `SUMMARIZECOLUMNS` lists group values like Power BI Desktop: filters (outer ones and filter arguments) restrict a group column only when they reach its table through the expanded table, not by cross-filtering over a bidirectional relationship, with or without expressions (new ground-truth suite `acme-filters`). Slicers list their values with `VALUES`, as Power BI's slicer queries do, so they still cross-filter each other over bidirectional relationships.
 - In a snowflake (`Sales` → `Products` → `Categories`), a row without a match in `Products` now counts under the blank `Categories` group too, instead of being missing from it.
 
 ## [0.8.0] — 2026-12-29 — PBIX writing, analysis and new visuals (BIcraft port)

@@ -40,7 +40,12 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
   `FilterContext::expanded_to` replaces `only_on`; the differential test checks every filter
   argument on every group column, and `model_features.rs` has three tests of the rule. The
   pre-existing no-expression path also cross-filtered over bidirectional relationships; it now
-  follows the same rule. P18 52 ms and P26 336 ms on a Windows x86-64 desktop.
+  follows the same rule. Slicers still cross-filter each other over bidirectional relationships:
+  Desktop's slicer query is `CALCULATETABLE(VALUES(col), filters…)` (captured with a server trace),
+  so `pbi-render` lists a slicer's values with `VALUES` (one column) or `SUMMARIZE(VALUES(table), …)`
+  (several columns of one table, such as a sort-by column; the blank row stays) instead of
+  `SUMMARIZECOLUMNS` (`exec::values_dax`). P18 52 ms and P26 336 ms on a
+  Windows x86-64 desktop.
 
 ### Tables and matrices: layouts, column formatting and places closer to the service
 
