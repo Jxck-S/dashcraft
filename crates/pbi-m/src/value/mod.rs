@@ -10,12 +10,14 @@
 //! Values returned by [`crate::Engine`] are *resolved*: every reachable slot outside function
 //! bodies has been evaluated, so [`Lazy::resolved`] never needs the evaluator.
 
+pub mod column;
 pub(crate) mod digits;
 pub(crate) mod drop;
 pub(crate) mod format;
 pub(crate) mod ops;
 pub mod table;
 pub mod types;
+pub(crate) mod unpack;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -30,6 +32,7 @@ use crate::eval::ir::FnDef;
 use crate::merror::{LimitKind, MError};
 
 pub use crate::eval::thunk::Thunk;
+pub use column::Column;
 pub use table::TableValue;
 pub use types::{
     Facet, FieldType, FunctionType, ParamType, RecordType, TableKey, TableType, TypeKind, TypeValue,
@@ -853,19 +856,28 @@ impl BinaryValue {
 
     /// Loads (once) and returns the bytes, failing if they exceed `max_bytes`.
     pub fn bytes(&self, max_bytes: u64) -> Result<Arc<[u8]>, MError> {
-        let r = self.0.cache.get_or_init(|| {
-            if let Some(size) = self.0.source.size_hint()
-                && size > max_bytes
-            {
-                return Err(MError::limit(LimitKind::Bytes, max_bytes));
+        let within = |size: Option<u64>| match size {
+            Some(size) if size > max_bytes => Err(MError::limit(LimitKind::Bytes, max_bytes)),
+            _ => Ok(()),
+        };
+        let checked = |loaded: &Result<Arc<[u8]>, MError>| {
+            let bytes = loaded.clone()?;
+            within(u64::try_from(bytes.len()).ok())?;
+            Ok(bytes)
+        };
+        if let Some(loaded) = self.0.cache.get() {
+            return checked(loaded);
+        }
+        within(self.0.source.size_hint())?;
+        let loaded = match self.0.source.load(max_bytes) {
+            Err(e @ MError::LimitExceeded { .. }) => return Err(e),
+            Err(e) => Err(e),
+            Ok(bytes) => {
+                within(u64::try_from(bytes.len()).ok())?;
+                Ok(Arc::from(bytes))
             }
-            let bytes = self.0.source.load(max_bytes)?;
-            if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > max_bytes {
-                return Err(MError::limit(LimitKind::Bytes, max_bytes));
-            }
-            Ok(Arc::from(bytes))
-        });
-        r.clone()
+        };
+        checked(self.0.cache.get_or_init(|| loaded))
     }
 
     pub fn is_loaded(&self) -> bool {

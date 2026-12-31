@@ -2,7 +2,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use arrow::array::{
     ArrayRef, BooleanArray, Date32Array, DurationMillisecondArray, DurationSecondArray,
@@ -16,8 +17,8 @@ use parquet::arrow::ArrowWriter;
 use parquet::basic::{Compression, ZstdLevel};
 use parquet::file::properties::WriterProperties;
 use pbi_m::{
-    BlobEntry, BlobResolver, Engine, EvalOptions, Lazy, Limits, MError, ResolverError, TableValue,
-    Value,
+    BinarySource, BinaryValue, BlobEntry, BlobResolver, Engine, EvalOptions, Lazy, LimitKind,
+    Limits, MError, ResolverError, TableValue, Value,
 };
 
 #[derive(Debug)]
@@ -84,17 +85,24 @@ fn sample_parquet_bytes(compression: Compression) -> Vec<u8> {
     buf
 }
 
-fn eval_parquet(bytes: Vec<u8>, max_rows: usize) -> Result<Value, MError> {
+fn eval_parquet(bytes: Vec<u8>, max_table_rows: usize) -> Result<Value, MError> {
+    let limits = Limits {
+        max_table_rows,
+        ..Limits::default()
+    };
+    eval_steps(bytes, limits, "Doc")
+}
+
+fn eval_steps(bytes: Vec<u8>, limits: Limits, steps: &str) -> Result<Value, MError> {
     let engine = Engine::new(EvalOptions {
         resolver: Arc::new(MemoryResolver(bytes)),
-        limits: Limits {
-            max_rows,
-            ..Limits::default()
-        },
+        limits,
         ..EvalOptions::default()
     });
-    let query = r#"let B = AzureStorage.Blobs("https://example.invalid") in Parquet.Document(B{[Name="data.parquet"]}[Content])"#;
-    engine.evaluate_query(query, &IndexMap::new())
+    let query = format!(
+        r#"let B = AzureStorage.Blobs("https://example.invalid"), Doc = Parquet.Document(B{{[Name="data.parquet"]}}[Content]) in {steps}"#
+    );
+    engine.evaluate_query(&query, &IndexMap::new())
 }
 
 fn eval_literal_parquet(bytes: &[u8]) -> Result<Value, MError> {
@@ -424,4 +432,397 @@ fn zero_dictionary_page_offset_means_no_dictionary() {
     if let Err(e) = pbi_m::validate_parquet(&file, None) {
         panic!("{e:?}");
     }
+}
+
+/// pyarrow writes a row group without rows as an empty dictionary and no data page.
+#[test]
+fn a_table_without_rows_keeps_its_columns() {
+    let bytes = include_bytes!("parquet_data/no_rows_pyarrow.parquet");
+    let Value::Table(table) = eval_parquet(bytes.to_vec(), 100).unwrap() else {
+        panic!("a table");
+    };
+    assert_eq!(table.row_count(), 0);
+    let columns: Vec<&str> = table.column_names().iter().map(AsRef::as_ref).collect();
+    assert_eq!(columns, ["title", "n"]);
+}
+
+const MANY_ROWS: usize = 70_000;
+
+fn many_rows() -> Vec<u8> {
+    let every = |n: usize, i: usize| !i.is_multiple_of(n);
+    let batch = RecordBatch::try_from_iter_with_nullable([
+        (
+            "Id",
+            Arc::new(
+                (0..MANY_ROWS)
+                    .map(|i| every(11, i).then_some(i as i64))
+                    .collect::<Int64Array>(),
+            ) as ArrayRef,
+            true,
+        ),
+        (
+            "Day",
+            Arc::new(
+                (0..MANY_ROWS)
+                    .map(|i| every(7, i).then_some(19_000 + (i % 900) as i32))
+                    .collect::<Date32Array>(),
+            ),
+            true,
+        ),
+        (
+            "Kind",
+            Arc::new(
+                (0..MANY_ROWS)
+                    .map(|i| every(5, i).then_some(["a", "b", "12"][i % 3]))
+                    .collect::<StringArray>(),
+            ),
+            true,
+        ),
+        (
+            "Amount",
+            Arc::new(
+                (0..MANY_ROWS)
+                    .map(|i| every(13, i).then_some(i as f64 / 8.0))
+                    .collect::<Float64Array>(),
+            ),
+            true,
+        ),
+    ])
+    .unwrap();
+    let mut bytes = Vec::new();
+    let mut writer = ArrowWriter::try_new(&mut bytes, batch.schema(), None).unwrap();
+    writer.write(&batch).unwrap();
+    writer.close().unwrap();
+    bytes
+}
+
+const STEPS: &[&str] = &[
+    "Table.SelectRows(T, each [Day] <> null and [Day] >= #date(2022, 6, 1) and [Day] < #date(2023, 2, 1))",
+    r#"Table.SelectRows(T, each [Kind] = "a" or [Amount] <> null and [Amount] > 5000)"#,
+    r#"Table.SelectRows(T, each [Day] <> null and Date.Year([Day]) = 2022 and [Id] <> null and Text.Length(Text.From([Id])) > 3)"#,
+    "Table.SelectRows(T, (r) => Record.FieldCount(r) = 4 and r[Id] <> null)",
+    "Table.TransformColumnTypes(T, {{\"Id\", Int64.Type}, {\"Day\", type datetime}, {\"Kind\", type number}, {\"Amount\", type text}})",
+    r#"Table.AddColumn(T, "Label", each if [Kind] = null then "none" else [Kind] & "-" & Text.From([Id]), type text)"#,
+    r#"Table.AddColumn(T, "Mixed", each if [Id] = null then "x" else [Amount])"#,
+    r#"Table.AddColumn(T, "Whole", each _)"#,
+    r#"Table.AddIndexColumn(T, "Row", 1, 2)"#,
+    r#"Table.ReplaceValue(T, null, each [Id], Replacer.ReplaceValue, {"Kind", "Amount"})"#,
+    r#"Table.TransformColumns(T, {{"Kind", Text.Upper, type text}})"#,
+    r#"Table.RenameColumns(Table.RemoveColumns(T, {"Day"}), {{"Id", "Key"}})"#,
+    "Table.Range(T, 65000, 1000)",
+    "Table.Skip(Table.FirstN(T, 66000), 3)",
+    "Table.FirstN(T, each [Id] = null or [Id] < 66000)",
+    "Table.LastN(T, 5000)",
+    "#table({\"First\"}, {{Table.FirstValue(T, 1)}})",
+    r#"Table.Combine({T, Table.SelectColumns(T, {"Kind", "Id"}), #table({"Id", "Extra"}, {{1, "e"}})})"#,
+    r#"T & #table({"Id"}, {{1}})"#,
+    r#"T[[Kind], [Id]]"#,
+];
+
+#[test]
+fn steps_on_a_parquet_table_give_what_they_give_on_its_records() {
+    let bytes = many_rows();
+    let loose = "Table.FromRecords(Table.ToRecords(Doc), Value.Type(Doc))";
+
+    for step in STEPS {
+        let query = format!(
+            "let Of = (T) => {step}, X = Of(Doc), Y = Of({loose}) in \
+             {{Table.RowCount(X), Table.ColumnNames(X) = Table.ColumnNames(Y), \
+             Table.RowCount(Table.SelectRowsWithErrors(X)) = Table.RowCount(Table.SelectRowsWithErrors(Y)), \
+             Table.RemoveRowsWithErrors(X) = Table.RemoveRowsWithErrors(Y)}}"
+        );
+        let checked = match eval_steps(bytes.clone(), Limits::default(), &query) {
+            Ok(Value::List(l)) => l,
+            other => panic!("{step}: {other:?}"),
+        };
+        let got: Vec<Value> = checked
+            .items()
+            .iter()
+            .map(|c| c.resolved().unwrap())
+            .collect();
+
+        assert!(
+            matches!(got[0], Value::Number(n) if n > 0.0),
+            "{step}: {got:?}"
+        );
+        assert_eq!(got[1], Value::Logical(true), "{step}: names");
+        assert_eq!(got[2], Value::Logical(true), "{step}: errors");
+        assert_eq!(got[3], Value::Logical(true), "{step}: values");
+    }
+}
+
+#[test]
+fn a_table_over_the_row_limit_loads_with_the_usual_steps() {
+    let limits = Limits {
+        max_rows: 1_000,
+        ..Limits::default()
+    };
+    let bytes = many_rows();
+
+    for step in STEPS {
+        let query = format!("Table.RowCount(let T = Doc in {step})");
+
+        let rows = eval_steps(bytes.clone(), limits, &query);
+
+        assert!(
+            matches!(rows, Ok(Value::Number(n)) if n > 0.0),
+            "{step}: {rows:?}"
+        );
+    }
+}
+
+#[test]
+fn a_step_that_needs_every_cell_still_stops_at_the_row_limit() {
+    let limits = Limits {
+        max_rows: 1_000,
+        ..Limits::default()
+    };
+    let bytes = many_rows();
+
+    for step in [
+        r#"Table.Sort(Doc, "Id")"#,
+        r#"Table.Group(Doc, "Kind", {{"n", Table.RowCount}})"#,
+        "Table.ToRecords(Doc)",
+        "Doc[Id]",
+        "Doc{[Id = 3]}",
+        r#"Table.FromPartitions("Part", {{1, Doc}})"#,
+    ] {
+        let result = eval_steps(bytes.clone(), limits, step);
+
+        assert!(
+            matches!(
+                result,
+                Err(MError::LimitExceeded {
+                    kind: LimitKind::Rows,
+                    limit: 1_000,
+                })
+            ),
+            "{step}: {result:?}"
+        );
+    }
+}
+
+#[test]
+fn a_table_that_does_not_fit_in_memory_is_not_read() {
+    let limits = Limits {
+        max_table_bytes: 1_000_000,
+        ..Limits::default()
+    };
+
+    let result = eval_steps(many_rows(), limits, "Doc");
+
+    assert!(
+        matches!(
+            result,
+            Err(MError::LimitExceeded {
+                kind: LimitKind::TableBytes,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+}
+
+fn kept_rows(condition: &str) -> Result<Vec<usize>, MError> {
+    let query = format!(
+        r#"let Least = 60000, T = Table.AddIndexColumn(Doc, "Row") in
+        Table.Column(Table.SelectRows(T, {condition}), "Row")"#
+    );
+    let Value::List(rows) = eval_steps(many_rows(), Limits::default(), &query)? else {
+        panic!("a list");
+    };
+    Ok(rows
+        .items()
+        .iter()
+        .map(|r| match r.resolved().unwrap() {
+            Value::Number(n) => n as usize,
+            other => panic!("{other:?}"),
+        })
+        .collect())
+}
+
+#[test]
+fn a_filter_keeps_exactly_the_rows_that_match() {
+    let id = |i: usize| !i.is_multiple_of(11);
+    let day = |i: usize| (!i.is_multiple_of(7)).then_some(19_000 + i % 900);
+    let kind = |i: usize| (!i.is_multiple_of(5)).then_some(["a", "b", "12"][i % 3]);
+    let amount = |i: usize| (!i.is_multiple_of(13)).then_some(i as f64 / 8.0);
+    type Case<'a> = (&'a str, &'a dyn Fn(usize) -> bool);
+    let cases: [Case<'_>; 8] = [
+        (
+            "each [Day] <> null and [Day] >= #date(2022, 6, 1) and [Day] < #date(2023, 2, 1)",
+            &|i| day(i).is_some_and(|d| (19_144..19_389).contains(&d)),
+        ),
+        (
+            r#"each [Kind] = "a" or [Amount] <> null and [Amount] > 5000"#,
+            &|i| kind(i) == Some("a") || amount(i).is_some_and(|a| a > 5000.0),
+        ),
+        (r#"each [Kind] <> "a""#, &|i| kind(i) != Some("a")),
+        ("each [Id] <> null and Least + 5 <= [Id]", &|i| {
+            id(i) && i >= 60_005
+        }),
+        ("each [Id] = [Row]", &|i| id(i)),
+        ("each [Kind] <> null and Text.Length([Kind]) = 2", &|i| {
+            kind(i) == Some("12")
+        }),
+        ("each not ([Id] = null)", &|i| id(i)),
+        ("(r) => r[Id] = null and Record.FieldCount(r) = 5", &|i| {
+            !id(i)
+        }),
+    ];
+
+    for (condition, matches) in cases {
+        let kept = kept_rows(condition).unwrap();
+
+        let expected: Vec<usize> = (0..MANY_ROWS).filter(|&i| matches(i)).collect();
+        assert!(!expected.is_empty(), "{condition}");
+        assert!(kept == expected, "{condition}: {} rows", kept.len());
+    }
+}
+
+#[test]
+fn a_filter_that_compares_with_null_is_an_error() {
+    assert!(matches!(
+        kept_rows("each [Id] > 5"),
+        Err(MError::Evaluation { .. })
+    ));
+}
+
+#[test]
+fn a_value_that_changes_is_worked_out_for_every_row() {
+    let kept = kept_rows("each Number.Random() < 0.5").unwrap();
+
+    assert!((1..MANY_ROWS).contains(&kept.len()), "{}", kept.len());
+}
+
+#[test]
+fn a_failing_value_to_replace_stops_the_step() {
+    for table in ["Doc", "Table.FromRecords(Table.ToRecords(Doc))"] {
+        for (old, new) in [(r#"each error "no""#, "1"), ("1", r#"each error "no""#)] {
+            let step = format!(
+                r#"Table.ReplaceValue({table}, {old}, {new}, Replacer.ReplaceValue, {{"Id"}})"#
+            );
+
+            let result = eval_steps(
+                sample_parquet_bytes(Compression::SNAPPY),
+                Limits::default(),
+                &format!("Table.RowCount({step})"),
+            );
+
+            assert!(
+                matches!(result, Err(MError::Evaluation { .. })),
+                "{step}: {result:?}"
+            );
+        }
+    }
+}
+
+fn over_table_bytes(result: &Result<Value, MError>) -> bool {
+    matches!(
+        result,
+        Err(MError::LimitExceeded {
+            kind: LimitKind::TableBytes,
+            ..
+        })
+    )
+}
+
+#[test]
+fn a_short_column_of_long_texts_stops_at_the_memory_limit() {
+    let limits = Limits {
+        max_table_bytes: 1_000_000,
+        ..Limits::default()
+    };
+    let bytes = sample_parquet_bytes(Compression::SNAPPY);
+    let step =
+        |length: usize| format!(r#"Table.AddColumn(Doc, "Long", each Text.Repeat("x", {length}))"#);
+
+    let fits = eval_steps(bytes.clone(), limits, &step(1_000));
+    let too_long = eval_steps(bytes, limits, &step(600_000));
+
+    assert!(fits.is_ok(), "{fits:?}");
+    assert!(over_table_bytes(&too_long), "{too_long:?}");
+
+    let mixed = r#"Table.AddColumn(Doc, "Long", each if [Id] = 10 then error "no" else Text.Repeat("x", 600000))"#;
+    let with_an_error = eval_steps(sample_parquet_bytes(Compression::SNAPPY), limits, mixed);
+    assert!(over_table_bytes(&with_an_error), "{with_an_error:?}");
+}
+
+#[test]
+fn parts_that_only_fit_apart_stop_at_the_memory_limit() {
+    let limits = Limits {
+        max_table_bytes: 4_000_000,
+        ..Limits::default()
+    };
+    let bytes = many_rows();
+
+    let one = eval_steps(bytes.clone(), limits, "Doc");
+    assert!(one.is_ok(), "{one:?}");
+
+    for step in [
+        "Doc & Doc",
+        "Table.Combine({Doc, Doc})",
+        r#"Table.AddColumn(Doc, "Text", each Text.Repeat("x", 40))"#,
+    ] {
+        let both = eval_steps(bytes.clone(), limits, step);
+
+        assert!(over_table_bytes(&both), "{step}: {both:?}");
+    }
+}
+
+#[derive(Debug)]
+struct Unsized(usize);
+
+impl BinarySource for Unsized {
+    fn load(&self, _max_bytes: u64) -> Result<Vec<u8>, MError> {
+        Ok(vec![0; self.0])
+    }
+}
+
+#[test]
+fn every_read_of_a_binary_has_its_own_size_limit() {
+    let binary = BinaryValue::lazy(Arc::new(Unsized(50)));
+
+    let sizes = [10, 100, 10].map(|limit| binary.bytes(limit).map(|b| b.len()).ok());
+
+    assert_eq!(sizes, [None, Some(50), None]);
+}
+
+#[derive(Debug, Default)]
+struct ReadMeanwhile {
+    binary: OnceLock<BinaryValue>,
+    started: AtomicBool,
+}
+
+impl BinarySource for ReadMeanwhile {
+    fn load(&self, max_bytes: u64) -> Result<Vec<u8>, MError> {
+        if max_bytes < 50 && !self.started.swap(true, Ordering::SeqCst) {
+            let other = self.binary.get().unwrap().clone();
+            std::thread::spawn(move || other.bytes(100).unwrap())
+                .join()
+                .unwrap();
+        }
+        Ok(vec![0; if max_bytes < 50 { 5 } else { 50 }])
+    }
+}
+
+#[test]
+fn a_binary_that_another_reader_loads_meanwhile_keeps_the_size_limit() {
+    let source = Arc::new(ReadMeanwhile::default());
+    let binary = BinaryValue::lazy(source.clone());
+    source.binary.set(binary.clone()).unwrap();
+
+    let read = binary.bytes(10);
+
+    assert!(source.started.load(Ordering::SeqCst));
+    assert!(
+        matches!(
+            read,
+            Err(MError::LimitExceeded {
+                kind: LimitKind::Bytes,
+                limit: 10
+            })
+        ),
+        "{read:?}"
+    );
 }

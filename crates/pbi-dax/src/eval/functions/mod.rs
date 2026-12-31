@@ -20,7 +20,7 @@ mod window;
 pub(crate) use aggregate::{cmp_keys, sort_positions};
 pub(crate) use math::RAND_SEED;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use super::context::Env;
@@ -89,6 +89,48 @@ pub(crate) fn lookup(name: &str) -> Option<&'static Builtin> {
 /// `true` if `name` is a built-in that returns a table.
 pub(crate) fn returns_table(name: &str) -> bool {
     lookup(name).is_some_and(|b| b.table)
+}
+
+/// The scalar functions of modules with other kinds of functions that read only the values of
+/// their arguments.
+const OF_VALUES: &[&str] = &[
+    "CUSTOMDATA",
+    "DATEDIFF",
+    "DATEVALUE",
+    "EDATE",
+    "EOMONTH",
+    "PATHCONTAINS",
+    "PATHITEM",
+    "PATHITEMREVERSE",
+    "PATHLENGTH",
+    "QUARTER",
+    "TIME",
+    "TIMEVALUE",
+    "USERNAME",
+    "USEROBJECTID",
+    "USERPRINCIPALNAME",
+    "WEEKDAY",
+    "WEEKNUM",
+    "YEARFRAC",
+];
+
+/// Whether `name` is a scalar function of values, which reads no table and no filter.
+pub(crate) fn takes_values(name: &str) -> bool {
+    static NAMES: OnceLock<HashSet<&'static str>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        scalar::BUILTINS
+            .iter()
+            .chain(math::BUILTINS)
+            .chain(distributions::BUILTINS)
+            .chain(financial::BUILTINS)
+            .chain(securities::BUILTINS)
+            .chain(other::BUILTINS)
+            .map(|b| b.name)
+            .filter(|name| !matches!(*name, "XIRR" | "XNPV"))
+            .chain(OF_VALUES.iter().copied())
+            .collect()
+    });
+    names.contains(name)
 }
 
 /// Names of every supported DAX function, sorted.

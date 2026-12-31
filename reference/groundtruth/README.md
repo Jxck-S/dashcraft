@@ -38,7 +38,7 @@ ready-to-edit ledger entries to `target/tmp/groundtruth/<suite>.proposed.json`.
 | `acme-measures` | Acme | 601 | Every measure at the grand total, per page and slicer filter of `expected.json`, and grouped by dimensions |
 | `acme-calcgroup-rls` | Acme | 32 | Calculation items, every RLS role and user of `expected.json`, and the OLS role `Customer Privacy` (queries on the hidden Customers[Email] fail, the rest are unchanged) |
 | `acme-visuals` | Acme | 9 | `SUMMARIZECOLUMNS` queries shaped like the report's visuals |
-| `acme-filters` | Acme | 11 | `SUMMARIZECOLUMNS` group-by values under outer filters (`CALCULATETABLE`, context transition) and filter arguments, with and without expressions: only filters that reach a group table through its expanded table restrict its values |
+| `acme-filters` | Acme | 11 | `SUMMARIZECOLUMNS` group-by values under outer filters (`CALCULATETABLE`, context transition) and filter arguments, with and without expressions: only filters with columns of a group table (its own, or the rows of a table that is related to it) restrict its values |
 | `format` | Acme | 747 | `FORMAT` with every format string of the model and the standard and custom formats |
 | `format-cultures` | Acme | 168 | `FORMAT` with a `locale` argument in eight cultures other than `en-US` ([ADR-0017](../../docs/adr/0017-cultures-and-regional-settings.md)); not recorded yet, so its comparison prints `SKIP` |
 | `dax-functions` | dax-lab | 717 | The cases of `crates/pbi-dax/tests/functions.rs` |

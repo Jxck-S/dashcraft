@@ -8,8 +8,9 @@ use chrono::{NaiveDateTime, NaiveTime, TimeDelta};
 
 use crate::ast::{BinaryOp, UnaryOp};
 use crate::merror::{LimitKind, MError};
+use crate::value::column::WINDOW_ROWS;
 use crate::value::format::describe;
-use crate::value::{Lazy, ListValue, TableValue, Value, ValueKind};
+use crate::value::{Column, Lazy, ListValue, TableValue, Value, ValueKind};
 
 /// Evaluates [`Lazy`] slots on behalf of an operator.
 pub(crate) trait Forcer {
@@ -100,13 +101,20 @@ fn tables_equal(
         return Ok(false);
     }
     for (ci, name) in x.column_names().iter().enumerate() {
-        let (Some(a), Some(b)) = (x.column(ci), y.column_index(name).and_then(|j| y.column(j)))
-        else {
+        let (Some(a), Some(b)) = (
+            x.columns().get(ci),
+            y.column_index(name).and_then(|j| y.columns().get(j)),
+        ) else {
             return Ok(false);
         };
-        for (p, q) in a.iter().zip(b) {
-            if !equals(f, &f.force_slot(p)?, &f.force_slot(q)?, depth + 1)? {
-                return Ok(false);
+        let (mut left, mut right) = (Vec::new(), Vec::new());
+        for start in (0..a.len()).step_by(WINDOW_ROWS) {
+            a.window(start..start.saturating_add(WINDOW_ROWS), &mut left);
+            b.window(start..start.saturating_add(WINDOW_ROWS), &mut right);
+            for (p, q) in left.iter().zip(&right) {
+                if !equals(f, &f.force_slot(p)?, &f.force_slot(q)?, depth + 1)? {
+                    return Ok(false);
+                }
             }
         }
     }
@@ -301,6 +309,13 @@ pub(crate) fn unary(op: UnaryOp, v: &Value) -> Result<Value, MError> {
     }
 }
 
+/// Whether appending the tables to each other gives a packed table.
+pub(crate) fn combines_packed<'a>(tables: impl IntoIterator<Item = &'a TableValue>) -> bool {
+    tables
+        .into_iter()
+        .any(|t| t.is_packed() && t.row_count() > 0)
+}
+
 /// Appends tables, unioning their columns by name (missing cells are `null`).
 pub(crate) fn combine_tables(tables: &[TableValue]) -> Result<TableValue, MError> {
     let mut names: Vec<Arc<str>> = Vec::new();
@@ -317,6 +332,23 @@ pub(crate) fn combine_tables(tables: &[TableValue]) -> Result<TableValue, MError
             }
         }
     }
+    if combines_packed(tables) {
+        let columns = names
+            .iter()
+            .map(|name| {
+                let chunks = tables
+                    .iter()
+                    .flat_map(|t| match t.column_index(name) {
+                        Some(i) => t.columns().get(i).map(Column::to_chunks),
+                        None => Some(Column::nulls(t.row_count()).to_chunks()),
+                    })
+                    .flatten()
+                    .collect();
+                Column::packed(chunks)
+            })
+            .collect::<Vec<_>>();
+        return TableValue::new(names, types, columns);
+    }
     let mut columns: Vec<Vec<Lazy>> = names.iter().map(|_| Vec::new()).collect();
     for t in tables {
         for (ci, name) in names.iter().enumerate() {
@@ -329,7 +361,8 @@ pub(crate) fn combine_tables(tables: &[TableValue]) -> Result<TableValue, MError
             }
         }
     }
-    TableValue::new(names, types, columns.into_iter().map(Arc::new).collect())
+    let columns: Vec<_> = columns.into_iter().map(Arc::new).collect();
+    TableValue::new(names, types, columns)
 }
 
 /// Hashes a value consistently with [`equals`] for primitive kinds; compound values hash by

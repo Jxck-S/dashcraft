@@ -638,12 +638,9 @@ fn from_partitions(it: &Interp, args: &[Value]) -> Result<Value, MError> {
         let mut columns = table.columns().to_vec();
         names.push(column.clone());
         types.push(column_type.clone());
-        columns.push(Arc::new(
-            (0..table.row_count())
-                .map(|_| Lazy::Value(value.clone()))
-                .collect(),
-        ));
         it.check_rows(table.row_count())?;
+        let cells = vec![Lazy::Value(value.clone()); table.row_count()];
+        columns.push(Arc::new(cells).into());
         tables.push(TableValue::new(names, types, columns)?);
     }
     let combined = if tables.is_empty() {

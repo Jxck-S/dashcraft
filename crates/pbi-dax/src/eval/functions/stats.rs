@@ -223,10 +223,23 @@ fn result(n: &Numbers, x: f64) -> Value {
 }
 
 /// Percentile of sorted values, `k` in `0..=1`: inclusive (`(n-1)k`) or
-/// exclusive (`(n+1)k - 1`) rank with linear interpolation.
-fn percentile(f: &str, mut n: Numbers, k: f64, exclusive: bool) -> Result<Value> {
-    if n.values.is_empty() {
+/// exclusive (`(n+1)k - 1`) rank with linear interpolation. `counts_blanks`: every BLANK is a 0,
+/// as Power BI has it for the results of an expression (`PERCENTILEX.EXC` over `{1..5, BLANK}`
+/// at 0.25 is 0.75); the percentile that is such a 0 itself is BLANK.
+fn percentile(
+    f: &str,
+    mut n: Numbers,
+    k: f64,
+    exclusive: bool,
+    counts_blanks: bool,
+) -> Result<Value> {
+    if n.values.is_empty() && !(counts_blanks && n.blanks > 0) {
         return Ok(Value::Blank);
+    }
+    let has_zero = n.values.contains(&0.0);
+    if counts_blanks && n.blanks > 0 {
+        n.values.extend(std::iter::repeat_n(0.0, n.blanks));
+        n.dates = false;
     }
     n.values.sort_by(f64::total_cmp);
     let count = n.values.len() as f64;
@@ -250,7 +263,12 @@ fn percentile(f: &str, mut n: Numbers, k: f64, exclusive: bool) -> Result<Value>
     let lo = lo as usize;
     let a = n.values.get(lo).copied().unwrap_or(0.0);
     let b = n.values.get(lo + 1).copied().unwrap_or(a);
-    Ok(result(&n, a + (b - a) * frac))
+    let value = a + (b - a) * frac;
+    // Without a zero among the values, a zero is one of the BLANKs.
+    if counts_blanks && value == 0.0 && !has_zero {
+        return Ok(Value::Blank);
+    }
+    Ok(result(&n, value))
 }
 
 fn k_arg(i: &Interp<'_>, env: &Env, f: &str, args: &[Expr], n: usize) -> Result<f64> {
@@ -267,7 +285,7 @@ fn median(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
             "MEDIAN does not support expressions of type date",
         ));
     }
-    ok(percentile("MEDIAN", values, 0.5, false)?)
+    ok(percentile("MEDIAN", values, 0.5, false, false)?)
 }
 
 fn medianx(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
@@ -277,6 +295,7 @@ fn medianx(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         inputs(i, env, "MEDIANX", args, true)?,
         0.5,
         false,
+        true,
     )?)
 }
 
@@ -284,17 +303,7 @@ fn percentile_impl(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str, x: bool, e
     let k_pos = if x { 2 } else { 1 };
     arity(f, args, k_pos + 1, k_pos + 1)?;
     let k = k_arg(i, env, f, args, k_pos)?;
-    let mut values = inputs(i, env, f, args, x)?;
-    if x && values.blanks > 0 {
-        // Desktop counts a BLANK expression result as 0 in PERCENTILEX.* (the
-        // column forms skip BLANK): PERCENTILEX.EXC over {1..5, BLANK} at 0.25
-        // is 0.75.
-        values
-            .values
-            .extend(std::iter::repeat_n(0.0, values.blanks));
-        values.dates = false;
-    }
-    ok(percentile(f, values, k, exc)?)
+    ok(percentile(f, inputs(i, env, f, args, x)?, k, exc, x)?)
 }
 
 fn percentile_inc(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {

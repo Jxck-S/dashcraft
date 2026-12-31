@@ -44,6 +44,8 @@ pub enum LimitKind {
     Depth,
     /// Size of a binary or text value ([`crate::Limits::max_binary_bytes`]).
     Bytes,
+    /// Memory of a table ([`crate::Limits::max_table_bytes`]).
+    TableBytes,
 }
 
 impl LimitKind {
@@ -53,6 +55,7 @@ impl LimitKind {
             LimitKind::Steps => "too many evaluation steps",
             LimitKind::Depth => "recursion too deep",
             LimitKind::Bytes => "value too large",
+            LimitKind::TableBytes => "table too large for memory",
         }
     }
 }

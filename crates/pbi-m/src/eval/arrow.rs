@@ -20,11 +20,16 @@
 use std::sync::Arc;
 
 use arrow::array::{
-    ArrayRef, BooleanBuilder, Date32Builder, DurationMicrosecondBuilder, Float64Builder,
-    Int64Builder, LargeStringBuilder, StringBuilder, Time64MicrosecondBuilder,
-    TimestampMicrosecondBuilder,
+    Array, ArrayRef, AsArray, BooleanBuilder, Date32Builder, DurationMicrosecondBuilder,
+    Float64Array, Float64Builder, Int64Array, Int64Builder, LargeStringBuilder, PrimitiveArray,
+    StringBuilder, Time64MicrosecondBuilder, TimestampMicrosecondArray,
+    TimestampMicrosecondBuilder, new_null_array,
 };
-use arrow::datatypes::{DataType, Field, Schema, TimeUnit};
+use arrow::compute::{concat, max, min};
+use arrow::datatypes::{
+    ArrowPrimitiveType, DataType, Date32Type, Decimal128Type, Field, Float32Type, Float64Type,
+    Int16Type, Int32Type, Int64Type, Schema, TimeUnit, TimestampMicrosecondType,
+};
 use arrow::record_batch::{RecordBatch, RecordBatchOptions};
 use chrono::{Offset, Timelike, Utc};
 use pbi_locale::Culture;
@@ -34,7 +39,9 @@ use crate::merror::MError;
 use crate::stdlib::convert::{
     self, date_to_epoch_days, datetime_to_epoch_micros, parse_number_in, round_half_even,
 };
-use crate::value::{Lazy, TableValue, TypeValue, Value};
+use crate::value::column::{Chunk, WINDOW_ROWS};
+use crate::value::unpack::append_cells;
+use crate::value::{Column, Lazy, TableValue, TypeValue, Value};
 
 /// The Arrow type DashCraft uses for an M column type.
 pub fn arrow_type_for(ty: &TypeValue) -> DataType {
@@ -56,21 +63,25 @@ pub fn arrow_type_for(ty: &TypeValue) -> DataType {
     }
 }
 
-fn infer_column_type(ty: &TypeValue, cells: &[Lazy]) -> DataType {
+fn infer_column_type(ty: &TypeValue, cells: &Column) -> DataType {
     if !matches!(ty.base(), PrimitiveType::Any | PrimitiveType::AnyNonNull) {
         return arrow_type_for(ty);
     }
     let mut kind = None;
-    for c in cells {
-        if let Lazy::Value(v) = c {
-            if v.is_null() {
-                continue;
-            }
-            let k = v.kind();
-            match kind {
-                None => kind = Some(k),
-                Some(prev) if prev == k => {}
-                Some(_) => return DataType::Utf8,
+    let mut window = Vec::new();
+    for start in (0..cells.len()).step_by(WINDOW_ROWS) {
+        cells.window(start..start.saturating_add(WINDOW_ROWS), &mut window);
+        for c in &window {
+            if let Lazy::Value(v) = c {
+                if v.is_null() {
+                    continue;
+                }
+                let k = v.kind();
+                match kind {
+                    None => kind = Some(k),
+                    Some(prev) if prev == k => {}
+                    Some(_) => return DataType::Utf8,
+                }
             }
         }
     }
@@ -86,6 +97,14 @@ fn infer_column_type(ty: &TypeValue, cells: &[Lazy]) -> DataType {
 /// from the values for `any` columns).
 pub fn table_to_record_batch(
     table: &TableValue,
+    expected: Option<&[(String, DataType)]>,
+) -> Result<RecordBatch, MError> {
+    table_into_record_batch(table.clone(), expected)
+}
+
+/// [`table_to_record_batch`] that frees every column of the table once it is converted.
+pub fn table_into_record_batch(
+    table: TableValue,
     expected: Option<&[(String, DataType)]>,
 ) -> Result<RecordBatch, MError> {
     let columns: Vec<(String, usize, DataType)> = match expected {
@@ -122,23 +141,42 @@ pub fn table_to_record_batch(
         None => (0..table.column_count())
             .map(|i| {
                 let ty = table.column_type(i).cloned().unwrap_or_else(TypeValue::any);
-                let cells = table.column(i).unwrap_or(&[]);
-                (
-                    table.column_names()[i].to_string(),
-                    i,
-                    infer_column_type(&ty, cells),
-                )
+                let dt = match table.columns().get(i) {
+                    Some(cells) => infer_column_type(&ty, cells),
+                    None => DataType::Utf8,
+                };
+                (table.column_names()[i].to_string(), i, dt)
             })
             .collect(),
     };
     let mut fields = Vec::with_capacity(columns.len());
     let mut arrays: Vec<ArrayRef> = Vec::with_capacity(columns.len());
+    let rows = table.row_count();
+    let mut uses = vec![0usize; table.column_count()];
+    for (_, index, _) in &columns {
+        if let Some(n) = uses.get_mut(*index) {
+            *n += 1;
+        }
+    }
+    let mut sources: Vec<Option<Column>> = table
+        .into_columns()
+        .into_iter()
+        .zip(&uses)
+        .map(|(c, &n)| (n > 0).then_some(c))
+        .collect();
     for (name, index, dt) in columns {
-        let cells = table.column(index).unwrap_or(&[]);
-        arrays.push(build_array(&name, cells, &dt)?);
+        let last = uses.get_mut(index).is_some_and(|n| {
+            *n = n.saturating_sub(1);
+            *n == 0
+        });
+        let source = sources
+            .get_mut(index)
+            .and_then(|c| if last { c.take() } else { c.clone() })
+            .ok_or_else(|| MError::Internal("a table column is missing".into()))?;
+        arrays.push(build_array(&name, &source, &dt)?);
         fields.push(Field::new(name, dt, true));
     }
-    let options = RecordBatchOptions::new().with_row_count(Some(table.row_count()));
+    let options = RecordBatchOptions::new().with_row_count(Some(rows));
     RecordBatch::try_new_with_options(Arc::new(Schema::new(fields)), arrays, &options)
         .map_err(|e| MError::Internal(format!("building the Arrow batch failed: {e}")))
 }
@@ -165,14 +203,122 @@ fn coerce_error(column: &str, row: usize, v: &Value, target: &str) -> MError {
     ))
 }
 
-fn build_array(column: &str, cells: &[Lazy], dt: &DataType) -> Result<ArrayRef, MError> {
+fn build_array(column: &str, source: &Column, dt: &DataType) -> Result<ArrayRef, MError> {
+    let chunks = match source.chunks() {
+        None => return cells_to_array(column, 0, source.cells(), dt),
+        Some([]) => return cells_to_array(column, 0, &[], dt),
+        Some(chunks) => chunks,
+    };
+    let mut parts = Vec::with_capacity(chunks.len());
+    let mut start = 0;
+    let mut unpacked = Vec::new();
+    for chunk in chunks {
+        parts.push(match chunk {
+            Chunk::Cells(cells) => cells_to_array(column, start, cells, dt)?,
+            Chunk::Arrow(a) => match convert_array(a, dt) {
+                Some(array) => array,
+                None => {
+                    unpacked.clear();
+                    append_cells(a, &mut unpacked);
+                    cells_to_array(column, start, &unpacked, dt)?
+                }
+            },
+        });
+        start += parts.last().map_or(0, |p| p.len());
+    }
+    if let [only] = parts.as_slice() {
+        return Ok(Arc::clone(only));
+    }
+    let parts: Vec<&dyn Array> = parts.iter().map(AsRef::as_ref).collect();
+    concat(&parts)
+        .map_err(|e| MError::expression(format!("Column '{column}' is too large to load: {e}")))
+}
+
+/// `array` as `dt` in one go, exactly as [`cells_to_array`] converts its cells; `None` when that is
+/// not possible for these types or values.
+fn convert_array(array: &ArrayRef, dt: &DataType) -> Option<ArrayRef> {
+    const DAYS: i32 = 90_000_000;
+    const MICROS_PER_DAY: i64 = 86_400_000_000;
+    match (array.data_type(), dt) {
+        (DataType::Null, _) => Some(new_null_array(dt, array.len())),
+        (DataType::Utf8, DataType::Utf8) | (DataType::Boolean, DataType::Boolean) => {
+            Some(Arc::clone(array))
+        }
+        (DataType::Date32, DataType::Date32) => {
+            in_range(array.as_primitive::<Date32Type>(), DAYS).then(|| Arc::clone(array))
+        }
+        (DataType::Date32, DataType::Timestamp(TimeUnit::Microsecond, tz)) => {
+            let days = array.as_primitive::<Date32Type>();
+            in_range(days, DAYS).then(|| {
+                let micros: TimestampMicrosecondArray =
+                    days.unary(|d| i64::from(d) * MICROS_PER_DAY);
+                Arc::new(micros.with_timezone_opt(tz.clone())) as ArrayRef
+            })
+        }
+        (
+            DataType::Timestamp(TimeUnit::Microsecond, _),
+            DataType::Timestamp(TimeUnit::Microsecond, tz),
+        ) => {
+            let micros = array.as_primitive::<TimestampMicrosecondType>();
+            in_range(micros, i64::from(DAYS) * MICROS_PER_DAY)
+                .then(|| Arc::new(micros.clone().with_timezone_opt(tz.clone())) as ArrayRef)
+        }
+        (_, DataType::Float64) => numbers(array).map(|n| Arc::new(n) as ArrayRef),
+        (_, DataType::Int64) => {
+            let numbers = numbers(array)?;
+            let fits = numbers
+                .iter()
+                .flatten()
+                .all(|n| n.is_finite() && round_half_even(n, 0).abs() < 9.2e18);
+            fits.then(|| {
+                let ints: Int64Array = numbers.unary(|n| round_half_even(n, 0) as i64);
+                Arc::new(ints) as ArrayRef
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Whether every value lies within `limit` of 0, so that M has a date for it.
+fn in_range<T: ArrowPrimitiveType>(array: &PrimitiveArray<T>, limit: T::Native) -> bool
+where
+    T::Native: std::ops::Neg<Output = T::Native>,
+{
+    min(array).is_none_or(|v| v >= -limit) && max(array).is_none_or(|v| v <= limit)
+}
+
+/// The numbers of `array` as M sees them.
+fn numbers(array: &ArrayRef) -> Option<Float64Array> {
+    Some(match array.data_type() {
+        DataType::Int16 => array.as_primitive::<Int16Type>().unary(f64::from),
+        DataType::Int32 => array.as_primitive::<Int32Type>().unary(f64::from),
+        DataType::Int64 => array.as_primitive::<Int64Type>().unary(|n| n as f64),
+        DataType::Float32 => array.as_primitive::<Float32Type>().unary(f64::from),
+        DataType::Float64 => array.as_primitive::<Float64Type>().clone(),
+        DataType::Decimal128(_, scale) => {
+            let factor = 10f64.powi(i32::from(*scale));
+            array
+                .as_primitive::<Decimal128Type>()
+                .unary(|n| n as f64 / factor)
+        }
+        _ => return None,
+    })
+}
+
+/// Converts `cells`, of which the first is row `start` of the column.
+fn cells_to_array(
+    column: &str,
+    start: usize,
+    cells: &[Lazy],
+    dt: &DataType,
+) -> Result<ArrayRef, MError> {
     let cell = |row: usize| match cells.get(row) {
-        Some(c) => cell_value(column, row, c),
+        Some(c) => cell_value(column, start + row, c),
         None => Ok(Value::Null),
     };
     match coerce_values(cells.len(), dt, cell, false) {
         Ok((array, _)) => Ok(array),
-        Err(CoerceError::Value(u)) => Err(coerce_error(column, u.row, &u.value, u.target)),
+        Err(CoerceError::Value(u)) => Err(coerce_error(column, start + u.row, &u.value, u.target)),
         Err(CoerceError::Cell(e)) => Err(e),
         Err(CoerceError::Unsupported(other)) => Err(MError::expression(format!(
             "Column '{column}': Arrow type {other} is not supported (use Utf8, Int64, Float64, Boolean, Timestamp(µs), Date32, Time64(µs) or Duration(µs))."
@@ -332,5 +478,103 @@ fn number_of(v: &Value) -> Option<f64> {
         Value::Logical(b) => Some(if *b { 1.0 } else { 0.0 }),
         Value::Text(t) => parse_number_in(t, Culture::en_us()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use arrow::array::{
+        BooleanArray, Date32Array, Decimal128Array, Float32Array, Int16Array, Int32Array,
+        StringArray,
+    };
+
+    fn arrays() -> Vec<ArrayRef> {
+        let micros = vec![
+            Some(0),
+            None,
+            Some(-1),
+            Some(1_700_000_000_123_456),
+            Some(i64::MAX),
+        ];
+        let decimals = vec![Some(12_345), None, Some(-5), Some(10i128.pow(30))];
+        vec![
+            Arc::new(Int16Array::from(vec![Some(1), None, Some(-3)])),
+            Arc::new(Int32Array::from(vec![Some(1), None, Some(i32::MIN)])),
+            Arc::new(Int64Array::from(vec![Some((1 << 53) + 1), None, Some(-7)])),
+            Arc::new(Int64Array::from(vec![Some(i64::MAX), None])),
+            Arc::new(Float32Array::from(vec![Some(1.1), None])),
+            Arc::new(Float64Array::from(vec![
+                Some(2.5),
+                Some(3.5),
+                None,
+                Some(-0.4),
+            ])),
+            Arc::new(Float64Array::from(vec![Some(f64::NAN), Some(1e300)])),
+            Arc::new(
+                Decimal128Array::from(decimals)
+                    .with_precision_and_scale(38, 3)
+                    .unwrap(),
+            ),
+            Arc::new(StringArray::from(vec![Some("a"), None, Some("")])),
+            Arc::new(StringArray::from(vec![Some("12"), None, Some("1.5")])),
+            Arc::new(BooleanArray::from(vec![Some(true), None, Some(false)])),
+            Arc::new(Date32Array::from(vec![
+                Some(0),
+                None,
+                Some(-719_163),
+                Some(20_000),
+            ])),
+            Arc::new(Date32Array::from(vec![Some(i32::MAX), Some(1)])),
+            Arc::new(TimestampMicrosecondArray::from(micros.clone())),
+            Arc::new(TimestampMicrosecondArray::from(micros[..4].to_vec()).with_timezone("UTC")),
+            new_null_array(&DataType::Null, 3),
+        ]
+    }
+
+    #[test]
+    fn converting_a_whole_array_gives_what_converting_its_cells_gives() {
+        let types = [
+            DataType::Utf8,
+            DataType::Int64,
+            DataType::Float64,
+            DataType::Boolean,
+            DataType::Date32,
+            DataType::Timestamp(TimeUnit::Microsecond, None),
+            DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
+        ];
+        let mut converted = 0;
+
+        for array in arrays() {
+            let mut cells = Vec::new();
+            append_cells(&array, &mut cells);
+            for dt in &types {
+                let Some(whole) = convert_array(&array, dt) else {
+                    continue;
+                };
+                let by_cell = cells_to_array("c", 0, &cells, dt).unwrap();
+
+                assert_eq!(whole.data_type(), dt);
+                assert_eq!(format!("{whole:?}"), format!("{by_cell:?}"));
+                converted += 1;
+            }
+        }
+
+        assert!(converted > 25, "{converted}");
+    }
+
+    #[test]
+    fn an_error_in_a_later_chunk_names_its_row() {
+        let text = |t: &str| Arc::new(StringArray::from(vec!["1", t])) as ArrayRef;
+        let column = Column::packed(vec![Chunk::Arrow(text("2")), Chunk::Arrow(text("x"))]);
+
+        let error = build_array("Qty", &column, &DataType::Int64).unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "DataFormat.Error: Row 4, column 'Qty': cannot convert \"x\" to Int64."
+        );
     }
 }

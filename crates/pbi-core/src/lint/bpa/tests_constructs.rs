@@ -463,10 +463,7 @@ const ENGINE_TYPES: &[(&str, &str)] = &[
 
 /// Where the DAX type checker (`pbi_dax::static_scalar_type`) still gives another type than the
 /// engine, with the type it gives. Fixing one removes it from this list.
-const TYPE_CHECKER_DIFFERENCES: &[(&str, &str)] = &[
-    (r#"INT([Total Sales])"#, "Int64"),
-    (r#"AVERAGEX(Customer, [Total Sales])"#, "Double"),
-];
+const TYPE_CHECKER_DIFFERENCES: &[(&str, &str)] = &[(r#"INT([Total Sales])"#, "Int64")];
 
 #[test]
 fn measure_data_types_match_the_engine() {

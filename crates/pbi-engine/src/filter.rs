@@ -488,31 +488,26 @@ impl FilterContext {
         self.filters.iter().any(|f| names_eq(f.table(), table))
     }
 
-    /// The filters that restrict `table` through expanded tables: the
-    /// filters on `table` and on the tables of its expanded table, and the
-    /// expanded table filters that restrict one of those tables (their
-    /// expanded table contains `table` or shares a table with its expanded
-    /// table). Filters that reach `table` only by cross-filtering
-    /// (bidirectional relationships) are left out; relationship overrides
-    /// stay. `None` when nothing is left out. `graph` is the graph in effect
-    /// for this context (`EngineSnapshot::graph_for`).
-    pub fn expanded_to(&self, graph: &RelationshipGraph, table: &str) -> Option<FilterContext> {
-        let in_expanded = |t: &str| graph.expanded_path(table, t).is_some();
-        let reaches = |f: &Filter| {
-            in_expanded(f.table())
-                || matches!(f, Filter::Table(t) if graph
-                    .expanded_tables(&t.table)
-                    .iter()
-                    .any(|(u, _)| t.expands_to(u) && in_expanded(u)))
+    /// The filters that have columns of `table`: those on `table`, and the
+    /// expanded table filters on a table whose expanded table has it. A
+    /// filter that only reaches `table` through a relationship (a filter on
+    /// the one side, or a bidirectional one) is left out; relationship
+    /// overrides stay. `None` when nothing is left out. `graph` is the graph
+    /// in effect for this context (`EngineSnapshot::graph_for`).
+    pub fn with_columns_of(&self, graph: &RelationshipGraph, table: &str) -> Option<FilterContext> {
+        let has_columns = |f: &Filter| {
+            names_eq(f.table(), table)
+                || matches!(f, Filter::Table(t)
+                    if t.expands_to(table) && graph.expanded_path(&t.table, table).is_some())
         };
-        if self.filters.iter().all(reaches) {
+        if self.filters.iter().all(has_columns) {
             return None;
         }
         Some(FilterContext {
             filters: self
                 .filters
                 .iter()
-                .filter(|f| reaches(f))
+                .filter(|f| has_columns(f))
                 .cloned()
                 .collect(),
             relationships: self.relationships.clone(),

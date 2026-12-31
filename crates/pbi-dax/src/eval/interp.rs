@@ -385,6 +385,9 @@ impl<'a> Interp<'a> {
             BinaryOp::Concat => {
                 let l = self.scalar(env, lhs)?;
                 let r = self.scalar(env, rhs)?;
+                if l.is_blank() && r.is_blank() {
+                    return Ok(Value::Blank);
+                }
                 let l_txt = ops::to_text(&l);
                 let r_txt = ops::to_text(&r);
                 self.charge_bytes(l_txt.len().saturating_add(r_txt.len()))?;
@@ -594,21 +597,21 @@ impl<'a> Interp<'a> {
         )))
     }
 
-    /// Value of a column in the row context (exact names first, then
-    /// lineage), innermost frame first.
+    /// Value of a column in the row context, innermost frame first. A renamed column only has its
+    /// new name there: after `SELECTCOLUMNS(T, "K", T[A])`, `T[A]` is not a column of the row.
     pub fn frame_value(&self, env: &Env, table: Option<&str>, column: &str) -> Option<Value> {
-        for f in env.rows.frames() {
-            if let Some(i) = f.table.find_exact(table, column) {
-                return Some(f.table.value(f.pos, i));
-            }
-        }
-        let t = table?;
-        for f in env.rows.frames() {
-            if let Some(i) = f.table.find_by_lineage(t, column) {
-                return Some(f.table.value(f.pos, i));
-            }
-        }
-        None
+        env.rows.frames().find_map(|f| {
+            let at = f.table.find_exact(table, column)?;
+            Some(f.table.value(f.pos, at))
+        })
+    }
+
+    /// As [`Self::frame_value`], also for a column that has another name now, by its lineage.
+    pub(crate) fn frame_value_of(&self, env: &Env, table: &str, column: &str) -> Option<Value> {
+        env.rows.frames().find_map(|f| {
+            let at = f.table.find_column(Some(table), column)?;
+            Some(f.table.value(f.pos, at))
+        })
     }
 
     fn column_ref(&self, env: &Env, table: Option<&str>, column: &str) -> Result<Value> {

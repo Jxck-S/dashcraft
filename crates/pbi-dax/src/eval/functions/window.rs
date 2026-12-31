@@ -177,7 +177,7 @@ fn current_value(
         return Ok(None);
     };
     if let Some(lin) = &col.lineage {
-        if let Some(v) = i.frame_value(env, Some(&lin.table), &lin.column) {
+        if let Some(v) = i.frame_value_of(env, &lin.table, &lin.column) {
             return Ok(Some(v));
         }
         if i.snapshot

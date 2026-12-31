@@ -462,7 +462,7 @@ impl Run {
         let engine = pbi_m::Engine::new(EvalOptions {
             resolver: session.resolver(),
             clock: session.clock(),
-            limits: session.limits().m,
+            limits: session.limits().query(),
             cancel: Arc::clone(&flag),
         });
         let shared = Arc::new(mquery::shared_queries(&self.model));

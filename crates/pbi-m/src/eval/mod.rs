@@ -23,7 +23,9 @@
 //! * Numbers are `f64`; `Decimal.Type`/`Currency.Type` precision is approximated by rounding
 //!   (`Currency.Type` to 4 decimals, integer facets half-to-even).
 //! * Lists and tables are materialized (no streaming or query folding); [`Limits::max_rows`]
-//!   bounds them, so `List.Count({1..100000000})` fails instead of streaming.
+//!   bounds them, so `List.Count({1..100000000})` fails instead of streaming. A table read from
+//!   Parquet stays packed in Arrow arrays through the usual steps (filtering rows, choosing,
+//!   renaming, adding and converting columns) and may have [`Limits::max_table_rows`] rows.
 //! * Text positions and lengths count Unicode scalar values, not UTF-16 code units.
 //! * Culture arguments are ignored: parsing accepts invariant and en-US forms and `Text.From`
 //!   formats dates the en-US way. Blank text converts to `null` for non-text types.
@@ -123,6 +125,12 @@ impl Clock for FixedClock {
 pub struct Limits {
     /// Maximum rows of a table / items of a list built by the evaluator.
     pub max_rows: usize,
+    /// Maximum rows of a table read from Parquet, which takes a few bytes per cell. Steps that
+    /// need the cells one by one in memory (sorting, grouping, joins, ...) still stop at
+    /// [`max_rows`](Self::max_rows).
+    pub max_table_rows: usize,
+    /// Maximum memory of a table read from Parquet, and of a column computed from it, in bytes.
+    pub max_table_bytes: usize,
     /// Maximum evaluation steps (expression evaluations, row iterations, ...).
     pub max_steps: u64,
     /// Maximum nesting of evaluations (recursion depth). The evaluator thread reserves
@@ -136,6 +144,8 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             max_rows: 10_000_000,
+            max_table_rows: 1 << 28,
+            max_table_bytes: usize::try_from(8u64 << 30).unwrap_or(usize::MAX),
             max_steps: 2_000_000_000,
             max_depth: 4_000,
             max_binary_bytes: 512 * 1024 * 1024,

@@ -28,7 +28,7 @@ use crate::value::{
 };
 
 /// A column under construction: name, type and cells.
-pub(super) type Column = (Arc<str>, TypeValue, Arc<Vec<Lazy>>);
+pub(super) type Column = (Arc<str>, TypeValue, crate::value::Column);
 
 pub(super) const TOO_MANY: &str =
     "There were too many elements in the enumeration to complete the operation.";
@@ -428,12 +428,12 @@ fn group(it: &Interp, args: &[Value]) -> Result<Value, MError> {
 
     let mut cols: Vec<Column> = Vec::with_capacity(key_cols.len() + aggregates.len());
     for (k, &c) in key_cols.iter().enumerate() {
-        let cells = index
+        let cells: Vec<_> = index
             .keys
             .iter()
             .map(|key| Lazy::Value(key.get(k).cloned().unwrap_or(Value::Null)))
             .collect();
-        cols.push((column_name(t, c), column_type(t, c), Arc::new(cells)));
+        cols.push((column_name(t, c), column_type(t, c), Arc::new(cells).into()));
     }
     for (name, f, ty) in &aggregates {
         let mut cells = Vec::with_capacity(groups.len());
@@ -441,7 +441,7 @@ fn group(it: &Interp, args: &[Value]) -> Result<Value, MError> {
             it.tick()?;
             cells.push(catch(it.call(f, &[Value::Table(t.take_rows(rows))]))?);
         }
-        cols.push((name.clone(), ty.clone(), Arc::new(cells)));
+        cols.push((name.clone(), ty.clone(), Arc::new(cells).into()));
     }
     table_value(build(it, cols)?)
 }
@@ -524,7 +524,7 @@ fn pivot(it: &Interp, args: &[Value]) -> Result<Value, MError> {
                 None => vals.pop().unwrap_or_else(null_cell),
             });
         }
-        cols.push((name.clone(), value_type.clone(), Arc::new(cells)));
+        cols.push((name.clone(), value_type.clone(), Arc::new(cells).into()));
     }
     table_value(build(it, cols)?)
 }
@@ -602,8 +602,8 @@ fn unpivot_columns(
             ))
         })
         .collect();
-    cols.push((Arc::from(attr), TypeValue::text(), Arc::new(attrs)));
-    cols.push((Arc::from(val), value_type, Arc::new(vals)));
+    cols.push((Arc::from(attr), TypeValue::text(), Arc::new(attrs).into()));
+    cols.push((Arc::from(val), value_type, Arc::new(vals).into()));
     table_value(build(it, cols)?)
 }
 
@@ -756,14 +756,14 @@ fn side_columns(
         .map(|c| {
             let ty = column_type(t, c);
             let ty = if nullable { ty.nullable() } else { ty };
-            let cells = rows
+            let cells: Vec<_> = rows
                 .iter()
                 .map(|r| {
                     r.and_then(|r| t.cell(r, c).cloned())
                         .unwrap_or_else(null_cell)
                 })
                 .collect();
-            (column_name(t, c), ty, Arc::new(cells))
+            (column_name(t, c), ty, Arc::new(cells).into())
         })
         .collect()
 }
@@ -948,7 +948,7 @@ fn nested(it: &Interp, args: &[Value], kind: JoinKind, comparers: &Value) -> Res
         }
     }
     let mut cols = side_columns(l, &lrows, kind.left_nullable(), &[]);
-    cols.push((Arc::from(name), r.table_type(), Arc::new(nested)));
+    cols.push((Arc::from(name), r.table_type(), Arc::new(nested).into()));
     table_value(build(it, cols)?)
 }
 
@@ -1042,7 +1042,7 @@ fn expand_table_column(it: &Interp, args: &[Value]) -> Result<Value, MError> {
         .into_iter()
         .zip(types)
         .zip(cells)
-        .map(|((n, ty), c)| (n, ty, Arc::new(c)))
+        .map(|((n, ty), c)| (n, ty, Arc::new(c).into()))
         .collect();
     table_value(build(it, replace_column(&base, ci, new_cols))?)
 }
@@ -1090,7 +1090,7 @@ fn expand_record_column(it: &Interp, args: &[Value]) -> Result<Value, MError> {
         .into_iter()
         .zip(types)
         .zip(cells)
-        .map(|((n, ty), c)| (n, ty, Arc::new(c)))
+        .map(|((n, ty), c)| (n, ty, Arc::new(c).into()))
         .collect();
     table_value(build(it, replace_column(t, ci, new_cols))?)
 }
@@ -1123,7 +1123,7 @@ fn expand_list_column(it: &Interp, args: &[Value]) -> Result<Value, MError> {
         it.check_rows(src_rows.len())?;
     }
     let base = t.take_rows(&src_rows);
-    let new_col = (column_name(t, ci), TypeValue::any(), Arc::new(cells));
+    let new_col = (column_name(t, ci), TypeValue::any(), Arc::new(cells).into());
     table_value(build(it, replace_column(&base, ci, vec![new_col]))?)
 }
 
@@ -1175,7 +1175,7 @@ fn aggregate_table_column(it: &Interp, args: &[Value]) -> Result<Value, MError> 
     let new_cols = new_names
         .into_iter()
         .zip(cells)
-        .map(|(n, c)| (n, TypeValue::any(), Arc::new(c)))
+        .map(|(n, c)| (n, TypeValue::any(), Arc::new(c).into()))
         .collect();
     table_value(build(it, replace_column(t, ci, new_cols))?)
 }
@@ -1320,7 +1320,7 @@ fn split_column(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     let new_cols = new_names
         .into_iter()
         .zip(cells)
-        .map(|(n, c)| (n, ty.clone(), Arc::new(c)))
+        .map(|(n, c)| (n, ty.clone(), Arc::new(c).into()))
         .collect();
     table_value(build(it, replace_column(t, ci, new_cols))?)
 }
@@ -1346,7 +1346,7 @@ fn combine_columns(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     } else {
         TypeValue::any()
     };
-    let new = (Arc::from(name), ty, Arc::new(cells));
+    let new = (Arc::from(name), ty, Arc::new(cells).into());
     table_value(build(it, merge_columns(t, &sources, new))?)
 }
 
@@ -1357,7 +1357,7 @@ fn combine_columns_to_record(it: &Interp, args: &[Value]) -> Result<Value, MErro
     let keys = Arc::new(Keys::try_new(
         sources.iter().map(|&c| column_name(t, c)).collect(),
     )?);
-    let cells = (0..t.row_count())
+    let cells: Vec<_> = (0..t.row_count())
         .map(|r| {
             let values = sources
                 .iter()
@@ -1369,7 +1369,7 @@ fn combine_columns_to_record(it: &Interp, args: &[Value]) -> Result<Value, MErro
     let new = (
         Arc::from(name),
         TypeValue::primitive(PrimitiveType::Record),
-        Arc::new(cells),
+        Arc::new(cells).into(),
     );
     table_value(build(it, merge_columns(t, &sources, new))?)
 }

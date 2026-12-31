@@ -310,6 +310,67 @@ fn a_slicer_on_a_column_with_a_sort_by_column_keeps_the_blank_row() {
     assert_eq!(categories(&query(&env, &report, "size", &state)), ["Large"]);
 }
 
+/// Power BI lists such a visual with `CALCULATETABLE(VALUES(…))` or `SUMMARIZE`, where a filter on a
+/// related table counts, unlike for the groups of `SUMMARIZECOLUMNS`.
+#[test]
+fn a_table_without_values_lists_only_what_the_filters_on_related_tables_leave() {
+    let env = env();
+    let mut page = page();
+    let of = |name: &str, columns: &[(&str, &str)]| {
+        let columns = columns
+            .iter()
+            .map(|(t, c)| projection("Values", col(t, c)))
+            .collect();
+        visual(name, "tableEx", columns)
+    };
+    page.visuals.extend([
+        of("payments", &[("Orders", "Payment")]),
+        of("keys", &[("Orders", "Payment"), ("Orders", "StoreKey")]),
+        of("both", &[("Stores", "Region"), ("Orders", "Payment")]),
+        of(
+            "unrelated",
+            &[("Stores", "Region"), ("Web Sessions", "Device")],
+        ),
+    ]);
+    let report = report(page);
+    let mut state = InteractionState::new();
+    state.select("format", SlicerSelection::values(["Pop-up"]));
+    let rows = |name: &str, state: &InteractionState| -> Vec<String> {
+        let shown = query(&env, &report, name, state);
+        let mut rows: Vec<String> = shown
+            .table
+            .unwrap()
+            .rows
+            .iter()
+            .map(|row| {
+                let cells: Vec<&str> = row.iter().map(|c| c.formatted.as_str()).collect();
+                cells.join(" ")
+            })
+            .collect();
+        rows.sort();
+        rows
+    };
+
+    // Only store S3 is a Pop-up; it is in the West and has one order, paid by card.
+    assert_eq!(rows("payments", &state), ["Card"]);
+    assert_eq!(rows("keys", &state), ["Card S3"]);
+    assert_eq!(rows("both", &state), ["West Card"]);
+    assert_eq!(rows("unrelated", &state), ["West Desktop", "West Mobile"]);
+    let none = InteractionState::new();
+    assert_eq!(rows("payments", &none), ["Card", "Cash"]);
+    // The order of an unknown store has no region.
+    assert_eq!(
+        rows("both", &none),
+        [
+            " Card",
+            "Central Cash",
+            "East Card",
+            "East Cash",
+            "West Card"
+        ]
+    );
+}
+
 #[test]
 fn a_self_filter_narrows_only_its_own_visual() {
     let env = env();

@@ -6,18 +6,17 @@
 //! drained iteratively by the outermost drop.
 
 use std::cell::RefCell;
-use std::sync::Arc;
 
 use crate::eval::env::Env;
 use crate::eval::thunk::Pending;
 use crate::merror::MError;
-use crate::value::{Lazy, TypeKind, Value};
+use crate::value::{Column, Lazy, TypeKind, Value};
 
 // The fields are never read: they are only held so they can be dropped from the queue.
 #[allow(dead_code)]
 pub(crate) enum Garbage {
     Slots(Vec<Lazy>),
-    Columns(Vec<Arc<Vec<Lazy>>>),
+    Columns(Vec<Column>),
     Value(Value),
     Env(Env),
     Type(TypeKind),

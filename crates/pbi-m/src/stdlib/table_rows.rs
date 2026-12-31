@@ -225,7 +225,7 @@ fn add_rank_column(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     cols.push((
         Arc::from(name),
         TypeValue::facet(Facet::Int64).nullable(),
-        Arc::new(ranks),
+        Arc::new(ranks).into(),
     ));
     table_value(build(it, cols)?)
 }
@@ -376,7 +376,7 @@ fn join_texts(it: &Interp, cells: &[Lazy]) -> Result<Value, MError> {
 
 fn first_value(it: &Interp, args: &[Value]) -> Result<Value, MError> {
     let t = req_table(args, 0)?;
-    match t.cell(0, 0) {
+    match t.peek(0, 0) {
         Some(c) => c.force(it),
         None => Ok(arg(args, 1).clone()),
     }
@@ -551,7 +551,7 @@ fn splice_rows(
                 .map(|row| row.get(c).cloned().unwrap_or_else(null_cell)),
         );
         cells.extend(col.2.iter().skip(offset + remove).cloned());
-        col.2 = Arc::new(cells);
+        col.2 = Arc::new(cells).into();
     }
     if cols.is_empty() {
         return table_value(t.clone());

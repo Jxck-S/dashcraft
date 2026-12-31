@@ -776,6 +776,30 @@ fn misc_cases() -> Vec<(&'static str, Value)> {
         ("CONVERT(\"2024-01-02\", DATETIME)", date(2024, 1, 2)),
         ("CONVERT(DATE(1900, 1, 1), DOUBLE)", d(2.0)),
         ("CURRENCY(1.23456)", Value::Decimal(12_346)),
+        (
+            "AVERAGEX({CURRENCY(0.0001), CURRENCY(0.0002)}, [Value])",
+            Value::Decimal(2),
+        ),
+        (
+            "AVERAGEX({CURRENCY(-0.0001), CURRENCY(-0.0002)}, [Value])",
+            Value::Decimal(-2),
+        ),
+        (
+            "AVERAGEX({CURRENCY(0.0001), CURRENCY(0.0001), CURRENCY(0.0002)}, [Value])",
+            Value::Decimal(1),
+        ),
+        (
+            "AVERAGEX({CURRENCY(-0.0001), CURRENCY(-0.0002), CURRENCY(-0.0002)}, [Value])",
+            Value::Decimal(-2),
+        ),
+        (
+            "AVERAGEX({CURRENCY(0.0001), BLANK(), CURRENCY(0.0002), BLANK()}, [Value])",
+            Value::Decimal(2),
+        ),
+        (
+            "AVERAGEX(FILTER({CURRENCY(1)}, FALSE()), [Value])",
+            Value::Blank,
+        ),
         ("FIXED(1234.567, 1)", s("1,234.6")),
         ("FIXED(1234.567, 1, TRUE())", s("1234.6")),
         ("FIXED(1234.5)", s("1,234.50")),

@@ -58,8 +58,9 @@
 //!    aggregations (`SUM(Orders[Quantity])`). Rows whose values
 //!    are all BLANK are dropped (SUMMARIZECOLUMNS semantics). A slicer's
 //!    list is `VALUES(<column>)` (or `SUMMARIZE(VALUES(<table>), …)`), as
-//!    in Power BI's slicer queries, so bidirectional relationships
-//!    cross-filter it.
+//!    in Power BI's slicer queries, and a visual without values lists
+//!    `DISTINCT(<column>)` or `SUMMARIZE(<table>, …)`, so that filters
+//!    reach the list through relationships too.
 //! 3. **Post-processing**: measure filters of the report, page and visual
 //!    (rows), sort, row /
 //!    category / series limits (`truncated`), totals by re-evaluating the
@@ -561,7 +562,8 @@ impl QueryEnv {
     }
 
     /// Rows of `SUMMARIZECOLUMNS(group…, "v0", values[0], …)` (or `ROW`
-    /// without groups) in `filter`: group values, then values.
+    /// without groups) in `filter`: group values, then values. Without
+    /// `values`, the existing values of `group`.
     pub(crate) fn summarize(
         &self,
         filter: &FilterContext,
@@ -569,7 +571,12 @@ impl QueryEnv {
         values: &[&str],
         limits: &QueryLimits,
     ) -> Result<Vec<Vec<Value>>, DaxError> {
-        self.rows(filter, &exec::summarize_dax(group, values), limits)
+        let query = if values.is_empty() {
+            exec::values_dax(group, &self.snapshot, false)
+        } else {
+            exec::summarize_dax(group, values)
+        };
+        self.rows(filter, &query, limits)
     }
 
     /// Rows of the first table of DAX `query` in `filter`.

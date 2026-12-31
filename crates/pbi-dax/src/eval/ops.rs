@@ -230,14 +230,6 @@ fn date_of<O: NumOut>(serial: f64) -> O {
     }
 }
 
-/// `q` as a fixed decimal, or as a real when it does not fit.
-fn dec_or_real<O: NumOut>(q: f64) -> O {
-    match Value::decimal_from_f64(q) {
-        Some(Value::Decimal(d)) => O::of(Num::Dec(d)),
-        _ => real(q),
-    }
-}
-
 fn date_plus_days<O: NumOut>(us: i64, days: f64) -> O {
     let delta = (days * MICROS_PER_DAY as f64).round();
     if !delta.is_finite() || delta.abs() >= 9.0e18 {
@@ -279,16 +271,14 @@ fn arith_of<O: NumOut>(op: BinaryOp, l: Option<Num>, r: Option<Num>) -> Result<O
         },
         BinaryOp::Div => match (l, r) {
             (None, _) => Ok(O::blank()),
-            (Some(l), None) => Ok(real(l.f64() / 0.0)),
-            (Some(l), Some(r)) => Ok(div(l, r)),
+            (Some(l), r) => div(l, r),
         },
         BinaryOp::Pow => {
-            let base = l.map_or(0.0, Num::f64);
-            let exp = r.map_or(0.0, Num::f64);
-            if l.is_none() && r.is_none() {
+            if l.is_none() && r.is_some() {
                 return Ok(O::blank());
             }
-            Ok(real(base.powf(exp)))
+            let of = |n: Option<Num>| n.map_or(0.0, Num::f64);
+            Ok(real(pow(of(l), of(r))?))
         }
         _ => Err(DaxError::evaluation(format!(
             "operator {} is not arithmetic",
@@ -343,21 +333,72 @@ fn mul<O: NumOut>(l: Num, r: Num) -> O {
         (Num::Int(i), Num::Dec(d)) | (Num::Dec(d), Num::Int(i)) => d
             .checked_mul(i128::from(i))
             .map_or_else(|| real(l.f64() * r.f64()), |d| O::of(Num::Dec(d))),
-        (Num::Dec(_), Num::Real(_)) | (Num::Real(_), Num::Dec(_)) => dec_or_real(l.f64() * r.f64()),
+        // On the stored ten-thousandths, as in Power BI: 0.70 * 0.0125 is 0.0088, while the
+        // product of the reals is a bit less than 0.00875.
+        (Num::Dec(d), Num::Real(by)) | (Num::Real(by), Num::Dec(d)) => scaled(d as f64 * by),
         _ => real(l.f64() * r.f64()),
     }
 }
 
-fn div<O: NumOut>(l: Num, r: Num) -> O {
-    if r.is_zero() {
-        return real(l.f64() / 0.0);
+/// `units` ten-thousandths as a fixed decimal, or as a real when they do not fit.
+fn scaled<O: NumOut>(units: f64) -> O {
+    let rounded = units.round();
+    if rounded.is_finite() && rounded.abs() < 1.0e38 {
+        O::of(Num::Dec(rounded as i128))
+    } else {
+        real(units / DECIMAL_FACTOR as f64)
     }
-    match (l, r) {
-        (Num::Dec(_), Num::Int(_) | Num::Real(_)) | (Num::Int(_), Num::Dec(_)) => {
-            dec_or_real(l.f64() / r.f64())
+}
+
+/// A fixed decimal divided by a number stays one, rounded half away from zero; every other
+/// quotient is a real, also an integer divided by a fixed decimal.
+fn div<O: NumOut>(l: Num, r: Option<Num>) -> Result<O> {
+    let r = match (l, r) {
+        (_, Some(r)) if !r.is_zero() => r,
+        (Num::Dec(_), None | Some(Num::Int(_) | Num::Real(_))) => {
+            return Err(DaxError::evaluation("division by zero"));
         }
+        _ => return Ok(real(l.f64() / 0.0)),
+    };
+    Ok(match (l, r) {
+        (Num::Dec(d), Num::Int(i)) => {
+            let by = i128::from(i).unsigned_abs();
+            let whole = d.unsigned_abs() / by;
+            let up = u128::from(d.unsigned_abs() % by >= by.div_ceil(2));
+            match i128::try_from(whole + up) {
+                Ok(q) if (d < 0) == (i < 0) => O::of(Num::Dec(q)),
+                Ok(q) => O::of(Num::Dec(-q)),
+                Err(_) => real(l.f64() / r.f64()),
+            }
+        }
+        (Num::Dec(d), Num::Real(by)) => scaled(d as f64 / by),
         _ => real(l.f64() / r.f64()),
+    })
+}
+
+/// `base ^ exponent`. Power BI has no power without a finite value: `0 ^ 0`, `0 ^ -1` and
+/// `10 ^ 400` are errors. A negative number has odd roots (`(-8) ^ (1 / 3)`).
+fn pow(base: f64, exponent: f64) -> Result<f64> {
+    let power = if base < 0.0 && exponent.fract() != 0.0 {
+        let root = exponent.recip();
+        let is_odd = (root - root.round()).abs() < 1.0e-9 && root.round() % 2.0 != 0.0;
+        if is_odd {
+            -(-base).powf(exponent)
+        } else {
+            f64::NAN
+        }
+    } else if base == 0.0 && exponent == 0.0 {
+        f64::NAN
+    } else {
+        base.powf(exponent)
+    };
+    if power.is_finite() || !base.is_finite() || !exponent.is_finite() {
+        return Ok(power);
     }
+    Err(DaxError::argument(
+        "POWER",
+        "an argument has an invalid value, or the result is too large",
+    ))
 }
 
 /// Unary minus (BLANK stays BLANK).
@@ -444,6 +485,9 @@ pub(crate) fn or(l: Option<bool>, r: Option<bool>) -> Value {
 
 /// `&` concatenation.
 pub(crate) fn concat(l: &Value, r: &Value) -> Value {
+    if l.is_blank() && r.is_blank() {
+        return Value::Blank;
+    }
     let mut s = to_text(l);
     s.push_str(&to_text(r));
     Value::String(Arc::from(s))
@@ -602,15 +646,21 @@ pub(crate) fn to_datetime(v: &Value) -> Result<Option<i64>> {
     })
 }
 
-/// `DATE(year, month, day)` with DAX overflow rules (months and days roll
-/// over, years 0–1899 are added to 1900).
+/// `DATE(year, month, day)` with DAX overflow rules: months and days roll
+/// over, except the day 0, which is an error; years 0–49 map to 2000–2049 and
+/// 50–99 to 1950–1999, and a year below 0 counts from 1900, down to the year
+/// 100.
 pub(crate) fn make_date(year: i64, month: i64, day: i64) -> Result<Value> {
-    let year = if (0..1900).contains(&year) {
-        year + 1900
-    } else {
-        year
+    if day == 0 {
+        return Err(DaxError::argument("DATE", "the day cannot be 0"));
+    }
+    let year = match year {
+        ..0 => year.saturating_add(1900).max(100),
+        0..=49 => year + 2000,
+        50..=99 => year + 1900,
+        _ => year,
     };
-    if !(0..=9999).contains(&year) {
+    if year > 9999 {
         return Err(DaxError::argument(
             "DATE",
             format!("the year {year} is out of range"),
@@ -626,6 +676,9 @@ pub(crate) fn make_date(year: i64, month: i64, day: i64) -> Result<Value> {
     let days = first
         .checked_add(day - 1)
         .ok_or_else(|| DaxError::argument("DATE", "day out of range"))?;
+    if civil_from_days(days).0 > 9999 {
+        return Err(DaxError::argument("DATE", "date out of range"));
+    }
     days.checked_mul(MICROS_PER_DAY)
         .map(Value::DateTime)
         .ok_or_else(|| DaxError::argument("DATE", "date out of range"))
@@ -765,12 +818,15 @@ impl NumAcc {
         }
     }
 
-    /// `AVERAGEX`: BLANK without values, else a real.
+    /// `AVERAGEX`: BLANK without values, else a currency if the sum is one, else a real.
     pub(crate) fn average(&self) -> Value {
         if self.count == 0 {
-            Value::Blank
-        } else {
-            Value::Double(self.total_f64() / self.count as f64)
+            return Value::Blank;
+        }
+        match (self.sum(), i64::try_from(self.count)) {
+            (Value::Decimal(sum), Ok(count)) => div(Num::Dec(sum), Some(Num::Int(count)))
+                .unwrap_or_else(|_| Value::Double(self.total_f64() / self.count as f64)),
+            _ => Value::Double(self.total_f64() / self.count as f64),
         }
     }
 }
@@ -865,12 +921,13 @@ mod tests {
             Value::date(2025, 1, 1).unwrap()
         );
         assert_eq!(
-            make_date(2024, 3, 0).unwrap(),
-            Value::date(2024, 2, 29).unwrap()
+            make_date(2024, 3, -1).unwrap(),
+            Value::date(2024, 2, 28).unwrap()
         );
+        assert!(make_date(2024, 3, 0).is_err());
         assert_eq!(
             make_date(24, 1, 1).unwrap(),
-            Value::date(1924, 1, 1).unwrap()
+            Value::date(2024, 1, 1).unwrap()
         );
         assert_eq!(
             parse_datetime("2026-10-21 08:30:00"),
@@ -878,6 +935,31 @@ mod tests {
         );
         assert_eq!(parse_datetime("1/2/2024"), Value::date(2024, 1, 2));
         assert_eq!(parse_datetime("nope"), None);
+    }
+
+    #[test]
+    fn a_fixed_decimal_divided_by_an_integer_rounds_half_away_from_zero() {
+        // As reals the first two are just below the half; the Power BI service rounds them up.
+        for (dividend, divisor, quotient) in [
+            (7_000, 80, 88),
+            (239_000, 80, 2_988),
+            (5_000, 80, 63),
+            (-7_000, 80, -88),
+            (7_000, -80, -88),
+            (10_000, 3, 3_333),
+            (20_000, 3, 6_667),
+        ] {
+            assert_eq!(
+                arith(
+                    BinaryOp::Div,
+                    &Value::Decimal(dividend),
+                    &Value::Integer(divisor)
+                )
+                .unwrap(),
+                Value::Decimal(quotient),
+                "{dividend} / {divisor}"
+            );
+        }
     }
 
     #[test]

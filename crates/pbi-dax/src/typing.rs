@@ -16,7 +16,7 @@
 //!   (a number minus a date is a double). `*`: integer × integer is an
 //!   integer, currency × integer or double a currency, currency × currency
 //!   a double. `/` and `^` return a double, except a currency divided by a
-//!   number (or a number by a currency), which stays a currency. A boolean
+//!   number, which stays a currency (`1 / CURRENCY(3)` is 0.333…). A boolean
 //!   operand counts as an integer, BLANK as zero.
 //! - `&` returns text; comparisons, `&&`, `||`, `NOT` and `IN` a boolean.
 //! - Functions return their catalog type ([`crate::service::catalog`]),
@@ -27,8 +27,8 @@
 //!   `MAXX`, `CALCULATE`, `RELATED`, `LOOKUPVALUE`, `SELECTEDVALUE` and the
 //!   time-intelligence totals return their argument's type; `ROUND`,
 //!   `ROUNDUP`, `ROUNDDOWN`, `TRUNC`, `MROUND` and `FLOOR` return a double
-//!   (a currency for a currency); `AVERAGE` a double (a currency for a
-//!   currency); `INT` an integer; `CONVERT` the type it names.
+//!   (a currency for a currency); `AVERAGE` and `AVERAGEX` a double
+//!   (a currency for a currency); `INT` an integer; `CONVERT` the type it names.
 //! - Tables: the columns of a table reference, `FILTER`, `VALUES`,
 //!   `DISTINCT`, `ALL`, `ADDCOLUMNS`, `SELECTCOLUMNS`, `SUMMARIZE`,
 //!   `SUMMARIZECOLUMNS`, `GROUPBY`, `ROW`, `UNION`, `CROSSJOIN`,
@@ -218,7 +218,7 @@ fn arithmetic(op: BinaryOp, l: Ty, r: Ty) -> T {
         },
         BinaryOp::Div => match (l, r) {
             (Blank, _) => Blank,
-            (Dec, Int | Real) | (Int, Dec) => Dec,
+            (Dec, Int | Real) => Dec,
             _ => Real,
         },
         BinaryOp::Pow => match (l, r) {
@@ -992,6 +992,10 @@ impl<'m> Checker<'m> {
                 Dec => Some(Dec),
                 Int | Real => Some(Real),
                 _ => None,
+            },
+            "AVERAGEX" => match self.iterated(args, s) {
+                Some(Dec) => Some(Dec),
+                _ => Some(Real),
             },
             "DIVIDE" => {
                 let a = self.arg(args, 0, s);

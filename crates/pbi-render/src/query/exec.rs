@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 use pbi_dax::DaxError;
-use pbi_engine::{FilterContext, Value, ValueKey};
+use pbi_engine::{EngineSnapshot, FilterContext, Value, ValueKey};
 use pbi_model::names::names_eq;
 use pbi_model::{Condition, DataType, FieldExpr, Model, Page, Report, SortDirection, Visual};
 
@@ -46,25 +46,53 @@ pub(crate) fn summarize_dax(group: &[&ColumnRef], values: &[&str]) -> String {
     }
 }
 
-/// DAX query for the existing values of `group`, as Power BI's slicer
-/// queries list them (`CALCULATETABLE(VALUES(col), filters…)`): `VALUES`
-/// for one column and `SUMMARIZE(VALUES(<table>), …)` for several columns
-/// of one table (`VALUES` keeps the blank row of unmatched keys), so filters
-/// also reach the list through bidirectional relationships (which
-/// `SUMMARIZECOLUMNS` ignores for listing). Columns of several tables use
-/// `SUMMARIZECOLUMNS`.
-pub(crate) fn values_dax(group: &[&ColumnRef]) -> String {
+/// DAX query for the existing values of `group` (not empty), as Power BI
+/// lists them when a visual has no values (`CALCULATETABLE(VALUES(col),
+/// filters…)`): every filter reaches the list, also through relationships,
+/// which `SUMMARIZECOLUMNS` leaves to its expressions. `VALUES` keeps the
+/// blank row of unmatched keys (`blank_row`: a slicer shows it), `DISTINCT`
+/// leaves it out. Columns of several tables give the combinations among the
+/// rows of a table that is related to all of them, and without one each
+/// table's values are combined by `SUMMARIZECOLUMNS`.
+pub(crate) fn values_dax(
+    group: &[&ColumnRef],
+    snapshot: &EngineSnapshot,
+    blank_row: bool,
+) -> String {
+    let cols = |group: &[&ColumnRef]| {
+        let cols: Vec<String> = group.iter().map(|c| c.dax()).collect();
+        cols.join(", ")
+    };
     match group {
-        [c] => format!("EVALUATE VALUES({})", c.dax()),
-        [first, ..] if group.iter().all(|c| names_eq(&c.table, &first.table)) => {
-            let cols: Vec<String> = group.iter().map(|c| c.dax()).collect();
-            format!(
-                "EVALUATE SUMMARIZE(VALUES({}), {})",
-                pbi_model::dax_table_ref(&first.table),
-                cols.join(", ")
-            )
+        [c] => {
+            let list = if blank_row { "VALUES" } else { "DISTINCT" };
+            format!("EVALUATE {list}({})", c.dax())
         }
-        _ => summarize_dax(group, &[]),
+        [first, ..] if group.iter().all(|c| names_eq(&c.table, &first.table)) => {
+            let table = pbi_model::dax_table_ref(&first.table);
+            let rows = if blank_row {
+                format!("VALUES({table})")
+            } else {
+                table
+            };
+            format!("EVALUATE SUMMARIZE({rows}, {})", cols(group))
+        }
+        _ => {
+            let graph = snapshot.graph();
+            let related = snapshot.table_names().into_iter().find(|t| {
+                group
+                    .iter()
+                    .all(|c| graph.expanded_path(t, &c.table).is_some())
+            });
+            match related {
+                Some(t) => format!(
+                    "EVALUATE SUMMARIZE({}, {})",
+                    pbi_model::dax_table_ref(&t),
+                    cols(group)
+                ),
+                None => summarize_dax(group, &[]),
+            }
+        }
     }
 }
 
@@ -140,9 +168,9 @@ struct Layout {
     /// Value fields with a dynamic format string: their effective format
     /// strings follow the values in each row (text, BLANK for none).
     formats: Vec<usize>,
-    /// Without values, list the groups' existing values (a slicer) rather
-    /// than `SUMMARIZECOLUMNS` (see [`values_dax`]).
-    distinct: bool,
+    /// Without values, also list the blank row of unmatched keys (a slicer,
+    /// see [`values_dax`]).
+    blank_row: bool,
 }
 
 impl Layout {
@@ -600,7 +628,7 @@ impl Exec<'_> {
             having_at,
             sort,
             formats,
-            distinct: false,
+            blank_row: false,
         }
     }
 
@@ -618,8 +646,8 @@ impl Exec<'_> {
         if groups.is_empty() && values.is_empty() {
             return Ok(Vec::new());
         }
-        let query = if layout.distinct && values.is_empty() {
-            values_dax(&groups)
+        let query = if values.is_empty() {
+            values_dax(&groups, &self.env.snapshot, layout.blank_row)
         } else {
             summarize_dax(&groups, &values)
         };
@@ -842,7 +870,7 @@ impl Exec<'_> {
         }
         self.mark_sort(&keys);
         let mut layout = self.layout(&groups, &[], &keys, true);
-        layout.distinct = true;
+        layout.blank_row = true;
         let mut rows = self.run(&layout)?;
         self.truncate(&mut rows, self.limits.max_rows);
         let categories = self.category_columns(&rows, &layout);

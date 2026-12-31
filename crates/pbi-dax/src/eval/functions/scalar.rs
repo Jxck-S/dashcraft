@@ -135,7 +135,8 @@ fn switch(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     let rest = args.get(1..).unwrap_or_default();
     let (pairs, remainder) = rest.as_chunks::<2>();
     for [cand, result] in pairs {
-        if v.dax_eq(&i.scalar(env, cand)?)? {
+        let cand = i.scalar(env, cand)?;
+        if v.is_blank() == cand.is_blank() && v.dax_eq(&cand)? {
             return i.eval(env, result);
         }
     }
@@ -202,10 +203,17 @@ fn or(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     ok(ops::or(l, r))
 }
 
+/// Whether `v` is an infinity or not a number (`1 / 0`), which only counts as an error for
+/// `IFERROR` and `ISERROR`.
+fn is_not_a_number(v: &Val) -> bool {
+    matches!(v, Val::Scalar(Value::Double(x)) if !x.is_finite())
+}
+
 fn iferror(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("IFERROR", args, 2, 2)?;
     match i.eval(env, arg("IFERROR", args, 0)?) {
-        Ok(v) => Ok(v),
+        Ok(v) if !is_not_a_number(&v) => Ok(v),
+        Ok(_) => i.eval(env, arg("IFERROR", args, 1)?),
         Err(e) if e.is_fatal() => Err(e),
         Err(_) => i.eval(env, arg("IFERROR", args, 1)?),
     }
@@ -214,7 +222,7 @@ fn iferror(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
 fn iserror(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("ISERROR", args, 1, 1)?;
     match i.eval(env, arg("ISERROR", args, 0)?) {
-        Ok(_) => ok(Value::Boolean(false)),
+        Ok(v) => ok(Value::Boolean(is_not_a_number(&v))),
         Err(e) if e.is_fatal() => Err(e),
         Err(_) => ok(Value::Boolean(true)),
     }
@@ -390,8 +398,8 @@ fn divide(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     let n = sarg(i, env, "DIVIDE", args, 0)?;
     let d = sarg(i, env, "DIVIDE", args, 1)?;
     match ops::to_f64(&d)? {
-        None => ok(sopt(i, env, args, 2)?),
-        Some(0.0) => ok(sopt(i, env, args, 2)?),
+        _ if n.is_blank() => ok(Value::Blank),
+        None | Some(0.0) => ok(sopt(i, env, args, 2)?),
         Some(_) => ok(ops::arith(BinaryOp::Div, &n, &d)?),
     }
 }
@@ -523,12 +531,14 @@ fn mod_(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     let d = ops::to_numeric(&sarg(i, env, "MOD", args, 1)?)?;
     let nf = ops::to_f64(&n)?.unwrap_or(0.0);
     let df = ops::to_f64(&d)?.unwrap_or(0.0);
+    if n.is_blank() && !d.is_blank() {
+        return ok(Value::Blank);
+    }
     if df == 0.0 {
         return Err(DaxError::argument("MOD", "division by zero"));
     }
     let int_n = match n {
         Value::Integer(a) => Some(a),
-        Value::Blank => Some(0),
         _ => None,
     };
     if let (Some(a), Value::Integer(b)) = (int_n, &d) {
@@ -553,7 +563,7 @@ fn power(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
 fn sqrt(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("SQRT", args, 1, 1)?;
     match ops::to_f64(&sarg(i, env, "SQRT", args, 0)?)? {
-        None => ok(Value::Double(0.0)),
+        None => ok(Value::Blank),
         Some(x) if x < 0.0 => Err(DaxError::argument(
             "SQRT",
             "cannot take the square root of a negative number",
@@ -564,7 +574,9 @@ fn sqrt(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
 
 fn sign(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("SIGN", args, 1, 1)?;
-    let x = ops::to_f64(&sarg(i, env, "SIGN", args, 0)?)?.unwrap_or(0.0);
+    let Some(x) = ops::to_f64(&sarg(i, env, "SIGN", args, 0)?)? else {
+        return ok(Value::Blank);
+    };
     ok(Value::Integer(if x > 0.0 {
         1
     } else if x < 0.0 {
@@ -605,7 +617,9 @@ fn lower(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
 
 fn len(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("LEN", args, 1, 1)?;
-    let t = text_arg(i, env, "LEN", args, 0)?.unwrap_or_default();
+    let Some(t) = text_arg(i, env, "LEN", args, 0)? else {
+        return ok(Value::Blank);
+    };
     ok(Value::Integer(
         i64::try_from(t.chars().count()).unwrap_or(i64::MAX),
     ))
@@ -753,7 +767,9 @@ fn containsstring(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("CONTAINSSTRING", args, 2, 2)?;
     let within = ops::to_text(&sarg(i, env, "CONTAINSSTRING", args, 0)?);
     let find = ops::to_text(&sarg(i, env, "CONTAINSSTRING", args, 1)?);
-    ok(Value::Boolean(wildcard_contains(&within, &find)))
+    ok(Value::Boolean(
+        !within.is_empty() && wildcard_contains(&within, &find),
+    ))
 }
 
 fn containsstringexact(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
@@ -849,10 +865,10 @@ fn format(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
 /// `FIXED(number[, decimals = 2[, no_commas = FALSE]])`.
 fn fixed(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("FIXED", args, 1, 3)?;
-    let v = sarg(i, env, "FIXED", args, 0)?;
-    if v.is_blank() {
-        return ok(Value::Blank);
-    }
+    let v = match sarg(i, env, "FIXED", args, 0)? {
+        Value::Blank => Value::Integer(0),
+        v => v,
+    };
     let decimals = match opt_arg(args, 1) {
         Some(e) => ops::to_i64(&i.scalar(env, e)?)?.unwrap_or(0),
         None => 2,
@@ -892,10 +908,8 @@ fn unichar(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
 fn unicode(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("UNICODE", args, 1, 1)?;
     let t = ops::to_text(&sarg(i, env, "UNICODE", args, 0)?);
-    match t.chars().next() {
-        Some(c) => ok(Value::Integer(i64::from(u32::from(c)))),
-        None => Err(DaxError::argument("UNICODE", "the text is empty")),
-    }
+    let first = t.chars().next();
+    ok(first.map_or(Value::Blank, |c| Value::Integer(i64::from(u32::from(c)))))
 }
 
 /// Maximum length of a `REPT` result (characters).
@@ -903,7 +917,9 @@ const MAX_REPT_CHARS: usize = 1 << 20;
 
 fn rept(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("REPT", args, 2, 2)?;
-    let t = ops::to_text(&sarg(i, env, "REPT", args, 0)?);
+    let t = sarg(i, env, "REPT", args, 0)?;
+    let is_blank = t.is_blank();
+    let t = ops::to_text(&t);
     let n = ops::to_i64(&sarg(i, env, "REPT", args, 1)?)?.unwrap_or(0);
     let n = usize::try_from(n)
         .map_err(|_| DaxError::argument("REPT", "the number of times cannot be negative"))?;
@@ -911,10 +927,7 @@ fn rept(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
         return Err(DaxError::argument("REPT", "the result is too long"));
     }
     i.charge_bytes(t.len().saturating_mul(n))?;
-    if n == 0 {
-        return ok(text(String::new()));
-    }
-    if t.is_empty() {
+    if is_blank {
         return ok(Value::Blank);
     }
     ok(text(t.repeat(n)))
@@ -1089,52 +1102,54 @@ fn utctoday(_: &Interp<'_>, _: &Env, args: &[Expr]) -> R {
 
 fn date(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("DATE", args, 3, 3)?;
+    let mut blanks = 0;
     let mut parts = [0i64; 3];
     for (n, slot) in parts.iter_mut().enumerate() {
-        *slot = ops::to_i64(&sarg(i, env, "DATE", args, n)?)?.unwrap_or(0);
+        match ops::to_i64(&sarg(i, env, "DATE", args, n)?)? {
+            Some(part) => *slot = part,
+            None => blanks += 1,
+        }
+    }
+    if blanks == parts.len() {
+        return ok(Value::Blank);
     }
     let [y, m, d] = parts;
     ok(ops::make_date(y, m, d)?)
 }
 
-/// Date part of an argument (BLANK is the serial date 0, 1899-12-30).
-fn date_part(i: &Interp<'_>, env: &Env, f: &str, args: &[Expr]) -> Result<(i64, u32, u32, i64)> {
+/// `part` of the year, month, day and seconds of an argument; BLANK of BLANK.
+fn date_part(
+    i: &Interp<'_>,
+    env: &Env,
+    f: &str,
+    args: &[Expr],
+    part: fn((i64, u32, u32, i64)) -> i64,
+) -> R {
     arity(f, args, 1, 1)?;
     let v = sarg(i, env, f, args, 0)?;
-    let us = match ops::to_datetime(&v)? {
-        Some(us) => us,
-        None => match ops::date_from_serial(0.0) {
-            Value::DateTime(us) => us,
-            _ => 0,
-        },
-    };
-    Ok(ops::civil(us))
+    ok(ops::to_datetime(&v)?.map_or(Value::Blank, |us| Value::Integer(part(ops::civil(us)))))
 }
 
 fn year(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
-    ok(Value::Integer(date_part(i, env, "YEAR", args)?.0))
+    date_part(i, env, "YEAR", args, |p| p.0)
 }
 
 fn month(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
-    ok(Value::Integer(i64::from(
-        date_part(i, env, "MONTH", args)?.1,
-    )))
+    date_part(i, env, "MONTH", args, |p| i64::from(p.1))
 }
 
 fn day(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
-    ok(Value::Integer(i64::from(date_part(i, env, "DAY", args)?.2)))
+    date_part(i, env, "DAY", args, |p| i64::from(p.2))
 }
 
 fn hour(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
-    ok(Value::Integer(date_part(i, env, "HOUR", args)?.3 / 3600))
+    date_part(i, env, "HOUR", args, |p| p.3 / 3600)
 }
 
 fn minute(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
-    ok(Value::Integer(
-        (date_part(i, env, "MINUTE", args)?.3 / 60) % 60,
-    ))
+    date_part(i, env, "MINUTE", args, |p| (p.3 / 60) % 60)
 }
 
 fn second(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
-    ok(Value::Integer(date_part(i, env, "SECOND", args)?.3 % 60))
+    date_part(i, env, "SECOND", args, |p| p.3 % 60)
 }

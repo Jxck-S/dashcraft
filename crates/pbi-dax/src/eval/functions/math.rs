@@ -8,7 +8,8 @@
 //!   (booleans 0/1, numeric text parsed, other text is a type error);
 //!   BLANK counts as 0, except for the rounding-to-a-multiple functions
 //!   (`MROUND`, `CEILING`, `FLOOR`, `ISO.CEILING`) whose BLANK number gives
-//!   BLANK, like `ROUND`.
+//!   BLANK, like `ROUND`, and for functions of BLANK only (`BITOR`, `GCD`).
+//!   The logarithm of BLANK is minus infinity.
 //! - An argument outside the function's domain (`LN(0)`, `ASIN(2)`,
 //!   `FACT(-1)` …) is an error, and so is a result that overflows or is not
 //!   a number (`EXP(1000)`): "the result is too large or too small". The
@@ -196,8 +197,9 @@ fn unary(
     op: fn(f64) -> std::result::Result<f64, &'static str>,
 ) -> R {
     arity(f, args, 1, 1)?;
-    let x = num(i, env, f, args, 0)?;
-    match op(x) {
+    let v = i.scalar(env, arg(f, args, 0)?)?;
+    match op(ops::to_f64(&v)?.unwrap_or(0.0)) {
+        Ok(0.0) if v.is_blank() => ok(Value::Blank),
         Ok(y) => real(f, y),
         Err(detail) => Err(invalid(f, detail)),
     }
@@ -232,25 +234,48 @@ fn positive(x: f64) -> std::result::Result<f64, &'static str> {
     }
 }
 
+/// [`unary`] for a logarithm: that of BLANK is minus infinity, while that of 0 is an error.
+fn logarithm(
+    i: &Interp<'_>,
+    env: &Env,
+    args: &[Expr],
+    f: &str,
+    op: fn(f64) -> std::result::Result<f64, &'static str>,
+) -> R {
+    arity(f, args, 1, 1)?;
+    let v = i.scalar(env, arg(f, args, 0)?)?;
+    match ops::to_f64(&v)? {
+        None => ok(Value::Double(f64::NEG_INFINITY)),
+        Some(x) => real(f, op(x).map_err(|detail| invalid(f, detail))?),
+    }
+}
+
 fn ln(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
-    unary(i, env, args, "LN", |x| positive(x).map(f64::ln))
+    logarithm(i, env, args, "LN", |x| positive(x).map(f64::ln))
 }
 
 fn log10(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
-    unary(i, env, args, "LOG10", |x| positive(x).map(f64::log10))
+    logarithm(i, env, args, "LOG10", |x| positive(x).map(f64::log10))
 }
 
 /// `LOG(number[, base = 10])`.
 fn log(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("LOG", args, 1, 2)?;
-    let x = num(i, env, "LOG", args, 0)?;
-    let base = num_or(i, env, args, 1, 10.0)?;
+    let number = ops::to_f64(&i.scalar(env, arg("LOG", args, 0)?)?)?;
+    let base = match opt_arg(args, 1) {
+        Some(_) => num(i, env, "LOG", args, 1)?,
+        None => 10.0,
+    };
+    let x = number.unwrap_or(1.0);
     positive(x).map_err(|d| invalid("LOG", d))?;
     if base <= 0.0 || base == 1.0 || base.is_nan() {
         return Err(invalid(
             "LOG",
             "the base must be greater than 0 and different from 1",
         ));
+    }
+    if number.is_none() {
+        return ok(Value::Double(f64::NEG_INFINITY));
     }
     let y = if base == 10.0 {
         x.log10()
@@ -490,16 +515,22 @@ fn permut(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     whole("PERMUT", p)
 }
 
-/// Two non-negative integers below 2^53 (`GCD`/`LCM`).
-fn gcd_args(i: &Interp<'_>, env: &Env, f: &str, args: &[Expr]) -> Result<(u64, u64)> {
-    let (a, b) = pair(i, env, f, args)?;
+/// Two non-negative integers below 2^53 (`GCD`/`LCM`); `None` when both are BLANK.
+fn gcd_args(i: &Interp<'_>, env: &Env, f: &str, args: &[Expr]) -> Result<Option<(u64, u64)>> {
+    arity(f, args, 2, 2)?;
+    let a = ops::to_f64(&i.scalar(env, arg(f, args, 0)?)?)?;
+    let b = ops::to_f64(&i.scalar(env, arg(f, args, 1)?)?)?;
+    if a.is_none() && b.is_none() {
+        return Ok(None);
+    }
+    let (a, b) = (a.unwrap_or(0.0).trunc(), b.unwrap_or(0.0).trunc());
     if a < 0.0 || b < 0.0 {
         return Err(invalid(f, "the numbers cannot be negative"));
     }
-    if a >= MAX_EXACT || b >= MAX_EXACT {
+    if [a, b].iter().any(|n| !n.is_finite() || *n >= MAX_EXACT) {
         return Err(invalid(f, "the numbers must be less than 2^53"));
     }
-    Ok((a as u64, b as u64))
+    Ok(Some((a as u64, b as u64)))
 }
 
 fn euclid(mut a: u64, mut b: u64) -> u64 {
@@ -512,12 +543,16 @@ fn euclid(mut a: u64, mut b: u64) -> u64 {
 }
 
 fn gcd(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
-    let (a, b) = gcd_args(i, env, "GCD", args)?;
+    let Some((a, b)) = gcd_args(i, env, "GCD", args)? else {
+        return ok(Value::Blank);
+    };
     ok(Value::Integer(i64::try_from(euclid(a, b)).unwrap_or(0)))
 }
 
 fn lcm(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
-    let (a, b) = gcd_args(i, env, "LCM", args)?;
+    let Some((a, b)) = gcd_args(i, env, "LCM", args)? else {
+        return ok(Value::Blank);
+    };
     if a == 0 || b == 0 {
         return ok(Value::Integer(0));
     }
@@ -535,12 +570,14 @@ fn quotient(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     let n = ops::to_numeric(&i.scalar(env, arg("QUOTIENT", args, 0)?)?)?;
     let d = ops::to_numeric(&i.scalar(env, arg("QUOTIENT", args, 1)?)?)?;
     let df = ops::to_f64(&d)?.unwrap_or(0.0);
+    if n.is_blank() && !d.is_blank() {
+        return ok(Value::Blank);
+    }
     if df == 0.0 {
         return Err(invalid("QUOTIENT", "division by zero"));
     }
     let int_n = match n {
         Value::Integer(a) => Some(a),
-        Value::Blank => Some(0),
         _ => None,
     };
     if let (Some(a), Value::Integer(b)) = (int_n, &d)
@@ -562,8 +599,10 @@ fn parity_round(f: &str, x: f64, odd: bool) -> R {
 
 fn even(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
     arity("EVEN", args, 1, 1)?;
-    let x = num(i, env, "EVEN", args, 0)?;
-    parity_round("EVEN", x, false)
+    match ops::to_f64(&i.scalar(env, arg("EVEN", args, 0)?)?)? {
+        Some(x) => parity_round("EVEN", x, false),
+        None => ok(Value::Blank),
+    }
 }
 
 fn odd(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
@@ -737,11 +776,13 @@ fn randbetween(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {
 
 // ---- bit functions ----------------------------------------------------------------
 
-/// A 64-bit integer argument (truncated; BLANK → 0).
-fn bit_arg(i: &Interp<'_>, env: &Env, f: &str, args: &[Expr], n: usize) -> Result<i64> {
-    let x = num(i, env, f, args, n)?.trunc();
-    if x.abs() < 9.2e18 {
-        Ok(x as i64)
+/// A 64-bit integer argument (truncated; `None`: BLANK).
+fn bit_arg(i: &Interp<'_>, env: &Env, f: &str, args: &[Expr], n: usize) -> Result<Option<i64>> {
+    let Some(x) = ops::to_f64(&i.scalar(env, arg(f, args, n)?)?)? else {
+        return Ok(None);
+    };
+    if x.trunc().abs() < 9.2e18 {
+        Ok(Some(x.trunc() as i64))
     } else {
         Err(invalid(f, "the number must be a 64-bit integer"))
     }
@@ -751,7 +792,15 @@ fn bitwise(i: &Interp<'_>, env: &Env, args: &[Expr], f: &str, op: fn(i64, i64) -
     arity(f, args, 2, 2)?;
     let a = bit_arg(i, env, f, args, 0)?;
     let b = bit_arg(i, env, f, args, 1)?;
-    ok(Value::Integer(op(a, b)))
+    let is_blank = match f {
+        "BITAND" => a.is_none() || b.is_none(),
+        "BITOR" | "BITXOR" => a.is_none() && b.is_none(),
+        _ => a.is_none(),
+    };
+    if is_blank {
+        return ok(Value::Blank);
+    }
+    ok(Value::Integer(op(a.unwrap_or(0), b.unwrap_or(0))))
 }
 
 fn bitand(i: &Interp<'_>, env: &Env, args: &[Expr]) -> R {

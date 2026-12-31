@@ -5,6 +5,34 @@ every wave or merged change ([AGENTS.md §9](../AGENTS.md#9-dev-log)); details l
 the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by short hash
 (`git show <hash>`) once it is known; the entries below predate the current history and carry none.
 
+## 2026-12-31
+
+### DAX answers checked against the Power BI service, and larger Parquet files
+
+- **What**: about 1,360 small queries were sent to the Power BI service (`executeQueries`) and
+  compared with `pbi-dax`: 595 scalar expressions, the rest `SUMMARIZECOLUMNS` queries over a star
+  model under every kind of filter. What differed is fixed, and the answers are in the tests.
+- **Group values**: a filter restricts the values of a group table only when it has columns of
+  that table: a column filter on it, or the rows of a table that is related to it. A filter on the
+  *one* side does not restrict a column of the *many* side (`FilterContext::with_columns_of`
+  replaces `expanded_to`), whether it is an argument, an outer filter or a context transition,
+  with or without expressions, and whatever the cross-filter direction. The 11 `acme-filters`
+  recordings fit this rule as well as the previous one; the difference only shows for a fact
+  column under a dimension filter, or `Products` under `Categories`. Without expressions, related
+  tables are combined like any others. One filter argument over several group tables keeps only
+  its own combinations; the same filter around the call does not (`Together` in `tables.rs`).
+- **Visuals without values**: they used `SUMMARIZECOLUMNS`, where such filters no longer count.
+  Power BI lists them with `DISTINCT` or `SUMMARIZE`, and so does `exec::values_dax` now.
+- **`CALCULATE` conditions**: `compared.rs` finds the aggregations over other tables that a
+  true/false filter may use, evaluates each once and compares the column with the result.
+- **BLANK and numbers**: see the "Numeric conventions" and "Known semantic gaps" of
+  `crates/pbi-dax/FUNCTIONS.md`.
+- **Parquet**: `value/column.rs` keeps a column in the Arrow arrays it was read in, and
+  `stdlib/row_fn.rs` calls a function of a row with only the fields it reads. A file without rows
+  no longer fails its check.
+- **Not done**: the text of infinity, `NaN = NaN`, and overflow of a fixed decimal (listed in
+  FUNCTIONS.md).
+
 ## 2026-12-30
 
 ### `SUMMARIZECOLUMNS`: composed measures in one pass, two lost-group fixes

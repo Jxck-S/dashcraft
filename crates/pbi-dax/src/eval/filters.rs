@@ -34,6 +34,7 @@
 //! other filter on that table, as DAX does: `CALCULATE([Sales],
 //! DATESYTD('Date'[Date]))` in a month row keeps the whole year to date.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -43,12 +44,13 @@ use pbi_engine::{
 };
 use pbi_model::names::names_eq;
 
-use super::context::{Env, RowFrame};
+use super::compared::{Columns, Total, compared};
+use super::context::{Env, RowFrame, VarValue};
 use super::error::{DaxError, Result};
 use super::functions;
-use super::interp::Interp;
+use super::interp::{Interp, Val};
 use super::table::{RowPos, VirtualTable};
-use crate::syntax::{Expr, ExprKind, for_each_expr};
+use crate::syntax::{Expr, ExprKind, Span, for_each_expr};
 
 /// A filter-removing `CALCULATE` modifier.
 #[derive(Debug, Clone)]
@@ -673,7 +675,11 @@ impl Interp<'_> {
         if let Some(name) = self.unsupported_call(pred) {
             return Err(DaxError::UnsupportedFunction { name });
         }
-        let cols = self.predicate_columns(env, pred);
+        let (cols, totals) = match compared(self, env, pred) {
+            Some(of) if of.columns.is_empty() => (of.of_outer_row, of.totals),
+            Some(of) => (of.columns, of.totals),
+            None => (self.predicate_columns(env, pred), Vec::new()),
+        };
         let Some((table, _)) = cols.first().cloned() else {
             return Err(DaxError::argument(
                 function,
@@ -694,6 +700,7 @@ impl Interp<'_> {
         }
         let names: Vec<String> = cols.into_iter().map(|(_, c)| c).collect();
         let all = self.all_columns(&table, &names, true)?;
+        let (env, pred) = &self.with_totals(env, pred, &totals)?;
         let mut keep: Vec<RowPos> = Vec::new();
         for pos in all.positions() {
             self.check_cancel()?;
@@ -714,11 +721,43 @@ impl Interp<'_> {
         self.tuple_filter(&table, &names, &tuples)
     }
 
+    /// `pred` with each of `totals` worked out once, in a variable of the environment it comes
+    /// with. An aggregation in a true/false filter doesn't see the row that is tested.
+    fn with_totals<'e>(
+        &self,
+        env: &Env,
+        pred: &'e Expr,
+        totals: &[Total<'_>],
+    ) -> Result<(Env, Cow<'e, Expr>)> {
+        if totals.is_empty() {
+            return Ok((env.clone(), Cow::Borrowed(pred)));
+        }
+        let mut env = env.clone();
+        let mut known = Vec::with_capacity(totals.len());
+        for (n, total) in totals.iter().enumerate() {
+            let name = format!("\u{2}{n}");
+            let value = match total.result(self, &env) {
+                Ok(Val::Scalar(value)) => VarValue::Scalar(value),
+                Ok(Val::Table(table)) => VarValue::Table(table),
+                Err(e) if e.is_fatal() || e.is_unsupported() => return Err(e),
+                Err(e) => {
+                    known.push(failing(&e));
+                    continue;
+                }
+            };
+            env = env.with_var(&name, value);
+            known.push(ExprKind::VarRef(name));
+        }
+        let mut condition = pred.clone();
+        put_totals(&mut condition, pred, totals, &known);
+        Ok((env, Cow::Owned(condition)))
+    }
+
     /// Stored columns referenced by a predicate. Columns that resolve in
     /// the current row context are treated as constants (`T[k] =
     /// Other[k]` inside an iterator over `Other`) unless nothing else is
     /// referenced.
-    fn predicate_columns(&self, env: &Env, pred: &Expr) -> Vec<(String, String)> {
+    fn predicate_columns(&self, env: &Env, pred: &Expr) -> Columns {
         let mut refs: Vec<(Option<String>, String)> = Vec::new();
         for_each_expr(pred, |e| {
             if let ExprKind::ColumnRef { table, column } = &e.kind {
@@ -756,5 +795,27 @@ impl Interp<'_> {
             }
         }
         if free.is_empty() { bound } else { free }
+    }
+}
+
+/// A call that fails like a total did: the condition may skip it, so it fails only where it is
+/// read.
+fn failing(e: &DaxError) -> ExprKind {
+    let text = Expr::new(ExprKind::String(e.to_string()), Span::default());
+    ExprKind::Call {
+        name: "ERROR".to_owned(),
+        raw_name: "ERROR".to_owned(),
+        args: vec![text],
+    }
+}
+
+/// Replaces in `copy` (a copy of `of`) each of `totals` by what is `known` of it.
+fn put_totals(copy: &mut Expr, of: &Expr, totals: &[Total<'_>], known: &[ExprKind]) {
+    if let Some((_, value)) = totals.iter().zip(known).find(|(t, _)| t.is(of)) {
+        copy.kind = value.clone();
+        return;
+    }
+    for (copy, of) in copy.children_mut().into_iter().zip(of.children()) {
+        put_totals(copy, of, totals, known);
     }
 }

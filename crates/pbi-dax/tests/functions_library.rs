@@ -240,9 +240,9 @@ fn invalid_arguments_are_errors_naming_the_function() {
     let cases = [
         ("LN(0)", "LN"),
         ("LN(-1)", "LN"),
-        ("LN(BLANK())", "LN"),
         ("LOG(-1)", "LOG"),
         ("LOG(10, 1)", "LOG"),
+        ("LOG(100, BLANK())", "LOG"),
         ("LOG(10, -2)", "LOG"),
         ("LOG10(0)", "LOG10"),
         ("SQRTPI(-1)", "SQRTPI"),
@@ -422,20 +422,20 @@ fn invalid_arguments_are_errors_naming_the_function() {
 fn blank_arguments_follow_the_numeric_conventions() {
     let f = fx();
     let cases = [
-        ("SIN(BLANK())", Value::Double(0.0)),
+        ("SIN(BLANK())", Value::Blank),
         ("COS(BLANK())", Value::Double(1.0)),
         ("FACT(BLANK())", Value::Double(1.0)),
-        ("EVEN(BLANK())", Value::Integer(0)),
+        ("EVEN(BLANK())", Value::Blank),
         ("ODD(BLANK())", Value::Integer(1)),
-        ("BITAND(BLANK(), 5)", Value::Integer(0)),
-        ("LOG(100, BLANK())", Value::Double(2.0)),
+        ("BITAND(BLANK(), 5)", Value::Blank),
+        ("LN(BLANK())", Value::Double(f64::NEG_INFINITY)),
         ("NORM.S.DIST(BLANK(), TRUE)", Value::Double(0.5)),
         ("CEILING(BLANK(), 1)", Value::Blank),
         ("FLOOR(BLANK(), 1)", Value::Blank),
         ("ISO.CEILING(BLANK())", Value::Blank),
         ("MROUND(BLANK(), 3)", Value::Blank),
         ("CEILING(2.5, BLANK())", Value::Double(0.0)),
-        ("YEARFRAC(BLANK(), BLANK())", Value::Double(0.0)),
+        ("YEARFRAC(BLANK(), BLANK())", Value::Blank),
         ("NETWORKDAYS(BLANK(), BLANK())", Value::Blank),
         (
             "GEOMEAN(T[N])",
@@ -455,7 +455,7 @@ fn blank_arguments_follow_the_numeric_conventions() {
     for (src, want) in cases {
         let got = f.value(src);
         match (&got, &want) {
-            (Value::Double(a), Value::Double(b)) => {
+            (Value::Double(a), Value::Double(b)) if b.is_finite() => {
                 assert!(
                     (a - b).abs() <= 1e-12 * b.abs().max(1.0),
                     "{src}: {a} vs {b}"
@@ -911,7 +911,16 @@ impl Lcg {
 fn new_functions_never_panic_on_any_argument_shape() {
     let f = fx();
     let mut rng = Lcg(0x5EED);
-    let passthrough = ["IF.EAGER", "EVALUATEANDLOG", "ERROR", "EDATE", "EOMONTH"];
+    let passthrough = [
+        "IF.EAGER",
+        "EVALUATEANDLOG",
+        "ERROR",
+        "EDATE",
+        "EOMONTH",
+        "LN",
+        "LOG",
+        "LOG10",
+    ];
     let mut ok = 0usize;
     for name in NEW_FUNCTIONS {
         for _ in 0..400 {
@@ -925,7 +934,7 @@ fn new_functions_never_panic_on_any_argument_shape() {
             let pool = if rng.next(2) == 0 { &ARGS[..20] } else { ARGS };
             let args: Vec<&str> = (0..count).map(|_| pool[rng.next(pool.len())]).collect();
             let src = format!("{name}({})", args.join(", "));
-            // Errors are fine; panics and non-finite numbers are not.
+            // Errors are fine; panics and non-finite numbers are not (but the logarithm of BLANK).
             if let Ok(v) = f.eval(&src) {
                 ok += 1;
                 if let Value::Double(x) = v {
@@ -1035,7 +1044,7 @@ fn parity_functions_never_panic_on_any_argument_shape() {
             };
             let args: Vec<&str> = (0..count).map(|_| pool[rng.next(pool.len())]).collect();
             let src = format!("{name}({})", args.join(", "));
-            // Errors are fine; panics and non-finite numbers are not.
+            // Errors are fine; panics and non-finite numbers are not (but the logarithm of BLANK).
             if let Ok(v) = f.eval(&src) {
                 ok += 1;
                 if let Value::Double(x) = v {

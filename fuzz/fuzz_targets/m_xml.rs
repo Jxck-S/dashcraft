@@ -26,6 +26,8 @@ fn engine() -> Engine {
         clock: Arc::new(FixedClock::utc(now)),
         limits: Limits {
             max_rows: 256,
+            max_table_rows: 256,
+            max_table_bytes: 64 * 1024,
             max_steps: 20_000,
             max_depth: 64,
             max_binary_bytes: 64 * 1024,

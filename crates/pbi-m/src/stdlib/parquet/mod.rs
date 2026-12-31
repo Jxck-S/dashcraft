@@ -12,20 +12,10 @@ use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
-use arrow::array::{
-    Array, ArrayRef, BinaryArray, BooleanArray, Date32Array, Date64Array, Decimal128Array,
-    Decimal256Array, DurationMicrosecondArray, DurationMillisecondArray, DurationNanosecondArray,
-    DurationSecondArray, FixedSizeBinaryArray, Float32Array, Float64Array, Int8Array, Int16Array,
-    Int32Array, Int64Array, LargeBinaryArray, LargeStringArray, StringArray, StringViewArray,
-    Time32MillisecondArray, Time32SecondArray, Time64MicrosecondArray, Time64NanosecondArray,
-    TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray,
-    TimestampSecondArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
-};
+use arrow::array::Array;
 use arrow::compute::cast;
-use arrow::datatypes::{DataType as ArrowType, TimeUnit};
-use arrow::util::display::{ArrayFormatter, FormatOptions};
+use arrow::datatypes::DataType as ArrowType;
 use bytes::Bytes;
-use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Utc};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
 use self::thrift::{CompactReader, FieldType, ThriftError};
@@ -34,7 +24,8 @@ use crate::eval::interp::{Interp, convert_error};
 use crate::merror::MError;
 use crate::stdlib::Builder;
 use crate::stdlib::args::arg;
-use crate::value::{BinaryValue, Facet, Lazy, TableValue, TypeValue, Value};
+use crate::value::column::Chunk;
+use crate::value::{Column, Facet, TableValue, TypeValue, Value};
 
 const PARQUET_MAGIC: &[u8; 4] = b"PAR1";
 /// Maximum serialized Thrift footer accepted (64 MiB).
@@ -43,10 +34,12 @@ pub const MAX_FOOTER_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_COLUMNS: usize = 16_384;
 /// Maximum declared uncompressed bytes for a single page (256 MiB).
 pub const MAX_PAGE_UNCOMPRESSED_BYTES: usize = 256 * 1024 * 1024;
-/// Maximum cumulative uncompressed bytes across all pages in one file (1 GiB).
-pub const MAX_TOTAL_UNCOMPRESSED_BYTES: u64 = 1024 * 1024 * 1024;
+/// Maximum cumulative uncompressed bytes across all pages in one file (16 GiB).
+pub const MAX_TOTAL_UNCOMPRESSED_BYTES: u64 = 16 * 1024 * 1024 * 1024;
 /// Maximum total pages walked in pre-validation.
 pub const MAX_PAGES: usize = 1_000_000;
+/// Rows per batch, and so per chunk of a column.
+const BATCH_ROWS: usize = 65_536;
 
 /// Error raised by [`validate_parquet`] before Arrow/Parquet decoding runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,21 +96,23 @@ fn parquet_document(it: &Interp, args: &[Value]) -> Result<Value, MError> {
         .plain()
         .as_binary()
         .ok_or_else(|| convert_error(source, "Binary"))?;
-    let bytes = bin.bytes(it.opts.limits.max_binary_bytes)?;
+    let limits = &it.opts.limits;
+    let max_bytes = u64::try_from(limits.max_table_bytes).unwrap_or(u64::MAX);
+    let bytes = bin.bytes(limits.max_binary_bytes.max(max_bytes))?;
     it.tick()?;
 
-    validate_parquet(&bytes, Some(it.opts.limits.max_rows)).map_err(|e| {
+    validate_parquet(&bytes, Some(it.opts.limits.max_table_rows)).map_err(|e| {
         if e.row_limit_exceeded {
             MError::limit(
                 crate::merror::LimitKind::Rows,
-                it.opts.limits.max_rows as u64,
+                it.opts.limits.max_table_rows as u64,
             )
         } else {
             MError::data_format(e.message)
         }
     })?;
 
-    decode_parquet_table(it, &bytes).map(Value::Table)
+    decode_parquet_table(it, bytes).map(Value::Table)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -388,6 +383,7 @@ fn parse_column_metadata(
     let mut total_uncompressed: Option<i64> = None;
     let mut data_offset: Option<i64> = None;
     let mut dict_offset: Option<i64> = None;
+    let mut no_values = false;
 
     while let Some((id, ty)) = r.read_field_header(&mut last_id)? {
         match (id, ty) {
@@ -400,9 +396,11 @@ fn parse_column_metadata(
                 }
             }
             (5, FieldType::I64) => {
-                if r.read_zigzag64()? < 0 {
+                let n = r.read_zigzag64()?;
+                if n < 0 {
                     return Err(ParquetError::invalid("negative column num_values."));
                 }
+                no_values = n == 0;
             }
             (6, FieldType::I64) => {
                 let n = r.read_zigzag64()?;
@@ -438,6 +436,16 @@ fn parse_column_metadata(
         data_offset.ok_or_else(|| ParquetError::invalid("missing data_page_offset."))?,
     )
     .map_err(|_| ParquetError::invalid("Parquet data_page_offset out of range."))?;
+    // Writers point an empty table's columns past the data, or write only an empty dictionary
+    // and no data page: there is nothing to read.
+    if comp_len == 0 || (no_values && data_off == 0) {
+        return Ok(ColumnSpan {
+            codec,
+            start: 0,
+            compressed_len: 0,
+            has_dict_offset: false,
+        });
+    }
     if data_off < 4 || data_off > footer_start {
         return Err(ParquetError::invalid(
             "Parquet data_page_offset extends outside data section.",
@@ -679,8 +687,8 @@ fn validate_data_page_v2(r: &mut CompactReader<'_>) -> Result<(bool, usize), Par
     Ok((uses_dict, levels))
 }
 
-fn decode_parquet_table(it: &Interp, bytes: &[u8]) -> Result<TableValue, MError> {
-    let buf = Bytes::copy_from_slice(bytes);
+fn decode_parquet_table(it: &Interp, bytes: Arc<[u8]>) -> Result<TableValue, MError> {
+    let buf = Bytes::from_owner(bytes);
     let builder = catch_unwind(AssertUnwindSafe(|| {
         ParquetRecordBatchReaderBuilder::try_new(buf)
     }))
@@ -699,12 +707,15 @@ fn decode_parquet_table(it: &Interp, bytes: &[u8]) -> Result<TableValue, MError>
         .map(|f| m_type_for(f.data_type(), f.is_nullable()))
         .collect();
 
-    let mut reader = catch_unwind(AssertUnwindSafe(|| builder.with_batch_size(8192).build()))
-        .map_err(|_| MError::data_format("Parquet reader initialization panicked."))?
-        .map_err(|e| MError::data_format(format!("Parquet error: {e}")))?;
+    let mut reader = catch_unwind(AssertUnwindSafe(|| {
+        builder.with_batch_size(BATCH_ROWS).build()
+    }))
+    .map_err(|_| MError::data_format("Parquet reader initialization panicked."))?
+    .map_err(|e| MError::data_format(format!("Parquet error: {e}")))?;
 
-    let mut columns: Vec<Vec<Lazy>> = (0..names.len()).map(|_| Vec::new()).collect();
+    let mut columns: Vec<Vec<Chunk>> = (0..names.len()).map(|_| Vec::new()).collect();
     let mut total_rows = 0usize;
+    let mut total_bytes = 0usize;
 
     loop {
         it.tick()?;
@@ -715,15 +726,30 @@ fn decode_parquet_table(it: &Interp, bytes: &[u8]) -> Result<TableValue, MError>
         };
         let batch = batch_res.map_err(|e| MError::data_format(format!("Parquet error: {e}")))?;
         total_rows = total_rows.saturating_add(batch.num_rows());
-        it.check_rows(total_rows)?;
+        it.check_table(total_rows, true)?;
 
         for (array, column) in batch.columns().iter().zip(columns.iter_mut()) {
-            catch_unwind(AssertUnwindSafe(|| append_arrow_column(array, column)))
-                .map_err(|_| MError::data_format("Parquet value conversion panicked."))??;
+            let array = match array.data_type() {
+                ArrowType::Dictionary(_, values) => {
+                    catch_unwind(AssertUnwindSafe(|| cast(array, values)))
+                        .map_err(|_| MError::data_format("Parquet value conversion panicked."))?
+                        .map_err(|e| {
+                            MError::data_format(format!("Parquet dictionary decode: {e}"))
+                        })?
+                }
+                _ => Arc::clone(array),
+            };
+            total_bytes = total_bytes.saturating_add(array.get_array_memory_size());
+            it.check_table_bytes(total_bytes)?;
+            column.push(Chunk::Arrow(array));
         }
     }
 
-    TableValue::new(names, types, columns.into_iter().map(Arc::new).collect())
+    TableValue::new(
+        names,
+        types,
+        columns.into_iter().map(Column::packed).collect::<Vec<_>>(),
+    )
 }
 
 fn m_type_for(dt: &ArrowType, nullable: bool) -> TypeValue {
@@ -754,194 +780,4 @@ fn m_type_for(dt: &ArrowType, nullable: bool) -> TypeValue {
         _ => TypeValue::any(),
     };
     if nullable { base.nullable() } else { base }
-}
-
-fn epoch() -> NaiveDate {
-    NaiveDate::from_ymd_opt(1970, 1, 1).unwrap_or(NaiveDate::MIN)
-}
-
-fn timestamp_from_unit(raw: i64, unit: TimeUnit) -> Option<DateTime<Utc>> {
-    match unit {
-        TimeUnit::Second => DateTime::from_timestamp(raw, 0),
-        TimeUnit::Millisecond => DateTime::from_timestamp_millis(raw),
-        TimeUnit::Microsecond => DateTime::from_timestamp_micros(raw),
-        TimeUnit::Nanosecond => Some(DateTime::from_timestamp_nanos(raw)),
-    }
-}
-
-fn time_from_nanos(nanos: i64) -> Option<NaiveTime> {
-    if nanos < 0 {
-        return None;
-    }
-    let secs = u32::try_from(nanos / 1_000_000_000).ok()?;
-    let rem_nanos = u32::try_from(nanos % 1_000_000_000).ok()?;
-    NaiveTime::from_num_seconds_from_midnight_opt(secs, rem_nanos)
-}
-
-fn append_arrow_column(array: &ArrayRef, out: &mut Vec<Lazy>) -> Result<(), MError> {
-    if let ArrowType::Dictionary(_, val_ty) = array.data_type() {
-        let unpacked = cast(array, val_ty)
-            .map_err(|e| MError::data_format(format!("Parquet dictionary decode: {e}")))?;
-        return append_arrow_column(&unpacked, out);
-    }
-
-    out.reserve(array.len());
-    macro_rules! push_prim {
-        ($arr:ty, |$v:ident| $conv:expr) => {{
-            if let Some(a) = array.as_any().downcast_ref::<$arr>() {
-                for i in 0..a.len() {
-                    let cell = if a.is_null(i) {
-                        Value::Null
-                    } else {
-                        let $v = a.value(i);
-                        $conv
-                    };
-                    out.push(Lazy::Value(cell));
-                }
-                return Ok(());
-            }
-        }};
-    }
-
-    push_prim!(BooleanArray, |v| Value::Logical(v));
-    push_prim!(Int8Array, |v| Value::Number(f64::from(v)));
-    push_prim!(Int16Array, |v| Value::Number(f64::from(v)));
-    push_prim!(Int32Array, |v| Value::Number(f64::from(v)));
-    push_prim!(Int64Array, |v| Value::Number(v as f64));
-    push_prim!(UInt8Array, |v| Value::Number(f64::from(v)));
-    push_prim!(UInt16Array, |v| Value::Number(f64::from(v)));
-    push_prim!(UInt32Array, |v| Value::Number(f64::from(v)));
-    push_prim!(UInt64Array, |v| Value::Number(v as f64));
-    push_prim!(Float32Array, |v| Value::Number(f64::from(v)));
-    push_prim!(Float64Array, |v| Value::Number(v));
-    push_prim!(StringArray, |v| Value::Text(Arc::from(v)));
-    push_prim!(LargeStringArray, |v| Value::Text(Arc::from(v)));
-    push_prim!(StringViewArray, |v| Value::Text(Arc::from(v)));
-    push_prim!(BinaryArray, |v| Value::Binary(BinaryValue::from_bytes(
-        v.to_vec()
-    )));
-    push_prim!(LargeBinaryArray, |v| Value::Binary(
-        BinaryValue::from_bytes(v.to_vec())
-    ));
-    push_prim!(FixedSizeBinaryArray, |v| {
-        Value::Binary(BinaryValue::from_bytes(v.to_vec()))
-    });
-    push_prim!(Date32Array, |v| {
-        epoch()
-            .checked_add_signed(TimeDelta::days(i64::from(v)))
-            .map_or(Value::Null, Value::Date)
-    });
-    push_prim!(Date64Array, |v| {
-        DateTime::from_timestamp_millis(v).map_or(Value::Null, |dt| Value::Date(dt.date_naive()))
-    });
-    push_prim!(Time32SecondArray, |v| {
-        time_from_nanos(i64::from(v) * 1_000_000_000).map_or(Value::Null, Value::Time)
-    });
-    push_prim!(Time32MillisecondArray, |v| {
-        time_from_nanos(i64::from(v) * 1_000_000).map_or(Value::Null, Value::Time)
-    });
-    push_prim!(Time64MicrosecondArray, |v| {
-        v.checked_mul(1_000)
-            .and_then(time_from_nanos)
-            .map_or(Value::Null, Value::Time)
-    });
-    push_prim!(Time64NanosecondArray, |v| {
-        time_from_nanos(v).map_or(Value::Null, Value::Time)
-    });
-    push_prim!(DurationSecondArray, |v| TimeDelta::try_seconds(v)
-        .map_or(Value::Null, Value::Duration));
-    push_prim!(DurationMillisecondArray, |v| {
-        TimeDelta::try_milliseconds(v).map_or(Value::Null, Value::Duration)
-    });
-    push_prim!(DurationMicrosecondArray, |v| {
-        Value::Duration(TimeDelta::microseconds(v))
-    });
-    push_prim!(DurationNanosecondArray, |v| {
-        Value::Duration(TimeDelta::nanoseconds(v))
-    });
-
-    match array.data_type() {
-        ArrowType::Decimal128(_, scale) => {
-            if let Some(a) = array.as_any().downcast_ref::<Decimal128Array>() {
-                let factor = 10f64.powi(i32::from(*scale));
-                for i in 0..a.len() {
-                    let cell = if a.is_null(i) {
-                        Value::Null
-                    } else {
-                        Value::Number((a.value(i) as f64) / factor)
-                    };
-                    out.push(Lazy::Value(cell));
-                }
-                return Ok(());
-            }
-        }
-        ArrowType::Decimal256(_, scale) => {
-            if let Some(a) = array.as_any().downcast_ref::<Decimal256Array>() {
-                let scale = *scale;
-                for i in 0..a.len() {
-                    let cell = if a.is_null(i) {
-                        Value::Null
-                    } else {
-                        let s = a.value(i).to_string();
-                        let val =
-                            s.parse::<f64>().unwrap_or(f64::NAN) / 10f64.powi(i32::from(scale));
-                        Value::Number(val)
-                    };
-                    out.push(Lazy::Value(cell));
-                }
-                return Ok(());
-            }
-        }
-        ArrowType::Timestamp(unit, tz) => {
-            let unit = *unit;
-            let has_tz = tz.is_some();
-            macro_rules! push_ts {
-                ($arr:ty) => {{
-                    if let Some(a) = array.as_any().downcast_ref::<$arr>() {
-                        for i in 0..a.len() {
-                            let cell = if a.is_null(i) {
-                                Value::Null
-                            } else if let Some(dt) = timestamp_from_unit(a.value(i), unit) {
-                                if has_tz {
-                                    Value::DateTimeZone(dt.fixed_offset())
-                                } else {
-                                    let naive: NaiveDateTime = dt.naive_utc();
-                                    Value::DateTime(naive)
-                                }
-                            } else {
-                                Value::Null
-                            };
-                            out.push(Lazy::Value(cell));
-                        }
-                        return Ok(());
-                    }
-                }};
-            }
-            push_ts!(TimestampSecondArray);
-            push_ts!(TimestampMillisecondArray);
-            push_ts!(TimestampMicrosecondArray);
-            push_ts!(TimestampNanosecondArray);
-        }
-        _ => {}
-    }
-
-    if let Ok(formatter) = ArrayFormatter::try_new(
-        array.as_ref(),
-        &FormatOptions::default().with_display_error(true),
-    ) {
-        for i in 0..array.len() {
-            let cell = if array.is_null(i) {
-                Value::Null
-            } else {
-                Value::Text(Arc::from(formatter.value(i).to_string()))
-            };
-            out.push(Lazy::Value(cell));
-        }
-        return Ok(());
-    }
-
-    for _ in 0..array.len() {
-        out.push(Lazy::Value(Value::Null));
-    }
-    Ok(())
 }
