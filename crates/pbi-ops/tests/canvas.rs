@@ -2165,6 +2165,43 @@ async fn expanding_a_matrix_row_shows_the_groups_below_it() {
     assert!(!closed["svg"].as_str().unwrap().contains(">Item "));
 }
 
+/// Expanding every row after opening one closes the opened one (it is
+/// toggled against the new level), even though the query returns the same
+/// data before and after: the render cache keys matrices by their drill.
+#[tokio::test(flavor = "multi_thread")]
+async fn expanding_all_after_one_matrix_row_redraws_the_matrix() {
+    let dir = tmp_dir("pbi-ops-matrix-");
+    let pbip = mini_pbip(dir.path());
+    write_matrix(dir.path(), false, json!({}));
+    let r = Runner::new();
+    let doc = r.open(json!({"path": pbip})).await;
+    let page = r
+        .run("canvas.render", json!({"docId": doc, "page": "Details"}))
+        .await;
+    let first = matrix_cells(&page)
+        .into_iter()
+        .find(|c| (c.0, c.1) == (0, 0))
+        .unwrap()
+        .2;
+    let open = r
+        .run(
+            "canvas.toggleMatrixRow",
+            json!({"docId": doc, "page": "Details", "hitId": first}),
+        )
+        .await;
+    assert_eq!(open["svg"].as_str().unwrap().matches(">Item ").count(), 20);
+
+    let all = r
+        .run(
+            "canvas.drill",
+            json!({"docId": doc, "page": "Details", "visual": "matrix", "action": "expand"}),
+        )
+        .await;
+
+    let svg = all["svg"].as_str().unwrap();
+    assert_eq!(svg.matches(">Item ").count(), 40, "{svg}");
+}
+
 /// Tooltips and copied values name the cell drawn under the pointer in
 /// every layout, with the values on rows and next to blank rows (which
 /// have no data points).

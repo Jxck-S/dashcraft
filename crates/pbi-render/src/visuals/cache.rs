@@ -150,6 +150,11 @@ impl VisualKey {
         ) {
             fp.add(ctx.nav);
         }
+        // A matrix's open rows depend on its drill state, not only on the
+        // data it returns ([`super::matrix::query_drill`]).
+        if matches!(ctx.visual.visual_type.as_str(), "pivotTable" | "matrix") {
+            fp.add(&ctx.state.drill.get(name));
+        }
         let base = fp.finish()?;
         let fingerprint = Fingerprint::new()
             .add_u64(base)
