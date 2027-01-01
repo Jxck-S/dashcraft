@@ -228,6 +228,7 @@ fn hash_categorical(h: &mut Buffer, c: &Categorical) {
         series_meta_idx,
         outer_series_metas,
         hidden,
+        places,
     } = c;
     categories.len().hash(h);
     for CategoryColumn { meta_idx, values } in categories {
@@ -254,6 +255,7 @@ fn hash_categorical(h: &mut Buffer, c: &Categorical) {
     series_meta_idx.hash(h);
     outer_series_metas.hash(h);
     hash_hidden(h, hidden);
+    places.hash(h);
 }
 
 fn hash_table(h: &mut Buffer, t: &TableData) {

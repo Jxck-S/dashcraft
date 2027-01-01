@@ -292,7 +292,7 @@ Types: `lineChart`, `areaChart`, `stackedAreaChart`, `lineClusteredColumnComboCh
 
 - **Roles**: a field in `Rows` of a bar, column, line, area or combo chart gives a chart per value, in a grid.
 - **Honoured**: `smallMultiplesLayout` (`rowCount` and `columnCount`, 2 by 2 by default and at most 6; `gridPadding`), `subheader` (the text above each panel).
-- **Behaviour**: the panels share their value axes, categories and legend. The labels of the value axis stand beside the first panel of a row and those of the categories under the last row. Panels have whole-unit widths and heights.
+- **Behaviour**: the panels share their value axes, categories and legend. The labels of the value axis stand beside the first panel of a row and those of the categories under the last row. Panels have whole-unit widths and heights. The panels and the categories each keep the sorted order of their own field, whichever of the two comes first.
 - **Gaps**: rows of panels that do not fit are left out and a scrollbar is drawn, but it does not scroll.
 
 ### `scatterChart` — Partial

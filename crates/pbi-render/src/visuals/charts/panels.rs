@@ -66,12 +66,13 @@ impl SeriesData {
     }
 }
 
-/// A panel or a category: its values, and the text it shows.
+/// A panel or a category: its values, the text it shows, and its place in the sorted order.
 #[derive(Debug, Clone)]
 struct Part {
     key: Vec<ValueKey>,
     values: Vec<Value>,
     labels: Vec<String>,
+    place: Vec<usize>,
 }
 
 impl PartialEq for Part {
@@ -80,52 +81,16 @@ impl PartialEq for Part {
     }
 }
 
-/// The different `parts`, in the order they first appear.
-fn distinct<'a>(parts: impl Iterator<Item = &'a Part>) -> Vec<Part> {
+/// The different `parts` in their sorted order, or else as they first appear.
+fn in_order<'a>(parts: impl Iterator<Item = &'a Part>) -> Vec<Part> {
     let mut order: Vec<Part> = Vec::new();
     for part in parts {
         if !order.contains(part) {
             order.push(part.clone());
         }
     }
+    order.sort_by(|a, b| a.place.cmp(&b.place));
     order
-}
-
-/// `true` if the rows of every part stand together.
-fn is_grouped<'a>(parts: impl Iterator<Item = &'a Part> + Clone) -> bool {
-    let changes = parts.clone().zip(parts.clone().skip(1));
-    changes.filter(|(a, b)| a != b).count() < distinct(parts).len().max(1)
-}
-
-/// The different second parts of `rows`, which are grouped by their first. Not every group has
-/// every part: a new one goes after the one before it in its group.
-fn merged<'a>(rows: impl Iterator<Item = (&'a Part, &'a Part)>) -> Vec<Part> {
-    let mut order: Vec<Part> = Vec::new();
-    let mut previous: Option<(&Part, usize)> = None;
-    for (group, part) in rows {
-        let at = order.iter().position(|p| p == part).unwrap_or_else(|| {
-            let before = previous.filter(|(g, _)| *g == group);
-            let at = before.map_or(0, |(_, at)| at + 1);
-            order.insert(at, part.clone());
-            at
-        });
-        previous = Some((group, at));
-    }
-    order
-}
-
-/// The panels and the categories of `rows`, each in its own order, whichever of the two the
-/// query sorted first.
-fn orders(rows: &[(Part, Part)]) -> (Vec<Part>, Vec<Part>) {
-    let (panels, categories) = (rows.iter().map(|r| &r.0), rows.iter().map(|r| &r.1));
-    match (is_grouped(panels.clone()), is_grouped(categories.clone())) {
-        (false, true) => (
-            merged(rows.iter().map(|(p, c)| (c, p))),
-            distinct(categories),
-        ),
-        (true, false) => (distinct(panels), merged(rows.iter().map(|(p, c)| (p, c)))),
-        _ => (distinct(panels), distinct(categories)),
-    }
 }
 
 /// The chart of every panel with its name; `None` without small multiples.
@@ -138,6 +103,11 @@ fn split(data: &ChartData) -> Option<Vec<(String, ChartData)>> {
     if !is_panel.contains(&true) {
         return None;
     }
+    let mut levels: Vec<usize> = (0..data.category_metas.len()).collect();
+    levels.sort_by_key(|&i| {
+        let sorted = data.category_metas.get(i).and_then(|m| m.sort_order);
+        sorted.unwrap_or(usize::MAX)
+    });
     let part = |row: usize, panel: bool| -> Part {
         let single = data.categories.get(row).map(std::slice::from_ref);
         let labels = data.category_levels.get(row).map(Vec::as_slice).or(single);
@@ -161,12 +131,18 @@ fn split(data: &ChartData) -> Option<Vec<(String, ChartData)>> {
                 .filter(|(i, _)| of(i))
                 .map(|(_, l)| l.clone())
                 .collect(),
+            place: levels
+                .iter()
+                .filter(|i| of(i))
+                .filter_map(|&i| data.category_places.get(i)?.get(row).copied())
+                .collect(),
         }
     };
     let keys: Vec<(Part, Part)> = (0..data.len())
         .map(|row| (part(row, true), part(row, false)))
         .collect();
-    let (panels, categories) = orders(&keys);
+    let panels = in_order(keys.iter().map(|(panel, _)| panel));
+    let categories = in_order(keys.iter().map(|(_, category)| category));
     let metas: Vec<_> = data
         .category_metas
         .iter()

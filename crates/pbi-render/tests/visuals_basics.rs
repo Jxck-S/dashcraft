@@ -1125,6 +1125,7 @@ fn legacy_card_multi_row_card_and_kpi() {
             series_meta_idx: None,
             outer_series_metas: Vec::new(),
             hidden: Vec::new(),
+            places: Vec::new(),
         }),
         ..DataView::default()
     };

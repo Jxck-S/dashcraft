@@ -194,6 +194,7 @@ fn slicer_view(values: &[&str], selection: SlicerData) -> DataView {
             series_meta_idx: None,
             outer_series_metas: Vec::new(),
             hidden: Vec::new(),
+            places: Vec::new(),
         }),
         slicer: Some(selection),
         ..DataView::default()

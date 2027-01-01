@@ -98,6 +98,7 @@ fn dataview(categories: &[&str], measures: &[(&str, Vec<Option<f64>>)]) -> DataV
             series_meta_idx: None,
             outer_series_metas: Vec::new(),
             hidden: Vec::new(),
+            places: Vec::new(),
         }),
         ..DataView::default()
     }
@@ -133,6 +134,7 @@ fn series_dataview(categories: &[&str], series: &[(&str, Vec<Option<f64>>)]) -> 
             series_meta_idx: Some(1),
             outer_series_metas: Vec::new(),
             hidden: Vec::new(),
+            places: Vec::new(),
         }),
         ..DataView::default()
     }

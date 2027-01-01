@@ -4,6 +4,8 @@
 
 mod cf_support;
 
+use std::sync::Arc;
+
 use cf_support::*;
 use pbi_engine::Value;
 use pbi_model::{
@@ -359,38 +361,78 @@ fn a_chart_cut_at_the_category_limit_shows_a_badge() {
 
 #[test]
 fn small_multiples_and_their_categories_stand_in_order_whichever_field_comes_first() {
-    let sold = |region: &str, product: &str| (region.to_owned(), product.to_owned(), 10, 5);
-    let rows = [
-        sold("East", "Boots"),
-        sold("East", "Tents"),
-        sold("North", "Boots"),
-        sold("North", "Ropes"),
-        sold("North", "Tents"),
-        sold("West", "Axes"),
-        sold("West", "Boots"),
-    ];
-    let env = env_of(&rows);
-    let panel = ("Rows", col("Region"));
-    let category = ("Category", col("Product"));
-
-    for fields in [[panel.clone(), category.clone()], [category, panel]] {
-        let mut projections = fields.to_vec();
-        projections.push(("Y", measure("Total Sales")));
-        let place = (0.0, 0.0, 600.0, 500.0);
-        let v = visual("c", "clusteredColumnChart", place, projections, Json::Null);
-        let p = page("p", vec![v]);
-
-        let options = PageRenderOptions::default();
-        let g = drawn_in(&env, &p, &ThemeResolver::default(), &options);
-
-        let shown = texts(&g);
-        let only = |names: &[&str]| -> Vec<String> {
-            let named = shown.iter().filter(|t| names.contains(t));
-            named.map(ToString::to_string).collect()
+    let by_product = |descending: bool| {
+        let direction = if descending {
+            SortDirection::Descending
+        } else {
+            SortDirection::Ascending
         };
-        assert_eq!(only(&["East", "North", "West"]), ["East", "North", "West"]);
-        let products = only(&["Axes", "Boots", "Ropes", "Tents"]);
-        assert_eq!(products[..4], ["Axes", "Boots", "Ropes", "Tents"]);
+        vec![SortItem {
+            field: col("Product"),
+            direction,
+        }]
+    };
+    let apart = [("East", "Tents", 1), ("West", "Boots", 2)];
+    let tied = [("East", "Tents", 1), ("West", "Boots", 1)];
+    let sparse = [
+        ("East", "Axes", 1),
+        ("East", "Boots", 1),
+        ("North", "Axes", 1),
+        ("North", "Ropes", 1),
+        ("West", "Axes", 1),
+        ("West", "Boots", 1),
+        ("West", "Ropes", 1),
+    ];
+    let cases = [
+        (
+            &sparse[..],
+            by_product(false),
+            false,
+            vec!["Axes", "Boots", "Ropes"],
+        ),
+        (&apart[..], Vec::new(), false, vec!["Boots", "Tents"]),
+        (&apart[..], by_product(false), false, vec!["Boots", "Tents"]),
+        (&apart[..], by_product(true), false, vec!["Tents", "Boots"]),
+        (&apart[..], by_product(false), true, vec!["Tents", "Boots"]),
+        (&tied[..], by_product(true), true, vec!["Boots", "Tents"]),
+    ];
+
+    for (sold, sort, by_cost, expected) in cases {
+        let sold_rows = sold
+            .iter()
+            .map(|&(r, p, cost)| (r.into(), p.into(), 10, cost));
+        let mut env = env_of(&sold_rows.collect::<Vec<_>>());
+        if by_cost {
+            let product = &mut Arc::make_mut(&mut env.model).tables[0].columns[1];
+            product.sort_by_column = Some("Cost".into());
+        }
+        let mut regions: Vec<&str> = sold.iter().map(|s| s.0).collect();
+        regions.dedup();
+        let (panel, category) = (("Rows", col("Region")), ("Category", col("Product")));
+
+        for fields in [[panel.clone(), category.clone()], [category, panel]] {
+            let mut projections = fields.to_vec();
+            projections.push(("Y", measure("Total Sales")));
+            let place = (0.0, 0.0, 600.0, 500.0);
+            let mut v = visual("c", "clusteredColumnChart", place, projections, Json::Null);
+            v.sort.clone_from(&sort);
+
+            let options = PageRenderOptions::default();
+            let g = drawn_in(
+                &env,
+                &page("p", vec![v]),
+                &ThemeResolver::default(),
+                &options,
+            );
+
+            let shown = texts(&g);
+            let only = |names: &[&str]| -> Vec<String> {
+                let named = shown.iter().filter(|t| names.contains(t));
+                named.map(ToString::to_string).collect()
+            };
+            assert_eq!(only(&regions), regions);
+            assert_eq!(only(&expected)[..expected.len()], expected);
+        }
     }
 }
 

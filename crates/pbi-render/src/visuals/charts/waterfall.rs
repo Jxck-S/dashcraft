@@ -293,6 +293,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         category_values: vec![Vec::new(); steps.len()],
         category_metas: data.category_metas.clone(),
         category_levels: Vec::new(),
+        category_places: Vec::new(),
         series: data.series.iter().take(1).cloned().collect(),
         series_meta: None,
         outer_series_metas: Vec::new(),

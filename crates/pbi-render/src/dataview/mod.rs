@@ -284,6 +284,11 @@ pub struct Categorical {
     /// field).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden: Vec<HiddenValues>,
+    /// For each category column, the place of the value of each row in the
+    /// sorted order of that column (charts with small multiples that are
+    /// sorted by their categories).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<Vec<usize>>,
 }
 
 impl Categorical {

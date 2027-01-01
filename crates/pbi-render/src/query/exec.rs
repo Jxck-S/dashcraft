@@ -555,6 +555,48 @@ impl Exec<'_> {
             .collect()
     }
 
+    /// For each category column, the place of each row's value in its sorted
+    /// order; empty without small multiples or when a value sorts the chart.
+    fn places(&self, rows: &[Row], cats: &[usize], keys: &[SortKey]) -> Vec<Vec<usize>> {
+        let is_panel = |f: &usize| {
+            let roles = self.fields.get(*f).map(|p| &p.meta.roles);
+            roles.is_some_and(|roles| roles.iter().any(|r| r == "Rows"))
+        };
+        let by_category = keys.first().is_some_and(|k| cats.contains(&k.field));
+        if !by_category || !cats.iter().any(is_panel) {
+            return Vec::new();
+        }
+        let orders = self.level_orders(cats);
+        (cats.iter().zip(&orders).enumerate())
+            .map(|(p, (&field, order))| {
+                let descending = keys.iter().any(|k| k.field == field && k.descending);
+                let of_row = |r: &Row| r.get(p).cloned().unwrap_or_default();
+                let different: IndexMap<ValueKey, Value> = rows
+                    .iter()
+                    .map(|r| (ValueKey::from(&of_row(r)), of_row(r)))
+                    .collect();
+                let mut sorted: Vec<(ValueKey, Value)> = different.into_iter().collect();
+                let sorts_by = |v: &Value| match order {
+                    Some(order) => order.get(&ValueKey::from(v)).cloned().unwrap_or_default(),
+                    None => v.clone(),
+                };
+                sorted.sort_by(|(_, a), (_, b)| {
+                    let o = sorts_by(a).total_cmp(&sorts_by(b));
+                    let o = if descending { o.reverse() } else { o };
+                    o.then_with(|| a.total_cmp(b))
+                });
+                let place: HashMap<ValueKey, usize> =
+                    sorted.into_iter().map(|(key, _)| key).zip(0..).collect();
+                rows.iter()
+                    .map(|r| {
+                        let at = place.get(&ValueKey::from(&of_row(r)));
+                        at.copied().unwrap_or_default()
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
     fn layout(
         &self,
         group_fields: &[usize],
@@ -1016,6 +1058,7 @@ impl Exec<'_> {
                 series_meta_idx: None,
                 outer_series_metas: Vec::new(),
                 hidden: Vec::new(),
+                places: Vec::new(),
             }),
             slicer: Some(slicer),
             ..DataView::default()
@@ -1416,6 +1459,7 @@ impl Exec<'_> {
                     .split_last()
                     .map_or_else(Vec::new, |(_, o)| o.to_vec()),
                 hidden,
+                places: self.places(&rows, &cats, &cat_keys),
             }),
             ..DataView::default()
         })

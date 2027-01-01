@@ -464,6 +464,8 @@ pub struct ChartData {
     /// The labels of each category per level, outermost first (more than
     /// one level only).
     pub category_levels: Vec<Vec<String>>,
+    /// [`Categorical::places`](crate::dataview::Categorical::places).
+    pub category_places: Vec<Vec<usize>>,
     pub series: Vec<SeriesData>,
     /// Metadata of the series (legend) field, the last one when there are several.
     pub series_meta: Option<ColumnMeta>,
@@ -673,6 +675,7 @@ impl ChartData {
             category_values,
             category_metas,
             category_levels,
+            category_places: cat.places.clone(),
             series,
             series_meta: cat.series_meta_idx.and_then(|i| dv.meta(i).cloned()),
             outer_series_metas: cat
