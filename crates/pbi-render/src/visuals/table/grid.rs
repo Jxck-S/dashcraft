@@ -1721,7 +1721,7 @@ impl<'m, 'f> Grid<'m, 'f> {
                     None
                 })
                 .map(Paint::solid);
-            match cf.and_then(|s| s.background).or(back) {
+            match cf.and_then(|s| s.background).map(Paint::solid).or(back) {
                 Some(bg) => {
                     cg.push(RectNode::new(cell_rect).fill(bg));
                 }

@@ -178,6 +178,12 @@ impl BundledFace {
     }
 }
 
+/// Whether `family` is Power BI's DIN, under its own name or that of its web font.
+pub fn is_din(family: &str) -> bool {
+    let f = primary_family(family).to_ascii_lowercase();
+    f == "din" || f.starts_with("wf_standard-font")
+}
+
 /// First family of a CSS `font-family` list, without quotes (`'Segoe UI
 /// Semibold', wf_segoe-ui_semibold, helvetica` → `Segoe UI Semibold`).
 pub fn primary_family(list: &str) -> String {

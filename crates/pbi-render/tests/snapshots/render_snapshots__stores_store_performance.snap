@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Stores / Store Performance (FitToPage, 1280×720, 14 visuals)
-page svg: 105807 bytes, fnv1a 5b8ae07c9a872a5b
+page svg: 105838 bytes, fnv1a dde12b792701af5a
 
 9b2792b8239b52dc5cbc shape 1280×64 at (0, 0): svg db72110097218115, 0 data points
 
@@ -70,61 +70,58 @@ d4431298c2010cc0f494 tableEx 560×236 at (24, 228): svg 50675a9229c16f40, 20 dat
   | $102,500
   | 109.3%
 
-05ac8028fb6e14374ec7 stackedColumnChart 330×236 at (600, 228): svg 27622a56e90a646b, 20 data points
+05ac8028fb6e14374ec7 stackedColumnChart 330×236 at (600, 228): svg 90c7a5b954aa4d8f, 20 data points
   | Sales by store and category
   | Category
   | Apparel
   | Camping
   | Climbing
   | $0K
-  | $10K
   | $20K
-  | $30K
+  | $40K
   | Total Sales
-  | Seattle Flagship
-  | Portland Pearl
-  | Salt Lake City Sug...
-  | Boise Outlet
+  | Boise
+  | Outlet
+  | Portland
+  | Pearl
+  | Salt Lake
+  | City Su…
+  | Seattle
+  | Flagship
   | Store Name
 
-6f647d31a8428ad62fb0 gauge 310×236 at (946, 228): svg 49baf042d47b371e, 1 data points
+6f647d31a8428ad62fb0 gauge 310×236 at (946, 228): svg a82bb4be0fde682a, 1 data points
   | Sales against target
   | $102.50K
   | $0.00K
   | $123.00K
   | $111.98K
 
-8ee1ff74df542ac157fc lineClusteredColumnComboChart 300×224 at (24, 480): svg 14a2c17dfda4ab3c, 18 data points
+8ee1ff74df542ac157fc lineClusteredColumnComboChart 300×224 at (24, 480): svg e5d5684091b7ed2d, 20 data points
   | Monthly sales and target
   | Total Sales
   | Target
   | $0K
-  | $5K
-  | $10K
-  | $0K
-  | $5K
   | $10K
   | Total Sales
-  | Target
-  | 2025-...
-  | 2025-...
-  | 2025-...
-  | 2025-...
-  | 2025-...
-  | 2025-...
-  | 2025-...
-  | 2025-...
-  | 2025-...
+  | 2025-01
+  | 2025-02
+  | 2025-03
+  | 2025-04
+  | 2025-05
+  | 2025-06
+  | 2025-07
+  | 2025-08
+  | 2025-09
+  | 2025-10
   | Year Month
 
-9b4e31f5f08b8acaa5ed waterfallChart 300×224 at (340, 480): svg fe4a65720da3ee23, 4 data points
+9b4e31f5f08b8acaa5ed waterfallChart 300×224 at (340, 480): svg 53620bed819f4e2c, 4 data points
   | Gross margin by quarter
   | $0K
-  | $10K
   | $20K
-  | $30K
   | $40K
-  | $50K
+  | $60K
   | Gross Margin
   | Q1
   | Q2
@@ -132,8 +129,12 @@ d4431298c2010cc0f494 tableEx 560×236 at (24, 228): svg 50675a9229c16f40, 20 dat
   | Q4
   | Total
   | Quarter
+  | $9,152.40
+  | $13,394.56
+  | $14,215.80
+  | $13,332.12
 
-69f47593f5e0a4aefd36 hundredPercentStackedBarChart 300×224 at (656, 480): svg 366f1a2e02700c25, 12 data points
+69f47593f5e0a4aefd36 hundredPercentStackedBarChart 300×224 at (656, 480): svg c9917bba2a4d299a, 12 data points
   | Customer segment mix
   | Segment
   | Club
@@ -144,11 +145,11 @@ d4431298c2010cc0f494 tableEx 560×236 at (24, 228): svg 50675a9229c16f40, 20 dat
   | 100%
   | Total Sales
   | Store Name
-  | Seattle Flag...
-  | Portland Pe...
-  | Salt Lake Ci...
-  | Boise Outlet
+  | Boise Out…
+  | Portland …
+  | Salt Lake …
+  | Seattle Fl…
 
-a7199dc503d24da7b45e map 284×224 at (972, 480): svg eb4b2ee1f0de7228, 4 data points
+a7199dc503d24da7b45e map 284×224 at (972, 480): svg 36c616b16409912e, 4 data points
   | Store map
   | Natural Earth

@@ -5,22 +5,23 @@
 //! one cell. Missing bounds come from `axis.min` / `axis.max` /
 //! `axis.target`, else Power BI's defaults: the minimum is 0 and the
 //! maximum is double the value (the value sits half-way; for a negative
-//! value the range is `[2 × value, 0]`).
+//! value the range is `[2 × value, 0]`), or 100% for a percentage up to that.
 //!
 //! Drawing, as in the service:
 //!
 //! - a 180° arc (outer radius as large as the box allows, inner radius 70%
-//!   of it) in a light grey track, filled from the minimum to the value in
-//!   `dataPoint.fill` (else `defaultColor`, else `dataColors[0]`);
+//!   of it) in the theme's `backgroundLight`, filled from the minimum to the
+//!   value in `dataPoint.fill` (else `defaultColor`, else `dataColors[0]`);
 //! - the target as a needle across the arc (`dataPoint.target`, default the
-//!   theme foreground) labelled outside the arc (`targetLabel`: `show`,
+//!   theme foreground) labelled outside the arc (`target`: `show`,
 //!   `color`, font, `labelDisplayUnits`, `labelPrecision`);
-//! - the minimum and maximum under the arc ends (`labels`: `show`, `color`,
-//!   font, display units, precision);
+//! - the minimum and maximum under the arc ends, or beside them on its
+//!   bottom line where that leaves room for a larger arc (`labels`: `show`,
+//!   `color`, font, display units, precision);
 //! - the value in the middle (`calloutValue`: `show`, `color`, `fontSize`,
-//!   `fontFamily`, `labelDisplayUnits`, `labelPrecision`; the `callout`
-//!   class), sized to the inner radius unless a size is set, then shrunk
-//!   to fit.
+//!   `fontFamily`, `labelDisplayUnits`, `labelPrecision`; the secondary
+//!   colour and a light narrow font, whatever the theme's `callout` class),
+//!   sized to the inner radius unless a size is set, then shrunk to fit.
 //!
 //! Numbers share one display unit (Auto: from the largest of the value,
 //! bounds and target) and keep the decimals of the value's format string
@@ -30,17 +31,43 @@
 //! has no category to cross-filter by).
 
 use crate::dataview::DataView;
-use crate::scene::{Color, Group, Paint, PathBuilder, PathData, PathNode, Stroke, TextAnchor};
+use crate::scene::{
+    Color, Group, Paint, PathBuilder, PathData, PathNode, Stroke, TextAnchor, Transform,
+};
 use crate::text::TextStyle;
 
 use super::ChartCtx;
 use super::format::{DisplayUnit, NumberStyle, data_label_in, percent_in};
-use super::labels::{baseline_centered, tailor, width};
+use super::labels::{ascent, line_height, tailor, width};
 
 /// Inner radius as a share of the outer radius.
 pub const INNER_RATIO: f64 = 0.7;
-/// Color of the unfilled part of the arc.
-pub const TRACK_COLOR: Color = Color::rgb(0xE9, 0xE9, 0xE9);
+/// Color of the unfilled part of the arc in a theme without `backgroundLight`.
+pub const TRACK_COLOR: Color = Color::rgb(0xF3, 0xF2, 0xF1);
+/// Gap between the arc and a label beside it.
+const LABEL_GAP: f64 = 5.0;
+/// Gap under the arc when its bounds stand beside it.
+const BOTTOM_GAP: f64 = 5.0;
+/// Room under the bounds when they stand below the arc.
+const UNDER_DEPTH: f64 = 5.2;
+/// Gap between the arc and the bounds below it.
+const UNDER_GAP: f64 = 4.5;
+/// Whole numbers below this are written in full, without a display unit.
+const WHOLE_BELOW: f64 = 10_000.0;
+/// Gap between the arc and the target label beside it.
+const TARGET_ROOM: f64 = 11.0;
+/// Height a target label at the top needs above the arc.
+const TARGET_RISE: f64 = 31.4;
+/// Target labels stay at least this far above the ends of the arc.
+const TARGET_BASE: f64 = 10.5;
+/// Gauges with a smaller radius are not drawn.
+const LEAST_RADIUS: f64 = 4.0;
+/// Size of the value, as a share of the inner radius.
+const CALLOUT_RATIO: f64 = 0.522;
+/// Width of the narrow font of the value relative to the one drawn.
+const CALLOUT_WIDTH: f64 = 0.79;
+/// Distance from the ends of the arc up to the value's baseline, in font sizes.
+const CALLOUT_DEPTH: f64 = 0.163;
 /// Arc start and sweep (degrees clockwise from 12 o'clock).
 const START_DEG: f64 = 270.0;
 const SWEEP_DEG: f64 = 180.0;
@@ -138,6 +165,12 @@ pub fn gauge_data(cc: &ChartCtx<'_>) -> Option<GaugeData> {
     let axis = |prop: &str| o.number("axis", prop).filter(|v| v.is_finite());
     let v = value.as_ref().map_or(0.0, |n| n.value);
     let twice = if (2.0 * v).is_finite() { 2.0 * v } else { v };
+    let percent = NumberStyle::from_format_in(format_string.as_deref(), cc.culture()).percent;
+    let top = if percent && v > 0.0 && v <= 1.0 {
+        1.0
+    } else {
+        twice.max(0.0)
+    };
     let min = role_number(dv, &["MinValue"])
         .map(|(n, _)| n)
         .or_else(|| axis("min").map(constant))
@@ -145,7 +178,7 @@ pub fn gauge_data(cc: &ChartCtx<'_>) -> Option<GaugeData> {
     let mut max = role_number(dv, &["MaxValue"])
         .map(|(n, _)| n)
         .or_else(|| axis("max").map(constant))
-        .unwrap_or_else(|| constant(if v > 0.0 { twice } else { 0.0 }));
+        .unwrap_or_else(|| constant(top));
     let ordered = max.value.is_finite() && max.value > min.value;
     if !ordered {
         let span = if v > min.value {
@@ -162,7 +195,8 @@ pub fn gauge_data(cc: &ChartCtx<'_>) -> Option<GaugeData> {
     }
     let target = role_number(dv, &["TargetValue"])
         .map(|(n, _)| n)
-        .or_else(|| axis("target").map(constant));
+        .or_else(|| axis("target").map(constant))
+        .filter(|t| t.value >= min.value && t.value <= max.value);
     let series = cc
         .data
         .series
@@ -223,6 +257,17 @@ struct Formatter {
 }
 
 impl Formatter {
+    /// Text of a number; whole numbers under [`WHOLE_BELOW`] have no display unit.
+    fn whole_text(
+        &self,
+        n: &GaugeNumber,
+        unit: Option<DisplayUnit>,
+        precision: Option<usize>,
+    ) -> String {
+        let whole = precision.or(self.decimals) == Some(0) && n.value.abs() < WHOLE_BELOW;
+        self.text(n, unit.or(whole.then_some(DisplayUnit::NONE)), precision)
+    }
+
     fn text(&self, n: &GaugeNumber, unit: Option<DisplayUnit>, precision: Option<usize>) -> String {
         let precision = precision.or(self.decimals);
         if self.style.percent {
@@ -258,7 +303,7 @@ fn units(cc: &ChartCtx<'_>, object: &str) -> (Option<DisplayUnit>, Option<usize>
 
 fn label_style(cc: &ChartCtx<'_>, object: &str) -> TextStyle {
     let o = cc.objects();
-    let mut style = o.text_style(object, "smallLightLabel");
+    let mut style = o.text_style(object, "largeLightLabel");
     if let Some(c) = o.color(object, "labelColor") {
         style.color = c;
     }
@@ -291,46 +336,90 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     let culture = cc.culture();
     let fmt = Formatter {
         style: NumberStyle::from_format_in(gd.format_string.as_deref(), culture),
-        decimals: format_decimals(gd.format_string.as_deref()),
+        decimals: format_decimals(gd.format_string.as_deref()).or((max_abs >= 1000.0).then_some(2)),
         max_abs,
         culture,
     };
     let show_bounds = o.bool("labels", "show").unwrap_or(true);
     let bounds_style = label_style(cc, "labels");
-    let show_target_label = o.bool("targetLabel", "show").unwrap_or(true);
-    let target_style = label_style(cc, "targetLabel");
+    let show_target_label = o.bool("target", "show").unwrap_or(true);
+    let target_style = label_style(cc, "target");
     let (b_unit, b_prec) = units(cc, "labels");
-    let (t_unit, t_prec) = units(cc, "targetLabel");
+    let (t_unit, t_prec) = units(cc, "target");
     let target_text = gd
         .target
         .as_ref()
         .filter(|_| show_target_label)
-        .map(|t| fmt.text(t, t_unit, t_prec));
+        .filter(|t| {
+            let rise = (180.0 * gd.fraction(t.value)).to_radians().sin();
+            area.height - BOTTOM_GAP - TARGET_RISE * rise * rise >= LEAST_RADIUS
+        })
+        .map(|t| {
+            let text = fmt.whole_text(t, t_unit, t_prec);
+            tailor(fonts, &text, &target_style, area.width / 2.0 - TARGET_ROOM)
+        });
 
-    // Geometry: the arc's bounding box is 2R × R; the bounds labels hang
-    // under it and the target label may stick out above and beside it.
-    let bounds_h = if show_bounds {
-        bounds_style.line_height() + 2.0
+    let bounds_in = |room: f64| {
+        [&gd.min, &gd.max].map(|n| {
+            let text = tailor(fonts, &fmt.text(n, b_unit, b_prec), &bounds_style, room);
+            show_bounds.then_some(text).filter(|t| !t.is_empty())
+        })
+    };
+    let bounds = bounds_in(area.width * 0.25);
+    let [left, right] = bounds.each_ref().map(|text| {
+        text.as_ref()
+            .map_or(0.0, |t| width(fonts, t, &bounds_style) + LABEL_GAP)
+    });
+    let line = line_height(&bounds_style);
+    let depth = UNDER_GAP + UNDER_DEPTH + line;
+    let labelled = left > 0.0 || right > 0.0;
+    let margin = if labelled { LABEL_GAP } else { 0.0 };
+    let target = gd.target.as_ref().zip(target_text.as_ref()).map(|(t, s)| {
+        let (rise, aside) = (180.0 * gd.fraction(t.value)).to_radians().sin_cos();
+        (rise, aside, width(fonts, s, &target_style) + TARGET_ROOM)
+    });
+    let lift = |r: f64| {
+        target.map_or(0.0, |(rise, _, _)| {
+            (r * rise + TARGET_RISE * rise * rise - r).max(0.0)
+        })
+    };
+    let radius = |sides: [f64; 2], height: f64| {
+        let mut r = ((area.width - sides[0] - sides[1]) / 2.0).min(height);
+        if let Some((rise, aside, room)) = target {
+            let other = if aside > 0.0 { sides[1] } else { sides[0] };
+            r = r.min((area.width - other - room) / (1.0 + aside.abs()));
+            if rise > 0.0 {
+                r = r.min((height - TARGET_RISE * rise * rise) / rise);
+            }
+        }
+        r
+    };
+    let beside_sides = [left + margin, right + margin];
+    let level = area.height - if labelled { BOTTOM_GAP } else { 0.0 };
+    let beside = radius(beside_sides, level);
+    let below = radius([0.0; 2], area.height - depth);
+    let under = labelled && below > beside;
+    let bounds = if under {
+        bounds_in(area.width * 0.5)
     } else {
-        0.0
+        bounds
     };
-    let (side, top) = match &target_text {
-        Some(t) => (
-            (width(fonts, t, &target_style) + 6.0).min(area.width * 0.2),
-            target_style.line_height() + 2.0,
-        ),
-        None => (4.0, 4.0),
+    let (r, height, shift) = if under {
+        (below, area.height - depth, 0.0)
+    } else {
+        (beside, level, (left - right) / 2.0)
     };
-    let r = ((area.width - 2.0 * side) / 2.0)
-        .min(area.height - top - bounds_h)
-        .max(0.0);
-    if r < 4.0 {
+    if r < LEAST_RADIUS {
         return g;
     }
     let inner = r * INNER_RATIO;
-    let cx = area.x + area.width / 2.0;
-    let slack = (area.height - top - r - bounds_h).max(0.0);
-    let cy = area.y + top + slack / 2.0 + r;
+    let middle = area.x + area.width / 2.0 + shift;
+    let cx = match target {
+        Some((_, aside, room)) if aside > 0.0 => middle.max(area.x + r * aside + room),
+        Some((_, aside, room)) => middle.min(area.right() + r * aside - room),
+        None => middle,
+    };
+    let cy = area.y + height - (height - r - lift(r)) / 2.0;
     let at = |radius: f64, deg: f64| {
         let (s, c) = deg.to_radians().sin_cos();
         (cx + radius * s, cy - radius * c)
@@ -341,6 +430,9 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         .default_color()
         .or_else(|| o.color("dataPoint", "fill"))
         .unwrap_or_else(|| resolver.data_color(0));
+    let track = resolver
+        .named_color("backgroundLight")
+        .unwrap_or(TRACK_COLOR);
     let mut arc = Group::new().with_id(cc.hit(gd.series, 0));
     if let Some(op) = cc
         .selection_opacity()
@@ -358,7 +450,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
             START_DEG,
             START_DEG + SWEEP_DEG,
         ))
-        .fill(Paint::solid(TRACK_COLOR)),
+        .fill(Paint::solid(track)),
     );
     if let Some(v) = &gd.value {
         let sweep = SWEEP_DEG * gd.fraction(v.value);
@@ -392,67 +484,73 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         needle.push(PathNode::new(b.build()).stroke(Stroke::new(color, 2.0)));
         g.push(needle);
         if let Some(text) = &target_text {
-            let (x, y) = at(r + 4.0, deg);
-            let sin = deg.to_radians().sin();
-            let lh = target_style.line_height();
-            let (anchor, cy_text) = if sin.abs() < 0.15 {
-                (TextAnchor::Middle, y - lh / 2.0)
-            } else if sin > 0.0 {
-                (TextAnchor::Start, y - lh / 2.0)
+            let (x, wanted) = at(r + LABEL_GAP, deg);
+            let y = wanted.min(cy - TARGET_BASE);
+            let anchor = if gd.fraction(t.value) > 0.5 {
+                TextAnchor::Start
             } else {
-                (TextAnchor::End, y - lh / 2.0)
+                TextAnchor::End
             };
             let room = match anchor {
                 TextAnchor::Start => area.right() - x,
-                TextAnchor::End => x - area.x,
-                TextAnchor::Middle => area.width,
+                _ => x - area.x,
             };
             let text = tailor(fonts, text, &target_style, room);
-            lg.text(
-                x,
-                baseline_centered(&target_style, cy_text.max(area.y + lh / 2.0)),
-                text,
-                target_style.clone(),
-                anchor,
-            );
+            if y < wanted {
+                let mut b = PathBuilder::new();
+                b.move_to(x1, y1).line_to(x, y);
+                let line = Stroke::new(target_style.color, 1.0);
+                lg.push(PathNode::new(b.build()).stroke(line));
+            }
+            lg.text(x, y, text, target_style.clone(), anchor);
         }
     }
-    if show_bounds {
-        let band = (r + inner) / 2.0;
-        let lh = bounds_style.line_height();
-        let room = (r - inner + 2.0 * side).max(r - inner);
-        for (n, x) in [(&gd.min, cx - band), (&gd.max, cx + band)] {
-            let text = tailor(fonts, &fmt.text(n, b_unit, b_prec), &bounds_style, room);
-            lg.text(
-                x,
-                baseline_centered(&bounds_style, cy + 2.0 + lh / 2.0),
-                text,
-                bounds_style.clone(),
-                TextAnchor::Middle,
-            );
+    let (away, base, anchors) = if under {
+        let base = cy + UNDER_GAP + ascent(&bounds_style);
+        (r, base, [TextAnchor::Start, TextAnchor::End])
+    } else {
+        (r + LABEL_GAP, cy, [TextAnchor::End, TextAnchor::Start])
+    };
+    for ((text, side), anchor) in bounds.into_iter().zip([-1.0, 1.0]).zip(anchors) {
+        if let Some(text) = text {
+            lg.text(cx + side * away, base, text, bounds_style.clone(), anchor);
         }
     }
     if o.bool("calloutValue", "show").unwrap_or(true) {
         let text = match &gd.value {
             Some(v) => {
                 let (unit, prec) = units(cc, "calloutValue");
-                fmt.text(v, unit, prec)
+                fmt.whole_text(v, unit, prec)
             }
             None => crate::dataview::BLANK_LABEL.to_owned(),
         };
-        let mut style = o.text_style("calloutValue", "callout");
-        if o.number("calloutValue", "fontSize").is_none() {
-            // Sized to the hole (about 45% of the inner radius in px).
-            style.size_pt = (inner * 0.45 * 0.75).clamp(6.0, 200.0);
+        let mut style = o.text_style("calloutValue", "largeLightLabel");
+        let narrow = o.text("calloutValue", "fontFamily").is_none();
+        if narrow {
+            style.family = "Segoe UI Light".to_owned();
         }
-        let max_w = inner * 1.7;
+        if let Some(c) = o.color("calloutValue", "labelColor") {
+            style.color = c;
+        }
+        let squeeze = if narrow { CALLOUT_WIDTH } else { 1.0 };
+        if o.number("calloutValue", "fontSize").is_none() {
+            style.size_pt = (inner * CALLOUT_RATIO * 0.75).clamp(6.0, 200.0);
+        }
+        let max_w = inner * 1.7 / squeeze;
         while style.size_pt > 6.0
-            && (width(fonts, &text, &style) > max_w || style.ascent() > inner * 0.85)
+            && (width(fonts, &text, &style) > max_w || ascent(&style) > inner * 0.85)
         {
             style.size_pt = (style.size_pt * 0.9).max(6.0);
         }
         let text = tailor(fonts, &text, &style, max_w);
-        lg.text(cx, cy - inner * 0.12, text, style, TextAnchor::Middle);
+        let y = cy - style.size_pt / 0.75 * CALLOUT_DEPTH;
+        let mut value = Group::new().with_transform(
+            Transform::translate(cx, 0.0)
+                .then(&Transform::scale(squeeze, 1.0))
+                .then(&Transform::translate(-cx, 0.0)),
+        );
+        value.text(cx, y, text, style, TextAnchor::Middle);
+        lg.push(value);
     }
     g.push(lg);
     g

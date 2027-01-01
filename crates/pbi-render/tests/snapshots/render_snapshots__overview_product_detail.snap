@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Overview / Product Detail (FitToWidth, 1280×1080, 13 visuals)
-page svg: 56285 bytes, fnv1a ea13b39168cabf23
+page svg: 60752 bytes, fnv1a b54559b7f1a3cc9d
 
 59abfff274b9da052748 shape 1280×64 at (0, 0): svg 0438c1e51ea41997, 0 data points
 
@@ -116,7 +116,7 @@ fc4760750cac58a5aa34 tableEx 620×300 at (24, 522): svg 0b0e23b8e5de9e80, 40 dat
   | 744
   | 45.2%
 
-e2a918f1b79f547dfc54 treemap 596×300 at (660, 522): svg cfb63724f7a73333, 6 data points
+e2a918f1b79f547dfc54 treemap 596×300 at (660, 522): svg e935a89a1c072b44, 6 data points
   | Sales by subcategory
   | Sleeping Bags
   | $85,275.75
@@ -128,38 +128,41 @@ e2a918f1b79f547dfc54 treemap 596×300 at (660, 522): svg cfb63724f7a73333, 6 dat
   | $57,690.10
   | Trekking Poles
   | $38,801.00
-  | Camp Kitc...
+  | Camp Kitchen
   | $25,598.65
 
-020da48b0ec95bb9aa1c scatterChart 620×220 at (24, 838): svg 45665c744738a800, 42 data points
+020da48b0ec95bb9aa1c scatterChart 620×220 at (24, 838): svg 4341cca357549608, 42 data points
   | Units against sales per product
   | Category
   | Camping
   | Hiking
   | $0K
-  | $10K
   | $20K
   | Total Sales
-  | 50
+  | 0
+  | 20
+  | 40
+  | 60
+  | 80
   | 100
   | Units Sold
 
-1443235a1cafb8cc114a clusteredBarChart 596×220 at (660, 838): svg 47c3846997cb2341, 6 data points
+1443235a1cafb8cc114a clusteredBarChart 596×220 at (660, 838): svg ca7004f28a93a5d4, 6 data points
   | Units by subcategory (red: margin below 44%)
   | 0
   | 200
   | 400
   | Units Sold
   | Subcategory
-  | Sleeping Bags
-  | Footwear
-  | Trekking Poles
   | Backpacks
   | Camp Kitchen
+  | Footwear
+  | Sleeping Bags
   | Tents
-  | 450
-  | 447
-  | 431
+  | Trekking Poles
   | 374
   | 346
+  | 447
+  | 450
   | 251
+  | 431

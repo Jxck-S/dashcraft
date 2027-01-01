@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Online / Online Overview (FitToPage, 1280×720, 14 visuals)
-page svg: 35950 bytes, fnv1a 46c4b53d35849e4b
+page svg: 36149 bytes, fnv1a 9d0e79a1db222761
 
 a7c66460647c2f31f219 shape 1280×64 at (0, 0): svg c2d49bb7ac205d20, 0 data points
 
@@ -55,44 +55,45 @@ a5ba137f5f714613904e textbox 244×124 at (1012, 216): svg f495db8f96cc99cc, 0 da
   | •
   | Device = Mobile (sessions only)
 
-b65c61ae204a9bf6f9ed funnel 330×348 at (240, 356): svg 469d5e0372632b6e, 6 data points
+b65c61ae204a9bf6f9ed funnel 330×348 at (240, 356): svg 05d9f73f39a7c05c, 6 data points
   | Sessions by traffic source
-  | Organic Search
   | Direct
+  | Email Campai…
+  | Organic Search
   | Paid Search
-  | Email Campaign
-  | Social Campai...
   | Referral
-  | 217
+  | Social Campa…
   | 140
-  | 96
   | 83
-  | 77
+  | 217
+  | 96
   | 65
+  | 77
   | 100%
-  | 30%
+  | 55%
 
-bde8debb2da31c9b193a pieChart 330×168 at (586, 356): svg aaa0e4ac1a46eaf9, 1 data points
+bde8debb2da31c9b193a pieChart 330×168 at (586, 356): svg 5a919ea42a06e744, 1 data points
   | Sessions by device
   | Device
   | Mobile
-  | 678
-  | (100.00%)
+  | 678 (100%)
 
-cd1ddb13861fd987ed89 clusteredBarChart 324×168 at (932, 356): svg a1d7ecec7d3b4112, 3 data points
+cd1ddb13861fd987ed89 clusteredBarChart 324×168 at (932, 356): svg aa4f59315baeaa6c, 4 data points
   | Online sales by segment
-  | $0K
-  | $100K
-  | Total Sales
+  | $0.0M
+  | $0.1M
+  | $0.2M
   | Segment
-  | Consumer
+  | (Blank)
   | Club
+  | Consumer
   | Corporate
-  | $179,769.35
+  | $631.30
   | $39,268.90
+  | $179,769.35
   | $16,098.75
 
-f28cc556633b1995df76 hundredPercentStackedColumnChart 670×164 at (586, 540): svg 9c5f47c2ae743183, 13 data points
+f28cc556633b1995df76 hundredPercentStackedColumnChart 670×164 at (586, 540): svg e02b14a44b6660d2, 13 data points
   | Loyalty mix by quarter
   | Loyalty Tier
   | (Blank)
@@ -107,7 +108,6 @@ f28cc556633b1995df76 hundredPercentStackedColumnChart 670×164 at (586, 540): sv
   | Q2
   | Q3
   | Q4
-  | Quarter
 
 6ee78332f30e000101aa basicShape 200×24 at (24, 392): svg 6f0c301e8be8614d, 0 data points
 

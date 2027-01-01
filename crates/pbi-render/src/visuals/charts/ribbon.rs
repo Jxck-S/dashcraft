@@ -13,10 +13,15 @@ use super::bar::{
 use super::cartesian::{self, Spec};
 use super::colors::series_colors;
 use super::format::{NumberStyle, data_label_in};
-use super::labels::{DataLabels, baseline_centered, width};
+use super::labels::{DataLabels, baseline_centered, line_height, width};
 use super::{ChartCtx, ChartData, DIMMED_OPACITY, Stacking};
 
-const DEFAULT_RIBBON_OPACITY: f64 = 0.35;
+/// Room a label needs beside its text inside a segment.
+const LABEL_ROOM: f64 = 2.0;
+/// How far the control points of a ribbon lie from its ends, as a share of its length.
+const BEND: f64 = 0.7;
+/// Opacity without `ribbon.transparency`.
+const DEFAULT_RIBBON_OPACITY: f64 = 0.7;
 
 /// Ranks series segments per category: positive segments ascend from `0` so the
 /// largest series sits on top; negative segments descend below `0` cleanly.
@@ -105,7 +110,7 @@ fn push_ribbons(
         if seg.value == 0.0 {
             continue;
         }
-        let Some((x, w)) = layout.x.bar_slot(seg.category) else {
+        let Some((x, w)) = layout.x.bar_slot(cc, seg.category) else {
             continue;
         };
         let ya = layout.y.scale.map_clamped(seg.from);
@@ -125,17 +130,25 @@ fn push_ribbons(
 
     let mut ribbons = Group::new().with_class("pbi-ribbons");
     let visible = layout.x.visible(cc.data.len());
-    let cats: Vec<usize> = visible.collect();
+    let mut cats: Vec<(usize, f64)> = visible
+        .filter_map(|c| Some((c, layout.x.bar_slot(cc, c)?.0)))
+        .collect();
+    cats.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let mut by_category: HashMap<usize, Vec<&Segment>> = HashMap::new();
+    for seg in segs {
+        by_category.entry(seg.category).or_default().push(seg);
+    }
     for pair in cats.windows(2) {
-        let (c1, c2) = (pair[0], pair[1]);
+        let (c1, c2) = (pair[0].0, pair[1].0);
         // Draw transitions for segments present in both adjacent categories.
-        let mut active: Vec<(&Segment, Rect, Rect)> = segs
-            .iter()
-            .filter(|s| s.category == c1)
+        let mut active: Vec<(&Segment, Rect, Rect)> = by_category
+            .get(&c1)
+            .into_iter()
+            .flatten()
             .filter_map(|s| {
                 let r1 = by_key.get(&(s.series, c1)).copied()?;
                 let r2 = by_key.get(&(s.series, c2)).copied()?;
-                Some((s, r1, r2))
+                Some((*s, r1, r2))
             })
             .collect();
         // Lower-ranked segments first so top-ranked ribbons read clearly across crossings.
@@ -145,14 +158,15 @@ fn push_ribbons(
             if x2 <= x1 {
                 continue;
             }
-            let mx = (x1 + x2) * 0.5;
+            let bend = (x2 - x1) * BEND;
+            let (m1, m2) = (x1 + bend, x2 - bend);
             let (y1_top, y1_bot) = (r1.y, r1.bottom());
             let (y2_top, y2_bot) = (r2.y, r2.bottom());
             let mut pb = PathBuilder::new();
             pb.move_to(x1, y1_top)
-                .cubic_to(mx, y1_top, mx, y2_top, x2, y2_top)
+                .cubic_to(m1, y1_top, m2, y2_top, x2, y2_top)
                 .line_to(x2, y2_bot)
-                .cubic_to(mx, y2_bot, mx, y1_bot, x1, y1_bot)
+                .cubic_to(m2, y2_bot, m1, y1_bot, x1, y1_bot)
                 .close();
 
             let color = custom_fill.unwrap_or_else(|| bar_color(cc, colors, seg.series, c1));
@@ -202,8 +216,12 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         domain2: None,
         style: number_style(data, &series, Stacking::Stacked, culture),
         style2: NumberStyle::from_format_in(None, culture),
-        allow_continuous: false,
+        allow_continuous: true,
         bars: true,
+        above: None,
+        below: None,
+        single: false,
+        marker: 0.0,
     };
     let layout = cartesian::layout(cc, area, &spec);
     layout.draw_axes(cc, &mut g);
@@ -217,7 +235,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
 
     let mut bars = Group::new().with_class("pbi-bars");
     for seg in &segs {
-        let Some((x, w)) = layout.x.bar_slot(seg.category) else {
+        let Some((x, w)) = layout.x.bar_slot(cc, seg.category) else {
             continue;
         };
         let rect_of = |from: f64, to: f64| {
@@ -242,12 +260,13 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     let labels = DataLabels::read(&cc.props, false);
     if labels.show {
         let max_abs = segs.iter().map(|s| s.value.abs()).fold(0.0, f64::max);
-        let lh = labels.style.line_height();
+        let lh = line_height(&labels.style);
         let mut lg = Group::new().with_class("pbi-data-labels");
         for seg in &segs {
-            let (Some(s), Some((x, w))) =
-                (data.series.get(seg.series), layout.x.bar_slot(seg.category))
-            else {
+            let (Some(s), Some((x, w))) = (
+                data.series.get(seg.series),
+                layout.x.bar_slot(cc, seg.category),
+            ) else {
                 continue;
             };
             let Some((value, formatted)) = s.label_value(seg.category) else {
@@ -265,7 +284,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
             let tw = width(fonts, &text, &labels.style);
             let ya = layout.y.scale.map_clamped(seg.from);
             let yb = layout.y.scale.map_clamped(seg.to);
-            if tw > w + 4.0 || (ya - yb).abs() < lh + 2.0 {
+            if tw + LABEL_ROOM > w || (ya - yb).abs() < lh + 2.0 {
                 continue;
             }
             let st = inside_style(

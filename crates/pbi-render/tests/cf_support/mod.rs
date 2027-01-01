@@ -21,7 +21,7 @@
 
 use std::sync::Arc;
 
-use arrow::array::{ArrayRef, Int64Array, StringArray};
+use arrow::array::{ArrayRef, Int64Array, StringArray, TimestampMicrosecondArray};
 use arrow::record_batch::RecordBatch;
 use pbi_engine::Engine;
 use pbi_model::{
@@ -44,6 +44,9 @@ pub fn model() -> Model {
     ] {
         sales.columns.push(Column::data(name, dt));
     }
+    let mut day = Column::data("Day", DataType::DateTime);
+    day.format_string = Some("yyyy-mm-dd".into());
+    sales.columns.push(day);
     let mut add = |name: &str, expr: &str, format: Option<&str>| {
         let mut m = Measure::new(name, expr);
         m.format_string = format.map(str::to_owned);
@@ -65,6 +68,8 @@ pub fn model() -> Model {
         "IF([Margin] < 0, \"Red\", \"#00AA00\")",
         None,
     );
+    add("Named Color", "\"Red\"", None);
+    add("Theme Name", "\"bad\"", None);
     add(
         "Status Icon",
         "IF([Margin] < 0, \"arrow_down\", \"arrow_up\")",
@@ -80,6 +85,8 @@ pub fn model() -> Model {
         "IF(NOT ISINSCOPE(Sales[Product]) || SELECTEDVALUE(Sales[Region]) = \"North\", [Total Sales])",
         Some("#,0"),
     );
+    add("Plain", "SUM(Sales[Amount]) * 10 / 3", None);
+    add("Heading", "\"Sales of \" & COUNTROWS(Sales)", None);
     add("Note", "\"  Extra  hours \"", None);
     add("Tabbed", "\"Extra\" & UNICHAR(9) & \"time\"", None);
     add("Broken", "NOSUCHFUNCTION(1)", None);
@@ -89,6 +96,26 @@ pub fn model() -> Model {
         PropValue::Expression("IF(SELECTEDMEASURE() >= 200, \"#,0.0\", \"0\")".into()),
     );
     sales.measures.push(scaled);
+
+    let mut change = Measure::new("Change", "IF([Margin] <> 60, [Margin])");
+    change.format_string = Some("#,0".into());
+    sales.measures.push(change);
+    let mut month = Column::data("Month", DataType::DateTime);
+    month.format_string = Some("mmm".into());
+    sales.columns.push(month);
+    let mut share = Measure::new("Share", "DIVIDE([Margin], [Total Sales])");
+    share.extra.insert(
+        "formatStringDefinition".into(),
+        PropValue::Expression("\"0%\"".into()),
+    );
+    sales.measures.push(share);
+    let mut mixed = Measure::new("Mixed", "SUM(Sales[Amount])");
+    let format = "IF(SELECTEDVALUE(Sales[Region]) = \"East\", \"0%\")";
+    mixed.extra.insert(
+        "formatStringDefinition".into(),
+        PropValue::Expression(format.into()),
+    );
+    sales.measures.push(mixed);
 
     let mut calc = Table::new("Time Calc");
     let mut name = Column::data("Name", DataType::String);
@@ -125,9 +152,18 @@ fn ints(values: &[i64]) -> ArrayRef {
     Arc::new(Int64Array::from(values.to_vec()))
 }
 
+/// Dates (`yyyy-mm-dd`) as a column.
+fn days(values: &[&str]) -> ArrayRef {
+    let micros = values.iter().map(|day| {
+        let day: chrono::NaiveDate = day.parse().unwrap();
+        day.and_time(chrono::NaiveTime::MIN)
+            .and_utc()
+            .timestamp_micros()
+    });
+    Arc::new(TimestampMicrosecondArray::from_iter_values(micros))
+}
+
 pub fn env() -> QueryEnv {
-    let model = model();
-    let mut engine = Engine::new(&model);
     let sales = RecordBatch::try_from_iter([
         (
             "Region",
@@ -147,10 +183,64 @@ pub fn env() -> QueryEnv {
             ]),
         ),
         ("Year", ints(&[2025, 2026, 2026, 2025, 2026, 2026, 2025])),
+        (
+            "Month",
+            days(&[
+                "2025-01-10",
+                "2026-01-10",
+                "2026-03-05",
+                "2025-03-05",
+                "2026-04-01",
+                "2026-05-01",
+                "2025-02-01",
+            ]),
+        ),
         ("Amount", ints(&[100, 150, 50, 200, 300, 120, 40])),
         ("Cost", ints(&[80, 90, 70, 150, 130, 100, 60])),
+        (
+            "Day",
+            days(&[
+                "2025-01-10",
+                "2026-01-10",
+                "2026-03-05",
+                "2025-03-05",
+                "2026-04-01",
+                "2026-05-01",
+                "2025-02-01",
+            ]),
+        ),
     ])
     .unwrap();
+    env_with(sales)
+}
+
+/// The same model with a row per `(region, product, amount, cost)`.
+pub fn env_of(rows: &[(String, String, i64, i64)]) -> QueryEnv {
+    let words = |pick: fn(&(String, String, i64, i64)) -> &str| {
+        strings(&rows.iter().map(pick).collect::<Vec<_>>())
+    };
+    let same = |day| vec![day; rows.len()];
+    env_with(
+        RecordBatch::try_from_iter([
+            ("Region", words(|r| &r.0)),
+            ("Product", words(|r| &r.1)),
+            ("Spaced", words(|r| &r.1)),
+            ("Year", ints(&vec![2026; rows.len()])),
+            (
+                "Amount",
+                ints(&rows.iter().map(|r| r.2).collect::<Vec<_>>()),
+            ),
+            ("Cost", ints(&rows.iter().map(|r| r.3).collect::<Vec<_>>())),
+            ("Day", days(&same("2026-01-10"))),
+            ("Month", days(&same("2026-01-10"))),
+        ])
+        .unwrap(),
+    )
+}
+
+fn env_with(sales: RecordBatch) -> QueryEnv {
+    let model = model();
+    let mut engine = Engine::new(&model);
     let calc = RecordBatch::try_from_iter([
         ("Name", strings(&["Current", "YOY %"])),
         ("Ordinal", ints(&[0, 1])),
@@ -207,12 +297,26 @@ pub fn visual(
 
 /// A visual filter selecting calculation item `name`.
 pub fn item_filter(name: &str) -> Filter {
+    value_filter(item(), name)
+}
+
+/// A visual filter selecting one region.
+pub fn region_filter(name: &str) -> Filter {
+    value_filter(col("Region"), name)
+}
+
+/// A visual filter selecting one product.
+pub fn product_filter(name: &str) -> Filter {
+    value_filter(col("Product"), name)
+}
+
+fn value_filter(field: FieldExpr, name: &str) -> Filter {
     Filter {
         name: "item".into(),
-        field: Some(item()),
+        field: Some(field.clone()),
         kind: FilterKind::Categorical,
         condition: Some(Condition::In {
-            exprs: vec![item()],
+            exprs: vec![field],
             values: vec![vec![Literal::text(name)]],
         }),
         ..Filter::default()

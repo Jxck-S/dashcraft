@@ -5,11 +5,15 @@ expression: dump(&g)
 group .pbi-dashcraft-waterfallchart
   group clip 0,0 520x420
     line 47.7,4 47.7,396 stroke #C8C6C4 1 dash 1,4
-    text "0K" 47.7,413 Middle 9pt #605E5C
+    text "0" 47.7,413 Middle 9pt #605E5C
+    line 154.5,4 154.5,396 stroke #C8C6C4 1 dash 1,4
+    text "500" 154.5,413 Middle 9pt #605E5C
     line 261.3,4 261.3,396 stroke #C8C6C4 1 dash 1,4
-    text "1K" 261.3,413 Middle 9pt #605E5C
+    text "1,000" 261.3,413 Middle 9pt #605E5C
+    line 368.1,4 368.1,396 stroke #C8C6C4 1 dash 1,4
+    text "1,500" 368.1,413 Middle 9pt #605E5C
     line 474.8,4 474.8,396 stroke #C8C6C4 1 dash 1,4
-    text "2K" 474.8,413 Middle 9pt #605E5C
+    text "2,000" 474.8,413 Middle 9pt #605E5C
     group clip 47.7,4 427.1x392
       rect 47.7,7.1 44.8x9.4 fill #1AAB40
       line 92.6,16.5 92.6,22.8 stroke #605E5C 1

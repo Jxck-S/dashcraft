@@ -1,47 +1,47 @@
 //! Pie and donut charts.
 //!
-//! Slices follow the DataView order (the query sorts pies by value,
-//! descending), starting at 12 o'clock and going clockwise; sizes use the
-//! absolute values (zero, BLANK and non-finite values get no slice). The
-//! radius is 80% of the half-size of the plot when labels sit outside
-//! (95% otherwise); a donut's hole is `slices.innerRadiusRatio` (default
-//! 50%) of the radius.
-//!
-//! # Detail labels
-//!
-//! Outside labels (`labels.labelPosition` other than `inside`) hang from a
-//! leader line: radial from the slice edge to 90% of the half-size, then
-//! 10px horizontally, the text right of it on the right half and
-//! right-aligned left of it on the left half. As Power BI places them, a
-//! label is tried at ¾ of its slice's arc, then the middle, then ¼, on one
-//! line (`300 (75.00%)`), then split in two lines (`300` / `(75.00%)`) at
-//! ¾ or ¼. It must stay off the outer ~27%
-//! (one line) / ~20% (two lines) of the plot's half width, within the
-//! pie's bounding square vertically, and must not overlap the pie or
-//! earlier labels. Otherwise the label goes where it has the most room,
-//! truncated inside the parentheses (`100 (25.0...)`).
+//! Sizes, colors and the places of the labels: `docs/VISUALS.md`.
 
+use crate::conditional::colors_by_category;
 use crate::scene::{
     Color, Group, Paint, PathBuilder, PathData, PathNode, Rect, Stroke, TextAnchor,
 };
 use crate::text::{FontBook, TextStyle};
 
 use super::colors::{category_colors, series_colors};
-use super::format::{NumberStyle, data_label_in, percent_in, shown_value};
+use super::format::{
+    DisplayUnit, NumberStyle, data_label_in, percent_in, short_percent_in, shown_value,
+};
 use super::labels::{
-    DataLabels, baseline_centered, prefers_white_text, tailor, tailor_parenthesized, width,
+    DataLabels, baseline_centered, line_height, prefers_white_text, tailor, width,
 };
 use super::legend::{Legend, LegendItem};
-use super::{ChartCtx, ChartKind, DIMMED_OPACITY};
+use super::{ChartCtx, ChartKind, DIMMED_OPACITY, SeriesData};
 
 /// Most labels placed (untrusted-input guard).
 const MAX_LABELS: usize = 300;
 /// Slices narrower than this (degrees) get no label.
 const MIN_LABEL_SWEEP: f64 = 0.5;
+/// Radius, as a share of half the square of the pie.
+const RADIUS: f64 = 0.8;
+/// Start of a leader line, as a share of that half.
+const LEADER_START: f64 = 0.82;
+/// Bend of a leader line, as a share of that half.
+const LEADER_ELBOW: f64 = 0.9;
+/// Gap between the bend and the horizontal part.
+const LEADER_SHIFT: f64 = 2.0;
 /// Horizontal leader segment.
 const LEADER_HORIZONTAL: f64 = 10.0;
 /// Gap between the leader end and the text.
 const LEADER_GAP: f64 = 4.0;
+/// Width that labels at the right keep free, in font sizes.
+const RIGHT_SLACK_EM: f64 = 0.79;
+/// The same at the left.
+const LEFT_SLACK_EM: f64 = 0.92;
+/// Labels closer to each other than this overlap.
+const LABEL_SPARE: f64 = 0.7;
+/// Labels with this much room to spare go in the middle of their slice.
+const TWO_LINES_FREE: f64 = 40.0;
 
 /// One slice to draw.
 #[derive(Debug, Clone, PartialEq)]
@@ -96,8 +96,15 @@ fn slices(cc: &ChartCtx<'_>) -> Vec<Slice> {
             .unwrap_or(1.0)
     };
     let mut out = Vec::new();
-    if data.category_metas.is_empty() && data.series.len() > 1 {
-        let palette = series_colors(&colors, data, cc.resolver());
+    if data.category_metas.is_empty() && (data.series.len() > 1 || data.series_meta.is_none()) {
+        let of_legend = series_colors(&colors, data, cc.resolver());
+        let color_of = |s: usize, series: &SeriesData| match data.series_meta {
+            Some(_) => of_legend.get(s).copied(),
+            None => (colors.measure_color(&series.query_ref))
+                .or(colors.default_fill())
+                .or(colors.theme_default)
+                .or(Some(cc.resolver().data_color(s))),
+        };
         for (s, series) in data.series.iter().enumerate() {
             let Some(v) = series.value(0) else { continue };
             out.push(Slice {
@@ -106,12 +113,10 @@ fn slices(cc: &ChartCtx<'_>) -> Vec<Slice> {
                 value: v,
                 formatted: series.formatted(0).to_owned(),
                 format_string: series.format_at(0).map(str::to_owned),
-                color: series.conditional_fill(0).unwrap_or_else(|| {
-                    palette
-                        .get(s)
-                        .copied()
-                        .unwrap_or_else(|| cc.resolver().data_color(s))
-                }),
+                color: series
+                    .conditional_fill(0)
+                    .or_else(|| color_of(s, series))
+                    .unwrap_or(Color::BLACK),
                 series: 0,
                 index: s,
                 opacity: 1.0,
@@ -123,11 +128,17 @@ fn slices(cc: &ChartCtx<'_>) -> Vec<Slice> {
         }
         return out;
     }
+    let by_category = colors_by_category(cc.visual.visual);
     if data.series.len() <= 1 {
         let Some(series) = data.series.first() else {
             return out;
         };
-        let palette = category_colors(&colors, data, cc.resolver());
+        let palette = category_colors(&colors, data, by_category);
+        let pinned = |i: usize| {
+            let mut fields = data.category_fields(i);
+            fields.extend(data.series_fields(series));
+            colors.scoped_color(&fields)
+        };
         for (i, label) in data.categories.iter().enumerate() {
             let Some(v) = series.value(i) else { continue };
             out.push(Slice {
@@ -136,7 +147,7 @@ fn slices(cc: &ChartCtx<'_>) -> Vec<Slice> {
                 value: v,
                 formatted: series.formatted(i).to_owned(),
                 format_string: series.format_at(i).map(str::to_owned),
-                color: series.conditional_fill(i).unwrap_or_else(|| {
+                color: pinned(i).or(series.conditional_fill(i)).unwrap_or_else(|| {
                     palette
                         .get(i)
                         .copied()
@@ -153,20 +164,15 @@ fn slices(cc: &ChartCtx<'_>) -> Vec<Slice> {
         }
         return out;
     }
-    // Category × series ("Details"): explicit colors, else the palette.
-    let mut next = 0usize;
+    let palette = category_colors(&colors, data, by_category);
     for (i, label) in data.categories.iter().enumerate() {
         for (s, series) in data.series.iter().enumerate() {
             let Some(v) = series.value(i) else { continue };
             let mut fields = data.category_fields(i);
-            if let (Some(meta), Some(sv)) = (&data.series_meta, &series.series_value) {
-                fields.push((meta, sv));
-            }
-            let color = colors.scoped_color(&fields).unwrap_or_else(|| {
-                let c = cc.resolver().data_color(next);
-                next += 1;
-                c
-            });
+            fields.extend(data.series_fields(series));
+            let by_rule = series.conditional_fill(i);
+            let own = colors.scoped_color(&fields).or(by_rule);
+            let color = own.or(palette.get(i).copied()).unwrap_or(Color::BLACK);
             out.push(Slice {
                 label: format!("{label} {}", series.name),
                 size: v.abs(),
@@ -187,6 +193,17 @@ fn slices(cc: &ChartCtx<'_>) -> Vec<Slice> {
     out
 }
 
+/// Half the side of the square of the pie. Labels beside it need room, less in a tall chart.
+fn half_size(area: &Rect, labels: bool) -> f64 {
+    let parts = if labels {
+        let tall = area.height / area.width - 1.0;
+        2.0 + 1.0 / (1.0 + (-5.0 * tall).exp())
+    } else {
+        2.0
+    };
+    (area.width.min(area.height) / parts).max(1.0)
+}
+
 /// Renders a pie or donut chart.
 pub fn render(cc: &ChartCtx<'_>) -> Group {
     let mut g = Group::new();
@@ -199,14 +216,27 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     } else {
         cc.data.category_title()
     };
+    let has_parts = !cc.data.category_metas.is_empty() && cc.data.series.len() > 1;
+    let continues = |k: usize| {
+        let before = k.checked_sub(1).and_then(|p| slices.get(p));
+        has_parts && before.map(|s| s.index) == slices.get(k).map(|s| s.index)
+    };
     let items = slices
         .iter()
-        .map(|s| LegendItem {
-            label: s.label.clone(),
+        .enumerate()
+        .filter(|(k, _)| !continues(*k))
+        .map(|(_, s)| LegendItem {
+            line: None,
+            mark: None,
+            label: if has_parts {
+                cc.data.categories.get(s.index).cloned().unwrap_or_default()
+            } else {
+                s.label.clone()
+            },
             color: s.color,
         })
         .collect();
-    if let Some(legend) = Legend::read(&cc.props, true, legend_title, items) {
+    if let Some(legend) = Legend::read_plain(&cc.props, true, legend_title, items, cc.area.height) {
         area = legend.draw(&mut g, area, fonts).plot;
     }
     let sizes: Vec<f64> = slices.iter().map(|s| s.size).collect();
@@ -215,21 +245,14 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         return g;
     }
     let outside = labels.show && labels.position != "inside";
-    // Outside labels need room beside the pie: at most 75% of the half
-    // width.
-    let half = if outside {
-        (area.height / 2.0 - 5.0).min(area.width / 2.0 * 0.75)
-    } else {
-        area.width.min(area.height) / 2.0 - 5.0
-    }
-    .max(1.0);
-    let r = if outside { half * 0.8 } else { half * 0.95 };
+    let half = half_size(&area, labels.show);
+    let r = half * RADIUS;
     let (cx, cy) = area.center();
     let inner = if cc.kind == ChartKind::Donut {
         let ratio = cc
             .objects()
             .number("slices", "innerRadiusRatio")
-            .map_or(0.5, |p| (p / 100.0).clamp(0.0, 0.95));
+            .map_or(0.6, |p| (p / 100.0).clamp(0.0, 0.95));
         r * ratio
     } else {
         0.0
@@ -268,6 +291,15 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         }
         pie.push(sg);
     }
+    for (k, (start, _)) in angles.iter().enumerate().filter(|(k, _)| continues(*k)) {
+        if sizes.get(k).is_some_and(|size| *size > 0.0) {
+            let (sin, cos) = start.to_radians().sin_cos();
+            let mut line = PathBuilder::new();
+            line.move_to(cx + inner * sin, cy - inner * cos);
+            line.line_to(cx + r * sin, cy - r * cos);
+            pie.push(PathNode::new(line.build()).stroke(Stroke::new(Color::WHITE, 1.0)));
+        }
+    }
     g.push(pie);
     if labels.show {
         let total: f64 = sizes.iter().filter(|v| v.is_finite() && **v > 0.0).sum();
@@ -283,7 +315,6 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
             half,
             r,
             inner,
-            elbow: (half * 0.9).max(r + 4.0),
             area,
         };
         let lg = if outside {
@@ -317,18 +348,23 @@ fn label_parts(
             s.highlight_formatted.as_deref(),
         )
     {
+        let whole = labels.unit.is_none() && max_abs >= 1e3 && !style.missing && !style.fractional;
         parts.push(data_label_in(
             value,
             text,
             max_abs,
             &style,
-            labels.unit,
-            labels.precision,
+            labels.unit.or(Some(DisplayUnit::auto(max_abs))),
+            labels.precision.or(whole.then_some(0)),
             culture,
         ));
     }
     if labels.parts.percent && total > 0.0 {
-        let p = percent_in(s.size / total, labels.percent_decimals, culture);
+        let share = s.size / total;
+        let p = match labels.percent_decimals {
+            Some(decimals) => percent_in(share, decimals, culture),
+            None => short_percent_in(share, 2, culture),
+        };
         parts.push(if labels.parts.value {
             format!("({p})")
         } else {
@@ -343,11 +379,9 @@ fn label_parts(
 struct PieGeometry {
     cx: f64,
     cy: f64,
-    /// Half-size of the pie's square (the radius is 80% of it).
     half: f64,
     r: f64,
     inner: f64,
-    elbow: f64,
     area: Rect,
 }
 
@@ -358,14 +392,148 @@ impl PieGeometry {
     }
 }
 
-/// A placed outside label.
-struct Placement {
+/// The place of a label at the end of a leader line.
+#[derive(Debug, Clone, Copy)]
+struct Hook {
     angle: f64,
-    lines: Vec<String>,
-    rect: Rect,
     right: bool,
-    anchor_x: f64,
-    center_y: f64,
+    x: f64,
+    y: f64,
+    room: f64,
+}
+
+impl Hook {
+    /// The place of a label of a slice at `angle`.
+    fn new(geo: &PieGeometry, angle: f64) -> Self {
+        let (ex, y) = geo.at(geo.half * LEADER_ELBOW, angle);
+        let right = angle.rem_euclid(360.0) < 180.0;
+        let reach = LEADER_SHIFT + LEADER_HORIZONTAL + LEADER_GAP;
+        let (x, room) = if right {
+            (ex + reach, geo.area.right() - ex - reach)
+        } else {
+            (ex - reach, ex - reach - geo.area.x)
+        };
+        Self {
+            angle,
+            right,
+            x,
+            y,
+            room,
+        }
+    }
+
+    /// The rectangle of a label of `w` by `h`.
+    fn rect(&self, w: f64, h: f64) -> Rect {
+        let x = if self.right { self.x } else { self.x - w };
+        Rect::new(x, self.y - h / 2.0, w, h)
+    }
+
+    /// `label` with the horizontal part of its leader line, which other labels keep off.
+    fn with_leader(&self, label: Rect) -> Rect {
+        if !self.right {
+            return label;
+        }
+        let leader = LEADER_HORIZONTAL + LEADER_GAP;
+        Rect::new(
+            label.x - leader,
+            label.y,
+            label.width + leader,
+            label.height,
+        )
+    }
+}
+
+/// The parts of a label, measured.
+struct LabelText<'a> {
+    fonts: &'a FontBook,
+    style: &'a TextStyle,
+    head: String,
+    head_w: f64,
+    rest: Option<String>,
+    rest_w: f64,
+    space_w: f64,
+    long: bool,
+}
+
+impl<'a> LabelText<'a> {
+    /// Measures the parts: the first one and the rest in parentheses.
+    fn new(fonts: &'a FontBook, style: &'a TextStyle, parts: &'a [String]) -> Self {
+        let (head, rest) = parts
+            .split_first()
+            .map_or((String::new(), &[][..]), |(h, r)| (h.clone(), r));
+        let rest = (!rest.is_empty()).then(|| rest.join(" "));
+        Self {
+            fonts,
+            style,
+            head_w: width(fonts, &head, style),
+            head,
+            rest_w: rest.as_ref().map_or(0.0, |r| width(fonts, r, style)),
+            space_w: rest.as_ref().map_or(0.0, |_| width(fonts, " ", style)),
+            rest,
+            long: parts.len() > 2,
+        }
+    }
+
+    /// Width of the widest line.
+    fn width(&self, lines: &[String]) -> f64 {
+        lines
+            .iter()
+            .map(|l| width(self.fonts, l, self.style))
+            .fold(0.0, f64::max)
+    }
+
+    /// Width that the label keeps free at its side.
+    fn slack(&self, hook: &Hook) -> f64 {
+        let em = if hook.right {
+            RIGHT_SLACK_EM
+        } else {
+            LEFT_SLACK_EM
+        };
+        em * self.style.size_px()
+    }
+
+    /// The label on one line, if it fits.
+    fn one_line(&self, hook: &Hook) -> Option<Vec<String>> {
+        let room = hook.room;
+        let Some(rest) = &self.rest else {
+            return (self.head_w <= room).then(|| vec![self.head.clone()]);
+        };
+        let first = (self.head_w + self.space_w) * if self.long { 2.0 } else { 1.0 };
+        let needed = first + 2.0 * self.rest_w;
+        (needed <= room + self.slack(hook)).then(|| vec![format!("{} {rest}", self.head)])
+    }
+
+    /// The label on two lines, the second one cut inside its parentheses.
+    fn two_lines(&self, room: f64) -> Option<Vec<String>> {
+        let rest = self.cut_rest(self.rest.as_ref()?, room)?;
+        Some(vec![tailor(self.fonts, &self.head, self.style, room), rest])
+    }
+
+    /// The label on one line, cut to the room there is.
+    fn cut_line(&self, hook: &Hook) -> Option<Vec<String>> {
+        let room = hook.room;
+        let Some(rest) = &self.rest else {
+            let text = tailor(self.fonts, &self.head, self.style, room);
+            return (!text.is_empty()).then(|| vec![text]);
+        };
+        let left = (room + self.slack(hook) - self.head_w - self.space_w) / 2.0;
+        let rest = self.cut_rest(rest, left)?;
+        Some(vec![format!("{} {rest}", self.head)])
+    }
+
+    /// The part in parentheses, cut to `room`; `None` if nothing is left of it.
+    fn cut_rest(&self, rest: &str, room: f64) -> Option<String> {
+        if self.rest_w <= room {
+            return Some(rest.to_owned());
+        }
+        let open = rest.trim_end_matches(')');
+        open.char_indices().rev().find_map(|(end, _)| {
+            let start = open.get(..end).filter(|s| !s.is_empty())?;
+            let close = if start.contains('(') { ")" } else { "" };
+            let text = format!("{start}…{close}");
+            (width(self.fonts, &text, self.style) <= room).then_some(text)
+        })
+    }
 }
 
 fn outside_labels(
@@ -376,125 +544,66 @@ fn outside_labels(
     texts: &[Vec<String>],
 ) -> Group {
     let mut g = Group::new().with_class("pbi-data-labels");
-    let lh = style.line_height();
-    let half_w = geo.area.width / 2.0;
-    // Horizontal margins inside the plot: one-line labels keep off the
-    // outer ~27% of the half width (35px for a 131px half), two-line
-    // labels off ~20% (26px); a label that would become unreadable may use
-    // the full width.
-    let inset_one = (half_w * 0.269).min(35.3);
-    let inset_two = (half_w * 0.2).min(26.0);
-    // Vertically, labels stay within the pie's square (and the plot).
-    let top = geo.area.y.max(geo.cy - geo.half) - 1.0;
-    let bottom = geo.area.bottom().min(geo.cy + geo.half) + 1.0;
+    let lh = line_height(style);
     let mut placed: Vec<Rect> = Vec::new();
-    let mut count = 0usize;
     for ((a0, a1), parts) in angles.iter().zip(texts) {
         let sweep = a1 - a0;
-        if sweep < MIN_LABEL_SWEEP || parts.is_empty() || count >= MAX_LABELS {
+        if sweep <= 0.0 || parts.is_empty() || placed.len() >= MAX_LABELS {
             continue;
         }
-        let one = vec![parts.join(" ")];
-        let two = (parts.len() > 1).then(|| {
-            let (last, first) = parts
-                .split_last()
-                .map_or((String::new(), &[][..]), |(l, f)| (l.clone(), f));
-            vec![first.join(" "), last]
-        });
-        let one_w = width(fonts, &one[0], style);
-        // A label anchored at `deg` and the width available to it.
-        let place = |deg: f64, lines: &[String], inset: f64| -> (Placement, f64) {
-            let (ex, ey) = geo.at(geo.elbow, deg);
-            let right = deg.rem_euclid(360.0) < 180.0;
-            let (anchor_x, avail) = if right {
-                let x = ex + LEADER_HORIZONTAL + LEADER_GAP;
-                (x, geo.area.right() - inset - x)
-            } else {
-                let x = ex - LEADER_HORIZONTAL - LEADER_GAP;
-                (x, x - geo.area.x - inset)
-            };
-            let w = lines
-                .iter()
-                .map(|l| width(fonts, l, style))
-                .fold(0.0, f64::max);
-            let h = lh * lines.len() as f64;
-            let x = if right { anchor_x } else { anchor_x - w };
-            (
-                Placement {
-                    angle: deg,
-                    lines: lines.to_vec(),
-                    rect: Rect::new(x, ey - h / 2.0, w, h),
-                    right,
-                    anchor_x,
-                    center_y: ey,
-                },
-                avail,
-            )
+        let text = LabelText::new(fonts, style, parts);
+        let free = |hook: &Hook, w: f64, lines: usize| {
+            let rect = hook.rect(w, lh * lines as f64);
+            (rect.y >= geo.area.y
+                && rect.bottom() <= geo.area.bottom()
+                && !placed.iter().any(|q| overlaps(q, &hook.with_leader(rect))))
+            .then_some(rect)
         };
-        let ok = |p: &Placement, avail: f64| {
-            p.rect.width <= avail + 0.01
-                && p.rect.y >= top
-                && p.rect.bottom() <= bottom
-                && !hits_disc(&p.rect, geo.cx, geo.cy, geo.r)
-                && !placed.iter().any(|q| overlaps(q, &p.rect))
+        let fit = |hook: &Hook, lines: Option<Vec<String>>| {
+            let lines = lines?;
+            let rect = free(hook, text.width(&lines), lines.len())?;
+            Some((*hook, lines, rect))
         };
-        // Like Power BI: the label hangs at ¾ of the slice's arc when it
-        // fits there (else the middle, then ¼) on one line, else split in
-        // two lines (`300` / `(75.00%)`) at ¾ or ¼.
-        let mut tries: Vec<(&Vec<String>, f64, f64)> = [0.75, 0.5, 0.25]
+        let middle = Hook::new(geo, a0 + sweep * 0.5);
+        let mut sides = [0.75, 0.25].map(|f| Hook::new(geo, a0 + sweep * f));
+        sides.sort_by(most_room_first);
+        let mut all = [middle, sides[0], sides[1]];
+        let easy = text.rest_w + TWO_LINES_FREE <= middle.room;
+        let mut chosen = all
             .iter()
-            .map(|f| (&one, *f, inset_one))
-            .collect();
-        if let Some(two) = &two {
-            tries.extend([0.75, 0.25].iter().map(|f| (two, *f, inset_two)));
-        }
-        let mut chosen = tries.iter().find_map(|(lines, f, inset)| {
-            let (p, avail) = place(a0 + sweep * f, lines, *inset);
-            ok(&p, avail).then_some(p)
-        });
-        // Otherwise truncate where there is the most room, unless that
-        // leaves too little of the label (then use the full width).
-        for (round, inset) in [inset_one, 2.0].into_iter().enumerate() {
+            .find_map(|h| fit(h, text.one_line(h)))
+            .or_else(|| fit(&middle, text.two_lines(middle.room).filter(|_| easy)));
+        all.sort_by(most_room_first);
+        for hook in &all {
             if chosen.is_some() {
                 break;
             }
-            let best = [0.75, 0.5, 0.25]
-                .iter()
-                .map(|f| place(a0 + sweep * f, &one, inset))
-                .max_by(|a, b| a.1.total_cmp(&b.1));
-            let Some((mut p, avail)) = best else { break };
-            if round == 0 && avail < one_w * 0.6 {
-                continue;
-            }
-            let text = truncate_label(fonts, parts, style, avail);
-            if text.is_empty() {
-                continue;
-            }
-            let w = width(fonts, &text, style);
-            let lo = geo.area.y + lh / 2.0;
-            let cy = p.center_y.clamp(lo, (geo.area.bottom() - lh / 2.0).max(lo));
-            let x = if p.right { p.anchor_x } else { p.anchor_x - w };
-            p.rect = Rect::new(x, cy - lh / 2.0, w, lh);
-            p.lines = vec![text];
-            if !placed.iter().any(|q| overlaps(q, &p.rect)) {
-                chosen = Some(p);
+            chosen =
+                fit(hook, text.two_lines(hook.room)).or_else(|| fit(hook, text.cut_line(hook)));
+            if chosen.is_none()
+                && text.cut_line(hook).is_none()
+                && let Some(rect) = free(hook, text.head_w, 1)
+            {
+                placed.push(rect);
+                break;
             }
         }
-        let Some(p) = chosen else { continue };
-        count += 1;
-        placed.push(p.rect);
-        draw_leader(&mut g, geo, &p, style.color);
-        let anchor = if p.right {
+        let Some((hook, lines, rect)) = chosen else {
+            continue;
+        };
+        placed.push(rect);
+        draw_leader(&mut g, geo, &hook, style.color);
+        let anchor = if hook.right {
             TextAnchor::Start
         } else {
             TextAnchor::End
         };
-        for (k, line) in p.lines.iter().enumerate() {
-            let cy = p.rect.y + lh * (k as f64 + 0.5);
+        for (k, line) in lines.into_iter().enumerate() {
+            let cy = rect.y + lh * (k as f64 + 0.5);
             g.text(
-                p.anchor_x,
+                hook.x,
                 baseline_centered(style, cy),
-                line.clone(),
+                line,
                 style.clone(),
                 anchor,
             );
@@ -503,49 +612,29 @@ fn outside_labels(
     g
 }
 
-/// One-line label truncated to `avail`: inside the trailing `(percent)`
-/// when there is one, else at the end.
-fn truncate_label(fonts: &FontBook, parts: &[String], style: &TextStyle, avail: f64) -> String {
-    if let Some((last, head)) = parts.split_last()
-        && !head.is_empty()
-        && let Some(inner) = last.strip_prefix('(').and_then(|l| l.strip_suffix(')'))
-    {
-        return tailor_parenthesized(fonts, &head.join(" "), inner, style, avail);
-    }
-    tailor(fonts, &parts.join(" "), style, avail)
+/// Orders places by their room, in tenths of a pixel.
+fn most_room_first(a: &Hook, b: &Hook) -> std::cmp::Ordering {
+    let tenths = |v: f64| (v * 10.0).round();
+    tenths(b.room)
+        .total_cmp(&tenths(a.room))
+        .then(tenths(b.y).total_cmp(&tenths(a.y)))
 }
 
-fn draw_leader(g: &mut Group, geo: &PieGeometry, p: &Placement, color: Color) {
-    let (x0, y0) = geo.at(geo.r, p.angle);
-    let (ex, ey) = geo.at(geo.elbow, p.angle);
-    let hx = if p.right {
-        ex + LEADER_HORIZONTAL
-    } else {
-        ex - LEADER_HORIZONTAL
-    };
-    // The text block is centred on the elbow unless it had to be clamped.
-    let y = if (p.center_y - ey).abs() < 0.01 {
-        ey
-    } else {
-        p.rect.y + p.rect.height / 2.0
-    };
+/// Draws the leader line of a label.
+fn draw_leader(g: &mut Group, geo: &PieGeometry, hook: &Hook, color: Color) {
+    let (x0, y0) = geo.at(geo.half * LEADER_START, hook.angle);
+    let out = if hook.right { 1.0 } else { -1.0 };
+    let end = hook.x - LEADER_GAP * out;
     let mut b = PathBuilder::new();
-    b.move_to(x0, y0).line_to(ex, ey).line_to(hx, y);
+    b.move_to(x0, y0)
+        .line_to(end - LEADER_HORIZONTAL * out, hook.y)
+        .line_to(end, hook.y);
     g.push(PathNode::new(b.build()).stroke(Stroke::new(color, 1.0)));
 }
 
 fn overlaps(a: &Rect, b: &Rect) -> bool {
-    a.x < b.right() - 0.5
-        && b.x < a.right() - 0.5
-        && a.y < b.bottom() - 0.5
-        && b.y < a.bottom() - 0.5
-}
-
-/// `true` if `rect` intersects the disc of radius `r` at `(cx, cy)`.
-fn hits_disc(rect: &Rect, cx: f64, cy: f64, r: f64) -> bool {
-    let nx = cx.clamp(rect.x, rect.right());
-    let ny = cy.clamp(rect.y, rect.bottom());
-    (nx - cx).hypot(ny - cy) < r - 0.5
+    let beside = (a.x - b.right()).max(b.x - a.right());
+    beside < LABEL_SPARE && a.y < b.bottom() && b.y < a.bottom()
 }
 
 fn inside_labels(
@@ -557,7 +646,7 @@ fn inside_labels(
     slices: &[Slice],
 ) -> Group {
     let mut g = Group::new().with_class("pbi-data-labels");
-    let lh = style.line_height();
+    let lh = line_height(style);
     let rc = if geo.inner > 0.0 {
         (geo.r + geo.inner) / 2.0
     } else {
@@ -588,4 +677,18 @@ fn inside_labels(
         g.text(x, baseline_centered(&st, y), text, st, TextAnchor::Middle);
     }
     g
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_at_one_height_keep_a_little_free_between_them() {
+        let label = Rect::new(0.0, 0.0, 40.0, 12.0);
+
+        assert!(overlaps(&label, &Rect::new(40.5, 0.0, 40.0, 12.0)));
+        assert!(!overlaps(&label, &Rect::new(41.0, 0.0, 40.0, 12.0)));
+        assert!(!overlaps(&label, &Rect::new(0.0, 12.0, 40.0, 12.0)));
+    }
 }

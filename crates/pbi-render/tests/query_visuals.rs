@@ -506,10 +506,10 @@ fn selected_points_highlight_bar_column_and_pie_charts() {
     // Series charts highlight per series.
     report.pages[0].visual_interactions.clear();
     let stacked = query(&env, &report, "stacked", &state);
-    assert_eq!(categories(&stacked), ["East", "(Blank)", "Central", "West"]);
-    let west = 3;
+    assert_eq!(categories(&stacked), ["(Blank)", "Central", "East", "West"]);
+    let (east, west) = (2, 3);
     assert_eq!(highlights(&stacked, 0).unwrap()[west], "1");
-    assert_eq!(highlights(&stacked, 0).unwrap()[0], "");
+    assert_eq!(highlights(&stacked, 0).unwrap()[east], "");
 
     // "Selections filter other visuals" turns highlighting off.
     report.settings = json!({ "defaultFilterActionIsDataFilter": true });
@@ -523,7 +523,7 @@ fn selected_points_highlight_bar_column_and_pie_charts() {
 }
 
 #[test]
-fn bar_charts_sort_by_value_and_pies_sum_to_the_total() {
+fn a_bar_chart_keeps_its_saved_sort_and_a_pie_sums_to_the_total() {
     let env = env();
     let report = report(page());
     let none = InteractionState::new();
@@ -548,8 +548,10 @@ fn bar_charts_sort_by_value_and_pies_sum_to_the_total() {
         .map(|c| c.raw.as_i64().unwrap_or(0))
         .sum();
     assert_eq!(total, 5);
-    // Default sort of a pie: by value, descending.
-    assert_eq!(categories(&pie)[0], "Flagship");
+    assert_eq!(
+        categories(&pie),
+        ["(Blank)", "Flagship", "Outlet", "Pop-up"]
+    );
     assert_eq!(pie.metadata[1].display_name, "Store Name");
     assert_eq!(pie.metadata[1].query_ref, "CountNonNull(Stores.Store Name)");
 }
@@ -561,8 +563,7 @@ fn series_charts_pivot_values_per_series() {
     let dv = query(&env, &report, "stacked", &InteractionState::new());
     let cat = dv.categorical.as_ref().unwrap();
     assert_eq!(cat.series_meta_idx, Some(1));
-    // Category order: by value desc, ties by category.
-    assert_eq!(categories(&dv), ["East", "(Blank)", "Central", "West"]);
+    assert_eq!(categories(&dv), ["(Blank)", "Central", "East", "West"]);
     let series: Vec<String> = cat
         .values
         .iter()
@@ -1121,8 +1122,8 @@ fn allselected_sees_the_visual_filter_context() {
     state.select("format", SlicerSelection::excluding(["Pop-up"]));
     let dv = query(&env, &report, "share", &state);
     // 4 selected stores: Flagship 2 → 50%, Outlet 1 and (Blank) 1 → 25%.
-    assert_eq!(categories(&dv), ["Flagship", "(Blank)", "Outlet"]);
-    assert_eq!(values(&dv, 0), ["50.0%", "25.0%", "25.0%"]);
+    assert_eq!(categories(&dv), ["(Blank)", "Flagship", "Outlet"]);
+    assert_eq!(values(&dv, 0), ["25.0%", "50.0%", "25.0%"]);
 }
 
 #[test]

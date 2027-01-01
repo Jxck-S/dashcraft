@@ -235,15 +235,22 @@ fn resolve_color_depth(value: &Value, theme: Option<&ThemeJson>, depth: u8) -> O
     }
 }
 
-/// A literal color text: `#hex`, `'#hex'` or a (quoted) theme color name.
+/// A literal color text: `#hex` (with its alpha), `'#hex'` or a (quoted) theme color name.
 fn color_text(text: &str, theme: Option<&ThemeJson>) -> Option<String> {
     let t = text.trim();
+    if t == "null" {
+        return None;
+    }
     let t = t
         .strip_prefix('\'')
         .and_then(|s| s.strip_suffix('\''))
         .unwrap_or(t);
     if let Some(rgb) = t.starts_with('#').then(|| Rgb::parse_hex(t)).flatten() {
-        return Some(rgb.to_hex());
+        let alpha = t.get(7..9).unwrap_or_default().to_ascii_uppercase();
+        return Some(match alpha.as_str() {
+            "" | "FF" => rgb.to_hex(),
+            alpha => format!("{}{alpha}", rgb.to_hex()),
+        });
     }
     let named = theme?.named_color(t)?;
     Rgb::parse_hex(named).map(Rgb::to_hex)
@@ -253,6 +260,29 @@ fn color_text(text: &str, theme: Option<&ThemeJson>) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_literal_color_keeps_its_alpha_unless_it_is_opaque() {
+        let shown = |text: &str| color_text(text, None);
+
+        assert_eq!(shown("'#11aa3380'").as_deref(), Some("#11AA3380"));
+        assert_eq!(shown("#11AA33FF").as_deref(), Some("#11AA33"));
+        assert_eq!(shown("#11AA33").as_deref(), Some("#11AA33"));
+    }
+
+    #[test]
+    fn the_literal_null_is_no_color_even_when_the_theme_names_one() {
+        let theme = ThemeJson {
+            null_color: Some("#FF7F48".into()),
+            ..ThemeJson::default()
+        };
+
+        assert_eq!(color_text("null", Some(&theme)), None);
+        assert_eq!(
+            color_text("'#C00000'", Some(&theme)).as_deref(),
+            Some("#C00000")
+        );
+    }
 
     fn theme(colors: &[&str]) -> ThemeJson {
         ThemeJson {

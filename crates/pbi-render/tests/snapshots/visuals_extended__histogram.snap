@@ -18,7 +18,9 @@ group .pbi-dashcraft-histogram
     text "50" 16.9,54.6 End 9pt #605E5C
     line 22.9,12 468,12 stroke #C8C6C4 1 dash 1,4
     text "60" 16.9,16.9 End 9pt #605E5C
+    text "50" 61.3,255 Middle 9pt #605E5C
     text "100" 174.3,255 Middle 9pt #605E5C
+    text "150" 287.3,255 Middle 9pt #605E5C
     text "200" 400.2,255 Middle 9pt #605E5C
     text "3" 41.5,223.8 Middle 9pt #605E5C
     text "14" 78.6,182.3 Middle 9pt #605E5C

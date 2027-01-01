@@ -16,8 +16,14 @@ group .pbi-dashcraft-lineareachart
     text "4K" 17.4,79.3 End 9pt #605E5C
     line 23.4,24 500.4,24 stroke #C8C6C4 1 dash 1,4
     text "5K" 17.4,28.9 End 9pt #605E5C
-    line 235.4,276 235.4,279 stroke #C8C6C4 1
-    text "5" 235.4,293 Middle 9pt #605E5C
+    line 76.4,276 76.4,279 stroke #C8C6C4 1
+    text "2" 76.4,293 Middle 9pt #605E5C
+    line 182.4,276 182.4,279 stroke #C8C6C4 1
+    text "4" 182.4,293 Middle 9pt #605E5C
+    line 288.4,276 288.4,279 stroke #C8C6C4 1
+    text "6" 288.4,293 Middle 9pt #605E5C
+    line 394.4,276 394.4,279 stroke #C8C6C4 1
+    text "8" 394.4,293 Middle 9pt #605E5C
     line 500.4,276 500.4,279 stroke #C8C6C4 1
     text "10" 500.4,293 Middle 9pt #605E5C
     line 23.4,276 500.4,276 stroke #C8C6C4 1

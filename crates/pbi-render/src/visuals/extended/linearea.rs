@@ -425,6 +425,7 @@ pub(super) fn draw(k: &Kit<'_>, g: &mut Group) -> bool {
     if !(xlo.is_finite() && xhi.is_finite()) {
         (xlo, xhi) = (0.0, 1.0);
     }
+    let days = (xlo, xhi);
     let base_y = plot.bottom() + 4.0 + ax.ascent();
     let ncat = cats.len();
     let sx: Box<dyn Fn(f64) -> f64> = match kind {
@@ -447,9 +448,9 @@ pub(super) fn draw(k: &Kit<'_>, g: &mut Group) -> bool {
     match kind {
         Kind::Time => {
             let count = ((plot.width / 90.0).floor() as usize).clamp(2, 12);
-            for t in time_ticks(xlo, xhi, count) {
+            for t in time_ticks(days.0, days.1, count) {
                 let v = Value::from_oadate(t.serial).unwrap_or(Value::Blank);
-                let s = pbi_dax::format_value(&v, Some(t.unit.format()), k.culture.tag);
+                let s = pbi_dax::format_value(&v, Some(&t.unit.format(k.culture)), k.culture.tag);
                 let x = sx(t.serial);
                 g.line(x, plot.bottom(), x, plot.bottom() + 3.0, axis_ink.clone());
                 k.text(g, x, base_y, s, &ax, TextAnchor::Middle);

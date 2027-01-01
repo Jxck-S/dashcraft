@@ -1,15 +1,17 @@
 //! Data-label settings (`labels` object) and text helpers shared by the
-//! charts: Power BI-style truncation with `...`, vertical centring, rotated
+//! charts: Power BI-style truncation with `…`, vertical centring, rotated
 //! text.
 
-use crate::scene::{Group, TextAnchor, TextNode, Transform};
-use crate::text::{FontBook, TextStyle};
+use crate::scene::{Color, Group, Paint, Rect, RectNode, TextAnchor, TextNode, Transform};
+use crate::text::{FontBook, TextStyle, is_din};
 use crate::theme::VisualProps;
+use crate::visuals::common::family_metrics;
 
+use super::axis::largest_text;
 use super::format::DisplayUnit;
 
 /// The ellipsis Power BI appends to truncated chart text.
-pub const DOTS: &str = "...";
+pub const DOTS: &str = "…";
 
 /// Advance width of `text`.
 pub fn width(fonts: &FontBook, text: &str, style: &TextStyle) -> f64 {
@@ -17,7 +19,7 @@ pub fn width(fonts: &FontBook, text: &str, style: &TextStyle) -> f64 {
 }
 
 /// `text` if it fits in `max_width`, else its longest prefix that fits
-/// followed by `...` (empty if not even `...` fits).
+/// followed by `…` (empty if not even `…` fits).
 pub fn tailor(fonts: &FontBook, text: &str, style: &TextStyle, max_width: f64) -> String {
     if !max_width.is_finite() || max_width <= 0.0 {
         return String::new();
@@ -28,7 +30,7 @@ pub fn tailor(fonts: &FontBook, text: &str, style: &TextStyle, max_width: f64) -
     let bounds: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
     let candidate = |k: usize| -> String {
         let end = bounds.get(k).copied().unwrap_or(text.len());
-        format!("{}{DOTS}", text.get(..end).unwrap_or("").trim_end())
+        format!("{}{DOTS}", text.get(..end).unwrap_or(""))
     };
     let fits = |k: usize| width(fonts, &candidate(k), style) <= max_width + 0.01;
     if !fits(0) {
@@ -46,51 +48,59 @@ pub fn tailor(fonts: &FontBook, text: &str, style: &TextStyle, max_width: f64) -
     candidate(lo)
 }
 
-/// Truncates a `head (inner)` label inside the parentheses, as the service
-/// does for pie labels (`100 (25.0...)`); falls back to [`tailor`] when even
-/// `head (...)` does not fit.
-pub fn tailor_parenthesized(
-    fonts: &FontBook,
-    head: &str,
-    inner: &str,
-    style: &TextStyle,
-    max_width: f64,
-) -> String {
-    let full = format!("{head} ({inner})");
-    let fits = |t: &str| width(fonts, t, style) <= max_width + 0.01;
-    if fits(&full) {
-        return full;
+/// The style category axes measure their labels in: the service reserves
+/// (and cuts at) the width the label would have in bold.
+pub fn measuring_style(style: &TextStyle) -> TextStyle {
+    TextStyle {
+        weight: style.weight.max(700),
+        ..style.clone()
     }
-    let bounds: Vec<usize> = inner.char_indices().map(|(i, _)| i).collect();
-    let candidate = |k: usize| -> String {
-        let end = bounds.get(k).copied().unwrap_or(inner.len());
-        let kept = inner.get(..end).unwrap_or("").trim_end();
-        format!("{head} ({}{DOTS})", kept.trim_end_matches(['.', ',']))
+}
+
+/// From the middle of a data label to its baseline.
+pub const LABEL_DROP_EM: f64 = 0.35;
+
+/// Ascent and descent of `style` in whole pixels, as browsers lay out
+/// `line-height: normal`. DIN's are those of the web font of the service, whose lines are lower
+/// than those of Selawik, which draws it.
+fn line_metrics(style: &TextStyle) -> (f64, f64) {
+    let (ascent, descent) = if is_din(&style.family) {
+        (0.8, 0.035)
+    } else {
+        let family = family_metrics(style);
+        (family.ascent, family.descent)
     };
-    // Keep at least one character of the parenthesized part, else show
-    // the head alone.
-    if !max_width.is_finite() || bounds.len() < 2 || !fits(&candidate(1)) {
-        return if fits(head) {
-            head.to_owned()
-        } else {
-            tailor(fonts, head, style, max_width)
-        };
-    }
-    let (mut lo, mut hi) = (1usize, bounds.len().saturating_sub(1));
-    while lo < hi {
-        let mid = lo + (hi - lo).div_ceil(2);
-        if fits(&candidate(mid)) {
-            lo = mid;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    candidate(lo)
+    let px = style.size_px();
+    ((px * ascent).round(), (px * descent).round())
+}
+
+/// Height of a text line.
+pub fn line_height(style: &TextStyle) -> f64 {
+    let (ascent, descent) = line_metrics(style);
+    ascent + descent
+}
+
+/// Baseline offset from the top of a text line.
+pub fn ascent(style: &TextStyle) -> f64 {
+    line_metrics(style).0
 }
 
 /// Baseline that vertically centres one line of `style` on `center_y`.
 pub fn baseline_centered(style: &TextStyle, center_y: f64) -> f64 {
-    center_y - style.line_height() / 2.0 + style.ascent()
+    center_y - line_height(style) / 2.0 + ascent(style)
+}
+
+/// Baseline of an axis label beside its tick at `y`.
+pub fn axis_baseline(style: &TextStyle, y: f64) -> f64 {
+    y + 0.32 * style.size_px()
+}
+
+/// An upright axis title stands this much nearer to the edge than its font size.
+const TITLE_SHIFT: f64 = 3.0;
+
+/// From the edge of a chart to the middle of an upright axis title.
+pub fn upright_middle(style: &TextStyle) -> f64 {
+    style.size_px() - TITLE_SHIFT + line_height(style) / 2.0 - ascent(style)
 }
 
 /// A text line centred on `(cx, cy)` and rotated by `degrees` (clockwise;
@@ -124,33 +134,23 @@ pub struct LabelParts {
 }
 
 impl LabelParts {
-    /// Parses Power BI's `labelStyle` (`Category`, `Data value`,
-    /// `Percent of total`, `Category, data value`, `Category, percent of
-    /// total`, `Data value, percent of total`, `All detail labels`).
+    /// Parses Power BI's `labelStyle`; a style it does not know shows the category.
     pub fn parse(text: Option<&str>) -> Self {
-        let t = text
-            .unwrap_or("Data value, percent of total")
-            .to_ascii_lowercase();
-        if t.contains("all") {
-            return Self {
-                category: true,
-                value: true,
-                percent: true,
-            };
-        }
-        let parts = Self {
-            category: t.contains("category"),
-            value: t.contains("value"),
-            percent: t.contains("percent"),
+        let style = text.unwrap_or("Data value, percent of total");
+        let (category, value, percent) = match style.to_ascii_lowercase().as_str() {
+            "data" => (false, true, false),
+            "both" => (true, true, false),
+            "percent of total" => (false, false, true),
+            "category, percent of total" => (true, false, true),
+            "data value, percent of total" => (false, true, true),
+            "category, data value, percent of total" => (true, true, true),
+            // Power BI itself shows only the category for names such as `Data value`.
+            _ => (true, false, false),
         };
-        if parts.category || parts.value || parts.percent {
-            parts
-        } else {
-            Self {
-                category: false,
-                value: true,
-                percent: true,
-            }
+        Self {
+            category,
+            value,
+            percent,
         }
     }
 }
@@ -169,52 +169,187 @@ pub struct DataLabels {
     pub position: String,
     /// Pie/donut label contents.
     pub parts: LabelParts,
-    /// Decimals of percentages (`percentageLabelPrecision`, default 2).
-    pub percent_decimals: usize,
+    /// Decimals of percentages (`percentageLabelPrecision`); without it at
+    /// most two, and no zeros at the end.
+    pub percent_decimals: Option<usize>,
     /// The visual or its theme sets the label color (`color` /
     /// `labelColor`): labels inside bars keep it instead of the automatic
     /// contrasting color.
     pub explicit_color: bool,
+    /// Distance between a line's point and its label (`minimumOffset`).
+    pub offset: f64,
+    /// Color and opacity of the box behind each label.
+    pub background: Option<(Color, f64)>,
 }
 
+/// Padding of a label's background that other labels keep off.
+pub const BOX_PAD: f64 = 8.0;
+/// Padding of the background as drawn.
+const BOX_SPARE: f64 = 4.0;
+/// Default opacity of the background.
+const BOX_OPACITY: f64 = 0.1;
+/// The same in a combo.
+const COMBO_BOX_OPACITY: f64 = 0.7;
+
 impl DataLabels {
+    /// Whether the labels of clustered bars go after the bar.
+    pub fn after_bar(&self) -> bool {
+        self.show && !self.position.starts_with("inside")
+    }
+
+    /// The same labels in a chart whose shorter side is `side`, no larger than its other texts.
+    pub fn in_chart(mut self, side: f64) -> Self {
+        self.style.size_pt = self.style.size_pt.min(largest_text(side));
+        self
+    }
+
     /// Reads `labels` (`default_show` when `labels.show` is unset). The
     /// text uses the `smallLightLabel` class (9pt `#605E5C`).
     pub fn read(props: &VisualProps<'_>, default_show: bool) -> Self {
+        Self::read_from(props, "labels", "smallLightLabel", default_show, false)
+    }
+
+    /// Reads the labels of a funnel, on by default and in the `lightLabel`
+    /// class (10pt).
+    pub fn read_funnel(props: &VisualProps<'_>) -> Self {
+        Self::read_from(props, "labels", "lightLabel", true, false)
+    }
+
+    /// Reads the labels of a combo chart, which have a box behind them
+    /// unless `enableBackground` turns it off.
+    pub fn read_combo(props: &VisualProps<'_>) -> Self {
+        Self::read_from(props, "labels", "smallLightLabel", false, true)
+    }
+
+    /// Reads the `totals` above (or after) stacked bars.
+    pub fn read_totals(props: &VisualProps<'_>, combo: bool) -> Self {
+        Self::read_from(props, "totals", "smallLightLabel", false, combo)
+    }
+
+    /// Reads the label settings of `object`.
+    fn read_from(
+        props: &VisualProps<'_>,
+        object: &str,
+        class: &str,
+        default_show: bool,
+        combo: bool,
+    ) -> Self {
         let o = props.objects();
-        let mut style = o.text_style("labels", "smallLightLabel");
-        let label_color = o.color("labels", "labelColor");
+        let mut style = o.text_style(object, class);
+        let label_color = o.color(object, "labelColor");
         if let Some(c) = label_color {
             style.color = c;
         }
-        let explicit_color = label_color.is_some() || o.color("labels", "color").is_some();
+        let explicit_color = label_color.is_some() || o.color(object, "color").is_some();
+        let enabled = o.bool(object, "enableBackground");
         let precision = o
-            .number("labels", "labelPrecision")
+            .number(object, "labelPrecision")
             .filter(|p| *p >= 0.0)
             .map(|p| p.min(10.0) as usize);
         Self {
-            show: o.bool("labels", "show").unwrap_or(default_show),
+            show: o.bool(object, "show").unwrap_or(default_show)
+                && o.bool(object, "showSeries") != Some(false)
+                && o.bool(object, "enableValueDataLabel") != Some(false),
             style,
-            unit: DisplayUnit::from_setting(o.number("labels", "labelDisplayUnits")),
+            unit: DisplayUnit::from_setting(o.number(object, "labelDisplayUnits")),
             precision,
             position: o
-                .text("labels", "labelPosition")
+                .text(object, "labelPosition")
                 .unwrap_or_default()
                 .to_ascii_lowercase(),
-            parts: LabelParts::parse(o.text("labels", "labelStyle").as_deref()),
+            parts: LabelParts::parse(o.text(object, "labelStyle").as_deref()),
             percent_decimals: o
-                .number("labels", "percentageLabelPrecision")
+                .number(object, "percentageLabelPrecision")
                 .filter(|p| *p >= 0.0)
-                .map_or(2, |p| p.min(10.0) as usize),
+                .map(|p| p.min(10.0) as usize),
             explicit_color,
+            offset: o
+                .number(object, "minimumOffset")
+                .filter(|v| (0.0..=100.0).contains(v))
+                .unwrap_or(8.0),
+            background: enabled.unwrap_or(combo).then(|| {
+                let own = match enabled {
+                    Some(_) => Color::BLACK,
+                    None => Color::WHITE,
+                };
+                let usual = if combo {
+                    COMBO_BOX_OPACITY
+                } else {
+                    BOX_OPACITY
+                };
+                let transparency = o.number(object, "backgroundTransparency");
+                (
+                    o.color(object, "backgroundColor").unwrap_or(own),
+                    transparency.map_or(usual, |t| 1.0 - t.clamp(0.0, 100.0) / 100.0),
+                )
+            }),
         }
+    }
+
+    /// Width of a label whose text is `text` wide, with its box if any.
+    pub fn box_width(&self, text: f64) -> f64 {
+        text + if self.background.is_some() {
+            2.0 * BOX_PAD
+        } else {
+            0.0
+        }
+    }
+
+    /// Width that a label whose text is `text` wide keeps free of other labels.
+    pub fn own_width(&self, text: f64) -> f64 {
+        text + self.background.map_or(0.0, |_| 2.0 * BOX_SPARE)
+    }
+
+    /// Height of a label's box, or `plain` for a label without one.
+    pub fn box_height(&self, plain: f64) -> f64 {
+        if self.background.is_some() {
+            self.style.size_px() * 1.05 + 5.9
+        } else {
+            plain
+        }
+    }
+
+    /// Room that a label above the highest column needs.
+    pub fn room_above(&self) -> f64 {
+        self.offset + self.box_height(line_height(&self.style))
+    }
+
+    /// Draws the box of a label whose text is `text` wide, if it has one.
+    pub fn draw_box(&self, g: &mut Group, (cx, cy): (f64, f64), text: f64) {
+        if let Some((color, opacity)) = self.background {
+            let (w, h) = (self.box_width(text), self.box_height(0.0));
+            g.push(
+                RectNode::new(Rect::new(cx - w / 2.0, cy - h / 2.0, w, h))
+                    .radius(4.0)
+                    .fill(Paint::new(color, opacity)),
+            );
+        }
+    }
+
+    /// Draws one label centred on `(cx, cy)`, on its box when it has one.
+    pub fn draw(
+        &self,
+        g: &mut Group,
+        fonts: &FontBook,
+        (cx, cy): (f64, f64),
+        text: String,
+        style: TextStyle,
+    ) {
+        self.draw_box(g, (cx, cy), width(fonts, &text, &style));
+        g.text(
+            cx,
+            cy + LABEL_DROP_EM * style.size_px(),
+            text,
+            style,
+            TextAnchor::Middle,
+        );
     }
 }
 
-/// `true` if white text reads better than dark text on `bg`.
-pub fn prefers_white_text(bg: crate::scene::Color) -> bool {
+/// `true` if the service writes white on `bg`: on all but light colours.
+pub fn prefers_white_text(bg: Color) -> bool {
     let l = 0.299 * f64::from(bg.r) + 0.587 * f64::from(bg.g) + 0.114 * f64::from(bg.b);
-    l < 150.0
+    l < 186.0
 }
 
 #[cfg(test)]
@@ -228,7 +363,8 @@ mod tests {
         assert!(LabelParts::parse(Some("All detail labels")).category);
         let c = LabelParts::parse(Some("Category"));
         assert!(c.category && !c.value && !c.percent);
-        assert!(LabelParts::parse(Some("???")).value);
+        let unknown = LabelParts::parse(Some("???"));
+        assert!(unknown.category && !unknown.value);
     }
 
     #[test]

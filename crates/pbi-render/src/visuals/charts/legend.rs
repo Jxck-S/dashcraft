@@ -1,17 +1,27 @@
 //! Chart legends: position, title, circle markers, overflow arrow.
 //!
 //! Vertical legends (`Left`/`Right`, `…Center` centred vertically) list one
-//! item per row (row pitch ≈ 1.4 line heights, as the service draws them)
-//! under a bold title, and take at most 40% of the width; horizontal
+//! item per row under a bold title, and take at most 40% of the width; horizontal
 //! legends (`Top`/`Bottom`, `…Center` centred horizontally) put the title
 //! and items on one row. Items that do not fit are replaced by a small
 //! arrow (the service pages them).
 
-use crate::scene::{Color, Group, Paint, PathBuilder, PathData, PathNode, Rect, TextAnchor};
+use crate::scene::{
+    Color, Group, Paint, PathBuilder, PathData, PathNode, Rect, Stroke, TextAnchor,
+};
 use crate::text::{FontBook, TextStyle};
 use crate::theme::VisualProps;
 
-use super::labels::{baseline_centered, tailor, width};
+use super::axis::{SHORT_CHART, SMALL_CHART, SMALL_LABEL_PT};
+use super::labels::{baseline_centered, line_height, tailor, width};
+use super::scatter::MarkerShape;
+
+/// Diameter of a marker.
+const MARKER: f64 = 10.0;
+/// Width left for a last item that is cut, at the default font size.
+const CUT_LABEL: f64 = 60.0;
+/// Default font size in pixels.
+const LABEL_PX: f64 = 40.0 / 3.0;
 
 /// Legend placement (`legend.position`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -24,6 +34,8 @@ pub enum LegendPosition {
     BottomCenter,
     LeftCenter,
     RightCenter,
+    TopRight,
+    BottomRight,
 }
 
 impl LegendPosition {
@@ -37,6 +49,8 @@ impl LegendPosition {
             "bottomcenter" => Self::BottomCenter,
             "leftcenter" => Self::LeftCenter,
             "rightcenter" => Self::RightCenter,
+            "topright" => Self::TopRight,
+            "bottomright" => Self::BottomRight,
             _ => Self::Top,
         }
     }
@@ -48,7 +62,13 @@ impl LegendPosition {
         )
     }
 
-    fn is_centered(self) -> bool {
+    /// Under the plot.
+    pub(super) fn is_bottom(self) -> bool {
+        matches!(self, Self::Bottom | Self::BottomCenter | Self::BottomRight)
+    }
+
+    /// Centred along its side.
+    pub(super) fn is_centered(self) -> bool {
         matches!(
             self,
             Self::TopCenter | Self::BottomCenter | Self::LeftCenter | Self::RightCenter
@@ -61,6 +81,45 @@ impl LegendPosition {
 pub struct LegendItem {
     pub label: String,
     pub color: Color,
+    /// How the marker looks in charts with shapes for points; else a disc.
+    pub mark: Option<Mark>,
+    /// A line through the marker (`legendMarkerRendering`).
+    pub line: Option<LegendLine>,
+}
+
+/// The line of a legend item.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LegendLine {
+    pub marker: bool,
+}
+
+/// The look of a point: a shape, with an outline in the same color if it
+/// is `outlined`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Mark {
+    pub shape: MarkerShape,
+    pub opacity: f64,
+    pub outlined: bool,
+}
+
+/// Width of outlined markers and of the lines through them.
+const MARK_OUTLINE: f64 = 2.0;
+/// Half the length of the line through a marker.
+const LINE_HALF: f64 = 15.4;
+/// Extra width of an item whose marker has a line.
+const LINE_ROOM: f64 = 20.5;
+/// Vertical legends with lines start this much lower.
+const LINE_DROP: f64 = 3.7;
+/// And have this much more between their rows.
+const LINE_PITCH: f64 = 0.8;
+/// And this much more side margin.
+const LINE_SIDE: f64 = 3.5;
+
+impl LegendItem {
+    /// Extra width for the line through the marker.
+    fn line_room(&self) -> f64 {
+        self.line.map_or(0.0, |_| LINE_ROOM)
+    }
 }
 
 /// A resolved legend.
@@ -94,9 +153,13 @@ impl Legend {
         default_show: bool,
         default_title: Option<String>,
         items: Vec<LegendItem>,
+        height: f64,
     ) -> Option<Self> {
         let o = props.objects();
-        if !o.bool("legend", "show").unwrap_or(default_show) || items.is_empty() {
+        if !o.bool("legend", "show").unwrap_or(default_show)
+            || items.is_empty()
+            || height < SHORT_CHART
+        {
             return None;
         }
         let position = o
@@ -105,6 +168,9 @@ impl Legend {
         let mut text_style = o.text_style("legend", "lightLabel");
         if let Some(c) = o.color("legend", "labelColor") {
             text_style.color = c;
+        }
+        if height < SMALL_CHART && o.number("legend", "fontSize").is_none() {
+            text_style.size_pt = text_style.size_pt.min(SMALL_LABEL_PT);
         }
         let title_style = text_style.clone().bold();
         let title = if o.bool("legend", "showTitle").unwrap_or(true) {
@@ -123,31 +189,71 @@ impl Legend {
         })
     }
 
+    /// The legend of a chart without axes, whose texts don't get smaller
+    /// with the chart.
+    pub fn read_plain(
+        props: &VisualProps<'_>,
+        default_show: bool,
+        default_title: Option<String>,
+        items: Vec<LegendItem>,
+        height: f64,
+    ) -> Option<Self> {
+        let height = if height < SHORT_CHART {
+            height
+        } else {
+            SMALL_CHART
+        };
+        Self::read(props, default_show, default_title, items, height)
+    }
+
     fn marker_diameter(&self) -> f64 {
-        (self.text_style.size_px() * 0.72).max(4.0)
+        MARKER
     }
 
     /// Lays out the legend in `area`, draws it into `g` and returns the
     /// layout (`plot` is `area` minus the legend).
     pub fn draw(&self, g: &mut Group, area: Rect, fonts: &FontBook) -> LegendLayout {
-        if self.position.is_vertical() {
+        let mut layout = if self.position.is_vertical() {
             self.draw_vertical(g, area, fonts)
         } else {
             self.draw_horizontal(g, area, fonts)
-        }
+        };
+        layout.plot.y = layout.plot.y.round();
+        layout
     }
 
     fn draw_vertical(&self, g: &mut Group, area: Rect, fonts: &FontBook) -> LegendLayout {
-        const INSET_LEFT: f64 = 1.5;
-        const INSET_RIGHT: f64 = 6.0;
-        const MARKER_GAP: f64 = 3.0;
+        /// Left margin of the markers.
+        const MARKER_X: f64 = 1.07;
+        /// Markers stand this much under the middle of their text.
+        const MARKER_DROP: f64 = 0.52;
+        /// Left margin of the names.
+        const LABEL_X: f64 = 13.13;
+        /// Width of the legend beside its names.
+        const SIDES: f64 = 19.5;
+        /// Height for the arrow under a list that does not fit.
+        const ARROW_ROOM: f64 = 15.0;
+        /// The same without a title.
+        const PLAIN_ARROW_ROOM: f64 = 22.0;
+        /// Extra width of such a list, in font sizes.
+        const OVERFLOW_SIDE_EM: f64 = 0.17;
+        /// Such a list without a title starts this much lower.
+        const OVERFLOW_DROP: f64 = 4.7;
+        /// Distance from the bottom edge to the middle of the arrow.
+        const ARROW_MIDDLE: f64 = 7.5;
         let dm = self.marker_diameter();
-        let lh = self.text_style.line_height();
-        let pitch = lh * 1.41;
+        let size = self.text_style.size_px();
+        let lh = line_height(&self.text_style);
+        let gap = size * 0.3125;
+        let lines = self.items.iter().any(|i| i.line.is_some());
+        let of_lines = |v: f64| if lines { v } else { 0.0 };
+        let sides = SIDES + of_lines(LINE_ROOM + LINE_SIDE);
+        let label_x = LABEL_X + of_lines(LINE_ROOM);
+        let pitch = 1.05 * size + 11.4 + of_lines(LINE_PITCH);
         let title_h = self
             .title
             .as_ref()
-            .map_or(0.0, |_| self.title_style.line_height() * 1.19);
+            .map_or(0.0, |_| line_height(&self.title_style) + gap);
         let title_w = self
             .title
             .as_ref()
@@ -158,16 +264,27 @@ impl Legend {
             .take(500)
             .map(|i| width(fonts, &i.label, &self.text_style))
             .fold(0.0, f64::max);
-        let natural = INSET_LEFT + title_w.max(dm + MARKER_GAP + item_w) + INSET_RIGHT;
-        let w = natural.min(area.width * 0.4).max(0.0);
-        let rows = ((area.height - title_h) / pitch).floor().max(0.0) as usize;
-        let overflow = self.items.len() > rows;
+        let plain = self.title.is_none();
+        let arrow_room = if plain { PLAIN_ARROW_ROOM } else { ARROW_ROOM };
+        let rows = |h: f64| ((h - title_h + gap) / pitch).floor().max(0.0) as usize;
+        let overflow = self.items.len() > rows(area.height);
+        let item_w = item_w
+            + if overflow {
+                OVERFLOW_SIDE_EM * size
+            } else {
+                0.0
+            };
+        let w = (title_w.max(item_w) + sides).min(area.width * 0.4).max(0.0);
         let shown = if overflow {
-            rows.saturating_sub(1)
+            rows(area.height - arrow_room)
         } else {
             self.items.len()
         };
-        let block_h = title_h + pitch * (shown + usize::from(overflow)) as f64;
+        let block_h = if overflow {
+            area.height
+        } else {
+            title_h + pitch * shown as f64 - gap
+        };
         let x = match self.position {
             LegendPosition::Left | LegendPosition::LeftCenter => area.x,
             _ => area.right() - w,
@@ -177,15 +294,19 @@ impl Legend {
         } else {
             area.y
         };
+        let drop = if overflow && plain {
+            OVERFLOW_DROP
+        } else {
+            0.0
+        };
         let rect = Rect::new(x, y0, w, block_h.min(area.height));
         let mut lg = Group::new().with_class("pbi-legend");
-        let text_x = x + INSET_LEFT;
-        let max_text = (w - INSET_LEFT - INSET_RIGHT).max(0.0);
+        let max_text = (w - sides).max(0.0) + label_x;
         if let Some(title) = &self.title {
             let t = tailor(fonts, title, &self.title_style, max_text);
-            let cy = y0 + title_h / 2.0;
+            let cy = y0 + line_height(&self.title_style) / 2.0;
             lg.text(
-                text_x,
+                x,
                 baseline_centered(&self.title_style, cy),
                 t,
                 self.title_style.clone(),
@@ -193,16 +314,11 @@ impl Legend {
             );
         }
         for (k, item) in self.items.iter().take(shown).enumerate() {
-            let cy = y0 + title_h + pitch * (k as f64 + 0.5);
-            push_marker(&mut lg, text_x + dm / 2.0, cy, dm, item.color);
-            let label = tailor(
-                fonts,
-                &item.label,
-                &self.text_style,
-                (max_text - dm - MARKER_GAP).max(0.0),
-            );
+            let cy = y0 + drop + of_lines(LINE_DROP) + title_h + pitch * k as f64 + lh / 2.0;
+            push_marker(&mut lg, x + MARKER_X + dm / 2.0, cy + MARKER_DROP, dm, item);
+            let label = tailor(fonts, &item.label, &self.text_style, max_text - label_x);
             lg.text(
-                text_x + dm + MARKER_GAP,
+                x + label_x,
                 baseline_centered(&self.text_style, cy),
                 label,
                 self.text_style.clone(),
@@ -210,13 +326,12 @@ impl Legend {
             );
         }
         if overflow {
-            let cy = y0 + title_h + pitch * (shown as f64 + 0.5);
             push_arrow(
                 &mut lg,
-                text_x + dm / 2.0,
-                cy,
+                x + w / 2.0,
+                area.bottom() - ARROW_MIDDLE,
                 dm,
-                self.text_style.color,
+                ARROW_COLOR,
                 true,
             );
         }
@@ -231,16 +346,13 @@ impl Legend {
     }
 
     fn draw_horizontal(&self, g: &mut Group, area: Rect, fonts: &FontBook) -> LegendLayout {
-        const TITLE_GAP: f64 = 8.0;
-        const ITEM_GAP: f64 = 10.0;
-        const MARKER_GAP: f64 = 3.0;
+        /// Gap between the title and the first item.
+        const TITLE_GAP: f64 = 7.5;
+        let label_start = self.text_style.size_px() * 0.4 + 7.8;
+        let item_gap = self.text_style.size_px() * 0.195 + 2.445;
         let dm = self.marker_diameter();
-        let row_h = self
-            .text_style
-            .line_height()
-            .max(self.title_style.line_height())
-            + 4.0;
-        let arrow_w = dm + 4.0;
+        let row_h = self.text_style.size_px() + 16.0;
+        let arrow_w = ARROW_WIDTH;
         let mut pieces: Vec<(f64, Option<&LegendItem>, String)> = Vec::new();
         let mut used = 0.0;
         if let Some(title) = &self.title {
@@ -250,29 +362,50 @@ impl Legend {
             used += tw + TITLE_GAP;
         }
         let mut shown = 0;
+        let whole: f64 = self
+            .items
+            .iter()
+            .take(200)
+            .map(|i| {
+                let mark = label_start + i.line_room();
+                mark + width(fonts, &i.label, &self.text_style) + item_gap
+            })
+            .sum();
+        let cut = used + whole - item_gap > area.width;
         for (k, item) in self.items.iter().enumerate() {
-            let tw = width(fonts, &item.label, &self.text_style);
-            let w = dm + MARKER_GAP + tw;
+            let label = if cut {
+                let room = CUT_LABEL + (LABEL_PX - self.text_style.size_px()) * 0.5;
+                tailor(fonts, &item.label, &self.text_style, room)
+            } else {
+                item.label.clone()
+            };
+            let w = label_start + item.line_room() + width(fonts, &label, &self.text_style);
             let rest_needs_arrow = k + 1 < self.items.len();
             let budget = area.width - if rest_needs_arrow { arrow_w } else { 0.0 };
             if used + w > budget {
                 break;
             }
-            pieces.push((w, Some(item), item.label.clone()));
-            used += w + ITEM_GAP;
+            pieces.push((w, Some(item), label));
+            used += w + item_gap;
             shown += 1;
         }
         let overflow = shown < self.items.len();
-        let total = used - if pieces.is_empty() { 0.0 } else { ITEM_GAP }
+        let total = used - if pieces.is_empty() { 0.0 } else { item_gap }
             + if overflow { arrow_w } else { 0.0 };
         let x0 = if self.position.is_centered() {
             area.x + ((area.width - total) / 2.0).max(0.0)
+        } else if matches!(
+            self.position,
+            LegendPosition::TopRight | LegendPosition::BottomRight
+        ) {
+            area.x + (area.width - total - item_gap).max(0.0)
         } else {
             area.x
         };
-        let y0 = match self.position {
-            LegendPosition::Bottom | LegendPosition::BottomCenter => area.bottom() - row_h,
-            _ => area.y,
+        let y0 = if self.position.is_bottom() {
+            area.bottom() - row_h
+        } else {
+            area.y
         };
         let cy = y0 + row_h / 2.0;
         let mut lg = Group::new().with_class("pbi-legend");
@@ -282,7 +415,7 @@ impl Legend {
                 None => {
                     lg.text(
                         x,
-                        baseline_centered(&self.title_style, cy),
+                        baseline_centered(&self.title_style, cy).round(),
                         text.clone(),
                         self.title_style.clone(),
                         TextAnchor::Start,
@@ -290,35 +423,61 @@ impl Legend {
                     x += w + TITLE_GAP;
                 }
                 Some(item) => {
-                    push_marker(&mut lg, x + dm / 2.0, cy, dm, item.color);
+                    let cx = x + dm / 2.0 + self.text_style.size_px() * 0.2 - 1.6;
+                    push_marker(&mut lg, cx, cy + 0.57, dm, item);
                     lg.text(
-                        x + dm + MARKER_GAP,
-                        baseline_centered(&self.text_style, cy),
+                        x + label_start + item.line_room(),
+                        baseline_centered(&self.text_style, cy).round(),
                         text.clone(),
                         self.text_style.clone(),
                         TextAnchor::Start,
                     );
-                    x += w + ITEM_GAP;
+                    x += w + item_gap;
                 }
             }
         }
         if overflow {
-            push_arrow(&mut lg, x + dm / 2.0, cy, dm, self.text_style.color, false);
+            push_arrow(
+                &mut lg,
+                area.right() - ARROW_INSET,
+                cy,
+                dm,
+                ARROW_COLOR,
+                false,
+            );
         }
         g.push(lg);
         let rect = Rect::new(area.x, y0, area.width, row_h.min(area.height));
-        let plot_h = (area.height - row_h - 2.0).max(0.0);
-        let plot = match self.position {
-            LegendPosition::Bottom | LegendPosition::BottomCenter => {
-                Rect::new(area.x, area.y, area.width, plot_h)
-            }
-            _ => Rect::new(area.x, area.bottom() - plot_h, area.width, plot_h),
+        let plot_h = (area.height - row_h).max(0.0);
+        let plot = if self.position.is_bottom() {
+            Rect::new(area.x, area.y, area.width, plot_h)
+        } else {
+            Rect::new(area.x, area.bottom() - plot_h, area.width, plot_h)
         };
         LegendLayout { rect, plot, shown }
     }
 }
 
-fn push_marker(g: &mut Group, cx: f64, cy: f64, d: f64, color: Color) {
+/// Draws the marker of an item, with its line.
+fn push_marker(g: &mut Group, cx: f64, cy: f64, d: f64, item: &LegendItem) {
+    let color = item.color;
+    let cx = cx + item.line_room() / 2.0;
+    if let Some(line) = item.line {
+        let stroke = Stroke::new(color, MARK_OUTLINE).with_round_ends();
+        g.line(cx - LINE_HALF, cy, cx + LINE_HALF, cy, stroke);
+        if !line.marker {
+            return;
+        }
+    }
+    if let Some(mark) = item.mark {
+        let node = if mark.outlined {
+            PathNode::new(mark.shape.path(cx, cy, d / 2.0)).stroke(Stroke::new(color, MARK_OUTLINE))
+        } else {
+            PathNode::new(mark.shape.full_path(cx, cy, d / 2.0))
+        };
+        g.push(node.fill(Paint::new(color, mark.opacity)));
+        return;
+    }
     g.push(
         PathNode::new(PathData::pie_slice(cx, cy, d / 2.0, 0.0, 0.0, 360.0))
             .fill(Paint::solid(color)),
@@ -326,6 +485,13 @@ fn push_marker(g: &mut Group, cx: f64, cy: f64, d: f64, color: Color) {
 }
 
 /// A small paging triangle (down for vertical legends, right otherwise).
+/// Middle of the arrow from the right side of the chart.
+const ARROW_INSET: f64 = 14.5;
+/// Width for the arrow after a row that does not fit.
+const ARROW_WIDTH: f64 = 33.0;
+/// Color of the arrow.
+const ARROW_COLOR: Color = Color::rgb(0x33, 0x33, 0x33);
+
 fn push_arrow(g: &mut Group, cx: f64, cy: f64, size: f64, color: Color, down: bool) {
     let h = size / 2.0;
     let mut b = PathBuilder::new();

@@ -1108,18 +1108,24 @@ fn legacy_card_multi_row_card_and_kpi() {
                 pbi_render::dataview::ValueColumn {
                     meta_idx: 1,
                     series: None,
+                    outer_series: Vec::new(),
+                    rows: Vec::new(),
                     values: vec![int(5), int(8), int(12)],
                     highlights: None,
                 },
                 pbi_render::dataview::ValueColumn {
                     meta_idx: 2,
                     series: None,
+                    outer_series: Vec::new(),
+                    rows: Vec::new(),
                     values: vec![int(10), int(10), int(10)],
                     highlights: None,
                 },
             ],
             series_meta_idx: None,
+            outer_series_metas: Vec::new(),
             hidden: Vec::new(),
+            places: Vec::new(),
         }),
         ..DataView::default()
     };

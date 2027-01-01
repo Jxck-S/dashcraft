@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Overview / Time Intelligence (FitToPage, 1280×720, 12 visuals)
-page svg: 49904 bytes, fnv1a eacf471dc6d77b83
+page svg: 49590 bytes, fnv1a 5f2d38cabd1d6840
 
 73a4b46ae84c53908089 shape 1280×64 at (0, 0): svg 0418e473b7439a2b, 0 data points
 
@@ -79,14 +79,13 @@ c507b8509ba0b970a4ee cardVisual 284×100 at (972, 152): svg 6c05e94d55183ef9, 0 
   | +122.9%
   | $829,629.00
 
-cfa6b3b57d4eab8e6066 lineChart 616×220 at (24, 484): svg b38049ac9f90133b, 36 data points
+cfa6b3b57d4eab8e6066 lineChart 616×220 at (24, 484): svg 47f5f1fe8e1d6e83, 36 data points
   | Sales by month (last 10 years)
   | Total Sales
   | Sales PY
   | $0K
-  | $20K
-  | $40K
-  | Total Sales and...
+  | $50K
+  | Total Sales an…
   | 2024-01
   | 2024-02
   | 2024-03
@@ -113,11 +112,10 @@ cfa6b3b57d4eab8e6066 lineChart 616×220 at (24, 484): svg b38049ac9f90133b, 36 d
   | 2025-12
   | Year Month
 
-7db2a139761251b9162a areaChart 600×220 at (656, 484): svg e171cea667c11ba7, 25 data points
+7db2a139761251b9162a areaChart 600×220 at (656, 484): svg eb067274cec39bce, 25 data points
   | Shipped sales by ship month
   | $0K
-  | $20K
-  | $40K
+  | $50K
   | Shipped Sales
   | (Blank)
   | 2024-01

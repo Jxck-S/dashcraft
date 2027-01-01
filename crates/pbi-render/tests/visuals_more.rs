@@ -125,6 +125,8 @@ impl Dv {
         self.cat().values.push(ValueColumn {
             meta_idx,
             series: series.map(text),
+            outer_series: Vec::new(),
+            rows: Vec::new(),
             values: values.iter().map(|v| num(*v)).collect(),
             highlights: None,
         });
@@ -443,11 +445,10 @@ fn scatter_plots_points_per_details_and_legend_with_nice_axes() {
     let mut keys: Vec<(usize, usize)> = pts.iter().map(|m| (m.series, m.index)).collect();
     keys.sort_unstable();
     assert_eq!(keys, vec![(0, 0), (0, 1), (0, 2), (0, 3), (1, 0), (1, 1)]);
-    // Legend colors from the theme palette, markers 8 px circles.
     for m in &pts {
         let expected = if m.series == 0 { BLUE } else { NAVY };
         assert_eq!(m.color, Some(rgb(expected)), "{m:?}");
-        assert!((m.bounds.width - 8.0).abs() < 0.2, "{m:?}");
+        assert!((m.bounds.width - 8.4).abs() < 0.2, "{m:?}");
     }
     // Positions follow X (right) and Y (up), negative values included.
     let at = |s: usize, i: usize| {
@@ -546,7 +547,8 @@ fn bubbles_scale_by_area_and_draw_large_first() {
             .iter()
             .find(|m| (m.series, m.index) == hit_key(h))
             .unwrap();
-        assert!((h.rect.center().0 - m.bounds.center().0).abs() < 0.5);
+        let (x, y) = h.rect.center();
+        assert!(x > m.bounds.x && x < m.bounds.right() && y > m.bounds.y && y < m.bounds.bottom());
     }
     // bubbleSize grows every bubble; markerRangeType 'DataRange' maps the
     // smallest size to the smallest bubble.
@@ -717,8 +719,6 @@ fn funnel_options_colors_and_edge_cases() {
     let colors: Vec<Color> = marks(&g).iter().filter_map(|m| m.color).collect();
     assert_eq!(colors[0], rgb("#30A440"));
     assert_eq!(colors[3], rgb("#C00000"));
-    // BLANK and zero stages keep their label but draw no bar; a long label
-    // is truncated with an ellipsis.
     let long = "A very long stage name that cannot possibly fit in the label column";
     let dv = Dv::new()
         .category("Stage", "Category", &[long, "Empty", "Zero", "Last"])
@@ -728,12 +728,12 @@ fn funnel_options_colors_and_edge_cases() {
     let g = render("funnel", &dv);
     assert_eq!(
         marks(&g).iter().map(|m| m.index).collect::<Vec<_>>(),
-        vec![0, 3]
+        vec![0]
     );
     let t = texts(&g);
     assert!(
         t.iter()
-            .any(|s| s.starts_with("A very") && s.ends_with("...")),
+            .any(|s| s.starts_with("A very") && s.ends_with("…")),
         "{t:?}"
     );
     assert!(t.contains(&"Empty".to_owned()) && t.contains(&"Zero".to_owned()));
@@ -790,7 +790,7 @@ fn gauge_defaults_to_twice_the_value_and_formats_like_the_service() {
         assert!(t.contains(&s.to_owned()), "{s} in {t:?}");
     }
     let (track, fill, track_color) = gauge_arcs(&g);
-    assert_eq!(track_color, rgb("#E9E9E9"));
+    assert_eq!(track_color, rgb("#F3F2F1"));
     let (fill, fill_color) = fill.unwrap();
     assert_eq!(fill_color, rgb(BLUE));
     // Half-way: the fill covers the left half of the semicircle.
@@ -857,6 +857,90 @@ fn gauge_bounds_target_and_colors() {
 }
 
 #[test]
+fn gauge_limits_stand_beside_the_arc_on_its_bottom_line() {
+    let dv = gauge_dv(&[
+        ("Sales", "Y", Some(50.0)),
+        ("Low", "MinValue", Some(0.0)),
+        ("High", "MaxValue", Some(100_000.0)),
+    ]);
+    let g = render_with("gauge", &dv, Json::Null, 400.0, 150.0);
+    let (track, _, _) = gauge_arcs(&g);
+    let mut found = Vec::new();
+    walk(&g, &mut |g| {
+        for c in &g.children {
+            if let Node::Text(t) = c {
+                found.push(t.clone());
+            }
+        }
+    });
+    let of = |text: &str| found.iter().find(|t| t.text.starts_with(text)).unwrap();
+    let (low, high) = (of("0.00"), of("100.00K"));
+
+    assert_eq!(
+        (low.anchor, high.anchor),
+        (
+            pbi_render::scene::TextAnchor::End,
+            pbi_render::scene::TextAnchor::Start
+        )
+    );
+    assert!(low.x < track.x && high.x > track.right());
+    assert!((low.y - track.bottom()).abs() < 3.0 && low.y == high.y);
+
+    assert!(track.center().0 < 200.0, "{track:?}");
+}
+
+#[test]
+fn a_gauge_leaves_room_for_the_label_of_its_target() {
+    let dv = gauge_dv(&[("Sales", "Y", Some(7000.0))]);
+    let axis = [("axis", "max", "10000D"), ("axis", "target", "300D")];
+    let mut hidden = axis.to_vec();
+    hidden.push(("target", "show", "false"));
+    let labelled = render_with("gauge", &dv, objects(&axis), 250.0, 200.0);
+    let plain = render_with("gauge", &dv, objects(&hidden), 250.0, 200.0);
+    let (narrow, wide) = (gauge_arcs(&labelled).0, gauge_arcs(&plain).0);
+
+    assert!(texts(&labelled).contains(&"0.30K".to_owned()));
+    assert!(!texts(&plain).contains(&"0.30K".to_owned()));
+    assert!(narrow.width < wide.width - 20.0, "{narrow:?} {wide:?}");
+    assert!((narrow.right() - wide.right()).abs() < 1.0);
+}
+
+#[test]
+fn a_gauge_stays_beside_a_target_label_that_is_too_long() {
+    let dv = gauge_dv(&[("Sales", "Y", Some(7000.0))]);
+    let objs = |target: &str| {
+        objects(&[
+            ("axis", "max", "10000D"),
+            ("axis", "target", target),
+            ("target", "labelDisplayUnits", "1D"),
+            ("target", "labelPrecision", "9L"),
+            ("target", "fontSize", "20D"),
+        ])
+    };
+
+    let narrow = render_with("gauge", &dv, objs("300D"), 120.0, 120.0);
+    let low = render_with("gauge", &dv, objs("5000D"), 300.0, 32.0);
+
+    assert!(gauge_arcs(&narrow).0.width > 40.0);
+    assert!(gauge_arcs(&low).0.width > 8.0);
+}
+
+#[test]
+fn a_percentage_up_to_one_has_a_gauge_up_to_a_hundred_percent() {
+    let filled = |value: f64| {
+        let mut dv = gauge_dv(&[("Share", "Y", Some(value))]);
+        dv.metadata[0].format_string = Some("0%".into());
+        let (track, fill, _) = gauge_arcs(&render("gauge", &dv));
+        (fill.unwrap().0.right() - track.x) / track.width
+    };
+
+    let (quarter, above) = (filled(0.25), filled(1.5));
+
+    assert!((quarter - 0.253).abs() < 0.02, "{quarter}");
+    assert!((above - 0.5).abs() < 0.02, "{above}");
+}
+
+#[test]
 fn gauge_edge_cases() {
     // Negative value: the range is [2v, 0] and the arc is half full.
     let dv = gauge_dv(&[("Delta", "Y", Some(-50.0))]);
@@ -901,16 +985,14 @@ fn treemap_squarifies_by_size_with_palette_colors() {
         vec![1, 2, 0, 3]
     );
     assert!(tiles[0].bounds.x < 2.0 && tiles[0].bounds.y < 2.0);
-    // Palette colors in size order.
     assert_eq!(
         tiles.iter().filter_map(|m| m.color).collect::<Vec<_>>(),
-        vec![rgb(BLUE), rgb(NAVY), rgb(ORANGE), rgb("#6B007B")]
+        vec![rgb(NAVY), rgb(ORANGE), rgb(BLUE), rgb("#6B007B")]
     );
-    // Areas ∝ values (2 px gaps between branches aside) and no overlap.
     let total: f64 = 50.0 + 25.0 + 12.0 + 5.0;
     for (m, v) in tiles.iter().zip([50.0, 25.0, 12.0, 5.0]) {
-        let outer = (m.bounds.width + 2.0) * (m.bounds.height + 2.0);
-        assert!((outer / (400.0 * 250.0) - v / total).abs() < 1e-6, "{m:?}");
+        let area = m.bounds.width * m.bounds.height;
+        assert!((area / (400.0 * 250.0) - v / total).abs() < 1e-6, "{m:?}");
     }
     for (a, ma) in tiles.iter().enumerate() {
         for mb in tiles.iter().skip(a + 1) {
@@ -962,12 +1044,12 @@ fn treemap_nests_details_in_groups() {
     let share = (mens.width + 2.0) * (mens.height + 2.0) / (500.0 * 300.0);
     assert!((share - 0.625).abs() < 0.02, "{share}");
     let t = texts(&g);
-    for s in ["Mens", "Shoes", "Kids", "Fashions", "Lindseys", "30"] {
+    for s in ["Mens", "Shoes", "Kids", "Fashions 30", "Lindseys 10"] {
         assert!(t.contains(&s.to_owned()), "{s} in {t:?}");
     }
     assert!(
         t.iter()
-            .any(|s| s.starts_with("An ext") && s.ends_with("...")),
+            .any(|s| s.starts_with("An ext") && s.ends_with("…")),
         "{t:?}"
     );
     // Labels are white by default.
@@ -1441,6 +1523,17 @@ fn ribbon_ranks_largest_series_on_top_and_connects_smooth_ribbons() {
             .all(|p| p.d.segs.iter().any(|s| matches!(s, PathSeg::CubicTo(..)))),
         "ribbons use smooth cubic Bezier transitions"
     );
+    for path in cubic_paths {
+        let PathSeg::MoveTo(from, _) = path.d.segs[0] else {
+            panic!("a ribbon starts at a column");
+        };
+        let PathSeg::CubicTo(near, _, far, _, to, _) = path.d.segs[1] else {
+            panic!("a ribbon bends");
+        };
+        let width = to - from;
+        assert!(((near - from) / width - 0.7).abs() < 0.01);
+        assert!(((to - far) / width - 0.7).abs() < 0.01);
+    }
     assert!(texts(&g).contains(&"Alpha".to_owned()));
     assert!(texts(&g).contains(&"Beta".to_owned()));
 }
@@ -1561,6 +1654,29 @@ fn filled_and_azure_maps_resolve_countries_aliases_latlon_and_unknowns() {
     assert_eq!(marks(&filled).len(), 6);
     let azure = render("azureMap", &countries);
     assert_eq!(marks(&azure).len(), 6);
+
+    let saved = objects(&[
+        ("mapControls", "zoom", "0D"),
+        ("mapControls", "centerLongitude", "0D"),
+        ("mapControls", "centerLatitude", "0D"),
+        ("bubbleLayer", "minBubbleRadius", "6L"),
+        ("bubbleLayer", "maxRadius", "21L"),
+    ]);
+    let one = Dv::new()
+        .category("Site", "Location", &["Equator"])
+        .measure("Lat", "Latitude", None)
+        .values("Lat", None, &[Some(0.0)])
+        .measure("Lon", "Longitude", None)
+        .values("Lon", None, &[Some(0.0)])
+        .measure("Val", "Size", None)
+        .values("Val", None, &[Some(25.0)])
+        .build();
+    let world = render_with("azureMap", &one, saved, 1400.0, 300.0);
+    let site = marks(&world);
+    let mut centres: Vec<f64> = site.iter().map(|m| m.bounds.center().0).collect();
+    centres.sort_by(f64::total_cmp);
+    assert_eq!(centres, [700.0 - 512.0, 700.0, 700.0 + 512.0]);
+    assert!(site.iter().all(|m| m.bounds.width == 42.0));
 
     // Explicit Latitude / Longitude map without city lookup.
     let coords = Dv::new()
@@ -1713,4 +1829,179 @@ fn charts_respect_dataview_culture_and_invalidate_cache() {
         switched.reused.is_empty(),
         "culture change must miss visual cache"
     );
+}
+
+#[test]
+fn a_treemap_divides_its_area_as_the_service_does() {
+    let dv = Dv::new()
+        .category("Quarter", "Group", &["1", "2", "3", "4"])
+        .measure("Sales", "Values", Some("0"))
+        .values("Sales", None, &[52.0, 46.0, 40.0, 34.0].map(Some))
+        .build();
+
+    let tiles = marks(&render_with("treemap", &dv, Json::Null, 280.0, 210.0));
+
+    let expected = [
+        (0.0, 0.0, 159.53, 111.43),
+        (0.0, 111.43, 159.53, 98.57),
+        (159.53, 0.0, 120.47, 113.51),
+        (159.53, 113.51, 120.47, 96.49),
+    ];
+    assert_eq!(tiles.len(), expected.len());
+    for (tile, (x, y, w, h)) in tiles.iter().zip(expected) {
+        let b = tile.bounds;
+        let off = [b.x - x, b.y - y, b.width - w, b.height - h];
+        assert!(off.iter().all(|d| d.abs() < 0.01), "{b:?}");
+    }
+}
+
+#[test]
+fn a_low_funnel_shows_every_stage() {
+    let names: Vec<String> = (1..=12).map(|n| format!("Stage {n}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let values: Vec<Option<f64>> = (1..=12).rev().map(|n| Some(f64::from(n))).collect();
+    let dv = Dv::new()
+        .category("Stage", "Category", &names)
+        .measure("Count", "Y", None)
+        .values("Count", None, &values)
+        .build();
+
+    let g = render_with("funnel", &dv, Json::Null, 300.0, 120.0);
+
+    assert_eq!(marks(&g).len(), 12);
+    assert!(!texts(&g).contains(&"Stage 1".to_owned()));
+}
+
+#[test]
+fn ribbon_columns_are_about_a_third_of_their_step() {
+    let dv = Dv::new()
+        .category("Quarter", "Category", &["Q1", "Q2", "Q3", "Q4"])
+        .measure("Sales", "Y", None)
+        .values("Sales", None, &[52.0, 46.0, 40.0, 34.0].map(Some))
+        .build();
+
+    let bars = marks(&render("ribbonChart", &dv));
+
+    let step = bars[1].bounds.x - bars[0].bounds.x;
+    let share = bars[0].bounds.width / step;
+    assert!((share - 0.35).abs() < 0.01, "{share}");
+}
+
+#[test]
+fn ribbons_connect_the_columns_as_they_stand_on_a_number_axis() {
+    let mut dv = Dv::new()
+        .category("Month", "Category", &["3", "1", "2"])
+        .measure("Sales", "Y", None)
+        .values("Sales", None, &[30.0, 10.0, 20.0].map(Some))
+        .build();
+    dv.metadata[0].data_type = Some(pbi_model::DataType::Int64);
+    if let Some(c) = dv.categorical.as_mut() {
+        c.categories[0].values = [3, 1, 2]
+            .map(|n| CellValue::new(Value::Integer(n), n.to_string()))
+            .to_vec();
+    }
+
+    let g = render("ribbonChart", &dv);
+
+    let mut bars: Vec<Rect> = marks(&g).iter().map(|m| m.bounds).collect();
+    bars.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let mut ribbons: Vec<Rect> = class_group(&g, "pbi-ribbons")
+        .unwrap()
+        .children
+        .iter()
+        .filter_map(|c| match c {
+            Node::Path(p) => p.d.bounds(),
+            _ => None,
+        })
+        .collect();
+    ribbons.sort_by(|a, b| a.x.total_cmp(&b.x));
+    assert_eq!((bars.len(), ribbons.len()), (3, 2));
+    assert!(bars.windows(2).all(|w| w[0].height < w[1].height));
+    for (pair, ribbon) in bars.windows(2).zip(&ribbons) {
+        assert!((ribbon.x - pair[0].right()).abs() < 1e-6, "{ribbon:?}");
+        assert!((ribbon.right() - pair[1].x).abs() < 1e-6, "{ribbon:?}");
+    }
+}
+
+#[test]
+fn a_waterfall_with_a_breakdown_need_not_start_at_zero() {
+    let axis = |dv: &DataView| texts(&render("waterfallChart", dv)).contains(&"0".to_owned());
+    let changes = Dv::new()
+        .category("Quarter", "Category", &["Q1", "Q2"])
+        .series_field("Region", "Breakdown")
+        .measure("Sales", "Y", Some("0"))
+        .values("Sales", Some("North"), &[Some(60.0), Some(80.0)])
+        .values("Sales", Some("South"), &[Some(40.0), Some(35.0)])
+        .build();
+
+    assert!(axis(&waterfall_dv()));
+    assert!(!axis(&changes));
+}
+
+#[test]
+fn a_treemap_tile_has_its_value_at_the_bottom_and_leaves_it_out_when_it_is_too_low() {
+    let dv = Dv::new()
+        .category("Category", "Group", &["Mens"])
+        .measure("Sales", "Values", None)
+        .values("Sales", None, &[Some(30.0)])
+        .build();
+    let labels = |names: &str, height: f64| {
+        let objs = objects(&[
+            ("labels", "show", "true"),
+            ("categoryLabels", "show", names),
+        ]);
+        let g = render_with("treemap", &dv, objs, 300.0, height);
+        let tile = marks(&g)[0].bounds;
+        let group = class_group(&g, "pbi-data-labels").unwrap();
+        let of = |c: &Node| match c {
+            Node::Text(t) => Some((t.text.clone(), t.y - tile.y, tile.bottom() - t.y)),
+            _ => None,
+        };
+        group.children.iter().filter_map(of).collect::<Vec<_>>()
+    };
+
+    let tall = labels("true", 200.0);
+    let low = labels("true", 34.0);
+    let bare = labels("false", 200.0);
+
+    assert_eq!((tall[0].0.as_str(), tall[1].0.as_str()), ("Mens", "30"));
+    assert!(tall[0].1 < 25.0 && tall[1].2 < 12.0, "{tall:?}");
+    assert_eq!(low.len(), 1, "{low:?}");
+    assert_eq!(bare.len(), 1, "{bare:?}");
+    assert_eq!(bare[0], tall[1]);
+}
+
+#[test]
+fn the_details_of_a_treemap_have_the_font_of_the_values_with_or_without_them() {
+    let dv = Dv::new()
+        .category("Category", "Group", &["Mens"])
+        .category("Chain", "Details", &["Fashions"])
+        .measure("Sales", "Values", None)
+        .values("Sales", None, &[Some(30.0)])
+        .build();
+    let sizes = |values: &str| {
+        let objs = objects(&[
+            ("categoryLabels", "fontSize", "18D"),
+            ("labels", "fontSize", "8D"),
+            ("labels", "show", values),
+        ]);
+        let g = render_with("treemap", &dv, objs, 300.0, 200.0);
+        let group = class_group(&g, "pbi-data-labels").unwrap().clone();
+        let of = |c: Node| match c {
+            Node::Text(t) => Some((t.text, t.style.size_px().round())),
+            _ => None,
+        };
+        group
+            .children
+            .into_iter()
+            .filter_map(of)
+            .collect::<Vec<_>>()
+    };
+
+    let name = ("Mens".to_owned(), 24.0);
+    assert_eq!(
+        sizes("true"),
+        [name.clone(), ("Fashions 30".to_owned(), 11.0)]
+    );
+    assert_eq!(sizes("false"), [name, ("Fashions".to_owned(), 11.0)]);
 }

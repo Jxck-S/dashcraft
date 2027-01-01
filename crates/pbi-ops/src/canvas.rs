@@ -2772,7 +2772,7 @@ pub fn context_menu(target: &Target, hit: &str) -> Result<ContextMenuOut, OpErro
                     lines.get(*series).map(|l| l.value.clone())
                 }
             }
-            t if charts::handles(t) => ChartData::from_dataview(dv)
+            t if charts::handles(t) => ChartData::of_visual(dv, t)
                 .series
                 .get(*series)
                 .map(|s| s.formatted(*index).to_owned()),
@@ -3586,21 +3586,15 @@ fn point_fields(
                 .collect()
         }
         t if charts::handles(t) => {
-            let chart = ChartData::from_dataview(dv);
+            let chart = ChartData::of_visual(dv, t);
             let mut fields: Vec<PointField> = chart
                 .category_fields(index)
                 .into_iter()
                 .filter_map(|(m, v)| field(Some(m), v.clone()))
                 .collect();
-            if let (Some(meta), Some(value)) = (
-                chart.series_meta.as_ref(),
-                chart
-                    .series
-                    .get(series)
-                    .and_then(|s| s.series_value.clone()),
-            ) && let Some(f) = field(Some(meta), value)
-            {
-                fields.push(f);
+            if let Some(s) = chart.series.get(series) {
+                let legend = chart.series_fields(s).into_iter();
+                fields.extend(legend.filter_map(|(m, v)| field(Some(m), v.clone())));
             }
             fields
         }
@@ -3862,7 +3856,7 @@ fn tooltip_lines(
             lines
         }
         t if charts::handles(t) => {
-            let chart = ChartData::from_dataview(dv);
+            let chart = ChartData::of_visual(dv, t);
             let Some(cat) = dv.categorical.as_ref() else {
                 return Vec::new();
             };
@@ -3872,6 +3866,11 @@ fn tooltip_lines(
                 .map(|c| line(&label(c.meta_idx), cell_text(c.values.get(index), true)))
                 .collect();
             let s = chart.series.get(series);
+            let column = s.and_then(|s| cat.values.get(s.column));
+            let outer = column.map_or(&[][..], |vc| &vc.outer_series);
+            for (meta, value) in chart.outer_series_metas.iter().zip(outer) {
+                lines.push(line(&meta.display_name, cell_text(Some(value), true)));
+            }
             if let (Some(meta), Some(s)) = (chart.series_meta.as_ref(), s)
                 && s.series_value.is_some()
             {
@@ -3881,19 +3880,15 @@ fn tooltip_lines(
                     .unwrap_or(&s.name);
                 lines.push(line(&meta.display_name, truncate(value, MAX_VALUE_CHARS)));
             }
-            let series_value = s.and_then(|s| s.series_value.as_ref());
             let has_role = |vc: &ValueColumn, role: &str| {
                 dv.meta(vc.meta_idx)
                     .is_some_and(|m| m.roles.iter().any(|r| r == role))
             };
-            let same_series = |vc: &ValueColumn| match (&vc.series, series_value) {
-                (Some(a), Some(b)) => values_match(&a.raw, b),
-                (None, _) => true,
-                _ => false,
+            let same_series = |vc: &ValueColumn| {
+                vc.series.is_none() || column.is_some_and(|own| vc.is_same_series(own))
             };
-            let value_line = |vc: &ValueColumn| {
-                line(&label(vc.meta_idx), cell_text(vc.values.get(index), false))
-            };
+            let value_line =
+                |vc: &ValueColumn| line(&label(vc.meta_idx), cell_text(vc.value(index), false));
             // A scatter point (series = its Y column) also shows its X and
             // Size values, around Y as in the service.
             let scatter_field = |role: &str| {

@@ -10,11 +10,11 @@ use pbi_engine::{FilterContext, Value, ValueKey};
 use pbi_model::names::names_eq;
 use pbi_model::{Condition, DataType, FieldExpr, Model, Page, Report, SortDirection, Visual};
 
-use crate::conditional::CfSpec;
+use crate::conditional::{CfSpec, meta_matches};
 use crate::dataview::{
     BLANK_LABEL, Categorical, CategoryColumn, CellValue, DataView, DataViewKind, FieldRefKind,
     HiddenValues, Matrix, MatrixColumn, MatrixNode, QueryWarning, SlicerData, TableData,
-    ValueColumn, WarningScope,
+    ValueColumn, WarningScope, place_of,
 };
 use crate::theme::as_bool;
 use crate::visuals::table::grid::column_property;
@@ -24,7 +24,7 @@ use super::filter::{ColumnRef, Pred, coerce_value, compile_pred};
 use super::interaction::InteractionState;
 use super::plan::{
     PlannedField, RoleKind, Shape, SortKey, ValueExpr, plan_cf_inputs, plan_fields, same_field,
-    shape_of, sort_keys, sorts_by_value_by_default, value_field,
+    shape_of, sort_keys, value_field,
 };
 use super::{QueryEnv, QueryLimits, VisualQueryError};
 
@@ -99,7 +99,8 @@ fn keys_of(values: &[Value]) -> Vec<ValueKey> {
     values.iter().map(ValueKey::from).collect()
 }
 
-fn sort_rows(rows: &mut [Row], keys: &[(usize, bool)]) {
+/// Sorts `rows` by `keys`; the columns from `groups` on are values.
+fn sort_rows(rows: &mut [Row], keys: &[(usize, bool)], groups: usize) {
     if keys.is_empty() {
         return;
     }
@@ -109,7 +110,11 @@ fn sort_rows(rows: &mut [Row], keys: &[(usize, bool)]) {
                 a.get(i).unwrap_or(&Value::Blank),
                 b.get(i).unwrap_or(&Value::Blank),
             );
-            let o = x.total_cmp(y);
+            let o = if i < groups {
+                x.total_cmp(y)
+            } else {
+                value_cmp(x, y)
+            };
             let o = if desc { o.reverse() } else { o };
             if o.is_ne() {
                 return o;
@@ -117,6 +122,16 @@ fn sort_rows(rows: &mut [Row], keys: &[(usize, bool)]) {
         }
         std::cmp::Ordering::Equal
     });
+}
+
+/// Order of two values of a measure: Power BI sorts a BLANK among them as zero.
+fn value_cmp(a: &Value, b: &Value) -> std::cmp::Ordering {
+    let number = |v: &Value| match v {
+        Value::Blank => Value::Integer(0),
+        Value::Boolean(yes) => Value::Integer(i64::from(*yes)),
+        other => other.clone(),
+    };
+    number(a).total_cmp(&number(b)).then_with(|| a.total_cmp(b))
 }
 
 /// Measure conditions applied to the visual's rows.
@@ -293,6 +308,7 @@ pub(crate) fn run_visual_with_base(
     match result {
         Ok(mut dv) => {
             dv.metadata = exec.fields.iter().map(|f| f.meta.clone()).collect();
+            dv.adopt_cell_formats();
             dv.truncated = exec.truncated;
             dv.warnings = exec.warnings;
             if dv.kind != DataViewKind::Empty && !exec.env.culture.trim().is_empty() {
@@ -467,6 +483,30 @@ impl Exec<'_> {
         }
     }
 
+    /// `true` if the chart places `category` by its number or date, so that it needs no row per
+    /// category.
+    fn on_continuous_axis(&self, category: usize) -> bool {
+        let visual_type = self.visual.visual_type.to_ascii_lowercase();
+        let upright = ["line", "area", "column"]
+            .iter()
+            .any(|t| visual_type.contains(t));
+        let default_sort = self
+            .visual
+            .extra
+            .get("isDefaultSort")
+            .and_then(|v| v.as_bool())
+            == Some(true);
+        if !(upright || visual_type.contains("bar") && default_sort) {
+            return false;
+        }
+        let ordered = (self.fields.get(category))
+            .and_then(|f| f.meta.data_type.as_ref())
+            .is_some_and(|t| *t == DataType::DateTime || t.is_numeric());
+        let axis =
+            pbi_pbir::objects::text_property(&self.visual.objects, "categoryAxis", "axisType");
+        ordered && !axis.is_some_and(|a| a.eq_ignore_ascii_case("categorical"))
+    }
+
     /// The model's sort-by column of a group column.
     fn sort_by_column(&self, col: &ColumnRef) -> Option<ColumnRef> {
         let sb = self
@@ -511,6 +551,48 @@ impl Exec<'_> {
                     }
                 }
                 Some(order)
+            })
+            .collect()
+    }
+
+    /// For each category column, the place of each row's value in its sorted
+    /// order; empty without small multiples or when a value sorts the chart.
+    fn places(&self, rows: &[Row], cats: &[usize], keys: &[SortKey]) -> Vec<Vec<usize>> {
+        let is_panel = |f: &usize| {
+            let roles = self.fields.get(*f).map(|p| &p.meta.roles);
+            roles.is_some_and(|roles| roles.iter().any(|r| r == "Rows"))
+        };
+        let by_category = keys.first().is_some_and(|k| cats.contains(&k.field));
+        if !by_category || !cats.iter().any(is_panel) {
+            return Vec::new();
+        }
+        let orders = self.level_orders(cats);
+        (cats.iter().zip(&orders).enumerate())
+            .map(|(p, (&field, order))| {
+                let descending = keys.iter().any(|k| k.field == field && k.descending);
+                let of_row = |r: &Row| r.get(p).cloned().unwrap_or_default();
+                let different: IndexMap<ValueKey, Value> = rows
+                    .iter()
+                    .map(|r| (ValueKey::from(&of_row(r)), of_row(r)))
+                    .collect();
+                let mut sorted: Vec<(ValueKey, Value)> = different.into_iter().collect();
+                let sorts_by = |v: &Value| match order {
+                    Some(order) => order.get(&ValueKey::from(v)).cloned().unwrap_or_default(),
+                    None => v.clone(),
+                };
+                sorted.sort_by(|(_, a), (_, b)| {
+                    let o = sorts_by(a).total_cmp(&sorts_by(b));
+                    let o = if descending { o.reverse() } else { o };
+                    o.then_with(|| a.total_cmp(b))
+                });
+                let place: HashMap<ValueKey, usize> =
+                    sorted.into_iter().map(|(key, _)| key).zip(0..).collect();
+                rows.iter()
+                    .map(|r| {
+                        let at = place.get(&ValueKey::from(&of_row(r)));
+                        at.copied().unwrap_or_default()
+                    })
+                    .collect()
             })
             .collect()
     }
@@ -638,7 +720,7 @@ impl Exec<'_> {
                 });
             }
         }
-        sort_rows(&mut rows, &layout.sort);
+        sort_rows(&mut rows, &layout.sort, layout.groups.len());
         if !layout.formats.is_empty() {
             self.append_formats(&mut rows, layout)?;
         }
@@ -717,6 +799,17 @@ impl Exec<'_> {
         }
     }
 
+    /// The fields of `values` that rules read.
+    fn shown_inputs(&self, values: &[usize]) -> Vec<usize> {
+        let spec = CfSpec::parse(self.visual);
+        let inputs = spec.field_inputs();
+        let read = |f: &usize| {
+            let field = self.fields.get(*f);
+            field.is_some_and(|p| inputs.iter().any(|input| meta_matches(&p.meta, input)))
+        };
+        values.iter().copied().filter(read).collect()
+    }
+
     /// Hidden values per row of `rows` (and of the totals row).
     fn hidden_values(
         &self,
@@ -785,6 +878,74 @@ impl Exec<'_> {
         if rows.len() > cap {
             rows.truncate(cap);
             self.truncated = true;
+        }
+    }
+
+    /// Drops the rows with only a value that the chart does not draw (a tooltip).
+    fn keep_drawn(&self, rows: &mut Vec<Row>, layout: &Layout) {
+        let drawn: Vec<usize> = (layout.value_fields.iter())
+            .filter(|f| {
+                self.fields.get(**f).is_some_and(|f| {
+                    let roles = &f.meta.roles;
+                    !f.meta.hidden && (roles.is_empty() || roles.iter().any(|r| r != "Tooltips"))
+                })
+            })
+            .filter_map(|f| layout.value_pos(*f))
+            .collect();
+        if drawn.is_empty() || drawn.len() == layout.value_fields.len() {
+            return;
+        }
+        rows.retain(|r| (drawn.iter()).any(|p| r.get(*p).is_some_and(|v| !v.is_blank())));
+    }
+
+    /// Most points of a scatter chart or categories of another chart.
+    fn point_room(&self, layout: &Layout) -> usize {
+        let cells = self.limits.max_cells / layout.value_fields.len().max(1);
+        cells.min(self.limits.categories_of(&self.visual.visual_type))
+    }
+
+    /// Cuts `points` to the room there is and notes that rows are missing.
+    fn keep_points(&mut self, points: &mut Vec<Row>, layout: &Layout) {
+        let room = self.point_room(layout);
+        if points.len() <= room {
+            return;
+        }
+        let has_role = |field: usize, wanted: &[&str]| {
+            let field = self.fields.get(field);
+            field.is_some_and(|f| f.meta.roles.iter().any(|r| wanted.contains(&r.as_str())))
+        };
+        let frame_places: Vec<usize> = (layout.group_fields.iter())
+            .filter(|f| has_role(**f, &["Play"]))
+            .filter_map(|f| layout.group_pos(*f))
+            .collect();
+        let in_order = |a: &Row, b: &Row| {
+            (frame_places.iter())
+                .filter_map(|p| Some(a.get(*p)?.total_cmp(b.get(*p)?)))
+                .find(|o| o.is_ne())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        };
+        // Only the first value on the play axis is drawn.
+        if let Some(first) = points.iter().min_by(|a, b| in_order(a, b)).cloned() {
+            points.retain(|row| in_order(row, &first).is_eq());
+        }
+        let places: Vec<usize> = (layout.value_fields.iter())
+            .filter(|f| has_role(**f, &["X", "Y"]))
+            .filter_map(|f| layout.value_pos(*f))
+            .collect();
+        points.retain(|row| {
+            places.iter().all(|p| {
+                let value = row.get(*p).filter(|v| v.is_numeric());
+                value.and_then(Value::as_f64).is_some_and(f64::is_finite)
+            })
+        });
+        let all = points.len();
+        if all > room {
+            points.truncate(room);
+            self.truncated = true;
+            self.warnings.push(QueryWarning::new(
+                WarningScope::Visual,
+                format!("the chart shows the first {room} of {all} points"),
+            ));
         }
     }
 
@@ -895,7 +1056,9 @@ impl Exec<'_> {
                 categories,
                 values: Vec::new(),
                 series_meta_idx: None,
+                outer_series_metas: Vec::new(),
                 hidden: Vec::new(),
+                places: Vec::new(),
             }),
             slicer: Some(slicer),
             ..DataView::default()
@@ -988,14 +1151,16 @@ impl Exec<'_> {
 
     fn chart(&mut self) -> Result<DataView, VisualQueryError> {
         let cats = self.indices(RoleKind::Category);
-        let series = self.indices(RoleKind::Series);
+        let mut series = self.indices(RoleKind::Series);
+        if self.visual.visual_type == "funnel" {
+            series.clear();
+        }
         let values = self.indices(RoleKind::Value);
-        let hidden = if series.is_empty() {
-            self.hidden()
-        } else {
-            Vec::new()
-        };
+        let mut hidden = self.hidden();
         let all_values: Vec<usize> = values.iter().chain(&hidden).copied().collect();
+        if !series.is_empty() {
+            hidden.extend(self.shown_inputs(&values));
+        }
         let keys = self.sort_keys();
         let series_desc = keys
             .iter()
@@ -1006,34 +1171,37 @@ impl Exec<'_> {
             .filter(|k| !series.contains(&k.field))
             .copied()
             .collect();
+        let along_axis = matches!(cats.as_slice(), [only] if self.on_continuous_axis(*only));
+        if along_axis {
+            cat_keys.retain(|k| cats.contains(&k.field));
+        }
         if cat_keys.is_empty() {
-            match values.first() {
-                Some(&v) if sorts_by_value_by_default(&self.visual.visual_type) => {
-                    cat_keys.push(SortKey {
-                        field: v,
-                        descending: true,
-                    });
-                }
-                _ => cat_keys.extend(cats.iter().map(|&field| SortKey {
-                    field,
-                    descending: false,
-                })),
-            }
+            cat_keys.extend(cats.iter().map(|&field| SortKey {
+                field,
+                descending: false,
+            }));
         }
         self.mark_sort(&cat_keys);
-        let layout = self.layout(&cats, &all_values, &cat_keys, true);
+        let layout = self.layout(&cats, &all_values, &cat_keys, series.is_empty());
         let mut rows = self.run(&layout)?;
+        self.keep_drawn(&mut rows, &layout);
         self.infer_types(&rows, &layout);
-        if !cats.is_empty() {
-            self.truncate(&mut rows, self.limits.max_categories);
-        }
-        let categories = self.category_columns(&rows, &layout);
-        let hidden = self.hidden_values(&hidden, &rows, &layout, None);
         let ncat = cats.len();
+        let cap = if cats.is_empty() {
+            usize::MAX
+        } else {
+            self.limits.categories_of(&self.visual.visual_type)
+        };
 
         let mut value_columns = Vec::new();
         let mut series_meta_idx = None;
+        let scatter = self.visual.visual_type == "scatterChart";
         if series.is_empty() {
+            if scatter {
+                self.keep_points(&mut rows, &layout);
+            } else {
+                self.truncate(&mut rows, cap);
+            }
             // Highlighted values: the same groups under the highlight
             // context (no measure filter: it picks the categories).
             let highlighted = match &self.filters.highlight {
@@ -1049,7 +1217,15 @@ impl Exec<'_> {
                 .flat_map(|(_, rows)| rows)
                 .map(|r| (keys_of(r.get(..ncat).unwrap_or_default()), r))
                 .collect();
-            for &f in &values {
+            let twice = |f: &usize| {
+                self.visual.visual_type.ends_with("ComboChart")
+                    && self.fields.get(*f).is_some_and(|p| {
+                        ["Y", "Y2"]
+                            .iter()
+                            .all(|role| p.meta.roles.iter().any(|r| r == role))
+                    })
+            };
+            for &f in values.iter().chain(values.iter().filter(|f| twice(f))) {
                 let highlights = highlighted.as_ref().map(|(hl_layout, _)| {
                     rows.iter()
                         .map(|r| {
@@ -1064,6 +1240,8 @@ impl Exec<'_> {
                 value_columns.push(ValueColumn {
                     meta_idx: f,
                     series: None,
+                    outer_series: Vec::new(),
+                    rows: Vec::new(),
                     values: rows
                         .iter()
                         .map(|r| self.cell_at(r, &layout, f, false))
@@ -1072,30 +1250,79 @@ impl Exec<'_> {
                 });
             }
         } else {
-            if series.len() > 1 {
-                self.warnings.push(QueryWarning::new(
-                    WarningScope::Query,
-                    "several series fields: series are labelled with the first one",
-                ));
-            }
-            series_meta_idx = series.first().copied();
+            series_meta_idx = series.last().copied();
+            let role = |f: usize, role: &str| {
+                self.fields
+                    .get(f)
+                    .is_some_and(|p| p.meta.roles.iter().any(|r| r == role))
+            };
+            let combo = self.visual.visual_type.ends_with("ComboChart");
+            let lines: Vec<usize> = values
+                .iter()
+                .copied()
+                .filter(|&f| combo && role(f, "Y2"))
+                .collect();
+            let values: Vec<usize> = values
+                .iter()
+                .copied()
+                .filter(|&f| !lines.contains(&f) || role(f, "Y"))
+                .collect();
             let groups: Vec<usize> = cats.iter().chain(&series).copied().collect();
-            let layout_s = self.layout(&groups, &values, &[], false);
-            let rows_s = self.run(&layout_s)?;
+            let layout_s = self.layout(&groups, &values, &[], true);
+            let mut rows_s = self.run(&layout_s)?;
+            self.keep_drawn(&mut rows_s, &layout_s);
+            let nser = series.len();
+            let layout_hl = self.layout(&groups, &values, &[], false);
             let hl_rows = match &self.filters.highlight {
-                Some(context) => Some(self.run_in(&layout_s, context)?),
+                Some(context) => {
+                    let pair = |r: &Row| keys_of(r.get(..ncat + nser).unwrap_or_default());
+                    let shown: HashSet<Vec<ValueKey>> = rows_s.iter().map(pair).collect();
+                    let mut highlighted = self.run_in(&layout_hl, context)?;
+                    highlighted.retain(|r| shown.contains(&pair(r)));
+                    Some(highlighted)
+                }
                 None => None,
             };
-            let nser = series.len();
-            let cat_index: HashMap<Vec<ValueKey>, usize> = rows
+            let filled: HashSet<Vec<ValueKey>> = rows_s
                 .iter()
-                .enumerate()
-                .map(|(i, r)| (keys_of(r.get(..ncat).unwrap_or_default()), i))
+                .map(|r| keys_of(r.get(..ncat).unwrap_or_default()))
                 .collect();
+            let category = |r: &Row| keys_of(r.get(..ncat).unwrap_or_default());
+            rows.retain(|r| filled.contains(&category(r)));
+            let nvals = values.len();
+            let orders = self.level_orders(&series);
+            let by_series = |a: &[Value], b: &[Value]| {
+                let o = (a.iter().zip(b).zip(&orders))
+                    .map(|((x, y), order)| level_cmp(order.as_ref(), x, y))
+                    .find(|o| o.is_ne())
+                    .unwrap_or(std::cmp::Ordering::Equal);
+                match series_desc {
+                    Some(true) => o.reverse(),
+                    _ => o,
+                }
+            };
+            if scatter {
+                let place: HashMap<Vec<ValueKey>, usize> =
+                    rows.iter().map(category).zip(0_usize..).collect();
+                rows_s.retain(|r| place.contains_key(&category(r)));
+                if rows_s.len() > self.point_room(&layout_s) {
+                    let legend = ncat..ncat + nser;
+                    rows_s.sort_by(|a, b| {
+                        let (a, b) = (a.get(legend.clone()), b.get(legend.clone()));
+                        by_series(a.unwrap_or_default(), b.unwrap_or_default())
+                    });
+                }
+                rows_s.sort_by_cached_key(|r| place.get(&category(r)).copied());
+                self.keep_points(&mut rows_s, &layout_s);
+                let kept: HashSet<Vec<ValueKey>> = rows_s.iter().map(category).collect();
+                rows.retain(|r| kept.contains(&category(r)));
+            } else {
+                self.truncate(&mut rows, cap);
+            }
+            let shown: HashSet<Vec<ValueKey>> = rows.iter().map(category).collect();
             let mut series_values: IndexMap<Vec<ValueKey>, Row> = IndexMap::new();
             for r in &rows_s {
-                let cat_key = keys_of(r.get(..ncat).unwrap_or_default());
-                if !cat_index.contains_key(&cat_key) {
+                if !shown.contains(&category(r)) {
                     continue;
                 }
                 let s = r.get(ncat..ncat + nser).unwrap_or_default();
@@ -1104,21 +1331,20 @@ impl Exec<'_> {
                     .or_insert_with(|| s.to_vec());
             }
             let mut ordered: Vec<(Vec<ValueKey>, Row)> = series_values.into_iter().collect();
-            ordered.sort_by(|a, b| {
-                let o =
-                    a.1.iter()
-                        .zip(&b.1)
-                        .map(|(x, y)| x.total_cmp(y))
-                        .find(|o| o.is_ne())
-                        .unwrap_or(std::cmp::Ordering::Equal);
-                if series_desc == Some(true) {
-                    o.reverse()
-                } else {
-                    o
-                }
-            });
-            if ordered.len() > self.limits.max_series {
-                ordered.truncate(self.limits.max_series);
+            ordered.sort_by(|a, b| by_series(&a.1, &b.1));
+            let place = |r: &Row| keys_of(r.get(ncat..ncat + nser).unwrap_or_default());
+            let cells = rows.len() * nvals;
+            let most = (self.limits).series_of(&self.visual.visual_type, cells);
+            let cut = ordered.len() > most;
+            if cut {
+                self.warnings.push(QueryWarning::new(
+                    WarningScope::Visual,
+                    format!(
+                        "the chart shows the first {most} of {} legend values",
+                        ordered.len()
+                    ),
+                ));
+                ordered.truncate(most);
                 self.truncated = true;
             }
             let series_pos: HashMap<Vec<ValueKey>, usize> = ordered
@@ -1126,11 +1352,46 @@ impl Exec<'_> {
                 .enumerate()
                 .map(|(i, (k, _))| (k.clone(), i))
                 .collect();
-            let nvals = values.len();
-            // One column per (series, value), one cell per category.
-            let grid_of = |rows_s: &[Row]| {
-                let mut grid: Vec<Vec<CellValue>> =
-                    vec![vec![CellValue::blank(); rows.len()]; ordered.len() * nvals];
+            if cut {
+                let kept: HashSet<Vec<ValueKey>> = rows_s
+                    .iter()
+                    .filter(|r| series_pos.contains_key(&place(r)))
+                    .map(category)
+                    .collect();
+                rows.retain(|r| kept.contains(&category(r)));
+            }
+            let cat_index: HashMap<Vec<ValueKey>, usize> = rows
+                .iter()
+                .enumerate()
+                .map(|(i, r)| (category(r), i))
+                .collect();
+            let mut rows_of: Vec<Vec<usize>> = vec![Vec::new(); ordered.len()];
+            if scatter {
+                for r in &rows_s {
+                    let at = series_pos.get(&place(r)).and_then(|s| rows_of.get_mut(*s));
+                    if let (Some(at), Some(&row)) = (at, cat_index.get(&category(r))) {
+                        at.push(row);
+                    }
+                }
+                for of_series in &mut rows_of {
+                    of_series.sort_unstable();
+                    of_series.dedup();
+                    if of_series.len() == rows.len() {
+                        of_series.clear();
+                    }
+                }
+            }
+            // One column per (series, value), one cell per category that it has.
+            let grid_of = |rows_s: &[Row], layout_s: &Layout| {
+                let mut grid: Vec<Vec<CellValue>> = Vec::with_capacity(rows_of.len() * nvals);
+                for of_series in &rows_of {
+                    let len = match of_series.len() {
+                        0 => rows.len(),
+                        some => some,
+                    };
+                    let empty = vec![CellValue::blank(); len];
+                    grid.extend(std::iter::repeat_n(empty, nvals));
+                }
                 for r in rows_s {
                     let cat = cat_index.get(&keys_of(r.get(..ncat).unwrap_or_default()));
                     let ser =
@@ -1138,38 +1399,67 @@ impl Exec<'_> {
                     let (Some(&ci), Some(&si)) = (cat, ser) else {
                         continue;
                     };
+                    let Some(ci) = rows_of.get(si).and_then(|of| place_of(of, ci)) else {
+                        continue;
+                    };
                     for (q, &f) in values.iter().enumerate() {
                         if let Some(slot) =
                             grid.get_mut(si * nvals + q).and_then(|col| col.get_mut(ci))
                         {
-                            *slot = self.cell_at(r, &layout_s, f, false);
+                            *slot = self.cell_at(r, layout_s, f, false);
                         }
                     }
                 }
                 grid
             };
-            let mut grid = grid_of(&rows_s).into_iter();
-            let mut hl_grid = hl_rows.as_deref().map(|r| grid_of(r).into_iter());
-            let first_series = series.first().copied().unwrap_or_default();
-            for (_, s) in &ordered {
-                let label = self.cell(s.first().cloned().unwrap_or_default(), first_series, true);
+            let mut grid = grid_of(&rows_s, &layout_s).into_iter();
+            let mut hl_grid = hl_rows
+                .as_deref()
+                .map(|r| grid_of(r, &layout_hl).into_iter());
+            for ((_, s), of_series) in ordered.iter().zip(&rows_of) {
+                let mut outer: Vec<CellValue> = s
+                    .iter()
+                    .zip(&series)
+                    .map(|(value, &field)| self.cell(value.clone(), field, true))
+                    .collect();
+                let label = outer.pop().unwrap_or_else(CellValue::blank);
                 for &f in &values {
                     value_columns.push(ValueColumn {
                         meta_idx: f,
                         series: Some(label.clone()),
+                        outer_series: outer.clone(),
+                        rows: of_series.clone(),
                         values: grid.next().unwrap_or_default(),
                         highlights: hl_grid.as_mut().map(|g| g.next().unwrap_or_default()),
                     });
                 }
             }
+            for f in lines {
+                value_columns.push(ValueColumn {
+                    meta_idx: f,
+                    series: None,
+                    outer_series: Vec::new(),
+                    rows: Vec::new(),
+                    values: rows
+                        .iter()
+                        .map(|r| self.cell_at(r, &layout, f, false))
+                        .collect(),
+                    highlights: None,
+                });
+            }
         }
+        let hidden = self.hidden_values(&hidden, &rows, &layout, None);
         Ok(DataView {
             kind: DataViewKind::Categorical,
             categorical: Some(Categorical {
-                categories,
+                categories: self.category_columns(&rows, &layout),
                 values: value_columns,
                 series_meta_idx,
+                outer_series_metas: series
+                    .split_last()
+                    .map_or_else(Vec::new, |(_, o)| o.to_vec()),
                 hidden,
+                places: self.places(&rows, &cats, &cat_keys),
             }),
             ..DataView::default()
         })
@@ -1602,10 +1892,10 @@ mod tests {
             vec![Value::Blank, Value::Integer(9)],
             vec![Value::from("a"), Value::Integer(2)],
         ];
-        sort_rows(&mut rows, &[(1, true), (0, false)]);
+        sort_rows(&mut rows, &[(1, true), (0, false)], 1);
         assert_eq!(rows[0][1], Value::Integer(9));
         assert_eq!(rows[1][0], Value::from("a"));
-        sort_rows(&mut rows, &[(0, false)]);
+        sort_rows(&mut rows, &[(0, false)], 1);
         assert!(rows[0][0].is_blank());
     }
 

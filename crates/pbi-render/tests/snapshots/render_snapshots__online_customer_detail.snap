@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Online / Customer Detail (FitToWidth, 1280×960, 7 visuals)
-page svg: 38064 bytes, fnv1a 983707de1f189f49
+page svg: 38724 bytes, fnv1a 0e8b8c1e8c354934
 
 1f11f6d134656218a0c1 shape 1280×64 at (0, 0): svg 8bb221be624a3329, 0 data points
 
@@ -112,16 +112,19 @@ b57b07f8b020ec9b8a81 pivotTable 456×200 at (800, 220): svg 1850759a85308f7f, 6 
   | $6,636.05
   | $22,734.80
 
-8ceb07ec7d4177d908d0 stackedBarChart 456×184 at (800, 436): svg d00780b42aa8ee17, 8 data points
+8ceb07ec7d4177d908d0 stackedBarChart 456×184 at (800, 436): svg 181fa9ac7fef6268, 6 data points
   | Sales by state and value tier
   | Value Tier
   | High
   | Low
   | Medium
   | $0K
-  | $5K
+  | $2K
+  | $4K
+  | $6K
+  | $8K
   | Total Sales
   | State
-  | WA
-  | CO
   | AZ
+  | CO
+  | GA

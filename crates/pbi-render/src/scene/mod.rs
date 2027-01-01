@@ -28,12 +28,20 @@ pub use path::{PathBuilder, PathData, PathSeg, format_number};
 
 use crate::text::TextStyle;
 
-/// An opaque sRGB color. Serializes as `#RRGGBB`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+/// An sRGB color. Serializes as `#RRGGBB`, or `#RRGGBBAA` when it is not opaque.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Color {
     pub r: u8,
     pub g: u8,
     pub b: u8,
+    /// 0 (invisible) to 255 (opaque).
+    pub a: u8,
+}
+
+impl Default for Color {
+    fn default() -> Self {
+        Self::BLACK
+    }
 }
 
 impl Color {
@@ -41,30 +49,53 @@ impl Color {
     pub const BLACK: Color = Color::rgb(0, 0, 0);
 
     pub const fn rgb(r: u8, g: u8, b: u8) -> Self {
-        Self { r, g, b }
+        Self { r, g, b, a: 255 }
     }
 
-    /// Parses `#RGB`, `#RRGGBB` or `#RRGGBBAA` (alpha ignored); `#` optional.
+    /// The same color with alpha `a`.
+    pub const fn with_alpha(self, a: u8) -> Self {
+        Self { a, ..self }
+    }
+
+    /// Parses `#RGB`, `#RRGGBB` or `#RRGGBBAA`; `#` optional.
     pub fn parse(text: &str) -> Option<Self> {
-        pbi_pbir::theme::Rgb::parse_hex(text).map(|c| Self::rgb(c.0, c.1, c.2))
+        let hex = text.trim().trim_start_matches('#');
+        let alpha = match hex.get(6..8) {
+            Some(alpha) => u8::from_str_radix(alpha, 16).ok()?,
+            None => 255,
+        };
+        pbi_pbir::theme::Rgb::parse_hex(text).map(|c| Self::rgb(c.0, c.1, c.2).with_alpha(alpha))
     }
 
-    /// `#RRGGBB` (uppercase).
+    /// `#RRGGBB` (uppercase), without the alpha.
     pub fn to_hex(self) -> String {
         format!("#{:02X}{:02X}{:02X}", self.r, self.g, self.b)
+    }
+
+    /// `#RRGGBB`, or `#RRGGBBAA` when it is not opaque.
+    pub fn to_hex_alpha(self) -> String {
+        match self.a {
+            255 => self.to_hex(),
+            a => format!("{}{a:02X}", self.to_hex()),
+        }
+    }
+
+    /// 0 (invisible) to 1 (opaque).
+    pub fn opacity(self) -> f64 {
+        f64::from(self.a) / 255.0
     }
 
     /// Power BI shading: `percent < 0` darkens toward black, `> 0` lightens
     /// toward white (see [`pbi_pbir::theme`]).
     pub fn shade(self, percent: f64) -> Self {
         let c = pbi_pbir::theme::Rgb(self.r, self.g, self.b).shade(percent);
-        Self::rgb(c.0, c.1, c.2)
+        Self::rgb(c.0, c.1, c.2).with_alpha(self.a)
     }
 }
 
 impl Serialize for Color {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.to_hex())
+        serializer.serialize_str(&self.to_hex_alpha())
     }
 }
 
@@ -124,7 +155,12 @@ impl Paint {
     }
 
     pub fn is_visible(&self) -> bool {
-        self.opacity > 0.0
+        self.drawn_opacity() > 0.0
+    }
+
+    /// The opacity together with that of the color.
+    pub fn drawn_opacity(&self) -> f64 {
+        self.opacity * self.color.opacity()
     }
 }
 
@@ -139,6 +175,9 @@ pub struct Stroke {
     /// Dash pattern (`stroke-dasharray`); empty for a solid line.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dash: Vec<f64>,
+    /// Round ends and corners (`stroke-linecap`, `stroke-linejoin`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub round: bool,
 }
 
 impl Stroke {
@@ -148,11 +187,18 @@ impl Stroke {
             width,
             opacity: 1.0,
             dash: Vec::new(),
+            round: false,
         }
     }
 
     pub fn with_opacity(mut self, opacity: f64) -> Self {
         self.opacity = clamp_unit(opacity);
+        self
+    }
+
+    /// The same stroke with round line ends.
+    pub fn with_round_ends(mut self) -> Self {
+        self.round = true;
         self
     }
 
@@ -162,7 +208,12 @@ impl Stroke {
     }
 
     pub fn is_visible(&self) -> bool {
-        self.width > 0.0 && self.width.is_finite() && self.opacity > 0.0
+        self.width > 0.0 && self.width.is_finite() && self.drawn_opacity() > 0.0
+    }
+
+    /// The opacity together with that of the color.
+    pub fn drawn_opacity(&self) -> f64 {
+        self.opacity * self.color.opacity()
     }
 }
 

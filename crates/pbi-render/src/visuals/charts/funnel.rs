@@ -1,30 +1,6 @@
 //! Funnel charts (`funnel`).
 //!
-//! One horizontal bar per category (`Category` role, value: the first `Y`
-//! / `Values` measure), or one per measure when there is no category. The
-//! stages keep the DataView order (the query sorts funnels by value,
-//! descending, unless the visual has a sort), top to bottom; each bar is
-//! centred and as wide as its value relative to the largest magnitude
-//! (BLANK and zero stages keep their row and label but draw no bar).
-//!
-//! As in the service:
-//!
-//! - category labels on the left (`categoryAxis`: `show`, `labelColor`,
-//!   `fontSize`, `fontFamily`; 9pt `#605E5C`), truncated with `...` to at
-//!   most 30% of the width;
-//! - bars fill 90% of their band (at least 1.4 label lines tall: stages
-//!   that do not fit are cut and a scrollbar is drawn);
-//! - one color for every bar (`dataPoint.defaultColor`, else
-//!   `dataColors[0]`), per-stage `dataPoint.fill` overrides;
-//! - data labels on by default (`labels`: `show`, `color`, `fontSize`,
-//!   `fontFamily`, `labelDisplayUnits`, `labelPrecision`, `labelPosition`
-//!   `insideCenter` (default) / `outside`, and the contents in
-//!   `funnelLabelStyle` or `labelStyle`: data value (default), percent of
-//!   first, percent of previous, combinations, all), centred inside the
-//!   bar in a contrasting color, else right of it;
-//! - the conversion-rate label (`percentBarLabel.show`, default on): `100%`
-//!   over a bracket spanning the first bar, and the last stage as a percent
-//!   of the first under a bracket spanning the last bar.
+//! Sizes, colors and the places of the labels: `docs/VISUALS.md`.
 //!
 //! Hit ids: `DataPoint{0, category}` (`DataPoint{measure, 0}` for a
 //! funnel of measures).
@@ -34,19 +10,81 @@ use crate::scene::{
 };
 use crate::text::TextStyle;
 
-use super::axis::{AxisSettings, SCROLLBAR_SIZE, scrollbar};
-use super::format::{NumberStyle, data_label_in, shown_value};
-use super::labels::{DataLabels, baseline_centered, prefers_white_text, tailor, width};
+use super::format::{NumberStyle, data_label_in, short_percent_in, shown_value};
+use super::labels::{
+    DataLabels, baseline_centered, line_height, prefers_white_text, tailor, width,
+};
 use super::{ChartCtx, DIMMED_OPACITY};
 
 /// Share of a band filled by its bar.
 const BAR_FILL: f64 = 0.9;
-/// Gap between category labels and the widest bar.
-const LABEL_GAP: f64 = 8.0;
-/// Height of a conversion-rate bracket.
-const BRACKET: f64 = 6.0;
-/// Bracket and percent-label row spacing.
-const BRACKET_GAP: f64 = 3.0;
+/// Largest height of a stage.
+const MAX_BAND: f64 = 60.0;
+/// Stages lower than this have no texts.
+const MIN_TEXT_BAND: f64 = 12.0;
+/// Margins above and below the stages together, in bands.
+const EDGE_BANDS: f64 = 0.1;
+/// The same with conversion rates.
+const EDGE_BANDS_PERCENT: f64 = 1.4;
+/// Height of the conversion rates, in bands, in a funnel with the largest bands.
+const PERCENT_BANDS: f64 = 1.5;
+/// Share of the height filled by the only stage.
+const SINGLE_FILL: f64 = 0.9375;
+/// Side margin.
+const SIDE: f64 = 5.0;
+/// Gap between the category labels and the widest bar.
+const LABEL_GAP: f64 = 11.0;
+/// Largest share of the width for category labels.
+const LABEL_SHARE: f64 = 0.25;
+/// Category labels stand this much above the centre of their bar.
+const LABEL_LIFT: f64 = 1.24;
+/// Gap between a bar and the label beside it.
+const OUTSIDE_GAP: f64 = 8.0;
+/// Height a label needs beside its text to stand inside its bar.
+const INSIDE_ROOM: f64 = 4.0;
+
+/// Heights and places of the stages.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Rows {
+    band: f64,
+    bar: f64,
+    top: f64,
+    mark: Option<f64>,
+}
+
+impl Rows {
+    /// Lays out `n` stages in `height`. `percent_line` is the line height of the conversion
+    /// rates, if shown.
+    fn new(n: usize, height: f64, percent_line: Option<f64>) -> Self {
+        let count = n as f64;
+        if let Some(line) = percent_line.filter(|_| n > 1) {
+            let room = (height - 2.0 * line).min(MAX_BAND * (count + PERCENT_BANDS));
+            let band = room / (count + EDGE_BANDS_PERCENT);
+            if band >= MIN_TEXT_BAND {
+                let bar = band * BAR_FILL;
+                return Self::centred(n, height, band, bar, Some((bar / 2.0).ceil()));
+            }
+        }
+        let room = height.min(MAX_BAND * count);
+        if n == 1 {
+            return Self::centred(n, height, room, room * SINGLE_FILL, None);
+        }
+        let band = room / (count + EDGE_BANDS);
+        Self::centred(n, height, band, band * BAR_FILL, None)
+    }
+
+    /// Stages in the middle of `height`; `mark` is the distance of the conversion-rate lines to
+    /// the bars.
+    fn centred(n: usize, height: f64, band: f64, bar: f64, mark: Option<f64>) -> Self {
+        let bars = (n - 1) as f64 * band + bar;
+        Self {
+            band,
+            bar,
+            top: (height - bars) / 2.0,
+            mark,
+        }
+    }
+}
 
 /// One funnel stage.
 #[derive(Debug, Clone, PartialEq)]
@@ -101,24 +139,6 @@ impl LabelContents {
     }
 }
 
-/// `share` as a percentage with one decimal, `.0` dropped (`5.2%`,
-/// `100%`), under `en-US`.
-pub fn short_percent(share: f64) -> String {
-    short_percent_in(share, pbi_locale::Culture::en_us())
-}
-
-/// `share` as a percentage with one decimal, trailing decimal `.0`/`,0`
-/// dropped (`5.2%`, `5,2 %`, `100 %`), under `culture`.
-pub fn short_percent_in(share: f64, culture: &pbi_locale::Culture) -> String {
-    if !share.is_finite() {
-        return String::new();
-    }
-    let text = super::format::group_number_in(share * 100.0, 1, culture);
-    let zero_suffix = format!("{}0", culture.decimal);
-    let trimmed = text.strip_suffix(&zero_suffix).unwrap_or(&text);
-    culture.format_percent(trimmed)
-}
-
 /// The stages of a funnel (see the module docs).
 pub fn stages(cc: &ChartCtx<'_>) -> Vec<Stage> {
     let data = cc.data;
@@ -126,7 +146,7 @@ pub fn stages(cc: &ChartCtx<'_>) -> Vec<Stage> {
     let resolver = cc.resolver();
     let default = colors.default_color();
     let opacity = cc.selection_opacity();
-    if data.category_metas.is_empty() && data.series.len() > 1 {
+    if data.category_metas.is_empty() {
         return data
             .series
             .iter()
@@ -166,9 +186,9 @@ pub fn stages(cc: &ChartCtx<'_>) -> Vec<Stage> {
             value: series.value(i),
             formatted: series.formatted(i).to_owned(),
             format_string: series.format_at(i).map(str::to_owned),
-            color: series
-                .conditional_fill(i)
-                .or_else(|| colors.scoped_color(&data.category_fields(i)))
+            color: colors
+                .scoped_color(&data.category_fields(i))
+                .or_else(|| series.conditional_fill(i))
                 .unwrap_or(base),
             series: 0,
             index: i,
@@ -195,8 +215,12 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     }
     let fonts = cc.fonts();
     let o = cc.objects();
-    let cat = AxisSettings::read(&cc.props, cc.resolver(), "categoryAxis", None, false);
-    let labels = DataLabels::read(&cc.props, true);
+    let cat_show = o.bool("categoryAxis", "show").unwrap_or(true);
+    let mut cat_style = o.text_style("categoryAxis", "lightLabel");
+    if let Some(c) = o.color("categoryAxis", "labelColor") {
+        cat_style.color = c;
+    }
+    let labels = DataLabels::read_funnel(&cc.props);
     let contents = LabelContents::parse(
         o.text("labels", "funnelLabelStyle")
             .or_else(|| o.text("labels", "labelStyle"))
@@ -205,87 +229,58 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     let explicit_label_color =
         o.color("labels", "color").is_some() || o.color("labels", "labelColor").is_some();
     let show_pct = o.bool("percentBarLabel", "show").unwrap_or(true);
-    let mut pct_style = o.text_style("percentBarLabel", "smallLightLabel");
+    let mut pct_style = o.text_style("percentBarLabel", "lightLabel");
     if let Some(c) = o.color("percentBarLabel", "labelColor") {
         pct_style.color = c;
     }
     let first = stages.first().and_then(|s| s.value).filter(|v| *v != 0.0);
     let last = stages.iter().rev().find_map(|s| s.value);
-    let pct_rows = show_pct && first.is_some();
-    let pct_row_h = if pct_rows {
-        pct_style.line_height() + BRACKET + BRACKET_GAP
-    } else {
-        0.0
-    };
-    let label_w = if cat.show {
+    let n = stages.len();
+    let rows = Rows::new(
+        n,
+        area.height,
+        (show_pct && first.is_some()).then(|| line_height(&pct_style).ceil()),
+    );
+    let texts = rows.band >= MIN_TEXT_BAND;
+    let show_categories = cat_show && texts;
+    let inner = area.width - 2.0 * SIDE;
+    let label_w = if show_categories {
         let widest = stages
             .iter()
-            .take(2_000)
-            .map(|s| width(fonts, &s.label, &cat.label_style))
+            .map(|s| width(fonts, &s.label, &cat_style))
             .fold(0.0, f64::max);
-        (widest + LABEL_GAP).min(area.width * 0.3)
+        (widest + LABEL_GAP).min((inner - 2.0 * SIDE) * LABEL_SHARE + 2.0 * SIDE)
     } else {
         0.0
     };
-    let top = area.y + pct_row_h;
-    let bottom = area.bottom() - if stages.len() > 1 { pct_row_h } else { 0.0 };
-    let plot_h = (bottom - top).max(1.0);
-    let n = stages.len();
-    let min_band = if cat.show || labels.show {
-        cat.label_style
-            .line_height()
-            .max(labels.style.line_height())
-            * 1.4
-    } else {
-        4.0
-    };
-    let scroll = n > 1 && n as f64 * min_band > plot_h + 0.01;
-    let (count, band) = if scroll {
-        (((plot_h / min_band).floor() as usize).clamp(1, n), min_band)
-    } else {
-        (n, plot_h / n as f64)
-    };
-    let right = if scroll { SCROLLBAR_SIZE + 4.0 } else { 0.0 };
     let plot = Rect::new(
-        area.x + label_w,
-        top,
-        (area.width - label_w - right).max(1.0),
-        plot_h,
+        area.x + SIDE + label_w,
+        area.y,
+        (inner - label_w).max(1.0),
+        area.height,
     );
     let cx = plot.x + plot.width / 2.0;
-    let max_abs = stages
-        .iter()
-        .filter_map(|s| s.value)
-        .map(f64::abs)
-        .fold(0.0, f64::max);
+    let max = stages.iter().filter_map(|s| s.value).fold(0.0, f64::max);
     let bar_w = |v: Option<f64>| match v {
-        Some(v) if max_abs > 0.0 => (v.abs() / max_abs * plot.width).clamp(0.0, plot.width),
+        Some(v) if max > 0.0 => (v / max * plot.width).clamp(0.0, plot.width),
         _ => 0.0,
     };
-    let bar_h = band * BAR_FILL;
-    let bar_y = |k: usize| plot.y + k as f64 * band + (band - bar_h) / 2.0;
+    let bar_h = rows.bar;
+    let bar_y = |k: usize| area.y + rows.top + k as f64 * rows.band;
 
     let mut ax = Group::new().with_class("pbi-axes");
-    if cat.show {
-        for (k, s) in stages.iter().take(count).enumerate() {
-            let text = tailor(fonts, &s.label, &cat.label_style, label_w - LABEL_GAP);
+    if show_categories {
+        let room = SIDE + label_w + 1.0;
+        for (k, s) in stages.iter().enumerate() {
+            let text = tailor(fonts, &s.label, &cat_style, room);
             ax.text(
                 area.x,
-                baseline_centered(&cat.label_style, bar_y(k) + bar_h / 2.0),
+                baseline_centered(&cat_style, bar_y(k) + bar_h / 2.0 - LABEL_LIFT),
                 text,
-                cat.label_style.clone(),
+                cat_style.clone(),
                 TextAnchor::Start,
             );
         }
-    }
-    if scroll {
-        let track = Rect::new(
-            area.right() - SCROLLBAR_SIZE,
-            plot.y,
-            SCROLLBAR_SIZE,
-            plot.height,
-        );
-        scrollbar(&mut ax, track, count as f64 / n as f64, 0.0, true);
     }
     g.push(ax);
 
@@ -293,7 +288,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     // drawn solid on the same scale, centred, never wider than its bar.
     let highlighted = cc.data.has_highlights();
     let mut bars = Group::new().with_class("pbi-bars");
-    for (k, s) in stages.iter().take(count).enumerate() {
+    for (k, s) in stages.iter().enumerate() {
         let w = bar_w(s.value);
         if w <= 0.0 {
             continue;
@@ -323,37 +318,54 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     g.push(bars);
 
     let culture = cc.culture();
-    if labels.show {
+    if labels.show && texts {
         let mut lg = Group::new().with_class("pbi-data-labels");
         let mut previous: Option<f64> = None;
+        let mut taken: Option<Rect> = None;
+        let lh = line_height(&labels.style).ceil();
         for (k, s) in stages.iter().enumerate() {
             let prev = previous;
             previous = s.value.or(previous);
-            if k >= count {
-                break;
-            }
             let Some(v) = s.value else { continue };
-            let text = label_text(s, v, contents, &labels, max_abs, first, prev, culture);
+            let text = label_text(s, v, contents, &labels, max, first, prev, culture);
             if text.is_empty() {
                 continue;
             }
             let w = bar_w(s.value);
             let tw = width(fonts, &text, &labels.style);
             let cy = bar_y(k) + bar_h / 2.0;
-            if labels.style.line_height() > band + 2.0 {
-                continue;
-            }
             let outside = labels.position.starts_with("outside");
-            if !outside && tw + 6.0 <= w {
+            let beside = cx + w / 2.0 + OUTSIDE_GAP;
+            let spot = Rect::new(beside, cy - lh / 2.0, tw, lh);
+            let fits_beside = spot.right() <= area.right()
+                && spot.y >= area.y
+                && spot.bottom() <= area.bottom()
+                && taken.is_none_or(|t| t.intersect(&spot).is_none_or(|r| r.is_empty()));
+            let fits_inside = tw + 6.0 <= w && lh + INSIDE_ROOM <= bar_h;
+            if v < 0.0 {
+                lg.text(
+                    cx,
+                    baseline_centered(&labels.style, cy),
+                    text,
+                    labels.style.clone(),
+                    TextAnchor::Middle,
+                );
+            } else if fits_inside && !(outside && fits_beside) {
                 let st = if explicit_label_color {
                     labels.style.clone()
                 } else {
                     inside_style(&labels.style, s.color)
                 };
-                lg.text(cx, baseline_centered(&st, cy), text, st, TextAnchor::Middle);
-            } else if cx + w / 2.0 + 4.0 + tw <= plot.right() + 0.5 {
+                let (x, anchor) = if outside {
+                    (cx + w / 2.0 - OUTSIDE_GAP, TextAnchor::End)
+                } else {
+                    (cx, TextAnchor::Middle)
+                };
+                lg.text(x, baseline_centered(&st, cy), text, st, anchor);
+            } else if fits_beside {
+                taken = Some(spot);
                 lg.text(
-                    cx + w / 2.0 + 4.0,
+                    beside,
                     baseline_centered(&labels.style, cy),
                     text,
                     labels.style.clone(),
@@ -364,7 +376,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         g.push(lg);
     }
 
-    if let (true, Some(first_v)) = (pct_rows, first) {
+    if let (Some(mark), Some(first_v)) = (rows.mark, first) {
         let mut pg = Group::new().with_class("pbi-conversion-rate");
         let stroke = Stroke::new(
             cc.resolver()
@@ -372,28 +384,23 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
                 .unwrap_or(Color::rgb(0xB3, 0xB0, 0xAD)),
             1.0,
         );
-        let lh = pct_style.line_height();
-        // Top: 100% over the first bar.
-        let w0 = bar_w(Some(first_v)).max(2.0);
-        let y_top = area.y + lh + BRACKET_GAP;
-        bracket(&mut pg, cx, w0, y_top, BRACKET, &stroke);
+        let lh = line_height(&pct_style).ceil();
+        let first_y = bar_y(0) - mark;
+        marked_line(&mut pg, cx, bar_w(Some(first_v)), first_y, mark, &stroke);
         pg.text(
             cx,
-            baseline_centered(&pct_style, area.y + lh / 2.0),
-            short_percent_in(1.0, culture),
+            baseline_centered(&pct_style, first_y - mark / 2.0 - lh / 2.0),
+            short_percent_in(1.0, 1, culture),
             pct_style.clone(),
             TextAnchor::Middle,
         );
-        if n > 1
-            && let Some(last_v) = last
-        {
-            let wl = bar_w(Some(last_v)).max(2.0);
-            let y_b = area.bottom() - lh - BRACKET_GAP;
-            bracket(&mut pg, cx, wl, y_b, -BRACKET, &stroke);
+        if let Some(last_v) = last {
+            let last_y = bar_y(n - 1) + bar_h + mark;
+            marked_line(&mut pg, cx, bar_w(Some(last_v)), last_y, mark, &stroke);
             pg.text(
                 cx,
-                baseline_centered(&pct_style, area.bottom() - lh / 2.0),
-                short_percent_in(last_v / first_v, culture),
+                baseline_centered(&pct_style, last_y + mark / 2.0 + lh / 2.0),
+                short_percent_in(last_v / first_v, 1, culture),
                 pct_style.clone(),
                 TextAnchor::Middle,
             );
@@ -403,15 +410,14 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     g
 }
 
-/// A horizontal line `w` wide centred on `cx` at `y`, with end ticks
-/// `tick` long (down when positive).
-fn bracket(g: &mut Group, cx: f64, w: f64, y: f64, tick: f64, stroke: &Stroke) {
+/// A line `w` wide centred on `cx` at `y`, with end ticks `mark` long (down when positive).
+fn marked_line(g: &mut Group, cx: f64, w: f64, y: f64, mark: f64, stroke: &Stroke) {
     let (x0, x1) = (cx - w / 2.0, cx + w / 2.0);
     let mut b = PathBuilder::new();
-    b.move_to(x0, y + tick)
-        .line_to(x0, y)
-        .line_to(x1, y)
-        .line_to(x1, y + tick);
+    b.move_to(x0, y).line_to(x1, y);
+    for x in [x0, x1] {
+        b.move_to(x, y - mark / 2.0).line_to(x, y + mark / 2.0);
+    }
     g.push(PathNode::new(b.build()).stroke(stroke.clone()));
 }
 
@@ -448,12 +454,12 @@ fn label_text(
     if contents.of_first
         && let Some(f) = first
     {
-        parts.push(short_percent_in(v / f, culture));
+        parts.push(short_percent_in(v / f, 1, culture));
     }
     if contents.of_previous {
         match previous.filter(|p| *p != 0.0) {
-            Some(p) => parts.push(short_percent_in(v / p, culture)),
-            None if previous.is_none() => parts.push(short_percent_in(1.0, culture)),
+            Some(p) => parts.push(short_percent_in(v / p, 1, culture)),
+            None if previous.is_none() => parts.push(short_percent_in(1.0, 1, culture)),
             None => {}
         }
     }

@@ -28,12 +28,17 @@ use super::geo::{
     Bounds, GeoDataset, GeoHint, LocationQuery, Projection, ResolvedLocation, ResolvedScope,
     Viewport,
 };
-use super::labels::{baseline_centered, tailor, width};
+use super::labels::{baseline_centered, line_height, tailor, width};
 use super::legend::{Legend, LegendItem};
 
 const DEFAULT_BUBBLE_RADIUS: f64 = 5.5;
 const MIN_BUBBLE_RADIUS: f64 = 3.5;
+/// Largest radius a bubble layer can ask for.
+const MAX_BUBBLE_RADIUS: f64 = 200.0;
 const MAX_LABELS: usize = 200;
+
+/// Outline of bubbles on an Azure map.
+const AZURE_OUTLINE: Color = Color::rgb(0x7F, 0x7F, 0x7F);
 
 /// Geographic map visual variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -81,10 +86,25 @@ impl MapPalette {
         }
         let style = o
             .text("mapStyles", "mapTheme")
+            .or_else(|| o.text("mapControls", "defaultStyle"))
             .unwrap_or_default()
             .trim()
             .to_ascii_lowercase();
-        match style.as_str() {
+        let style = match style.as_str() {
+            "" if kind == MapKind::Azure => "road",
+            "night" | "grayscale_dark" | "high_contrast_dark" => "dark",
+            "grayscale_light" => "grayscale",
+            "satellite" | "satellite_road_labels" => "aerial",
+            other => other,
+        };
+        match style {
+            "road" if kind == MapKind::Azure => Self {
+                ocean: Some(Color::rgb(0xA6, 0xD5, 0xFF)),
+                land: Color::rgb(0xB0, 0xE5, 0xBD),
+                border: Color::rgb(0xCB, 0xEF, 0xD4),
+                border_width: 0.35,
+                attribution: Color::rgb(0x60, 0x5E, 0x5C),
+            },
             "dark" => Self {
                 ocean: Some(Color::rgb(0x1F, 0x24, 0x2B)),
                 land: Color::rgb(0x32, 0x38, 0x42),
@@ -275,6 +295,8 @@ fn resolve_legend(cc: &ChartCtx<'_>, series_colors: &[Color]) -> Option<Legend> 
         .iter()
         .enumerate()
         .map(|(i, s)| LegendItem {
+            line: None,
+            mark: None,
             label: s.series_label.clone().unwrap_or_else(|| s.name.clone()),
             color: series_colors
                 .get(i)
@@ -283,7 +305,7 @@ fn resolve_legend(cc: &ChartCtx<'_>, series_colors: &[Color]) -> Option<Legend> 
         })
         .collect();
     let title = data.series_meta.as_ref().map(|m| m.display_name.clone());
-    Legend::read(&cc.props, false, title, items)
+    Legend::read(&cc.props, false, title, items, cc.area.height)
 }
 
 fn compute_viewport(
@@ -377,20 +399,56 @@ fn compute_viewport(
     Viewport::fit(padded, culled_ll, plot)
 }
 
+/// The view saved in `mapControls` (centre and zoom), with the width of the world at that zoom.
+fn saved_viewport(cc: &ChartCtx<'_>, proj: Projection, plot: Rect) -> Option<(Viewport, f64)> {
+    let o = cc.objects();
+    let zoom = o.number("mapControls", "zoom")?.clamp(-2.0, 22.0);
+    let lon = o.number("mapControls", "centerLongitude")?;
+    let lat = o.number("mapControls", "centerLatitude")?;
+    let (x, y) = proj.project(lon, lat)?;
+    let world = AZURE_WORLD * 2f64.powf(zoom);
+    let scale = world / std::f64::consts::TAU;
+    let (cx, cy) = plot.center();
+    let vp = Viewport {
+        scale,
+        offset_x: cx - x * scale,
+        offset_y: cy - y * scale,
+        lonlat_bounds: Bounds {
+            min_x: -180.0,
+            min_y: -90.0,
+            max_x: 180.0,
+            max_y: 90.0,
+        },
+    };
+    Some((vp, world))
+}
+
+/// Width of the world at zoom 0.
+const AZURE_WORLD: f64 = 512.0;
+/// Most copies of the world on each side.
+const MAX_WORLDS: i32 = 8;
+
+/// The copies of the world that are visible in `plot`.
+fn worlds(vp: Viewport, world: f64, plot: Rect) -> Vec<Viewport> {
+    (-MAX_WORLDS..=MAX_WORLDS)
+        .map(|k| Viewport {
+            offset_x: vp.offset_x + f64::from(k) * world,
+            ..vp
+        })
+        .filter(|v| v.offset_x + world / 2.0 > plot.x && v.offset_x - world / 2.0 < plot.right())
+        .collect()
+}
+
 struct BasemapCtx {
     proj: Projection,
     vp: Viewport,
     kind: MapKind,
     scope: ResolvedScope,
     palette: MapPalette,
-    plot: Rect,
 }
 
 fn draw_basemap(g: &mut Group, ds: &GeoDataset, ctx: &BasemapCtx) {
     let mut land = Group::new().with_class("pbi-map-land");
-    if let Some(ocean) = ctx.palette.ocean {
-        land.push(RectNode::new(ctx.plot).fill(Paint::solid(ocean)));
-    }
     let stroke = Stroke::new(ctx.palette.border, ctx.palette.border_width);
     if ctx.kind == MapKind::Shape {
         let base_features = if ctx.scope == ResolvedScope::UsStates {
@@ -436,7 +494,7 @@ fn draw_basemap(g: &mut Group, ds: &GeoDataset, ctx: &BasemapCtx) {
         max_x: -64.0,
         max_y: 72.0,
     };
-    if ctx.vp.lonlat_bounds.intersects(us_box) {
+    if ctx.kind != MapKind::Azure && ctx.vp.lonlat_bounds.intersects(us_box) {
         let sub_stroke = Stroke::new(
             ctx.palette.border,
             (ctx.palette.border_width * 0.85).max(0.35),
@@ -536,13 +594,10 @@ fn build_items(
             .or(size)
             .or_else(|| data.series.get(series_idx).and_then(|s| s.value(row)));
 
-        let color = if let Some(c) = data
-            .series
-            .get(series_idx)
-            .and_then(|s| s.conditional_fill(row))
-        {
+        let by_rule = data.series.get(series_idx);
+        let color = if let Some(c) = dpc.scoped_color(&data.category_fields(row)) {
             c
-        } else if let Some(c) = dpc.scoped_color(&data.category_fields(row)) {
+        } else if let Some(c) = by_rule.and_then(|s| s.conditional_fill(row)) {
             c
         } else if data.series_meta.is_some() && !data.series.is_empty() {
             series_colors
@@ -573,6 +628,11 @@ fn build_items(
 }
 
 fn bubble_radii(items: &[MapDatum], cc: &ChartCtx<'_>, plot: Rect) -> Vec<f64> {
+    let layer = |name: &str| {
+        cc.objects()
+            .number("bubbleLayer", name)
+            .filter(|r| r.is_finite() && *r >= 0.0)
+    };
     let bubble_adj = cc.objects().number("bubbles", "bubbleSize").unwrap_or(0.0);
     let scale_adj = 2f64.powf(bubble_adj / 10.0).clamp(0.4, 3.0);
     let max_mag = items
@@ -580,7 +640,10 @@ fn bubble_radii(items: &[MapDatum], cc: &ChartCtx<'_>, plot: Rect) -> Vec<f64> {
         .filter_map(|i| i.size.map(f64::abs))
         .fold(0.0, f64::max);
     let max_r = (plot.width.min(plot.height) * 0.08).clamp(6.0, 22.0) * scale_adj;
-    let min_r = (MIN_BUBBLE_RADIUS * scale_adj).min(max_r);
+    let max_r = layer("maxRadius").unwrap_or(max_r).min(MAX_BUBBLE_RADIUS);
+    let min_r = layer("minBubbleRadius")
+        .unwrap_or(MIN_BUBBLE_RADIUS * scale_adj)
+        .min(max_r);
     items
         .iter()
         .map(|i| match i.size {
@@ -588,7 +651,9 @@ fn bubble_radii(items: &[MapDatum], cc: &ChartCtx<'_>, plot: Rect) -> Vec<f64> {
                 let frac = (s.abs() / max_mag).sqrt().clamp(0.0, 1.0);
                 min_r + (max_r - min_r) * frac
             }
-            _ => (DEFAULT_BUBBLE_RADIUS * scale_adj).min(max_r),
+            _ => layer("bubbleRadius")
+                .unwrap_or(DEFAULT_BUBBLE_RADIUS * scale_adj)
+                .min(max_r),
         })
         .collect()
 }
@@ -636,7 +701,16 @@ pub fn render(cc: &ChartCtx<'_>, kind: MapKind) -> Group {
         kind,
     );
 
-    let Some(vp) = compute_viewport(ds, proj, kind, scope, &items, plot) else {
+    let saved = (kind == MapKind::Azure)
+        .then(|| saved_viewport(cc, proj, plot))
+        .flatten();
+    let shown = match saved {
+        Some((vp, world)) => worlds(vp, world, plot),
+        None => compute_viewport(ds, proj, kind, scope, &items, plot)
+            .into_iter()
+            .collect(),
+    };
+    let Some(&vp) = shown.first() else {
         return g;
     };
 
@@ -644,18 +718,22 @@ pub fn render(cc: &ChartCtx<'_>, kind: MapKind) -> Group {
     let mut map_group = Group::new()
         .with_class("pbi-map")
         .with_clip(Clip::rect(plot));
-    draw_basemap(
-        &mut map_group,
-        ds,
-        &BasemapCtx {
-            proj,
-            vp,
-            kind,
-            scope,
-            palette,
-            plot,
-        },
-    );
+    if let Some(ocean) = palette.ocean {
+        map_group.push(RectNode::new(plot).fill(Paint::solid(ocean)));
+    }
+    for &vp in &shown {
+        draw_basemap(
+            &mut map_group,
+            ds,
+            &BasemapCtx {
+                proj,
+                vp,
+                kind,
+                scope,
+                palette,
+            },
+        );
+    }
 
     let sel_opacity = cc.selection_opacity();
     let radii = bubble_radii(&items, cc, plot);
@@ -708,15 +786,23 @@ pub fn render(cc: &ChartCtx<'_>, kind: MapKind) -> Group {
         }
 
         let (lon, lat) = item.loc.center(ds);
-        if let Some((cx, cy)) = vp.map_xy(proj, lon, lat) {
-            let r = radii[idx];
-            let path = PathData::pie_slice(cx, cy, r, 0.0, 0.0, 360.0);
-            mark.push(
-                PathNode::new(path)
-                    .fill(Paint::new(item.color, 0.85))
-                    .stroke(Stroke::new(Color::WHITE, 0.9)),
+        let r = radii[idx];
+        let (opacity, outline) = if kind == MapKind::Azure {
+            (1.0, Stroke::new(AZURE_OUTLINE, 1.0))
+        } else {
+            (0.85, Stroke::new(Color::WHITE, 0.9))
+        };
+        for (cx, cy) in shown.iter().filter_map(|vp| vp.map_xy(proj, lon, lat)) {
+            if cx + r < plot.x || cx - r > plot.right() {
+                continue;
+            }
+            let mut copy = mark.clone();
+            copy.push(
+                PathNode::new(PathData::pie_slice(cx, cy, r, 0.0, 0.0, 360.0))
+                    .fill(Paint::new(item.color, opacity))
+                    .stroke(outline.clone()),
             );
-            marks.push(mark);
+            marks.push(copy);
         }
     }
     map_group.push(marks);
@@ -739,7 +825,7 @@ pub fn render(cc: &ChartCtx<'_>, kind: MapKind) -> Group {
             };
             let text = tailor(fonts, &item.label, &style, (plot.width * 0.35).max(32.0));
             let tw = width(fonts, &text, &style);
-            let lh = style.line_height();
+            let lh = line_height(&style);
             let ly = cy - radii[idx] - 2.0;
             let b = Rect::new(cx - tw * 0.5, ly - lh, tw, lh);
             if b.x < plot.x
@@ -775,7 +861,7 @@ pub fn render(cc: &ChartCtx<'_>, kind: MapKind) -> Group {
             .with_color(palette.attribution);
         let baseline = baseline_centered(
             &attr_style,
-            plot.bottom() - attr_style.line_height() * 0.5 - 2.0,
+            plot.bottom() - line_height(&attr_style) * 0.5 - 2.0,
         );
         map_group.text(
             plot.right() - 4.0,

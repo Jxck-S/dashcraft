@@ -87,6 +87,8 @@ impl Fingerprint {
             decomp,
             truncated,
             warnings,
+            bound,
+            legend,
             culture,
         } = dv;
         self.add(kind).add(metadata);
@@ -132,7 +134,11 @@ impl Fingerprint {
             None => 0u8.hash(h),
         }
         truncated.hash(h);
-        self.add(decomp).add(warnings).add(culture)
+        match legend {
+            Some(legend) => self.add_u64(1).add_dataview(legend),
+            None => self.add_u64(0),
+        };
+        self.add(decomp).add(warnings).add(bound).add(culture)
     }
 
     /// The fingerprint, or `None` if a value could not be hashed.
@@ -220,7 +226,9 @@ fn hash_categorical(h: &mut Buffer, c: &Categorical) {
         categories,
         values,
         series_meta_idx,
+        outer_series_metas,
         hidden,
+        places,
     } = c;
     categories.len().hash(h);
     for CategoryColumn { meta_idx, values } in categories {
@@ -231,17 +239,23 @@ fn hash_categorical(h: &mut Buffer, c: &Categorical) {
     for ValueColumn {
         meta_idx,
         series,
+        outer_series,
+        rows,
         values,
         highlights,
     } in values
     {
         meta_idx.hash(h);
         opt_cell(h, series.as_ref());
+        cells(h, outer_series);
+        rows.hash(h);
         cells(h, values);
         opt_cells(h, highlights.as_ref());
     }
     series_meta_idx.hash(h);
+    outer_series_metas.hash(h);
     hash_hidden(h, hidden);
+    places.hash(h);
 }
 
 fn hash_table(h: &mut Buffer, t: &TableData) {

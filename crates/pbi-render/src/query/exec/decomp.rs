@@ -438,7 +438,7 @@ impl Exec<'_> {
                 if order.descending { o.reverse() } else { o }
             });
         } else {
-            sort_rows(&mut rows, &[(1, order.descending)]);
+            sort_rows(&mut rows, &[(1, order.descending)], 1);
         }
         let total = rows.len();
         let cap = MAX_NODES.min(self.limits.max_categories.max(1));

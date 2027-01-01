@@ -77,8 +77,8 @@ fn cells(sales: &[Option<f64>], colors: &[&str]) -> Cells {
     }
 }
 
-fn hex(p: Option<Paint>) -> Option<String> {
-    p.map(|p| p.color.to_hex())
+fn hex(p: Option<Color>) -> Option<String> {
+    p.map(|p| p.to_hex())
 }
 
 #[test]
@@ -325,14 +325,18 @@ fn unsupported_variants_are_diagnosed() {
     assert!(d.contains("linearGradient9"), "{d}");
     assert!(d.contains("no column selected"), "{d}");
     assert!(d.contains("single data points"), "{d}");
-    assert!(d.contains("columnHeaders.fontColor"), "{d}");
-    assert_eq!(spec.diagnostics.len(), 4, "{d}");
+    assert_eq!(spec.diagnostics.len(), 3, "{d}");
 
-    // Cards do not take conditional colors; charts with a legend keep
-    // their series colors.
     let card = visual(
         "cardVisual",
         json!({"value": [{"properties": {"fontColor": color_expr(measure("T", "Color"))}}]}),
+    );
+    assert!(CfSpec::parse(&card).diagnostics.is_empty());
+    let gradient =
+        json!({"FillRule": {"Input": sum("T", "Sales"), "FillRule": {"linearGradient2": {}}}});
+    let card = visual(
+        "cardVisual",
+        json!({"value": [{"properties": {"fontColor": color_expr(gradient)}}]}),
     );
     assert_eq!(CfSpec::parse(&card).diagnostics.len(), 1);
     let mut bar = visual(
@@ -340,6 +344,10 @@ fn unsupported_variants_are_diagnosed() {
         json!({"dataPoint": [{"properties": {"fill": color_expr(measure("T", "Color"))},
                "selector": {"data": [{"dataViewWildcard": {"matchingOption": 1}}]}}]}),
     );
+    bar.projections.push(Projection {
+        role: "Y".into(),
+        ..Projection::default()
+    });
     let spec = CfSpec::parse(&bar);
     assert_eq!(spec.rules.len(), 1);
     assert!(spec.rules[0].target.is_none());
@@ -348,8 +356,7 @@ fn unsupported_variants_are_diagnosed() {
         ..Projection::default()
     });
     let spec = CfSpec::parse(&bar);
-    assert!(spec.rules.is_empty());
-    assert!(spec.diagnostics[0].contains("legend"));
+    assert!(spec.rules.is_empty() && spec.diagnostics.is_empty());
     // Static colors are not conditional formatting.
     assert!(CfSpec::parse(&visual("tableEx", json!({"values": [{"properties": {"backColor": {"solid": {"color": lit("'#EEEEEE'")}}}}]}))).diagnostics.is_empty());
 }

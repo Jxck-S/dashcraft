@@ -55,6 +55,7 @@ use crate::scene::{Color, Insets};
 use crate::text::TextStyle;
 
 pub use defaults::{builtin_property, title_shown_by_default};
+pub(crate) use value::literal;
 pub use value::{as_bool, as_number, as_text};
 
 /// A merged report theme (built-in ← base ← custom).
@@ -315,7 +316,9 @@ impl ThemeResolver {
     /// literals (`'#C00000'`), `ThemeDataColor{ColorId, Percent}`, bare hex
     /// strings and theme color names (`background`, `good`, …).
     pub fn color(&self, value: &Value) -> Option<Color> {
-        pbi_pbir::resolve_color(value, Some(&self.theme.json)).and_then(|hex| Color::parse(&hex))
+        pbi_pbir::resolve_color(value, Some(&self.theme.json))
+            .and_then(|hex| Color::parse(&hex))
+            .or_else(|| crate::conditional::literal_gradient(value, self))
     }
 
     /// A named theme color (`foreground`, `background`, `tableAccent`, …).
@@ -454,6 +457,11 @@ pub struct VisualProps<'a> {
 impl<'a> VisualProps<'a> {
     pub fn visual_type(&self) -> &'a str {
         self.visual_type
+    }
+
+    /// The same lookups with other `objects`, such as those of one series.
+    pub fn with_objects(self, objects: &'a Value) -> Self {
+        Self { objects, ..self }
     }
 
     pub fn resolver(&self) -> &'a ThemeResolver {
