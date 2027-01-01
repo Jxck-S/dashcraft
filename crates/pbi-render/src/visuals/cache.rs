@@ -22,7 +22,9 @@
 //!   selection when it is the cross-filter source (other visuals see
 //!   selections only through their filtered data);
 //! - for navigators, the page and bookmark list, the current page and the
-//!   applied bookmark ([`super::navigator::Navigation`]).
+//!   applied bookmark ([`super::navigator::Navigation`]);
+//! - for charts, the theme colors they share with other charts of the page
+//!   ([`super::charts::SharedColors`]).
 //!
 //! Keys are content hashes, not revision counters, so a cached group is
 //! reused exactly when the inputs are equal (scrolling one table re-renders
@@ -149,6 +151,9 @@ impl VisualKey {
             "pageNavigator" | "bookmarkNavigator"
         ) {
             fp.add(ctx.nav);
+        }
+        if let Some(colors) = ctx.nav.colors.of(name) {
+            fp.add_u64(colors.fingerprint());
         }
         // A matrix's open rows depend on its drill state, not only on the
         // data it returns ([`super::matrix::query_drill`]).

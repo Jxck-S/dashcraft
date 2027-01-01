@@ -58,6 +58,20 @@ the [CHANGELOG](../CHANGELOG.md) and the docs. New entries name their commit by 
 - **Numbers**: 20 new tests in `tests/grid_settings.rs` run a visual's definition through query and drawing on a synthetic model, 15 more in `tests/visuals_grids.rs`. Five Acme render snapshots changed, all in their table or matrix only. Scroll steps take as long as before (P01, P08); the first render of a 50 000-row table (P02) takes 5% longer, 321 ms against 306 ms (target 1,000).
 - **Review fixes** (maintainer, before merge): with values on rows, each cell keeps its own value's `columnFormatting`, and widths, sort and the total flag come from the right column; expanding a row of a matrix that queries only its first level now queries the level below (`matrix::query_drill`, `PageViewState::query_state`, used by `pbi-ops` canvas jobs); tooltips and copy read the cell the grid drew (`MatrixRowRef::cell`, for every layout and values on rows), and blank separator rows have no hit or tooltip; the visual render cache keys matrices by their drill state, so "Expand all" after opening one row redraws even when the query returns the same data. Tests: 4 in `visuals_grids.rs`, 1 in `grid_settings.rs`, and 3 through `Registry::execute` in `pbi-ops/tests/canvas.rs`.
 
+### Charts: closer to the service, small multiples, analytics lines, colors per legend value
+
+- **What** (`pbi-render`):
+  - `charts::cartesian`, `axis`, `scale`, `labels`, `bar`, `line`: the ends and steps of the axes, two axes of a combo that merge, continuous axes for horizontal bars, `start`, `end` and `invertAxis`, places and units of data labels, totals of stacks, wrapping and slanting of names, smooth and stepped lines.
+  - New modules: `charts::panels` (small multiples), `analytics` (reference and trend lines), `zoom` (sliders), `color_scale` (the legend of a gradient) and `shared` (one color per field value over the page).
+  - `pie`, `funnel`, `gauge`, `treemap`, `waterfall`, `ribbon`, `scatter`: sizes and label places.
+  - `conditional::scope` and `legend`: which points a rule colors, and colors per legend value, for which `query` evaluates the rule once per value over all categories. `query::bound` evaluates properties that are bound to a measure once per visual.
+  - `query::exec`: charts sort by category without a saved sort; a measure filter judges each series of a category; `QueryLimits` has `max_points` (scatter charts) and `max_cells`, and only line and area charts stop at `max_series`.
+  - The shared colors and the legend colors are part of the render cache key, so a chart is drawn again when another chart takes a color.
+- **Why**: charts had the right numbers but not the axes, labels and colors of the service, and a few lost data: legend values past the sixtieth, and every point of a chart with a measure filter and a legend when a category had one series that failed it.
+- **How the places were found**: by drawing pages with synthetic data in the service and measuring the pictures ([VISUALS.md](VISUALS.md#places-in-a-chart)). DashCraft's own visual types keep three digits in their labels.
+- **Numbers**: P01, P02, P03, P07 and P08 take as long as before (4-core Linux x86-64 cloud machine, two runs each: P02 378 and 392 ms against 391 and 387 ms, P07 3.36 and 3.43 ms against 3.58 and 3.52 ms). Seven Acme snapshots and fourteen of the own visual types changed.
+- **Open**: forecasts, scrolling to rows of small multiples that do not fit, rules over columns on colors a visual has once.
+
 ### CodeQL: ABF storage-name counter renamed
 
 - **What**: `pbi-vertipaq` `abf/writer.rs` and `abf/fresh.rs`: the collision counter passed to

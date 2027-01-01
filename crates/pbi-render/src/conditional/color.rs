@@ -1,12 +1,12 @@
 //! CSS color values returned by "field value" rules (CSS Color Module
 //! Level 3: hex, `rgb()`/`rgba()`, `hsl()`/`hsla()`, the extended color
-//! keywords and `transparent`), and gradient interpolation.
+//! keywords), and gradient interpolation.
 
-use crate::scene::{Color, Paint};
+use crate::scene::Color;
 
 /// Parses a CSS color (case-insensitive, surrounding spaces allowed).
-/// Alpha becomes the paint's opacity. `None` for anything else.
-pub fn parse_css_color(text: &str) -> Option<Paint> {
+/// `None` for anything else, and for `transparent`: Power BI then keeps the usual color.
+pub fn parse_css_color(text: &str) -> Option<Color> {
     let t = text.trim();
     if t.is_empty() || t.len() > 64 {
         return None;
@@ -14,9 +14,6 @@ pub fn parse_css_color(text: &str) -> Option<Paint> {
     let lower = t.to_ascii_lowercase();
     if let Some(hex) = lower.strip_prefix('#') {
         return parse_hex(hex);
-    }
-    if lower == "transparent" {
-        return Some(Paint::new(Color::BLACK, 0.0));
     }
     if let Some((name, args)) = lower.split_once('(') {
         let args = args.strip_suffix(')')?;
@@ -31,10 +28,11 @@ pub fn parse_css_color(text: &str) -> Option<Paint> {
             _ => None,
         };
     }
-    named(&lower).map(Paint::solid)
+    named(&lower)
 }
 
-fn parse_hex(hex: &str) -> Option<Paint> {
+/// `RGB`, `RRGGBB` or `RRGGBBAA`, without the `#`.
+fn parse_hex(hex: &str) -> Option<Color> {
     if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
@@ -52,7 +50,7 @@ fn parse_hex(hex: &str) -> Option<Paint> {
         }
         _ => return None,
     };
-    Some(Paint::new(Color::rgb(r, g, b), f64::from(a) / 255.0))
+    Some(Color::rgb(r, g, b).with_alpha(a))
 }
 
 /// A number or percentage scaled to `0..=max` (`100%` = `max`).
@@ -64,25 +62,25 @@ fn channel(text: &str, max: f64) -> Option<f64> {
     v.is_finite().then(|| v.clamp(0.0, max))
 }
 
-fn alpha(parts: &[&str], at: usize) -> Option<f64> {
+/// The alpha argument at `at` (0–1 or a percentage); opaque without one.
+fn alpha(parts: &[&str], at: usize) -> Option<u8> {
     match parts.get(at) {
-        Some(a) => channel(a, 1.0),
-        None => Some(1.0),
+        Some(a) => channel(a, 1.0).map(|a| (a * 255.0).round() as u8),
+        None => Some(255),
     }
 }
 
-fn rgb_function(parts: &[&str]) -> Option<Paint> {
+/// Arguments of `rgb()` / `rgba()`.
+fn rgb_function(parts: &[&str]) -> Option<Color> {
     if !(3..=4).contains(&parts.len()) {
         return None;
     }
     let c = |i: usize| -> Option<u8> { Some(channel(parts.get(i)?, 255.0)?.round() as u8) };
-    Some(Paint::new(
-        Color::rgb(c(0)?, c(1)?, c(2)?),
-        alpha(parts, 3)?,
-    ))
+    Some(Color::rgb(c(0)?, c(1)?, c(2)?).with_alpha(alpha(parts, 3)?))
 }
 
-fn hsl_function(parts: &[&str]) -> Option<Paint> {
+/// Arguments of `hsl()` / `hsla()`.
+fn hsl_function(parts: &[&str]) -> Option<Color> {
     if !(3..=4).contains(&parts.len()) {
         return None;
     }
@@ -92,7 +90,7 @@ fn hsl_function(parts: &[&str]) -> Option<Paint> {
     }
     let s = channel(parts.get(1)?, 1.0)?;
     let l = channel(parts.get(2)?, 1.0)?;
-    Some(Paint::new(hsl_to_rgb(h, s, l), alpha(parts, 3)?))
+    Some(hsl_to_rgb(h, s, l).with_alpha(alpha(parts, 3)?))
 }
 
 /// CSS `hsl()` to sRGB (CSS Color 3, §4.2.4).
@@ -132,7 +130,7 @@ pub fn lerp(a: Color, b: Color, t: f64) -> Color {
         0.0
     };
     let mix = |x: u8, y: u8| (f64::from(x) + (f64::from(y) - f64::from(x)) * t).round() as u8;
-    Color::rgb(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b))
+    Color::rgb(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b)).with_alpha(mix(a.a, b.a))
 }
 
 /// CSS extended color keywords (CSS Color 3 §4.3, plus `rebeccapurple`),
@@ -301,31 +299,24 @@ mod tests {
 
     #[test]
     fn css_color_forms() {
-        let rgb = |t: &str| parse_css_color(t).map(|p| (p.color.to_hex(), p.opacity));
-        assert_eq!(rgb("#3E4AFF"), Some(("#3E4AFF".into(), 1.0)));
-        assert_eq!(rgb("#f00"), Some(("#FF0000".into(), 1.0)));
-        assert_eq!(rgb("#00ff0080").map(|c| c.0), Some("#00FF00".into()));
-        assert_eq!(rgb(" SkyBlue "), Some(("#87CEEB".into(), 1.0)));
-        assert_eq!(rgb("PeachPuff").map(|c| c.0), Some("#FFDAB9".into()));
-        assert_eq!(
-            rgb("RGBA(234, 234, 234, 0.5)"),
-            Some(("#EAEAEA".into(), 0.5))
-        );
-        assert_eq!(
-            rgb("rgb(100%, 0%, 0%)").map(|c| c.0),
-            Some("#FF0000".into())
-        );
-        assert_eq!(
-            rgb("hsl(120, 100%, 25%)").map(|c| c.0),
-            Some("#008000".into())
-        );
-        assert_eq!(
-            rgb("HSLA(0, 100%, 50%, 1)").map(|c| c.0),
-            Some("#FF0000".into())
-        );
-        assert_eq!(rgb("transparent").map(|c| c.1), Some(0.0));
+        let hex = |t: &str| parse_css_color(t).map(Color::to_hex_alpha);
+        for (text, color) in [
+            ("#3E4AFF", "#3E4AFF"),
+            ("#f00", "#FF0000"),
+            ("#00ff0080", "#00FF0080"),
+            ("#0f08", "#00FF0088"),
+            (" SkyBlue ", "#87CEEB"),
+            ("PeachPuff", "#FFDAB9"),
+            ("RGBA(234, 234, 234, 0.5)", "#EAEAEA80"),
+            ("rgb(100%, 0%, 0%)", "#FF0000"),
+            ("hsl(120, 100%, 25%)", "#008000"),
+            ("HSLA(0, 100%, 50%, 1)", "#FF0000"),
+        ] {
+            assert_eq!(hex(text).as_deref(), Some(color), "{text}");
+        }
         for bad in [
             "",
+            "transparent",
             "#12",
             "#GGGGGG",
             "nocolor",
@@ -333,7 +324,7 @@ mod tests {
             "rgb(a,b,c)",
             "url(x)",
         ] {
-            assert_eq!(rgb(bad), None, "{bad}");
+            assert_eq!(hex(bad), None, "{bad}");
         }
         assert!(NAMED.windows(2).all(|w| w[0].0 < w[1].0), "sorted");
     }

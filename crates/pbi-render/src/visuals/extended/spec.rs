@@ -22,7 +22,7 @@ use serde_json::{Map, Value as Json};
 
 use crate::scene::{Clip, Color, Group, Paint, Rect, Stroke, TextAnchor};
 
-use super::super::charts::format::{NumberStyle, data_label_in};
+use super::super::charts::format::{NumberStyle, compact_label_in};
 use super::super::charts::labels::{prefers_white_text, rotated_text};
 use super::super::charts::scale::time_ticks;
 use super::super::common::{WARNING_COLOR, warning_icon, wrap};
@@ -1520,15 +1520,16 @@ pub(crate) fn layout(k: &Kit<'_>, given: &Spec, data: &SpecData, w: f64, h: f64,
         _ if dates => {
             let (lo, hi) = extent(&x_values(spec, data), spec.x.zero);
             let (mut lo, mut hi) = (spec.x.min.unwrap_or(lo), spec.x.max.unwrap_or(hi));
+            let days = (lo, hi.max(lo));
             if hi <= lo {
                 hi = lo + 1.0;
                 lo -= 1.0;
             }
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let count = ((plot.width / 90.0).floor().max(0.0) as usize).clamp(2, 12);
-            for t in time_ticks(lo, hi, count) {
+            for t in time_ticks(days.0, days.1, count) {
                 let v = Value::from_oadate(t.serial).unwrap_or(Value::Blank);
-                let s = pbi_dax::format_value(&v, Some(t.unit.format()), k.culture.tag);
+                let s = pbi_dax::format_value(&v, Some(&t.unit.format(k.culture)), k.culture.tag);
                 xticks.push((t.serial, s));
             }
             Some((lo, hi))
@@ -1760,9 +1761,7 @@ fn label_text(k: &Kit<'_>, f: &Frame<'_>, m: &Mark, i: usize, max_abs: f64) -> O
             Some(v) => {
                 let fmt = f.data.formats.get(c).and_then(Option::as_deref);
                 let style = NumberStyle::from_format_in(fmt, k.culture);
-                Some(data_label_in(
-                    v, "", max_abs, &style, None, m.decimals, k.culture,
-                ))
+                Some(compact_label_in(v, max_abs, &style, m.decimals, k.culture))
             }
             // a measure returning text is its own label
             None => f.data.text(c, i).map(str::to_owned),

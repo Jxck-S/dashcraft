@@ -517,14 +517,22 @@ fn render_page_data(
     data: &PageData,
     cache: Option<&VisualCache>,
 ) -> InteractivePage {
-    let page = &*state.page_with_visibility(page);
+    let page = &*crate::query::bound_page(state.page_with_visibility(page), data);
     let hidden = hidden_visuals(page);
     let fonts = FontBook::shared();
     let mut render_times: HashMap<String, u64> = HashMap::new();
     let mut popups: Vec<Group> = Vec::new();
     let mut interactions: Vec<VisualInteraction> = Vec::new();
     let mut reused: Vec<String> = Vec::new();
-    let nav = Navigation::new(report, page, opts.active_bookmark.as_deref());
+    let nav = Navigation {
+        colors: super::charts::SharedColors::new(page, theme, |name| {
+            data.get(name)?
+                .as_ref()
+                .ok()
+                .filter(|_| !hidden.contains(name))
+        }),
+        ..Navigation::new(report, page, opts.active_bookmark.as_deref())
+    };
     let mut scene = render_page_with(report, page, theme, &opts.frames, |frame, visual| {
         let start = Instant::now();
         let ctx = VisualCtx {

@@ -7,6 +7,7 @@ use serde_json::Value as Json;
 use crate::theme::{as_bool, as_number, as_text};
 use crate::visuals::charts::ChartKind;
 
+use super::scope::{self, Part, Reach, needs_points};
 use super::{
     Action, ApplyTo, ArithOp, Cases, CfRule, CfSpec, ColorRule, Cond, DataBars, Gradient,
     IconAlign, IconLayout, IconRule, IconSource, Input, NullColor, Operand, Stop, same_input,
@@ -35,22 +36,26 @@ fn kind_of(visual_type: &str) -> Kind {
                 | ChartKind::Treemap
                 | ChartKind::Scatter
                 | ChartKind::Funnel
-                | ChartKind::Map(_),
+                | ChartKind::Map(_)
+                | ChartKind::Line
+                | ChartKind::Area
+                | ChartKind::StackedArea
+                | ChartKind::Combo(_),
             ) => Kind::Chart,
             _ => Kind::Other,
         },
     }
 }
 
-/// `true` for the `(object, property)` pairs a visual kind reads as
+/// `true` for the `(object, property)` pairs a visual reads as
 /// conditional formats.
-fn handled(kind: Kind, object: &str, prop: &str) -> bool {
-    match kind {
+fn handled(visual: &Visual, object: &str, prop: &str) -> bool {
+    match kind_of(&visual.visual_type) {
         Kind::Grid => {
             matches!(object, "values" | "columnFormatting")
                 && matches!(prop, "backColor" | "fontColor" | "dataBars" | "icon")
         }
-        Kind::Chart => object == "dataPoint" && prop == "fill",
+        Kind::Chart => object == "labels" && prop == "dynamicLabelValue",
         Kind::Other => false,
     }
 }
@@ -80,6 +85,15 @@ pub(super) fn cf_color_expr(v: &Json) -> Option<&Json> {
     .then_some(color)
 }
 
+/// `true` if `v` is a color that depends on data.
+fn color_binding(v: &Json) -> bool {
+    cf_color_expr(v).is_some_and(|expr| {
+        v.get("solid").is_some()
+            || expr.get("FillRule").is_some()
+            || expr.get("Conditional").is_some()
+    })
+}
+
 pub(super) fn parse(visual: &Visual) -> CfSpec {
     let mut spec = CfSpec::default();
     let Some(objects) = visual.objects.as_object() else {
@@ -96,7 +110,11 @@ pub(super) fn parse(visual: &Visual) -> CfSpec {
             };
             let selector = entry.get("selector");
             for (prop, value) in props {
-                if handled(kind, object, prop) {
+                if let Some(part) =
+                    scope::part(visual, object, prop).filter(|_| scope::names_data(selector))
+                {
+                    read_data_color(visual, part, value, selector, object, prop, &mut spec);
+                } else if handled(visual, object, prop) {
                     let origin = format!("{object}.{prop}");
                     match read_rule(kind, prop, value, entry, selector, &origin) {
                         Ok(Some(rule)) => spec.rules.push(rule),
@@ -106,7 +124,10 @@ pub(super) fn parse(visual: &Visual) -> CfSpec {
                             target_note(selector)
                         )),
                     }
-                } else if cf_color_expr(value).is_some() {
+                } else if color_binding(value)
+                    && !needs_points(visual, object, prop, entry, value)
+                    && !crate::query::takes_one_color(visual, object, entry, value)
+                {
                     spec.diagnostics.push(format!(
                         "conditional formatting not applied ({object}.{prop}): not supported for {}",
                         if visual.visual_type.is_empty() {
@@ -119,15 +140,117 @@ pub(super) fn parse(visual: &Visual) -> CfSpec {
             }
         }
     }
-    if kind == Kind::Chart && !spec.rules.is_empty() && has_series(visual) {
-        spec.rules.clear();
+    if scope::has_legend(visual) && kind == Kind::Chart {
+        keep_labels_without_legend(visual, &mut spec);
+    }
+    spec
+}
+
+/// Adds the rule for one data color (`dataPoint.fill` and the like) to `spec`.
+fn read_data_color(
+    visual: &Visual,
+    part: Part,
+    value: &Json,
+    selector: Option<&Json>,
+    object: &str,
+    prop: &str,
+    spec: &mut CfSpec,
+) {
+    let Some(expr) = cf_color_expr(value) else {
+        return;
+    };
+    let origin = format!("{object}.{prop}");
+    let mut inputs = Vec::new();
+    let rule = apply_to(selector).and_then(|_| color_rule(expr, &mut inputs));
+    let rule = match rule {
+        Ok(rule) => rule,
+        Err(reason) => {
+            spec.diagnostics.push(format!(
+                "conditional formatting not applied ({origin}{}): {reason}",
+                target_note(selector)
+            ));
+            return;
+        }
+    };
+    let mut add = |action| {
+        spec.rules.push(CfRule {
+            target: None,
+            apply: ApplyTo::Values,
+            inputs: inputs.clone(),
+            action,
+            origin: origin.clone(),
+        });
+    };
+    if let ColorRule::Gradient(gradient) = &rule
+        && scope::shows_scale(visual, part, selector)
+    {
+        add(Action::Scale(gradient.clone()));
+    }
+    if scope::reach(visual, part, selector, expr) == Some(Reach::Points) {
+        add(match part {
+            Part::Fill => Action::Fill(rule),
+            Part::Line => Action::Line(rule),
+            Part::Marker => Action::Marker(rule),
+        });
+    }
+}
+
+/// Drops label colors that Power BI does not apply to a chart with a legend.
+fn keep_labels_without_legend(visual: &Visual, spec: &mut CfSpec) {
+    let kept = |rule: &CfRule| {
+        !matches!(rule.action, Action::Label)
+            || visual
+                .projections_for("Y2")
+                .any(|p| rule.target.as_ref() == Some(&p.query_ref))
+    };
+    let before = spec.rules.len();
+    spec.rules.retain(kept);
+    if spec.rules.len() < before {
         spec.diagnostics.push(
-            "conditional formatting not applied (dataPoint.fill): charts with a legend field \
-             keep their series colors"
+            "conditional formatting not applied (labels.dynamicLabelValue): charts with a \
+             legend field label their own values"
                 .into(),
         );
     }
-    spec
+}
+
+/// `true` for a property of `visual` that is formatted per cell or data point.
+pub(crate) fn per_cell(visual: &Visual, object: &str, prop: &str) -> bool {
+    handled(visual, object, prop)
+}
+
+/// The input of a gradient that is the same for the whole visual (`None`: no gradient, or one
+/// over a column).
+pub(crate) fn whole_visual_gradient(expr: &Json) -> Option<FieldExpr> {
+    let rule = expr.get("FillRule")?;
+    gradient(rule).ok()?;
+    rule.get("Input").and_then(field).filter(|input| {
+        matches!(
+            input,
+            FieldExpr::Measure { .. } | FieldExpr::Aggregation { .. }
+        )
+    })
+}
+
+/// The rules of a color that is the same for the whole visual (`None`: not
+/// rules, or rules that read a column).
+pub(crate) fn whole_visual_rules(expr: &Json) -> Option<CfRule> {
+    expr.get("Conditional")?;
+    let mut inputs = Vec::new();
+    let rule = color_rule(expr, &mut inputs).ok()?;
+    let single = |i: &Input| {
+        matches!(
+            i,
+            Input::Field(FieldExpr::Measure { .. } | FieldExpr::Aggregation { .. })
+        )
+    };
+    inputs.iter().all(single).then(|| CfRule {
+        target: None,
+        apply: ApplyTo::Values,
+        inputs,
+        action: Action::Fill(rule),
+        origin: String::new(),
+    })
 }
 
 fn target_note(selector: Option<&Json>) -> String {
@@ -136,15 +259,6 @@ fn target_note(selector: Option<&Json>) -> String {
         .and_then(Json::as_str)
         .map(|m| format!(" for {m}"))
         .unwrap_or_default()
-}
-
-fn has_series(visual: &Visual) -> bool {
-    visual.projections.iter().any(|p| {
-        matches!(
-            p.role.as_str(),
-            "Series" | "Legend" | "ColorBy" | "Breakdown"
-        )
-    })
 }
 
 /// `selector.data` → which cells; `Err` for per-instance (`scopeId`)
@@ -193,15 +307,14 @@ fn read_rule(
         .map(str::to_owned);
     let mut inputs = Vec::new();
     let action = match prop {
-        "backColor" | "fontColor" | "fill" => {
+        "backColor" | "fontColor" => {
             let Some(expr) = cf_color_expr(value) else {
                 return Ok(None);
             };
             let rule = color_rule(expr, &mut inputs)?;
             match prop {
                 "backColor" => Action::Background(rule),
-                "fontColor" => Action::FontColor(rule),
-                _ => Action::Fill(rule),
+                _ => Action::FontColor(rule),
             }
         }
         "dataBars" => {
@@ -211,6 +324,13 @@ fn read_rule(
         "icon" => {
             let props = entry.get("properties").unwrap_or(&Json::Null);
             Action::Icon(icon_rule(value, props, &mut inputs)?)
+        }
+        "dynamicLabelValue" => {
+            let Some(field) = field(value) else {
+                return Ok(None);
+            };
+            inputs.push(Input::Field(field));
+            Action::Label
         }
         _ => return Ok(None),
     };
@@ -229,7 +349,7 @@ fn read_rule(
 
 /// A model field: `Column`, `Measure`, `Aggregation` or `HierarchyLevel`
 /// over a `SourceRef` with an `Entity`.
-pub(super) fn field(e: &Json) -> Option<FieldExpr> {
+pub(crate) fn field(e: &Json) -> Option<FieldExpr> {
     field_depth(e, 0)
 }
 
@@ -285,6 +405,40 @@ fn intern(inputs: &mut Vec<Input>, field: FieldExpr) -> usize {
     inputs.len() - 1
 }
 
+/// The stops of a `FillRule` expression.
+pub(super) fn gradient(fr: &Json) -> Result<Gradient, String> {
+    let rule = fr.get("FillRule").ok_or("the gradient has no FillRule")?;
+    let (g, three) = match (rule.get("linearGradient2"), rule.get("linearGradient3")) {
+        (Some(g), _) => (g, false),
+        (None, Some(g)) => (g, true),
+        _ => {
+            let name = rule
+                .as_object()
+                .and_then(|m| m.keys().next().cloned())
+                .unwrap_or_default();
+            return Err(format!("fill rule `{name}` is not supported"));
+        }
+    };
+    let stop = |name: &str| -> Result<Stop, String> {
+        let s = g
+            .get(name)
+            .ok_or_else(|| format!("the gradient has no `{name}` color"))?;
+        Ok(Stop {
+            color: s
+                .get("color")
+                .cloned()
+                .ok_or_else(|| format!("the gradient's `{name}` has no color"))?,
+            value: s.get("value").and_then(as_number),
+        })
+    };
+    Ok(Gradient {
+        min: stop("min")?,
+        mid: if three { Some(stop("mid")?) } else { None },
+        max: stop("max")?,
+        nulls: null_color(g.get("nullColoringStrategy")),
+    })
+}
+
 fn color_rule(e: &Json, inputs: &mut Vec<Input>) -> Result<ColorRule, String> {
     if let Some(fr) = e.get("FillRule") {
         let input = fr
@@ -292,36 +446,7 @@ fn color_rule(e: &Json, inputs: &mut Vec<Input>) -> Result<ColorRule, String> {
             .and_then(field)
             .ok_or("the gradient's input is not a model field")?;
         intern(inputs, input);
-        let rule = fr.get("FillRule").ok_or("the gradient has no FillRule")?;
-        let (g, three) = match (rule.get("linearGradient2"), rule.get("linearGradient3")) {
-            (Some(g), _) => (g, false),
-            (None, Some(g)) => (g, true),
-            _ => {
-                let name = rule
-                    .as_object()
-                    .and_then(|m| m.keys().next().cloned())
-                    .unwrap_or_default();
-                return Err(format!("fill rule `{name}` is not supported"));
-            }
-        };
-        let stop = |name: &str| -> Result<Stop, String> {
-            let s = g
-                .get(name)
-                .ok_or_else(|| format!("the gradient has no `{name}` color"))?;
-            Ok(Stop {
-                color: s
-                    .get("color")
-                    .cloned()
-                    .ok_or_else(|| format!("the gradient's `{name}` has no color"))?,
-                value: s.get("value").and_then(as_number),
-            })
-        };
-        return Ok(ColorRule::Gradient(Box::new(Gradient {
-            min: stop("min")?,
-            mid: if three { Some(stop("mid")?) } else { None },
-            max: stop("max")?,
-            nulls: null_color(g.get("nullColoringStrategy")),
-        })));
+        return Ok(ColorRule::Gradient(Box::new(gradient(fr)?)));
     }
     if let Some(c) = e.get("Conditional") {
         return Ok(ColorRule::Rules(cases(c, inputs, |v| Some(v.clone()))?));
@@ -457,6 +582,32 @@ fn operand(e: &Json, inputs: &mut Vec<Input>, depth: u8) -> Result<Operand, Stri
     if let Some(op) = visual_aggregate(e, inputs) {
         return Ok(op);
     }
+    if let Some(r) = e.get("RangePercent") {
+        let mut end = |name: &str| {
+            operand(
+                r.get(name).ok_or("a percent range without an end")?,
+                inputs,
+                depth + 1,
+            )
+        };
+        let (min, max) = (end("Min")?, end("Max")?);
+        let share = r
+            .get("Percent")
+            .and_then(as_number)
+            .ok_or("a percent range without a percentage")?;
+        let arith = |op, left, right| Operand::Arith {
+            op,
+            left: Box::new(left),
+            right: Box::new(right),
+        };
+        let width = arith(ArithOp::Subtract, max, min.clone());
+        let share = Operand::Literal(LiteralValue::Double(share));
+        return Ok(arith(
+            ArithOp::Add,
+            min,
+            arith(ArithOp::Multiply, width, share),
+        ));
+    }
     if let Some(a) = e.get("Arithmetic") {
         let op = match a.get("Operator").and_then(as_number).map(|n| n as i64) {
             Some(0) => ArithOp::Add,
@@ -487,6 +638,20 @@ fn visual_aggregate(e: &Json, inputs: &mut Vec<Input>) -> Option<Operand> {
     }
     if let Some(m) = e.get("Max") {
         return Some(Operand::Max(intern(inputs, field(m.get("Expression")?)?)));
+    }
+    if let Some(a) = e.get("Aggregation") {
+        let over = a.get("Expression")?.get("ScopedEval")?;
+        let everything = over
+            .get("Scope")
+            .and_then(Json::as_array)?
+            .iter()
+            .all(|s| s.get("AllRolesRef").is_some());
+        let of = field(over.get("Expression")?).filter(|_| everything)?;
+        return match a.get("Function").and_then(as_number)? as i64 {
+            3 => Some(Operand::Min(intern(inputs, of))),
+            4 => Some(Operand::Max(intern(inputs, of))),
+            _ => None,
+        };
     }
     if let Some(p) = e.get("Percentile") {
         let k = p.get("K").and_then(as_number)?;

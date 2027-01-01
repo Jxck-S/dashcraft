@@ -219,12 +219,51 @@ pub struct ValueColumn {
     /// series field.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub series: Option<CellValue>,
-    /// One value per category row (BLANK where the series has no data).
+    /// The values of the other series fields, when the visual has several.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outer_series: Vec<CellValue>,
+    /// The category row of each value, ascending, when the column leaves out the rows without data
+    /// (the legend values of a scatter chart); empty when it has every row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<usize>,
+    /// One value per category row, or per row of `rows`. Use [`value`](Self::value) to look up a
+    /// category.
     pub values: Vec<CellValue>,
     /// Highlighted values (highlight cross-filtering; not produced yet:
     /// highlight interactions are applied as filters).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlights: Option<Vec<CellValue>>,
+}
+
+/// Where the value of category `row` is, in a list with the values of `rows` (every row when empty).
+pub(crate) fn place_of(rows: &[usize], row: usize) -> Option<usize> {
+    if rows.is_empty() {
+        Some(row)
+    } else {
+        rows.binary_search(&row).ok()
+    }
+}
+
+impl ValueColumn {
+    /// The value of category `row`.
+    pub fn value(&self, row: usize) -> Option<&CellValue> {
+        self.values.get(place_of(&self.rows, row)?)
+    }
+
+    /// `true` when both columns belong to the same series value (or to none).
+    pub fn is_same_series(&self, other: &ValueColumn) -> bool {
+        let same = |a: &CellValue, b: &CellValue| {
+            a.formatted == b.formatted && a.raw.total_cmp(&b.raw).is_eq()
+        };
+        self.outer_series.len() == other.outer_series.len()
+            && self
+                .outer_series
+                .iter()
+                .chain(&self.series)
+                .zip(other.outer_series.iter().chain(&other.series))
+                .all(|(a, b)| same(a, b))
+            && self.series.is_some() == other.series.is_some()
+    }
 }
 
 /// Categorical data: aligned category and value columns.
@@ -235,9 +274,12 @@ pub struct Categorical {
     /// Value columns: for each series (in series order), one column per
     /// value field (in projection order).
     pub values: Vec<ValueColumn>,
-    /// Metadata index of the series (legend) field.
+    /// Metadata index of the series (legend) field, the last one when there are several.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub series_meta_idx: Option<usize>,
+    /// Metadata indexes of the other series fields ([`ValueColumn::outer_series`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outer_series_metas: Vec<usize>,
     /// Hidden fields, one value per category (charts without a series
     /// field).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -498,6 +540,12 @@ pub struct DataView {
     /// Filters / interactions not applied (or applied approximately).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<QueryWarning>,
+    /// Values of the visual's measure-bound properties (a title from a measure).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bound: Vec<crate::query::BoundProperty>,
+    /// A row per legend value, for data colors whose rules depend on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legend: Option<Box<DataView>>,
     /// Model culture tag used for formatting (`None` serializes compactly and defaults to `en-US`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub culture: Option<String>,
@@ -535,6 +583,32 @@ impl DataView {
             .filter(|(_, m)| m.roles.iter().any(|r| r == role))
             .map(|(i, _)| i)
             .collect()
+    }
+
+    /// Gives a value column without a format string of its own the one of its first formatted
+    /// cell, which is what Power BI formats the axis of a measure with a dynamic format by.
+    pub(crate) fn adopt_cell_formats(&mut self) {
+        let Some(categorical) = &mut self.categorical else {
+            return;
+        };
+        for (at, meta) in self.metadata.iter_mut().enumerate() {
+            if meta.format_string.is_some() {
+                continue;
+            }
+            let own = |c: &CellValue| c.format.clone().filter(|f| !f.is_empty());
+            let columns = || categorical.values.iter().filter(|c| c.meta_idx == at);
+            let Some(first) = columns().flat_map(|c| &c.values).find_map(own) else {
+                continue;
+            };
+            // Series of one legend share these metadata, unformatted cells must stay so.
+            let columns = categorical.values.iter_mut().filter(|c| c.meta_idx == at);
+            for cell in columns.flat_map(|c| &mut c.values) {
+                if cell.format.is_none() && !cell.is_blank() {
+                    cell.format = Some(String::new());
+                }
+            }
+            meta.format_string = Some(first);
+        }
     }
 }
 

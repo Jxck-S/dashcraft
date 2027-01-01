@@ -5,25 +5,7 @@
 //! colored by series; `Tooltips` are ignored. The query groups by
 //! Group × Details, so each DataView row is a leaf.
 //!
-//! As in the service:
-//!
-//! - rectangles are arranged by size, largest branch at the top left, with
-//!   the squarified algorithm (Bruls, Huizing & van Wijk, 2000: rows laid
-//!   along the shorter side of the free space while the worst aspect ratio
-//!   improves); leaves inside a branch the same way, largest first. Only
-//!   positive values get an area (zero, negative, BLANK, NaN are skipped);
-//! - branches take palette colors in size order (`dataPoint.fill` per
-//!   group value overrides), leaves share their branch's color (with a
-//!   legend: the series colors), 1px gaps between leaves and 2px between
-//!   branches;
-//! - category labels on by default (`categoryLabels`: `show`, `color`,
-//!   `fontSize`, `fontFamily`; the `label` class in white): the branch
-//!   name at the top left, leaf names at the bottom left, truncated with
-//!   `...`, dropped when the rectangle is too small;
-//! - data labels off by default (`labels`: `show`, `color`, font, display
-//!   units, precision): the value under the branch name, or above the leaf
-//!   name;
-//! - legend off by default (`legend.*`).
+//! Layout, colors and labels: `docs/VISUALS.md`.
 //!
 //! Hit ids: every leaf is `DataPoint{series, row}`; a branch without
 //! details is its own leaf.
@@ -32,20 +14,31 @@ use std::collections::HashMap;
 
 use pbi_engine::ValueKey;
 
+use crate::conditional::colors_by_category;
 use crate::dataview::BLANK_LABEL;
-use crate::scene::{Color, Group, Paint, Rect, RectNode, TextAnchor};
+use crate::scene::{Color, Group, Paint, Rect, RectNode, Stroke, TextAnchor};
 use crate::text::TextStyle;
 
 use super::colors::series_colors;
 use super::format::{NumberStyle, data_label_in, shown_value};
-use super::labels::{DataLabels, baseline_centered, tailor};
+use super::labels::{DataLabels, baseline_centered, line_height, tailor};
 use super::legend::{Legend, LegendItem};
 use super::{ChartCtx, DIMMED_OPACITY};
 
 /// Most labels drawn (untrusted-input guard).
 const MAX_LABELS: usize = 2_000;
-/// Text inset inside a rectangle.
-const TEXT_INSET: f64 = 4.0;
+/// Side margin of texts inside a rectangle.
+const TEXT_INSET: f64 = 5.0;
+/// Margin above the name of a branch.
+const TEXT_TOP: f64 = 4.33;
+/// Margin under the texts at the bottom.
+const TEXT_BOTTOM: f64 = 2.0;
+/// Shape of rectangle that the layout aims for.
+const RATIO: f64 = std::f64::consts::GOLDEN_RATIO;
+/// Width of the lines between branches.
+const BRANCH_LINE: f64 = 1.5;
+/// Opacity of the lines between leaves.
+const LEAF_LINE_OPACITY: f64 = 0.3;
 
 /// One sized rectangle.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,7 +70,8 @@ pub struct Branch {
 }
 
 /// Squarified layout of `values` in `rect`: one rectangle per value, in
-/// input order (give values sorted descending for the classic look).
+/// input order (give values sorted descending for the classic look). The
+/// rectangles aim for the golden ratio, as Power BI's do.
 /// Non-positive and non-finite values get an empty rectangle.
 pub fn squarify(values: &[f64], rect: Rect) -> Vec<Rect> {
     let n = values.len();
@@ -113,7 +107,7 @@ pub fn squarify(values: &[f64], rect: Rect) -> Vec<Rect> {
         }
         let row = items.get(i..j).unwrap_or_default();
         let last = j == items.len();
-        if free.width >= free.height {
+        if free.width > free.height {
             // A column along the left edge.
             let w = if last {
                 free.width
@@ -159,11 +153,10 @@ pub fn squarify(values: &[f64], rect: Rect) -> Vec<Rect> {
     out
 }
 
-/// Worst aspect ratio of a row of areas (sum, max, min) laid along `side`.
 fn worst_ratio(sum: f64, hi: f64, lo: f64, side: f64) -> f64 {
     let s2 = sum * sum;
     let w2 = side * side;
-    (w2 * hi / s2).max(s2 / (w2 * lo))
+    (w2 * hi * RATIO / s2).max(s2 / (w2 * lo * RATIO))
 }
 
 fn cell_text(c: Option<&crate::dataview::CellValue>) -> String {
@@ -207,7 +200,8 @@ pub fn branches(cc: &ChartCtx<'_>) -> Vec<Branch> {
     let series_palette = series_colors(&colors, data, resolver);
     let mut out: Vec<Branch> = Vec::new();
     let mut by_key: HashMap<Vec<ValueKey>, usize> = HashMap::new();
-    let mut explicit: Vec<Option<Color>> = Vec::new();
+    let mut explicit: Vec<(Option<Color>, Option<Color>, Vec<ValueKey>)> = Vec::new();
+    let mut scattered = false;
     for i in 0..data.len() {
         let mut leaves = Vec::new();
         let series: Vec<usize> = if legend {
@@ -264,7 +258,10 @@ pub fn branches(cc: &ChartCtx<'_>) -> Vec<Branch> {
             })
             .collect();
         let at = match by_key.get(&key) {
-            Some(at) => *at,
+            Some(at) => {
+                scattered |= at + 1 != out.len();
+                *at
+            }
             None => {
                 let label = groups
                     .iter()
@@ -279,7 +276,8 @@ pub fn branches(cc: &ChartCtx<'_>) -> Vec<Branch> {
                     .filter(|(c, _)| groups.contains(c))
                     .map(|(_, f)| f)
                     .collect();
-                explicit.push(colors.scoped_color(&fields));
+                let rule = data.series.first().and_then(|s| s.conditional_fill(i));
+                explicit.push((colors.scoped_color(&fields), rule, key.clone()));
                 out.push(Branch {
                     label,
                     color: Color::BLACK,
@@ -296,35 +294,29 @@ pub fn branches(cc: &ChartCtx<'_>) -> Vec<Branch> {
             b.leaves.extend(leaves);
         }
     }
-    // Largest first (stable: ties keep the data order), then colors.
-    let mut order: Vec<(Branch, Option<Color>)> = out.into_iter().zip(explicit).collect();
-    order.sort_by(|a, b| b.0.total.total_cmp(&a.0.total));
-    let default = colors.default_color().filter(|_| data.series.len() == 1);
+    let mut order: Vec<_> = out.into_iter().zip(explicit).collect();
+    if scattered {
+        order.sort_by(|a, b| b.0.total.total_cmp(&a.0.total));
+    }
+    let default = colors.every_point_color();
     let mut next = 0usize;
     let mut sorted = Vec::with_capacity(order.len());
-    for (mut b, explicit) in order {
-        b.color = match (explicit, default) {
-            (Some(c), _) => c,
-            (None, Some(d)) => d,
-            (None, None) => {
-                let c = resolver.data_color(next);
-                next += 1;
-                c
-            }
-        };
+    let by_category = colors_by_category(cc.visual.visual);
+    for (mut b, (own, rule, key)) in order {
+        let explicit = own.or(rule.filter(|_| by_category));
+        let color = explicit
+            .or(default)
+            .unwrap_or_else(|| resolver.data_color(colors.slot(&key, &mut next)));
+        b.color = own.or(rule).unwrap_or(color);
         b.leaves.sort_by(|x, y| y.value.total_cmp(&x.value));
         if !legend {
             for l in &mut b.leaves {
-                l.color = cc
-                    .data
-                    .series
-                    .get(l.series)
-                    .and_then(|sd| sd.conditional_fill(l.index))
-                    .unwrap_or(b.color);
+                l.color = b.color;
             }
         }
         sorted.push(b);
     }
+    sorted.sort_by(|a, b| b.total.total_cmp(&a.total));
     sorted
 }
 
@@ -342,6 +334,8 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
             .iter()
             .zip(palette)
             .map(|(s, color)| LegendItem {
+                line: None,
+                mark: None,
                 label: s.series_label.clone().unwrap_or_else(|| s.name.clone()),
                 color,
             })
@@ -350,6 +344,8 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         branches
             .iter()
             .map(|b| LegendItem {
+                line: None,
+                mark: None,
                 label: b.label.clone(),
                 color: b.color,
             })
@@ -366,24 +362,22 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
                 .first()
                 .map(|m| m.display_name.clone())
         });
-    if let Some(legend) = Legend::read(&cc.props, false, legend_title, legend_items) {
+    if let Some(legend) =
+        Legend::read_plain(&cc.props, false, legend_title, legend_items, cc.area.height)
+    {
         area = legend.draw(&mut g, area, fonts).plot;
     }
     if branches.is_empty() || area.width < 2.0 || area.height < 2.0 {
         return g;
     }
-    let white_unless = |object: &str, class: &str| -> TextStyle {
-        let mut style = o.text_style(object, class);
-        let explicit = o
-            .color(object, "color")
-            .or_else(|| o.color(object, "labelColor"));
-        style.color = explicit.unwrap_or(Color::WHITE);
-        style
+    let white = |object: &str, class: &str| TextStyle {
+        color: Color::WHITE,
+        ..o.text_style(object, class)
     };
     let show_cat = o.bool("categoryLabels", "show").unwrap_or(true);
-    let cat_style = white_unless("categoryLabels", "label");
+    let cat_style = white("categoryLabels", "label");
     let labels = DataLabels::read(&cc.props, false);
-    let value_style = white_unless("labels", "smallLightLabel");
+    let value_style = white("labels", "smallLightLabel");
     let opacity = cc.selection_opacity();
     let highlighted = cc.data.has_highlights();
     let max_abs = branches
@@ -396,10 +390,10 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     let mut tiles = Group::new().with_class("pbi-treemap");
     let mut texts = Group::new().with_class("pbi-data-labels");
     let mut labels_left = MAX_LABELS;
-    let lh = cat_style.line_height();
-    let vlh = value_style.line_height();
+    let lh = line_height(&cat_style);
+    let vlh = line_height(&value_style);
     for (b, br) in branches.iter().zip(&rects) {
-        let outer = br.inset_uniform(1.0);
+        let outer = *br;
         if outer.width <= 0.0 || outer.height <= 0.0 {
             continue;
         }
@@ -410,7 +404,7 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
             vec![outer]
         };
         for (l, lr) in b.leaves.iter().zip(&leaf_rects) {
-            let r = if b.nested { lr.inset_uniform(0.5) } else { *lr };
+            let r = *lr;
             if r.width <= 0.0 || r.height <= 0.0 {
                 continue;
             }
@@ -423,6 +417,11 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
                 lg = lg.with_opacity(*op);
             }
             let tile = RectNode::new(r).fill(Paint::solid(l.color));
+            let line = if b.nested {
+                Stroke::new(Color::WHITE, 1.0).with_opacity(LEAF_LINE_OPACITY)
+            } else {
+                Stroke::new(Color::WHITE, BRANCH_LINE)
+            };
             if highlighted {
                 // Dimmed tile; the highlighted share drawn solid from the
                 // bottom, its height in proportion.
@@ -443,23 +442,23 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
             } else {
                 lg.push(tile);
             }
+            lg.push(RectNode::new(r).stroke(line));
             tiles.push(lg);
         }
         let room = outer.width - 2.0 * TEXT_INSET;
-        // Branch label (and value) at the top left.
         let mut header_bottom = outer.y;
-        if show_cat && labels_left > 0 && room > 4.0 && outer.height >= lh + TEXT_INSET {
+        if show_cat && labels_left > 0 && room > 4.0 && outer.height >= lh + TEXT_TOP {
             let text = tailor(fonts, &b.label, &cat_style, room);
             if !text.is_empty() {
                 labels_left -= 1;
                 texts.text(
                     outer.x + TEXT_INSET,
-                    baseline_centered(&cat_style, outer.y + TEXT_INSET / 2.0 + lh / 2.0),
+                    baseline_centered(&cat_style, outer.y + TEXT_TOP + lh / 2.0),
                     text,
                     cat_style.clone(),
                     TextAnchor::Start,
                 );
-                header_bottom = outer.y + TEXT_INSET / 2.0 + lh;
+                header_bottom = outer.y + TEXT_TOP + lh;
             }
         }
         if labels.show
@@ -468,13 +467,13 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
             && let Some(l) = b.leaves.first()
         {
             let text = value_text(l, &labels, max_abs, cc.culture());
-            let y = header_bottom + vlh / 2.0;
-            if y + vlh / 2.0 <= outer.bottom() && room > 4.0 && !text.is_empty() {
+            let bottom = outer.bottom() - TEXT_BOTTOM;
+            if bottom - vlh >= header_bottom && room > 4.0 && !text.is_empty() {
                 let text = tailor(fonts, &text, &value_style, room);
                 labels_left = labels_left.saturating_sub(1);
                 texts.text(
                     outer.x + TEXT_INSET,
-                    baseline_centered(&value_style, y),
+                    baseline_centered(&value_style, bottom - vlh / 2.0),
                     text,
                     value_style.clone(),
                     TextAnchor::Start,
@@ -489,9 +488,9 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
             if labels_left == 0 {
                 break;
             }
-            let r = lr.inset_uniform(0.5);
+            let r = *lr;
             let room = r.width - 2.0 * TEXT_INSET;
-            let mut bottom = r.bottom() - TEXT_INSET / 2.0;
+            let bottom = r.bottom() - TEXT_BOTTOM;
             // Keep clear of the branch label.
             let top_limit = if (r.y - outer.y).abs() < 1.0 {
                 header_bottom.max(r.y)
@@ -501,23 +500,16 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
             if room <= 4.0 {
                 continue;
             }
-            if show_cat && !l.label.is_empty() && bottom - lh >= top_limit {
-                let text = tailor(fonts, &l.label, &cat_style, room);
-                if !text.is_empty() {
-                    labels_left -= 1;
-                    texts.text(
-                        r.x + TEXT_INSET,
-                        baseline_centered(&cat_style, bottom - lh / 2.0),
-                        text,
-                        cat_style.clone(),
-                        TextAnchor::Start,
-                    );
-                    bottom -= lh;
-                }
+            let mut parts = Vec::new();
+            if show_cat && !l.label.is_empty() {
+                parts.push(l.label.clone());
             }
             let value = value_text(l, &labels, max_abs, cc.culture());
-            if labels.show && labels_left > 0 && bottom - vlh >= top_limit && !value.is_empty() {
-                let text = tailor(fonts, &value, &value_style, room);
+            if labels.show && !value.is_empty() {
+                parts.push(value);
+            }
+            let text = tailor(fonts, &parts.join(" "), &value_style, room);
+            if !text.is_empty() && bottom - vlh >= top_limit {
                 labels_left -= 1;
                 texts.text(
                     r.x + TEXT_INSET,

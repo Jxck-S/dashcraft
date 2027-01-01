@@ -25,7 +25,7 @@ use crate::theme::PropLookup;
 
 use super::VisualCtx;
 use super::charts::axis::GRIDLINE_COLOR;
-use super::charts::format::{NumberStyle, data_label_in, tick_label_in};
+use super::charts::format::{NumberStyle, compact_label_in, tick_label_in};
 use super::charts::legend::{Legend, LegendItem};
 use super::charts::scale::{LinearScale, nice_domain, nice_step, tick_count, ticks_with_step};
 use super::common::{data_view, ellipsize, no_data, text_node, text_width};
@@ -380,7 +380,7 @@ impl<'a> Kit<'a> {
     /// `max_abs`, Power BI's `Auto`).
     pub fn label(&self, v: f64, max_abs: f64, col: Option<usize>) -> String {
         let style = NumberStyle::from_format_in(self.format(col), self.culture);
-        data_label_in(v, "", max_abs, &style, None, None, self.culture)
+        compact_label_in(v, max_abs, &style, None, self.culture)
     }
 
     /// A value axis over `lo..hi` for `length` pixels (nice ends unless
@@ -445,13 +445,12 @@ impl<'a> Kit<'a> {
             step,
             ticks,
             style: NumberStyle::from_format_in(format, self.culture),
-            max_abs: d0.abs().max(d1.abs()),
         }
     }
 
     /// The text of an axis tick.
     pub fn tick(&self, axis: &Axis, v: f64) -> String {
-        tick_label_in(v, axis.step, axis.max_abs, &axis.style, None, self.culture)
+        tick_label_in(v, axis.step, &axis.style, None, self.culture)
     }
 
     /// The width of the widest tick label of `axis`.
@@ -525,13 +524,19 @@ impl<'a> Kit<'a> {
     ) -> Rect {
         let items = items
             .into_iter()
-            .map(|(label, color)| LegendItem { label, color })
+            .map(|(label, color)| LegendItem {
+                line: None,
+                label,
+                color,
+                mark: None,
+            })
             .collect();
         match Legend::read(
             &self.ctx.theme.visual(self.ctx.visual),
             default_show,
             title,
             items,
+            area.height,
         ) {
             Some(legend) => legend.draw(g, area, self.ctx.fonts).plot,
             None => area,
@@ -547,7 +552,6 @@ pub(crate) struct Axis {
     pub step: f64,
     pub ticks: Vec<f64>,
     style: NumberStyle,
-    max_abs: f64,
 }
 
 // ---------------------------------------------------------------------------

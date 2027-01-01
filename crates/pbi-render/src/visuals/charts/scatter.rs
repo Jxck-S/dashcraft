@@ -10,13 +10,15 @@
 //! As in the service:
 //!
 //! - numeric X (`categoryAxis`) and Y (`valueAxis`) axes over the data
-//!   extent (zero is not forced), padded so markers stay inside the plot,
-//!   with "nice" ticks, gridlines on both axes, axis titles (the X and Y
-//!   field names), `start`/`end`, display units and precision;
-//! - markers are 8px circles in the series color (`dataPoint.fill` per
-//!   legend value or point, `defaultColor`, else the palette);
-//!   `bubbles.markerShape` (`circle`, `square`, `diamond`, `triangle`) and
-//!   `fillPoint.show` (hollow markers when off) apply;
+//!   extent (zero is not forced), rounded outwards as other value axes, with
+//!   gridlines on both, axis titles (the X and Y field names), `start`/`end`,
+//!   display units and precision. `bubbles.preventOverflow` makes room for
+//!   the markers at the edges, which are cut off otherwise;
+//! - markers are circles in the series color (`dataPoint.fill` per legend
+//!   value or point, `defaultColor`, else the palette) with an outline.
+//!   `bubbles.bubbleSize`, `bubbles.markerShape` (`circle`, `square`,
+//!   `diamond`, `triangle`) and `markers.transparency`, the last two also per
+//!   legend value, and `fillPoint.show` (hollow markers when off) apply;
 //! - with `Size`, bubble areas are proportional to the size: "magnitude"
 //!   scaling (0 to the largest magnitude) for single-sign data, "data
 //!   range" scaling (smallest to largest value) when signs are mixed, or as
@@ -24,17 +26,20 @@
 //!   plot's shorter side (6–60px), times `2^(bubbleSize / 10)`. Larger
 //!   bubbles are drawn first so small ones stay visible;
 //! - category labels (`categoryLabels.show`, off by default: the Details
-//!   value above the marker) and data labels (`labels.show`, off by
+//!   value under the marker) and data labels (`labels.show`, off by
 //!   default: the Y value right of the marker); a label that would leave
-//!   the plot (and the margins above and right of it) or overlap an
-//!   earlier one tries the other sides, else is skipped;
+//!   the plot or overlap an earlier one tries the other sides, else is
+//!   skipped;
 //! - the legend (`legend.*`) lists the legend values when there is a legend
 //!   field.
 //!
 //! Hit ids: every marker is `DataPoint{series, row}` (`series` indexes the
 //! `Y` columns, one per legend value).
 
+use std::collections::HashMap;
+
 use pbi_engine::Value;
+use pbi_model::DataType;
 
 use crate::dataview::{BLANK_LABEL, CellValue, ColumnMeta, ValueColumn};
 use crate::scene::{
@@ -42,23 +47,45 @@ use crate::scene::{
 };
 
 use super::ChartCtx;
-use super::axis::AxisSettings;
-use super::colors::series_colors;
-use super::format::{NumberStyle, data_label_in, tick_label_in};
-use super::labels::{DataLabels, baseline_centered, rotated_text, tailor, width};
-use super::legend::{Legend, LegendItem};
+use super::analytics::Analytics;
+use super::axis::{AxisKind, AxisSettings};
+use super::bar::{BARE_LEFT, TICK_CENTER_EM, TICK_ROOM, TITLE_UNDER_BARE};
+use super::cartesian::{
+    PLOT_TOP, TICK_GAP, TICK_OFFSET, ValueAxis, axis_with, draw_value_labels, labels_width,
+    room_for_markers,
+};
+use super::colors::{series_colors, series_objects};
+use super::format::{NumberStyle, data_label_in, decimals_for_step, number_in};
+use super::labels::{
+    DataLabels, baseline_centered, line_height, rotated_text, tailor, upright_middle, width,
+};
+use super::legend::{Legend, LegendItem, Mark};
 use super::scale::{self, LinearScale};
 
 /// Most points drawn (Power BI's scatter limit).
 pub const MAX_POINTS: usize = 10_000;
-/// Marker radius without a `Size` field (8px circles).
-pub const MARKER_RADIUS: f64 = 4.0;
+/// Marker radius without a `Size` field at `bubbles.bubbleSize` 0.
+pub const MARKER_RADIUS: f64 = 6.0;
+/// Whole numbers below this are written without separators on the X axis, as if they were years.
+const PLAIN_BELOW: f64 = 10_000.0;
+/// Default of `bubbles.bubbleSize` without a `Size` field.
+const DEFAULT_SIZE: f64 = -10.0;
+/// Growth of a marker per step of `bubbles.bubbleSize`.
+const SIZE_STEP: f64 = 0.03;
+/// Width of a marker's outline.
+const OUTLINE: f64 = 1.0;
+/// Default of `markers.transparency`.
+const DEFAULT_TRANSPARENCY: f64 = 15.0;
 /// Smallest bubble radius.
 pub const MIN_BUBBLE_RADIUS: f64 = 2.0;
+/// Gap between a marker and its label.
+const LABEL_GAP: f64 = 2.0;
+/// Gaps tried for a label that is pushed away from its marker.
+const LABEL_GAPS: [f64; 3] = [LABEL_GAP, 8.0, 14.0];
+/// Opacity of the line from a marker to such a label.
+const LEADER_OPACITY: f64 = 0.5;
 /// Most labels drawn.
 const MAX_LABELS: usize = 2_000;
-/// Gap between tick labels and the plot.
-const TICK_GAP: f64 = 6.0;
 
 /// Marker shape (`bubbles.markerShape`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +95,9 @@ pub enum MarkerShape {
     Diamond,
     Triangle,
 }
+
+/// Half the side of a square marker, as a share of the radius.
+const SQUARE_HALF: f64 = 0.89;
 
 impl MarkerShape {
     /// Parses a shape name (case-insensitive); unknown → circle.
@@ -80,12 +110,21 @@ impl MarkerShape {
         }
     }
 
-    fn path(self, cx: f64, cy: f64, r: f64) -> PathData {
+    /// The shape with squares as wide as the circle.
+    pub(super) fn full_path(self, x: f64, y: f64, r: f64) -> PathData {
+        if self == Self::Square {
+            return self.path(x, y, r / SQUARE_HALF);
+        }
+        self.path(x, y, r)
+    }
+
+    /// Outline of a marker with radius `r`.
+    pub(super) fn path(self, cx: f64, cy: f64, r: f64) -> PathData {
         let mut b = PathBuilder::new();
         match self {
             Self::Circle => return PathData::pie_slice(cx, cy, r, 0.0, 0.0, 360.0),
             Self::Square => {
-                let h = r * 0.89;
+                let h = r * SQUARE_HALF;
                 b.move_to(cx - h, cy - h)
                     .line_to(cx + h, cy - h)
                     .line_to(cx + h, cy + h)
@@ -121,6 +160,7 @@ pub struct Point {
     pub label: String,
     pub y_formatted: String,
     pub color: Color,
+    pub mark: Mark,
 }
 
 /// Points, legend entries and the axis fields of a scatter chart.
@@ -138,16 +178,6 @@ fn number(c: Option<&CellValue>) -> Option<f64> {
     c.filter(|c| c.raw.is_numeric())
         .and_then(|c| c.raw.as_f64())
         .filter(|v| v.is_finite())
-}
-
-fn same_series(a: &ValueColumn, b: &ValueColumn) -> bool {
-    match (&a.series, &b.series) {
-        (None, None) => true,
-        (Some(x), Some(y)) => {
-            x.formatted == y.formatted && (x.raw.total_cmp(&y.raw) == std::cmp::Ordering::Equal)
-        }
-        _ => false,
-    }
 }
 
 fn label_of(c: Option<&CellValue>) -> String {
@@ -204,6 +234,11 @@ pub fn scatter_data(cc: &ChartCtx<'_>) -> ScatterData {
     let colors = cc.data_point_colors();
     let resolver = cc.resolver();
     let palette = series_colors(&colors, data, resolver);
+    let mut siblings: HashMap<Option<&str>, Vec<&ValueColumn>> = HashMap::new();
+    for vc in &cat.values {
+        siblings.entry(series_name(vc)).or_default().push(vc);
+    }
+    let by_legend = data.series.iter().any(|sd| sd.legend_fill.is_some());
     for (s, sd) in data.series.iter().enumerate() {
         let Some(ycol) = cat.values.get(sd.column) else {
             continue;
@@ -211,10 +246,11 @@ pub fn scatter_data(cc: &ChartCtx<'_>) -> ScatterData {
         if !role(ycol.meta_idx, "Y") {
             continue;
         }
+        let same_label = siblings
+            .get(&series_name(ycol))
+            .map_or(&[][..], Vec::as_slice);
         let sibling = |r: &str| {
-            cat.values
-                .iter()
-                .find(|vc| same_series(vc, ycol) && role(vc.meta_idx, r))
+            (same_label.iter()).find(|vc| vc.is_same_series(ycol) && role(vc.meta_idx, r))
         };
         let Some(xcol) = sibling("X") else {
             continue;
@@ -225,32 +261,47 @@ pub fn scatter_data(cc: &ChartCtx<'_>) -> ScatterData {
             out.y_meta = dv.meta(ycol.meta_idx).cloned();
         }
         out.bubbles |= size.is_some();
+        let explicit = colors.scoped_color(&data.series_fields(sd));
+        let own_place = by_legend && sd.legend_fill.is_none() && explicit.is_none();
         let color = palette
             .get(s)
             .copied()
+            .filter(|_| !own_place)
             .unwrap_or_else(|| resolver.data_color(s));
+        let own = series_objects(&cc.visual.visual.objects, &["bubbles", "markers"], data, sd);
+        let own = cc.props.with_objects(&own);
+        let own = own.objects();
+        let transparency = own
+            .number("markers", "transparency")
+            .filter(|t| t.is_finite())
+            .unwrap_or(DEFAULT_TRANSPARENCY);
+        let mark = Mark {
+            outlined: true,
+            shape: MarkerShape::parse(own.text("bubbles", "markerShape").as_deref()),
+            opacity: 1.0 - transparency.clamp(0.0, 100.0) / 100.0,
+        };
         out.legend.push(LegendItem {
+            line: None,
+            mark: Some(mark),
             label: sd
                 .series_label
                 .clone()
                 .unwrap_or_else(|| sd.measure_name.clone()),
             color,
         });
-        for i in 0..n {
+        let all = if sd.rows.is_empty() { 0..n } else { 0..0 };
+        for i in all.chain(sd.rows.iter().copied()) {
             if out.points.len() >= MAX_POINTS {
                 break;
             }
             if !in_frame(i) {
                 continue;
             }
-            let (Some(x), Some(y)) = (number(xcol.values.get(i)), number(ycol.values.get(i)))
-            else {
+            let (Some(x), Some(y)) = (number(xcol.value(i)), number(ycol.value(i))) else {
                 continue;
             };
             let mut fields = data.category_fields(i);
-            if let (Some(meta), Some(v)) = (&data.series_meta, &sd.series_value) {
-                fields.push((meta, v));
-            }
+            fields.extend(data.series_fields(sd));
             let label = details
                 .iter()
                 .filter_map(|k| cat.categories.get(*k))
@@ -262,13 +313,14 @@ pub fn scatter_data(cc: &ChartCtx<'_>) -> ScatterData {
                 index: i,
                 x,
                 y,
-                size: size.and_then(|c| number(c.values.get(i))),
+                size: size.and_then(|c| number(c.value(i))),
                 label,
                 y_formatted: sd.formatted(i).to_owned(),
-                color: sd
-                    .conditional_fill(i)
-                    .or_else(|| colors.scoped_color(&fields))
+                color: colors
+                    .scoped_color(&fields)
+                    .or_else(|| sd.conditional_fill(i))
                     .unwrap_or(color),
+                mark,
             });
         }
     }
@@ -317,50 +369,37 @@ pub fn radii(sd: &ScatterData, max_radius: f64, mode: Option<&str>, factor: f64)
         .collect()
 }
 
+/// Legend value of a column.
+fn series_name(column: &ValueColumn) -> Option<&str> {
+    column.series.as_ref().map(|s| s.formatted.as_str())
+}
+
 /// Data extent of `values`, widened when degenerate.
 fn extent(values: impl Iterator<Item = f64>) -> (f64, f64) {
     let (lo, hi) = scale::value_domain(values, false);
     (lo, hi)
 }
 
-/// Pads `(lo, hi)` by `pad_px` at both ends of a `len_px` long axis.
-fn pad_domain((lo, hi): (f64, f64), pad_px: f64, len_px: f64) -> (f64, f64) {
-    let span = hi - lo;
-    if !(span.is_finite() && span > 0.0 && len_px > 2.0 * pad_px) {
-        return (lo, hi);
-    }
-    let d = span * pad_px / (len_px - 2.0 * pad_px);
-    let (a, b) = (lo - d, hi + d);
-    if a.is_finite() && b.is_finite() {
-        (a, b)
-    } else {
-        (lo, hi)
-    }
+/// `true` for a whole number without a format of its own.
+fn is_plain_whole(field: &ColumnMeta) -> bool {
+    let format = field.format_string.as_deref().map_or("", str::trim);
+    field.data_type == Some(DataType::Int64) && matches!(format, "" | "0")
 }
 
-/// A numeric axis: settings, scale, ticks and labels.
-struct NumAxis {
-    settings: AxisSettings,
-    scale: LinearScale,
-    ticks: Vec<f64>,
-    labels: Vec<String>,
-}
-
-fn tick_labels(
-    ticks: &[f64],
-    style: &NumberStyle,
-    settings: &AxisSettings,
-    culture: &pbi_locale::Culture,
-) -> Vec<String> {
-    let step = match (ticks.first(), ticks.get(1)) {
-        (Some(a), Some(b)) => b - a,
-        _ => 1.0,
-    };
-    let max_abs = ticks.iter().map(|t| t.abs()).fold(0.0, f64::max);
-    ticks
-        .iter()
-        .map(|t| tick_label_in(*t, step, max_abs, style, settings.unit, culture))
-        .collect()
+/// Number of ticks of an axis; a single value gets ticks around it.
+fn tick_count(
+    points: &[Point],
+    value: impl Fn(&Point) -> f64,
+    domain: (f64, f64),
+    length: f64,
+    horizontal: bool,
+) -> usize {
+    let count = scale::tick_count(length, horizontal);
+    let first = points.first().map(&value);
+    match points.iter().all(|p| Some(value(p)) == first) {
+        true => scale::count_around(count, domain),
+        false => count,
+    }
 }
 
 /// Renders a scatter / bubble chart.
@@ -373,116 +412,122 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     let mut area = cc.area;
     if cc.data.series_meta.is_some() {
         let title = cc.data.series_meta.as_ref().map(|m| m.display_name.clone());
-        if let Some(legend) = Legend::read(&cc.props, true, title, sd.legend.clone()) {
+        if let Some(legend) =
+            Legend::read(&cc.props, true, title, sd.legend.clone(), cc.text_side())
+        {
             area = legend.draw(&mut g, area, fonts).plot;
         }
+    } else {
+        area = super::color_scale::draw(cc, &mut g, area);
     }
     if sd.points.is_empty() || area.width < 8.0 || area.height < 8.0 {
         return g;
     }
     let name = |m: &Option<ColumnMeta>| m.as_ref().map(|m| m.display_name.clone());
-    let xs = AxisSettings::read(&cc.props, resolver, "categoryAxis", name(&sd.x_meta), true);
-    let ys = AxisSettings::read(&cc.props, resolver, "valueAxis", name(&sd.y_meta), true);
+    let mut xs = AxisSettings::read(
+        &cc.props,
+        resolver,
+        AxisKind::Category,
+        name(&sd.x_meta),
+        cc.text_side(),
+    );
+    let ys = AxisSettings::read(
+        &cc.props,
+        resolver,
+        AxisKind::Value,
+        name(&sd.y_meta),
+        cc.text_side(),
+    );
     let culture = cc.culture();
     let style = |m: &Option<ColumnMeta>| {
         NumberStyle::from_format_in(m.as_ref().and_then(|m| m.format_string.as_deref()), culture)
     };
+    if !xs.show {
+        xs.gridlines = None;
+    }
     let (x_style, y_style) = (style(&sd.x_meta), style(&sd.y_meta));
     let x_raw = extent(sd.points.iter().map(|p| p.x));
     let y_raw = extent(sd.points.iter().map(|p| p.y));
+    let analytics = Analytics::read(cc);
+    let (x_all, y_all) = (analytics.widen_across(x_raw), analytics.widen(y_raw));
 
-    // Margins from estimated ticks (as the column charts).
-    let lh_x = xs.label_style.line_height();
-    let lh_y = ys.label_style.line_height();
-    let title_h = |a: &AxisSettings| {
-        if a.show && a.title.is_some() {
-            a.title_style.line_height()
+    let top = area.y + PLOT_TOP;
+    let lh_x = line_height(&xs.label_style);
+    let below = match (xs.show, xs.title_room_under()) {
+        (false, title) => (title - TITLE_UNDER_BARE).max(0.0),
+        (true, 0.0) => lh_x + TICK_ROOM,
+        (true, title) => lh_x + title,
+    };
+    let height = (area.bottom() - below - 1.0 - top).max(1.0);
+    let y_count = tick_count(&sd.points, |p| p.y, y_all, height, false);
+    let mut y = axis_with(ys, y_all, &y_style, y_count, culture);
+    let left = y.settings.title_room()
+        + if y.settings.show {
+            labels_width(fonts, &y) + TICK_GAP
+        } else if xs.show && y.settings.title.is_some() {
+            BARE_LEFT
         } else {
             0.0
-        }
-    };
-    let top = if ys.show { lh_y / 2.0 + 2.0 } else { 4.0 };
-    let bottom = title_h(&xs) + if xs.show { lh_x + 4.0 } else { 0.0 };
-    let est_h = (area.height - top - bottom).max(1.0);
-    let y_est = ys.apply_range(y_raw);
-    let y_ticks_est = scale::ticks(y_est.0, y_est.1, scale::tick_count(est_h, false));
-    let y_labels_est = tick_labels(&y_ticks_est, &y_style, &ys, culture);
-    let left = title_h(&ys)
-        + if ys.show {
-            y_labels_est
-                .iter()
-                .map(|l| width(fonts, l, &ys.label_style))
-                .fold(0.0, f64::max)
-                + TICK_GAP
-        } else {
-            4.0
         };
-    let est_w = (area.width - left - 8.0).max(1.0);
-    let x_est = xs.apply_range(x_raw);
-    let x_ticks_est = scale::ticks(x_est.0, x_est.1, scale::tick_count(est_w, true));
-    let right = if xs.show {
-        tick_labels(&x_ticks_est, &x_style, &xs, culture)
-            .last()
-            .map_or(4.0, |l| (width(fonts, l, &xs.label_style) / 2.0).max(4.0))
-    } else {
-        4.0
+    let mut plot = Rect::new(area.x + left, top, (area.width - left).max(1.0), height);
+    let x_count = |width: f64| tick_count(&sd.points, |p| p.x, x_all, width, true);
+    let plain = xs.unit.is_none()
+        && x_all.0.abs().max(x_all.1.abs()) < PLAIN_BELOW
+        && sd.x_meta.as_ref().is_some_and(is_plain_whole);
+    let x_axis = |width: f64| {
+        let mut axis = axis_with(xs.clone(), x_all, &x_style, x_count(width), culture);
+        if plain {
+            let step = match *axis.ticks {
+                [a, b, ..] => b - a,
+                _ => 1.0,
+            };
+            let decimals = decimals_for_step(step);
+            let label = |t: &f64| number_in(*t, decimals, false, culture);
+            axis.labels = axis.ticks.iter().map(label).collect();
+        }
+        axis
     };
-    let plot = Rect::new(
-        area.x + left,
-        area.y + top,
-        (area.width - left - right).max(1.0),
-        est_h,
-    );
+    let mut x = x_axis(plot.width);
+    for _ in 0..2 {
+        let right = match x.labels.last() {
+            Some(last) if x.settings.show => {
+                (width(fonts, last, &x.settings.label_style) / 2.0).ceil()
+            }
+            _ => 0.0,
+        };
+        plot.width = (area.width - left - right).max(1.0);
+        x = x_axis(plot.width);
+    }
 
-    // Marker sizes, then the axis domains padded so markers fit.
     let max_radius = (plot.width.min(plot.height) * 0.075).clamp(6.0, 60.0);
-    let factor = o
-        .number("bubbles", "bubbleSize")
-        .filter(|v| v.is_finite())
-        .map_or(1.0, |v| 2f64.powf(v / 10.0).clamp(0.25, 4.0));
+    let scaling = o.number("bubbles", "bubbleSize").filter(|v| v.is_finite());
+    let factor = if sd.bubbles {
+        scaling.map_or(1.0, |v| 2f64.powf(v / 10.0).clamp(0.25, 4.0))
+    } else {
+        1.0 + SIZE_STEP * scaling.unwrap_or(DEFAULT_SIZE).clamp(-30.0, 30.0)
+    };
     let radii = radii(
         &sd,
         max_radius,
         o.text("bubbles", "markerRangeType").as_deref(),
         factor,
     );
-    let pad = radii.iter().copied().fold(0.0, f64::max) + 2.0;
-    let make_axis = |settings: AxisSettings,
-                     raw: (f64, f64),
-                     len: f64,
-                     horizontal: bool,
-                     style: &NumberStyle,
-                     range: (f64, f64)| {
-        let domain = settings.apply_range(pad_domain(raw, pad, len));
-        let ticks = scale::ticks(domain.0, domain.1, scale::tick_count(len, horizontal));
-        let labels = tick_labels(&ticks, style, &settings, culture);
-        NumAxis {
-            scale: LinearScale::new(domain, range),
-            ticks,
-            labels,
-            settings,
+    let inside = o.bool("bubbles", "preventOverflow").unwrap_or(false);
+    let largest = radii.iter().copied().fold(0.0, f64::max) + OUTLINE / 2.0;
+    let fitted = |axis: &ValueAxis, raw: (f64, f64), length: f64| {
+        let domain = (axis.scale.d0, axis.scale.d1);
+        let free = axis.settings.start.is_none() && axis.settings.end.is_none();
+        if inside && free {
+            room_for_markers(domain, raw, length, largest)
+        } else {
+            domain
         }
     };
-    let x = make_axis(
-        xs,
-        x_raw,
-        plot.width,
-        true,
-        &x_style,
-        (plot.x, plot.right()),
-    );
-    let y = make_axis(
-        ys,
-        y_raw,
-        plot.height,
-        false,
-        &y_style,
-        (plot.bottom(), plot.y),
-    );
+    x.scale = LinearScale::new(fitted(&x, x_raw, plot.width), (plot.x, plot.right()));
+    y.scale = LinearScale::new(fitted(&y, y_raw, plot.height), (plot.bottom(), plot.y));
     draw_axes(&mut g, cc, area, plot, &x, &y);
 
     // Markers: larger first, so small bubbles stay on top.
-    let shape = MarkerShape::parse(o.text("bubbles", "markerShape").as_deref());
     let filled = o.bool("fillPoint", "show").unwrap_or(true);
     let opacity = cc.selection_opacity();
     let mut order: Vec<usize> = (0..sd.points.len()).collect();
@@ -512,9 +557,10 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         {
             pg = pg.with_opacity(*op);
         }
-        let node = PathNode::new(shape.path(cx, cy, r));
+        let node = PathNode::new(p.mark.shape.path(cx, cy, r));
         pg.push(if filled {
-            node.fill(Paint::solid(p.color))
+            node.fill(Paint::new(p.color, p.mark.opacity))
+                .stroke(Stroke::new(p.color, OUTLINE))
         } else {
             node.fill(Paint::new(p.color, 0.0))
                 .stroke(Stroke::new(p.color, 1.5))
@@ -523,170 +569,283 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         placed.push((k, cx, cy, r));
     }
     g.push(marks);
+    analytics.draw_values(&mut g, plot, &y.scale, false);
+    analytics.draw_across(&mut g, plot, &x.scale);
 
-    // Category labels above the markers, data labels right of them.
+    placed.sort_by_key(|(k, ..)| *k);
     let show_cat = o.bool("categoryLabels", "show").unwrap_or(false);
     let labels = DataLabels::read(&cc.props, false);
-    if show_cat || labels.show {
+    if !show_cat && !labels.show {
+        return g;
+    }
+    let mut lg = Group::new().with_class("pbi-data-labels");
+    let mut taken: Vec<Rect> = Vec::new();
+    if show_cat {
         let mut cat_style = o.text_style("categoryLabels", "smallLightLabel");
         if let Some(c) = o.color("categoryLabels", "labelColor") {
             cat_style.color = c;
         }
+        let text = |k: usize| {
+            let label = sd.points.get(k).map_or("", |p| p.label.as_str());
+            tailor(fonts, label, &cat_style, plot.width.min(160.0))
+        };
+        let lh = line_height(&cat_style);
+        let points: Vec<Labelled> = (placed.iter())
+            .map(|&(k, x, y, r)| Labelled {
+                x,
+                y,
+                r,
+                w: width(fonts, &text(k), &cat_style),
+            })
+            .collect();
+        for (at, rect, leader) in category_labels(&points, lh, plot) {
+            let Some((k, ..)) = placed.get(at) else {
+                continue;
+            };
+            if let Some((from, to)) = leader {
+                let mut line = Group::new().with_opacity(LEADER_OPACITY);
+                let ink = Stroke::new(cat_style.color, 1.0);
+                line.line(from.0, from.1, to.0, to.1, ink);
+                lg.push(line);
+            }
+            lg.text(
+                rect.x,
+                baseline_centered(&cat_style, rect.y + lh / 2.0),
+                text(*k),
+                cat_style.clone(),
+                TextAnchor::Start,
+            );
+            taken.push(rect);
+        }
+    }
+    if labels.show {
         let max_abs = sd.points.iter().map(|p| p.y.abs()).fold(0.0, f64::max);
-        let mut lg = Group::new().with_class("pbi-data-labels");
-        let mut taken: Vec<Rect> = Vec::new();
-        let mut count = 0usize;
-        // Draw order: as the markers, smallest last; place labels of the
-        // first points in data order.
-        placed.sort_by_key(|(k, ..)| *k);
-        for (k, cx, cy, r) in &placed {
-            if count >= MAX_LABELS {
+        let lh = line_height(&labels.style);
+        for (k, cx, cy, r) in placed {
+            if taken.len() >= MAX_LABELS {
                 break;
             }
-            let Some(p) = sd.points.get(*k) else { continue };
-            // Candidate boxes: above, right, below, left (category
-            // labels), or right, left, above, below (data labels).
-            let mut try_place = |text: String, style: &crate::text::TextStyle, above: bool| {
-                if text.is_empty() {
-                    return;
-                }
-                let text = tailor(fonts, &text, style, plot.width.min(160.0));
-                let w = width(fonts, &text, style);
-                let lh = style.line_height();
-                let up = Rect::new(cx - w / 2.0, cy - r - 2.0 - lh, w, lh);
-                let down = Rect::new(cx - w / 2.0, cy + r + 2.0, w, lh);
-                let right = Rect::new(cx + r + 3.0, cy - lh / 2.0, w, lh);
-                let left = Rect::new(cx - r - 3.0 - w, cy - lh / 2.0, w, lh);
-                let candidates = if above {
-                    [up, right, down, left]
-                } else {
-                    [right, left, up, down]
-                };
-                // Labels may use the margins above and right of the plot.
-                let fits = |rect: &Rect| {
-                    let inside = rect.x >= plot.x - 0.5
-                        && rect.right() <= area.right() + 0.5
-                        && rect.y >= area.y - 0.5
-                        && rect.bottom() <= plot.bottom() + 0.5;
-                    inside
-                        && !taken.iter().any(|q| {
-                            rect.x < q.right()
-                                && q.x < rect.right()
-                                && rect.y < q.bottom()
-                                && q.y < rect.bottom()
-                        })
-                };
-                let Some(rect) = candidates.into_iter().find(|r| fits(r)) else {
-                    return;
-                };
-                if text.is_empty() {
-                    return;
-                }
-                taken.push(rect);
-                count += 1;
+            let Some(p) = sd.points.get(k) else { continue };
+            let text = data_label_in(
+                p.y,
+                &p.y_formatted,
+                max_abs,
+                &y_style,
+                labels.unit,
+                labels.precision,
+                culture,
+            );
+            let w = width(fonts, &text, &labels.style);
+            let spot = [Side::Right, Side::Left, Side::Above, Side::Below]
+                .into_iter()
+                .map(|side| side.place(cx, cy, r + LABEL_GAP, w, lh))
+                .find(|q| contains(&plot, q) && !taken.iter().any(|t| overlap(q, t)));
+            if let Some(rect) = spot.filter(|_| !text.is_empty()) {
                 lg.text(
                     rect.x,
-                    baseline_centered(style, rect.y + lh / 2.0),
+                    baseline_centered(&labels.style, rect.y + lh / 2.0),
                     text,
-                    style.clone(),
+                    labels.style.clone(),
                     TextAnchor::Start,
                 );
-            };
-            if show_cat {
-                try_place(p.label.clone(), &cat_style, true);
-            }
-            if labels.show {
-                let text = data_label_in(
-                    p.y,
-                    &p.y_formatted,
-                    max_abs,
-                    &style(&sd.y_meta),
-                    labels.unit,
-                    labels.precision,
-                    culture,
-                );
-                try_place(text, &labels.style, false);
+                taken.push(rect);
             }
         }
-        g.push(lg);
     }
+    g.push(lg);
     g
 }
 
-fn draw_axes(g: &mut Group, cc: &ChartCtx<'_>, area: Rect, plot: Rect, x: &NumAxis, y: &NumAxis) {
+/// Where a label stands from its marker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Below,
+    Above,
+    Right,
+    Left,
+    BelowRight,
+    BelowLeft,
+    AboveRight,
+    AboveLeft,
+}
+
+impl Side {
+    /// In the order they are tried.
+    const ALL: [Self; 8] = [
+        Self::Below,
+        Self::Above,
+        Self::Right,
+        Self::Left,
+        Self::BelowRight,
+        Self::BelowLeft,
+        Self::AboveRight,
+        Self::AboveLeft,
+    ];
+
+    /// Rectangle of a label of `w` by `h`, `distance` from the centre of its marker.
+    fn place(self, x: f64, y: f64, distance: f64, w: f64, h: f64) -> Rect {
+        let slant = distance * std::f64::consts::FRAC_1_SQRT_2;
+        let (left, top) = match self {
+            Self::Below => (x - w / 2.0, y + distance),
+            Self::Above => (x - w / 2.0, y - distance - h),
+            Self::Right => (x + distance, y - h / 2.0),
+            Self::Left => (x - distance - w, y - h / 2.0),
+            Self::BelowRight => (x + slant, y + slant),
+            Self::BelowLeft => (x - slant - w, y + slant),
+            Self::AboveRight => (x + slant, y - slant - h),
+            Self::AboveLeft => (x - slant - w, y - slant - h),
+        };
+        Rect::new(left, top, w, h)
+    }
+
+    /// Where the line from the marker ends.
+    fn anchor(self, q: &Rect) -> (f64, f64) {
+        let (mid, center) = (q.x + q.width / 2.0, q.y + q.height / 2.0);
+        match self {
+            Self::Below => (mid, q.y),
+            Self::Above => (mid, q.bottom()),
+            Self::Right | Self::BelowRight => (q.x, center),
+            Self::Left | Self::BelowLeft => (q.right(), center),
+            Self::AboveRight => (q.x, q.bottom()),
+            Self::AboveLeft => (q.right(), q.bottom()),
+        }
+    }
+}
+
+/// A marker with a category label.
+struct Labelled {
+    x: f64,
+    y: f64,
+    r: f64,
+    w: f64,
+}
+
+/// The line from a marker to its label.
+type Leader = ((f64, f64), (f64, f64));
+
+/// Places the category labels: the point, its rectangle and its line.
+fn category_labels(points: &[Labelled], h: f64, plot: Rect) -> Vec<(usize, Rect, Option<Leader>)> {
+    let mut out: Vec<(usize, Rect, Option<Leader>)> = Vec::new();
+    let mut done = vec![false; points.len()];
+    let covers = |q: &Rect, at: usize| {
+        points.iter().enumerate().any(|(i, p)| {
+            i != at
+                && q.x < p.x + p.r
+                && p.x - p.r < q.right()
+                && q.y < p.y + p.r
+                && p.y - p.r < q.bottom()
+        })
+    };
+    let passes = std::iter::once((LABEL_GAP, true)).chain(LABEL_GAPS.map(|gap| (gap, false)));
+    for (gap, alone) in passes {
+        for (i, (p, done)) in points.iter().zip(&mut done).enumerate() {
+            if *done || p.w <= 0.0 || out.len() >= MAX_LABELS {
+                continue;
+            }
+            let sides: &[Side] = if alone { &[Side::Below] } else { &Side::ALL };
+            let spot = sides.iter().find_map(|side| {
+                let q = side.place(p.x, p.y, p.r + gap, p.w, h);
+                let free = contains(&plot, &q) && !out.iter().any(|(_, t, _)| overlap(&q, t));
+                (free && !(alone && covers(&q, i))).then_some((*side, q))
+            });
+            if let Some((side, q)) = spot {
+                *done = true;
+                let leader = (gap > LABEL_GAP).then(|| ((p.x, p.y), side.anchor(&q)));
+                out.push((i, q, leader));
+            }
+        }
+    }
+    out
+}
+
+/// `true` if `q` lies inside `outer`.
+fn contains(outer: &Rect, q: &Rect) -> bool {
+    q.x >= outer.x - 0.5
+        && q.right() <= outer.right() + 0.5
+        && q.y >= outer.y - 0.5
+        && q.bottom() <= outer.bottom() + 0.5
+}
+
+/// `true` if two rectangles overlap.
+fn overlap(a: &Rect, b: &Rect) -> bool {
+    a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
+}
+
+/// Draws gridlines, tick labels and axis titles.
+fn draw_axes(
+    g: &mut Group,
+    cc: &ChartCtx<'_>,
+    area: Rect,
+    plot: Rect,
+    x: &ValueAxis,
+    y: &ValueAxis,
+) {
     let fonts = cc.fonts();
     let mut ax = Group::new().with_class("pbi-axes");
     if let Some(stroke) = &y.settings.gridlines {
         for t in &y.ticks {
-            let py = y.scale.map(*t);
+            let py = y.scale.map(*t) + TICK_OFFSET;
             ax.line(plot.x, py, plot.right(), py, stroke.clone());
         }
     }
     if let Some(stroke) = &x.settings.gridlines {
         for t in &x.ticks {
-            let px = x.scale.map(*t);
-            ax.line(px, plot.y, px, plot.bottom(), stroke.clone());
+            let px = x.scale.map(*t) + TICK_OFFSET;
+            ax.line(px, plot.y - 1.0, px, plot.bottom() + 1.0, stroke.clone());
         }
     }
-    if y.settings.show {
-        let style = &y.settings.label_style;
-        let lh = style.line_height();
-        let mut last: Option<f64> = None;
-        for (t, label) in y.ticks.iter().zip(&y.labels) {
-            let py = y.scale.map(*t);
-            if last.is_some_and(|l| (l - py).abs() < lh * 0.9) {
-                continue;
-            }
-            last = Some(py);
-            ax.text(
-                plot.x - TICK_GAP,
-                baseline_centered(style, py),
-                label.clone(),
-                style.clone(),
-                TextAnchor::End,
-            );
-        }
-        if let Some(title) = &y.settings.title {
-            let ts = &y.settings.title_style;
-            let text = tailor(fonts, title, ts, plot.height);
-            ax.push(rotated_text(
-                &text,
-                ts,
-                area.x + ts.line_height() / 2.0,
-                plot.y + plot.height / 2.0,
-                -90.0,
-            ));
-        }
+    draw_value_labels(&mut ax, y, plot.x - TICK_GAP, TextAnchor::End);
+    if let Some(zoom) = y.settings.zoom {
+        let ends = (plot.y, plot.bottom());
+        zoom.draw_beside(&mut ax, &y.settings, area.x, ends, y.places());
+    }
+    if let Some(zoom) = x.settings.zoom {
+        let ends = (plot.x, plot.right());
+        zoom.draw_under(&mut ax, &x.settings, area.bottom(), ends, fonts, x.places());
+    }
+    if let Some(title) = &y.settings.title {
+        let ts = &y.settings.title_style;
+        ax.push(rotated_text(
+            &tailor(fonts, title, ts, plot.height),
+            ts,
+            area.x + upright_middle(ts) + y.settings.title_shift(),
+            plot.y + plot.height / 2.0,
+            -90.0,
+        ));
     }
     if x.settings.show {
         let style = &x.settings.label_style;
+        let baseline = baseline_centered(
+            style,
+            plot.bottom() + 1.0 + style.size_px() * TICK_CENTER_EM,
+        );
         let mut last_right = f64::NEG_INFINITY;
         for (t, label) in x.ticks.iter().zip(&x.labels) {
-            let px = x.scale.map(*t);
+            let px = x.scale.map(*t) + TICK_OFFSET;
             let w = width(fonts, label, style);
-            if px - w / 2.0 < last_right + 4.0 {
+            if px - w / 2.0 < last_right + 2.0 {
                 continue;
             }
             last_right = px + w / 2.0;
             ax.text(
                 px,
-                plot.bottom() + 2.0 + style.ascent(),
+                baseline,
                 label.clone(),
                 style.clone(),
                 TextAnchor::Middle,
             );
         }
-        if let Some(title) = &x.settings.title {
-            let ts = &x.settings.title_style;
-            let text = tailor(fonts, title, ts, plot.width);
-            ax.text(
-                plot.x + plot.width / 2.0,
-                baseline_centered(ts, area.bottom() - ts.line_height() / 2.0),
-                text,
-                ts.clone(),
-                TextAnchor::Middle,
-            );
-        }
+    }
+    if let Some(title) = &x.settings.title {
+        let ts = &x.settings.title_style;
+        let middle = area.bottom() - line_height(ts) / 2.0 + x.settings.title_shift();
+        ax.text(
+            plot.x + plot.width / 2.0,
+            baseline_centered(ts, middle),
+            tailor(fonts, title, ts, plot.width),
+            ts.clone(),
+            TextAnchor::Middle,
+        );
     }
     g.push(ax);
 }
@@ -709,6 +868,11 @@ mod tests {
                     label: String::new(),
                     y_formatted: String::new(),
                     color: Color::BLACK,
+                    mark: Mark {
+                        outlined: true,
+                        shape: MarkerShape::Circle,
+                        opacity: 1.0,
+                    },
                 })
                 .collect(),
             bubbles: true,

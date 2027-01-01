@@ -30,7 +30,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::scene::{Color, TextAnchor, TextNode};
 
-pub use fonts::{BundledFace, CARLITO_FAMILY, FAMILY, is_calibri, resolve_face, resolve_face_with};
+pub use fonts::{
+    BundledFace, CARLITO_FAMILY, FAMILY, is_calibri, is_din, resolve_face, resolve_face_with,
+};
 
 /// CSS pixels per typographic point.
 pub const PX_PER_PT: f64 = 96.0 / 72.0;

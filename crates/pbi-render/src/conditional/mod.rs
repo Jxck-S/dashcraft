@@ -20,9 +20,7 @@
 //!   `fontColor`, `dataBars`, `icon`. `selector.data[].dataViewWildcard
 //!   .matchingOption` says which cells: `1` values (the default without a
 //!   wildcard), `2` totals and subtotals, `0` both ([`ApplyTo`]).
-//! - Bar, column, pie, donut, treemap, scatter and funnel charts without a
-//!   series (legend) field: `dataPoint.fill`, for every value field or the
-//!   one named by `selector.metadata`.
+//! - Charts: `docs/VISUALS.md`, "Conditional formatting".
 //!
 //! [`CfSpec::parse`] reads them (and lists what it cannot apply in
 //! [`CfSpec::diagnostics`]); the query layer fetches every
@@ -62,14 +60,16 @@
 //!   value, or alone (`IconOnly`), aligned to the `Top` (default),
 //!   `Middle` or `Bottom` of the cell.
 //!
-//! Anything else (other fill rules, `scopeId` selectors, URL icons, series
-//! charts) renders without conditional formatting and is reported as a
-//! diagnostic, never as an error.
+//! Anything else (other fill rules, `scopeId` selectors, URL icons) renders
+//! without conditional formatting and is reported as a diagnostic, never as
+//! an error.
 
 pub mod color;
 mod eval;
 pub mod icons;
+mod legend;
 mod parse;
+mod scope;
 
 use pbi_engine::Value;
 use pbi_model::names::names_eq;
@@ -81,7 +81,11 @@ use crate::scene::{Color, Paint};
 use crate::theme::ThemeResolver;
 
 pub use eval::Stats;
+pub(crate) use eval::{Bounds, literal_gradient};
 pub use icons::{Icon, IconShape};
+pub(crate) use legend::{colors_groups, is_group, legend_visual};
+pub(crate) use parse::{field, per_cell, whole_visual_gradient, whole_visual_rules};
+pub(crate) use scope::{colors_by_category, colors_data_points, needs_points};
 
 /// Which cells a rule formats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,10 +137,18 @@ pub struct CfRule {
 pub enum Action {
     Background(ColorRule),
     FontColor(ColorRule),
-    /// Chart data point fill.
+    /// Chart data point fill (the markers of a line).
     Fill(ColorRule),
+    /// The line of a chart, from point to point.
+    Line(ColorRule),
+    /// The markers of a line.
+    Marker(ColorRule),
+    /// The gradient that a chart shows in place of a legend.
+    Scale(Box<Gradient>),
     DataBars(DataBars),
     Icon(IconRule),
+    /// The value a chart's data label shows instead of its own (input 0).
+    Label,
 }
 
 /// A conditional color.
@@ -405,14 +417,20 @@ pub struct Bar {
 /// The conditional formatting of one cell.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct CellStyle {
-    pub background: Option<Paint>,
+    pub background: Option<Color>,
     pub font: Option<Color>,
     /// Chart data point fill.
-    pub fill: Option<Paint>,
+    pub fill: Option<Color>,
+    /// The line at a data point.
+    pub line: Option<Color>,
+    /// The marker of a data point.
+    pub marker: Option<Color>,
     pub bar: Option<Bar>,
     pub icon: Option<(Icon, IconLayout, IconAlign)>,
     /// Data bars with "show bar only".
     pub hide_text: bool,
+    /// The value a data label shows, with the source's column.
+    pub label: Option<(usize, usize)>,
 }
 
 impl CellStyle {
@@ -467,22 +485,16 @@ pub fn evaluate_cells(
             }
             values.clear();
             values.extend(columns.iter().map(|&c| source.value(c, cell)));
+            let set = |slot: &mut Option<Color>, rule: &ColorRule| {
+                *slot = rule.color(&values, &stats, theme).or(*slot);
+            };
             match &rule.action {
-                Action::Background(r) => {
-                    if let Some(p) = r.paint(&values, &stats, theme) {
-                        style.background = Some(p);
-                    }
-                }
-                Action::FontColor(r) => {
-                    if let Some(p) = r.paint(&values, &stats, theme) {
-                        style.font = Some(p.color);
-                    }
-                }
-                Action::Fill(r) => {
-                    if let Some(p) = r.paint(&values, &stats, theme) {
-                        style.fill = Some(p);
-                    }
-                }
+                Action::Background(r) => set(&mut style.background, r),
+                Action::FontColor(r) => set(&mut style.font, r),
+                Action::Fill(r) => set(&mut style.fill, r),
+                Action::Line(r) => set(&mut style.line, r),
+                Action::Marker(r) => set(&mut style.marker, r),
+                Action::Scale(_) => {}
                 Action::DataBars(b) if !total => {
                     style.hide_text |= b.hide_text;
                     if let Some(v) = values.first()
@@ -492,6 +504,7 @@ pub fn evaluate_cells(
                     }
                 }
                 Action::DataBars(_) => {}
+                Action::Label => style.label = columns.first().map(|&c| (c, cell)),
                 Action::Icon(i) => {
                     if let Some(icon) = i.icon(&values, &stats) {
                         style.icon = Some((icon, i.layout, i.align));

@@ -283,6 +283,9 @@ impl Writer {
             a.push("text-decoration", "underline");
         }
         a.push("fill", t.style.color.to_hex());
+        if t.style.color.a < 255 {
+            a.num("fill-opacity", t.style.color.opacity());
+        }
         match t.anchor {
             TextAnchor::Start => {}
             TextAnchor::Middle => a.push("text-anchor", "middle"),
@@ -319,8 +322,8 @@ fn paint_attrs(a: &mut Attrs, fill: Option<&Paint>, stroke: Option<&Stroke>) {
     match fill {
         Some(p) => {
             a.push("fill", p.color.to_hex());
-            if p.opacity < 1.0 {
-                a.num("fill-opacity", p.opacity.max(0.0));
+            if p.drawn_opacity() < 1.0 {
+                a.num("fill-opacity", p.drawn_opacity().max(0.0));
             }
         }
         None => a.push("fill", "none"),
@@ -328,8 +331,8 @@ fn paint_attrs(a: &mut Attrs, fill: Option<&Paint>, stroke: Option<&Stroke>) {
     if let Some(s) = stroke.filter(|s| s.is_visible()) {
         a.push("stroke", s.color.to_hex());
         a.num("stroke-width", s.width);
-        if s.opacity < 1.0 {
-            a.num("stroke-opacity", s.opacity);
+        if s.drawn_opacity() < 1.0 {
+            a.num("stroke-opacity", s.drawn_opacity());
         }
         let dash: Vec<String> = s
             .dash
@@ -339,6 +342,10 @@ fn paint_attrs(a: &mut Attrs, fill: Option<&Paint>, stroke: Option<&Stroke>) {
             .collect();
         if !dash.is_empty() && s.dash.iter().any(|d| *d > 0.0) {
             a.push("stroke-dasharray", dash.join(" "));
+        }
+        if s.round || s.dash.first() == Some(&0.0) {
+            a.push("stroke-linecap", "round");
+            a.push("stroke-linejoin", "round");
         }
     }
 }

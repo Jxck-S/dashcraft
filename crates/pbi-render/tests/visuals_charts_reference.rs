@@ -76,12 +76,10 @@ fn executive_summary_donut_bar_line_and_kpi() {
     let rendered = render(session, index, page(report, "Executive Summary"));
     let scene = &rendered.scene;
 
-    // Donut: one slice per channel, by value; the slices add up to the
-    // page's Total Sales card.
     let donut = find_visual(&scene.root, DONUT).expect("donut");
     let dv = data(&rendered, DONUT);
     let channels = categories(dv);
-    assert_eq!(channels, ["Retail", "Online", "Outlet"]);
+    assert_eq!(channels, ["Online", "Outlet", "Retail"]);
     assert_eq!(data_points(donut).len(), 3);
     let t = texts(donut);
     assert!(t.contains(&"Channel".to_owned()), "legend title: {t:?}");
@@ -100,19 +98,25 @@ fn executive_summary_donut_bar_line_and_kpi() {
         "{total}"
     );
 
-    // Bar: regions by Total Sales descending, two series (sales, target);
-    // the top bar is the largest and its category label is the topmost.
-    // The categories that do not fit the plot scroll (not drawn).
     let bar = find_visual(&scene.root, BAR).expect("bar");
     let dv = data(&rendered, BAR);
     let regions = categories(dv);
-    assert_eq!(regions, ["Online", "West", "Central", "East", "South"]);
+    assert_eq!(regions, ["Central", "East", "Online", "South", "West"]);
     let mut widths = Vec::new();
     bar_widths(bar, &mut widths);
     let drawn = widths.len();
     assert!(drawn >= 3, "{widths:?}");
     assert_eq!(data_points(bar).len(), 2 * drawn);
-    assert!(widths.windows(2).all(|w| w[0] >= w[1]), "{widths:?}");
+    let sales: Vec<f64> = dv.categorical.as_ref().unwrap().values[0]
+        .values
+        .iter()
+        .take(drawn)
+        .filter_map(|c| c.raw.as_f64())
+        .collect();
+    for (width, value) in widths.iter().zip(&sales) {
+        let scale = widths[0] / sales[0];
+        assert!((width - value * scale).abs() < 0.01, "{widths:?} {sales:?}");
+    }
     let mut labels = Vec::new();
     text_positions(bar, &mut labels);
     let y_of = |s: &str| labels.iter().find(|(_, t)| t == s).map(|(y, _)| *y);
@@ -163,7 +167,7 @@ fn online_pie_has_only_the_mobile_slice() {
     let pie = find_visual(&rendered.scene.root, &pie_id).expect("pie");
     assert_eq!(data_points(pie), [(0, 0)]);
     let t = texts(pie);
-    for s in ["Device", "Mobile", "678", "(100.00%)"] {
+    for s in ["Device", "Mobile", "678 (100%)"] {
         assert!(t.contains(&s.to_owned()), "{s}: {t:?}");
     }
 }

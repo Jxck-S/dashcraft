@@ -72,7 +72,9 @@ fn needs_sorted(rule: &CfRule, input: usize) -> bool {
     match &rule.action {
         Action::Background(ColorRule::Rules(c))
         | Action::FontColor(ColorRule::Rules(c))
-        | Action::Fill(ColorRule::Rules(c)) => cases_need_sorted(c, input),
+        | Action::Fill(ColorRule::Rules(c))
+        | Action::Line(ColorRule::Rules(c))
+        | Action::Marker(ColorRule::Rules(c)) => cases_need_sorted(c, input),
         Action::Icon(IconRule {
             source: IconSource::Rules(c),
             ..
@@ -84,7 +86,7 @@ fn needs_sorted(rule: &CfRule, input: usize) -> bool {
 impl Stats {
     /// Statistics of `columns` (bound inputs of `rule`) over the cells of
     /// `source` that are not totals.
-    pub(super) fn collect(columns: &[usize], source: &dyn CellSource, rule: &CfRule) -> Self {
+    pub(crate) fn collect(columns: &[usize], source: &dyn CellSource, rule: &CfRule) -> Self {
         let n = source.cell_count();
         let inputs = columns
             .iter()
@@ -248,45 +250,123 @@ fn unit(x: f64, lo: f64, hi: f64) -> f64 {
     }
 }
 
+/// Input values of a rule that is evaluated once.
+struct Once<'a>(&'a [Value]);
+
+impl CellSource for Once<'_> {
+    fn cell_count(&self) -> usize {
+        1
+    }
+
+    fn is_total(&self, _cell: usize) -> bool {
+        false
+    }
+
+    fn bind(&self, _input: &super::Input) -> Option<usize> {
+        None
+    }
+
+    fn value(&self, column: usize, _cell: usize) -> Value {
+        self.0.get(column).cloned().unwrap_or_default()
+    }
+}
+
+impl CfRule {
+    /// The color expression of the first case that holds for `inputs` (the values of the
+    /// rule's inputs, in order), else the default.
+    pub(crate) fn color_for(&self, inputs: &[Value]) -> Option<&serde_json::Value> {
+        let Action::Fill(ColorRule::Rules(cases)) = &self.action else {
+            return None;
+        };
+        let columns: Vec<usize> = (0..inputs.len()).collect();
+        cases.pick(inputs, &Stats::collect(&columns, &Once(inputs), self))
+    }
+}
+
+/// The color of a gradient whose input is a literal (`None`: not such a gradient).
+pub(crate) fn literal_gradient(value: &serde_json::Value, theme: &ThemeResolver) -> Option<Color> {
+    let rule = value.pointer("/solid/color/expr/FillRule")?;
+    let input = match crate::theme::literal(rule.get("Input")?)? {
+        LiteralValue::Null => Value::Blank,
+        other => Value::Double(other.as_f64()?),
+    };
+    let x = number(&input);
+    let stats = InputStats {
+        min: x,
+        max: x,
+        sorted: Vec::new(),
+    };
+    let gradient = super::parse::gradient(rule).ok()?;
+    gradient.color(&input, Some(&stats), theme)
+}
+
+/// The smallest, middle (three colors) and largest value of a gradient.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Bounds {
+    pub min: f64,
+    pub mid: Option<f64>,
+    pub max: f64,
+}
+
 impl Gradient {
-    fn paint(&self, v: &Value, stats: Option<&InputStats>, theme: &ThemeResolver) -> Option<Paint> {
+    /// The colors of the gradient with the numbers they stand for. A stop without a number
+    /// takes the smallest or largest input, the middle one the average of both.
+    fn between(&self, stats: Option<&InputStats>) -> Option<Bounds> {
+        let min = self.min.value.or(stats.and_then(|s| s.min))?;
+        let max = self.max.value.or(stats.and_then(|s| s.max))?;
+        let middle = |mid: &super::Stop| mid.value.unwrap_or((min + max) / 2.0);
+        Some(Bounds {
+            min,
+            mid: self.mid.as_ref().map(middle),
+            max,
+        })
+    }
+
+    /// The bounds of the gradient over the formatted cells.
+    pub(crate) fn bounds(&self, stats: &Stats) -> Option<Bounds> {
+        self.between(stats.input(0))
+    }
+
+    /// The color of `v` on the gradient; `None` leaves the usual color.
+    fn color(&self, v: &Value, stats: Option<&InputStats>, theme: &ThemeResolver) -> Option<Color> {
         let x = match v {
             Value::Blank => match &self.nulls {
                 NullColor::AsZero => 0.0,
                 NullColor::NoColor => return None,
-                NullColor::Color(c) => return theme.color(c).map(Paint::solid),
+                NullColor::Color(c) => return theme.color(c),
             },
             v => number(v)?,
         };
-        let lo = self.min.value.or(stats.and_then(|s| s.min))?;
-        let hi = self.max.value.or(stats.and_then(|s| s.max))?;
+        let bounds = self.between(stats)?;
         let c_min = theme.color(&self.min.color)?;
         let c_max = theme.color(&self.max.color)?;
-        let color = match &self.mid {
-            None => lerp(c_min, c_max, unit(x, lo, hi)),
-            Some(mid) => {
-                let m = mid.value.unwrap_or((lo + hi) / 2.0);
+        let (from, to, t) = match (&self.mid, bounds.mid) {
+            (Some(mid), Some(m)) => {
                 let c_mid = theme.color(&mid.color)?;
                 if x <= m {
-                    lerp(c_min, c_mid, unit(x, lo, m))
+                    (c_min, c_mid, unit(x, bounds.min, m))
                 } else {
-                    lerp(c_mid, c_max, unit(x, m, hi))
+                    (c_mid, c_max, unit(x, m, bounds.max))
                 }
             }
+            _ => (c_min, c_max, unit(x, bounds.min, bounds.max)),
         };
-        Some(Paint::solid(color))
+        // Power BI blends opaque colors only and leaves the points between others uncolored.
+        let opaque = from.a == 255 && to.a == 255;
+        match t {
+            0.0 => Some(from),
+            1.0 => Some(to),
+            t => opaque.then(|| lerp(from, to, t)),
+        }
     }
 }
 
 impl ColorRule {
     /// The color of a cell with input values `inputs`.
-    pub fn paint(&self, inputs: &[Value], stats: &Stats, theme: &ThemeResolver) -> Option<Paint> {
+    pub fn color(&self, inputs: &[Value], stats: &Stats, theme: &ThemeResolver) -> Option<Color> {
         match self {
-            ColorRule::Gradient(g) => g.paint(inputs.first()?, stats.input(0), theme),
-            ColorRule::Rules(cases) => cases
-                .pick(inputs, stats)
-                .and_then(|c| theme.color(c))
-                .map(Paint::solid),
+            ColorRule::Gradient(g) => g.color(inputs.first()?, stats.input(0), theme),
+            ColorRule::Rules(cases) => cases.pick(inputs, stats).and_then(|c| theme.color(c)),
             ColorRule::FieldValue => match inputs.first()? {
                 Value::String(s) => parse_css_color(s),
                 _ => None,

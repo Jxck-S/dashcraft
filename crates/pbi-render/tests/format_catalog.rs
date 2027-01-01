@@ -598,6 +598,8 @@ fn changes(world: &World, t: &Target, d: &PropertyDescriptor) -> bool {
     })
 }
 
+const ONE_MEASURE: &str = "Acme's charts of this type have one measure: Power BI shows the color set for it only in a legend";
+
 /// Properties whose effect depends on data the Acme visuals of a type do
 /// not have; they must still change the render of another type they apply
 /// to (same renderer code). `(visual type, object.property or object.*,
@@ -622,6 +624,19 @@ const DATA_DEPENDENT: &[(&str, &str, &str)] = &[
         "stackedColumnChart",
         "labels.*",
         "Acme's stacked column chart (one column per store, a segment per category) has segments shorter than a label line in the default font: no label fits",
+    ),
+    ("clusteredColumnChart", "dataPoint.fill", ONE_MEASURE),
+    ("stackedBarChart", "dataPoint.fill", ONE_MEASURE),
+    ("stackedColumnChart", "dataPoint.fill", ONE_MEASURE),
+    (
+        "hundredPercentStackedBarChart",
+        "dataPoint.fill",
+        ONE_MEASURE,
+    ),
+    (
+        "hundredPercentStackedColumnChart",
+        "dataPoint.fill",
+        ONE_MEASURE,
     ),
     (
         "pieChart",

@@ -5,69 +5,69 @@ expression: dump(&g)
 group .pbi-dashcraft-marimekkochart
   group clip 0,0 520x320
     group .pbi-legend
-      text "Product" 0,16.4 Start 10pt #605E5C bold
-      path 57.6,6.1 9.6x9.6 fill #118DFF
-      text "Boots" 70.2,16.4 Start 10pt #605E5C
-      path 113.6,6.1 9.6x9.6 fill #12239E
-      text "Jackets" 126.2,16.4 Start 10pt #605E5C
-      path 177.7,6.1 9.6x9.6 fill #E66C37
-      text "Packs" 190.3,16.4 Start 10pt #605E5C
-      path 233,6.1 9.6x9.6 fill #6B007B
-      text "Stoves" 245.6,16.4 Start 10pt #605E5C
-      path 294,6.1 9.6x9.6 fill #E044A7
-      text "Tents" 306.6,16.4 Start 10pt #605E5C
-    line 39.2,296 516,296 stroke #C8C6C4 1 dash 1,4
-    text "0%" 33.2,301 End 9pt #605E5C
-    line 39.2,230.5 516,230.5 stroke #C8C6C4 1 dash 1,4
-    text "25%" 33.2,235.4 End 9pt #605E5C
-    line 39.2,164.9 516,164.9 stroke #C8C6C4 1 dash 1,4
-    text "50%" 33.2,169.8 End 9pt #605E5C
-    line 39.2,99.3 516,99.3 stroke #C8C6C4 1 dash 1,4
-    text "75%" 33.2,104.3 End 9pt #605E5C
-    line 39.2,33.7 516,33.7 stroke #C8C6C4 1 dash 1,4
-    text "100%" 33.2,38.7 End 9pt #605E5C
-    rect 39.2,241.5 125.3x54.5 fill #118DFF
-    text "21%" 101.9,273.7 Middle 9pt #FFFFFF
-    rect 39.2,192.2 125.3x49.3 fill #12239E
-    text "19%" 101.9,221.8 Middle 9pt #FFFFFF
-    rect 39.2,140.3 125.3x51.9 fill #E66C37
-    text "20%" 101.9,171.2 Middle 9pt #FFFFFF
-    rect 39.2,83.3 125.3x57 fill #6B007B
-    text "22%" 101.9,116.7 Middle 9pt #FFFFFF
-    rect 39.2,33.7 125.3x49.5 fill #E044A7
-    text "19%" 101.9,63.5 Middle 9pt #FFFFFF
-    text "Central" 102.4,313 Middle 9pt #605E5C
-    rect 165.5,244.2 98.3x51.8 fill #118DFF
-    text "20%" 214.6,275.1 Middle 9pt #FFFFFF
-    rect 165.5,195.6 98.3x48.6 fill #12239E
-    text "19%" 214.6,224.9 Middle 9pt #FFFFFF
-    rect 165.5,143.7 98.3x51.9 fill #E66C37
-    text "20%" 214.6,174.6 Middle 9pt #FFFFFF
-    rect 165.5,85.5 98.3x58.1 fill #6B007B
-    text "22%" 214.6,119.6 Middle 9pt #FFFFFF
-    rect 165.5,33.7 98.3x51.8 fill #E044A7
-    text "20%" 214.6,64.6 Middle 9pt #FFFFFF
-    text "East" 215.1,313 Middle 9pt #605E5C
-    rect 264.8,240.4 138.1x55.6 fill #118DFF
-    text "21%" 333.8,273.2 Middle 9pt #FFFFFF
-    rect 264.8,184.7 138.1x55.7 fill #12239E
-    text "21%" 333.8,217.5 Middle 9pt #FFFFFF
-    rect 264.8,138.2 138.1x46.5 fill #E66C37
-    text "18%" 333.8,166.4 Middle 9pt #FFFFFF
-    rect 264.8,87.1 138.1x51.1 fill #6B007B
-    text "19%" 333.8,117.6 Middle 9pt #FFFFFF
-    rect 264.8,33.7 138.1x53.4 fill #E044A7
-    text "20%" 333.8,65.4 Middle 9pt #FFFFFF
-    text "North" 334.3,313 Middle 9pt #605E5C
-    rect 403.9,239.5 111.1x56.5 fill #118DFF
-    text "22%" 459.4,272.7 Middle 9pt #FFFFFF
-    rect 403.9,183.1 111.1x56.4 fill #12239E
-    text "22%" 459.4,216.3 Middle 9pt #FFFFFF
-    rect 403.9,138 111.1x45.1 fill #E66C37
-    text "17%" 459.4,165.5 Middle 9pt #FFFFFF
-    rect 403.9,87.1 111.1x50.9 fill #6B007B
-    text "19%" 459.4,117.6 Middle 9pt #FFFFFF
-    rect 403.9,33.7 111.1x53.4 fill #E044A7
-    text "20%" 459.4,65.4 Middle 9pt #FFFFFF
-    text "West" 459.9,313 Middle 9pt #605E5C
-    line 39.2,296 516,296 stroke #C8C6C4 1
+      text "Product" 0,20 Start 10pt #605E5C bold
+      path 58.1,10.2 10x10 fill #118DFF
+      text "Boots" 70.2,20 Start 10pt #605E5C
+      path 109.7,10.2 10x10 fill #12239E
+      text "Jackets" 121.8,20 Start 10pt #605E5C
+      path 169.4,10.2 10x10 fill #E66C37
+      text "Packs" 181.5,20 Start 10pt #605E5C
+      path 220.3,10.2 10x10 fill #6B007B
+      text "Stoves" 232.3,20 Start 10pt #605E5C
+      path 276.9,10.2 10x10 fill #E044A7
+      text "Tents" 289,20 Start 10pt #605E5C
+    line 39.2,295.7 516,295.7 stroke #C8C6C4 1 dash 1,4
+    text "0%" 33.2,300.7 End 9pt #605E5C
+    line 39.2,231.5 516,231.5 stroke #C8C6C4 1 dash 1,4
+    text "25%" 33.2,236.5 End 9pt #605E5C
+    line 39.2,167.3 516,167.3 stroke #C8C6C4 1 dash 1,4
+    text "50%" 33.2,172.3 End 9pt #605E5C
+    line 39.2,103.2 516,103.2 stroke #C8C6C4 1 dash 1,4
+    text "75%" 33.2,108.1 End 9pt #605E5C
+    line 39.2,39 516,39 stroke #C8C6C4 1 dash 1,4
+    text "100%" 33.2,43.9 End 9pt #605E5C
+    rect 39.2,242.4 125.3x53.4 fill #118DFF
+    text "21%" 101.9,274 Middle 9pt #FFFFFF
+    rect 39.2,194.1 125.3x48.3 fill #12239E
+    text "19%" 101.9,223.2 Middle 9pt #FFFFFF
+    rect 39.2,143.2 125.3x50.8 fill #E66C37
+    text "20%" 101.9,173.6 Middle 9pt #FFFFFF
+    rect 39.2,87.5 125.3x55.8 fill #6B007B
+    text "22%" 101.9,120.3 Middle 9pt #FFFFFF
+    rect 39.2,39 125.3x48.5 fill #E044A7
+    text "19%" 101.9,68.2 Middle 9pt #FFFFFF
+    text "Central" 102.4,312.7 Middle 9pt #605E5C
+    rect 165.5,245 98.3x50.7 fill #118DFF
+    text "20%" 214.6,275.3 Middle 9pt #FFFFFF
+    rect 165.5,197.4 98.3x47.6 fill #12239E
+    text "19%" 214.6,226.2 Middle 9pt #FFFFFF
+    rect 165.5,146.6 98.3x50.8 fill #E66C37
+    text "20%" 214.6,177 Middle 9pt #FFFFFF
+    rect 165.5,89.7 98.3x56.9 fill #6B007B
+    text "22%" 214.6,123.1 Middle 9pt #FFFFFF
+    rect 165.5,39 98.3x50.7 fill #E044A7
+    text "20%" 214.6,69.3 Middle 9pt #FFFFFF
+    text "East" 215.1,312.7 Middle 9pt #605E5C
+    rect 264.8,241.3 138.1x54.4 fill #118DFF
+    text "21%" 333.8,273.5 Middle 9pt #FFFFFF
+    rect 264.8,186.7 138.1x54.5 fill #12239E
+    text "21%" 333.8,219 Middle 9pt #FFFFFF
+    rect 264.8,141.2 138.1x45.5 fill #E66C37
+    text "18%" 333.8,169 Middle 9pt #FFFFFF
+    rect 264.8,91.2 138.1x50 fill #6B007B
+    text "19%" 333.8,121.2 Middle 9pt #FFFFFF
+    rect 264.8,39 138.1x52.2 fill #E044A7
+    text "20%" 333.8,70.1 Middle 9pt #FFFFFF
+    text "North" 334.3,312.7 Middle 9pt #605E5C
+    rect 403.9,240.4 111.1x55.3 fill #118DFF
+    text "22%" 459.4,273 Middle 9pt #FFFFFF
+    rect 403.9,185.2 111.1x55.2 fill #12239E
+    text "22%" 459.4,217.8 Middle 9pt #FFFFFF
+    rect 403.9,141.1 111.1x44.1 fill #E66C37
+    text "17%" 459.4,168.1 Middle 9pt #FFFFFF
+    rect 403.9,91.3 111.1x49.8 fill #6B007B
+    text "19%" 459.4,121.1 Middle 9pt #FFFFFF
+    rect 403.9,39 111.1x52.3 fill #E044A7
+    text "20%" 459.4,70.1 Middle 9pt #FFFFFF
+    text "West" 459.9,312.7 Middle 9pt #605E5C
+    line 39.2,295.7 516,295.7 stroke #C8C6C4 1

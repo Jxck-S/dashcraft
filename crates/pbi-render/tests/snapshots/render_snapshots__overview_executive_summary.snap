@@ -3,7 +3,7 @@ source: crates/pbi-render/tests/render_snapshots.rs
 expression: text
 ---
 Acme Outfitters - Overview / Executive Summary (FitToPage, 1280×720, 14 visuals)
-page svg: 42943 bytes, fnv1a ce272f477812cde7
+page svg: 42975 bytes, fnv1a b5fca8ec780587f8
 
 923adeb43119cf2eccfc shape 1280×64 at (0, 0): svg 0ba2991a9d328fe6, 0 data points
 
@@ -48,14 +48,13 @@ c9aea193ee9b20c67335 kpi 300×192 at (24, 292): svg db71ca9cb1ef8739, 0 data poi
   | $56,117.00
   | Goal: $56,000 (+0.21%)
 
-569b9ae1b4cfad5aa48d lineChart 600×192 at (340, 292): svg 757f61e68595da3f, 24 data points
+569b9ae1b4cfad5aa48d lineChart 600×192 at (340, 292): svg 1c2b5f63f5590f76, 24 data points
   | Sales by month, this year and last
   | Total Sales
   | Sales PY
   | $0K
-  | $20K
-  | $40K
-  | Total Sales and...
+  | $50K
+  | Total Sales an…
   | Jan
   | Feb
   | Mar
@@ -70,37 +69,38 @@ c9aea193ee9b20c67335 kpi 300×192 at (24, 292): svg db71ca9cb1ef8739, 0 data poi
   | Dec
   | Month
 
-bdf9d92d87bec8350cc4 clusteredColumnChart 300×192 at (956, 292): svg c45eb5e70fc99721, 6 data points
+bdf9d92d87bec8350cc4 clusteredColumnChart 300×192 at (956, 292): svg 2cd9948a27b63893, 6 data points
   | Sales by category
-  | $0K
-  | $50K
-  | $100K
+  | $0.0M
+  | $0.1M
   | Total Sales
-  | Camp
-  | ing
-  | Hikin
-  | g
-  | Paddli
-  | ng
-  | Climbi
-  | ng
-  | Appar
-  | el
-  | (Blank
-  | )
+  | (Blank)
+  | Apparel
+  | Camping
+  | Climbing
+  | Hiking
+  | Paddling
   | Category
+  | $106.20
+  | $72,383.45
+  | $112,059.05
+  | $87,157.05
+  | $89,738.95
 
-c9f87905246642c35687 donutChart 300×208 at (24, 496): svg 1c8bc8c35231adfb, 3 data points
+c9f87905246642c35687 donutChart 300×208 at (24, 496): svg d4592b3ac8d6ff1a, 3 data points
   | Sales by channel
   | Channel
-  | Retail
   | Online
   | Outlet
-  | $225,552.85
-  | $144,596.30 (31...)
+  | Retail
+  | $144,596.30
+  | (31.61%)
   | $87,283.00
+  | (19.08%)
+  | $225,552.85
+  | (49.31%)
 
-ed03ff7722a2eaf64065 clusteredBarChart 600×208 at (340, 496): svg def7ad392473fcb1, 8 data points
+ed03ff7722a2eaf64065 clusteredBarChart 600×208 at (340, 496): svg 82c69ca5ee6be78e, 8 data points
   | Sales and target by region
   | Total Sales
   | Target
@@ -108,20 +108,17 @@ ed03ff7722a2eaf64065 clusteredBarChart 600×208 at (340, 496): svg def7ad392473f
   | $50K
   | $100K
   | $150K
+  | $200K
   | Total Sales and Target
   | Region
-  | Online
-  | West
   | Central
   | East
-  | $144,596.30
-  | $150,000
-  | $102,855.80
-  | $102,500
+  | Online
+  | South
   | $79,537.30
-  | $80,000
   | $66,925.40
-  | $68,000
+  | $144,596.30
+  | $63,517.35
 
 5cd0757711b84d2d8214 actionButton 300×48 at (956, 496): svg a783ff537160bebd, 0 data points
   | Open product detail

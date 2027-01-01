@@ -7,17 +7,29 @@ All notable changes to DashCraft (named pbiview before [ADR-0009](docs/adr/0009-
 ### Added
 
 - Matrices: the outline and tabular layouts (`general.layout`), values on rows, subtotals per level and their position, blank rows between groups, unbanded row headers, saved column widths per header, and expand buttons in column headers.
+- Charts: small multiples, trend and reference lines, zoom sliders, smooth and stepped lines and areas (`lineStyles.lineChartType`), names after the last points of lines, and lines in the legend.
+- Conditional colors per legend value, of lines, areas and their markers, and of combo, waterfall and gauge charts; colors may be transparent, and a gradient shows its color scale in place of the legend. Titles, backgrounds, borders, headers and card values take a gradient, rule or field value over a measure.
+- Azure maps open at their saved centre and zoom.
+- Titles, button texts and the ends of an axis can take their value from a measure.
+- Horizontal bars of numbers or dates get a continuous axis, and the category axis follows `start`, `end` and `invertAxis`.
 - Tables and matrices: columns that grow to fit, `columnFormatting` for headers, values, subtotals and totals separately, decimals per column, a field's own format string, and pictures from values that hold an image data URI.
 
 ### Changed
 
 - Tables and matrices are laid out closer to the Power BI service: cell padding, column widths, sort-arrow strip, row banding from the theme, expand/collapse boxes, scrollbars and conditional-formatting arrows. The total row of a table stays in view while the rows scroll.
+- Charts are laid out closer to the Power BI service: the ends and steps of axes, places, units and decimals of data labels, wrapping and slanting of names, and the sizes of pies, gauges, treemaps, funnels, ribbons and waterfalls ([VISUALS.md](docs/VISUALS.md#places-in-a-chart)).
+- A chart without a saved sort goes by category instead of by value, as in the service; a treemap always goes from large to small.
+- Charts of a page that color by the same field give each value the same color ([VISUALS.md](docs/VISUALS.md#shared-colors-on-a-page)).
 - A matrix without a saved expansion state shows its active row levels expanded, as Power BI does.
 - `SUMMARIZECOLUMNS` evaluates measures that combine aggregations (ratios, `IF`, variables, `CALCULATE` with fixed filters, `SUMX` over a stored table) in one pass over the data for all groups instead of once per group, and leaves out the combinations that have no rows before it evaluates anything. An iterator that calls a measure for every row (`SUMX(Sales, [Total])`) reads the row instead of filtering the model per row. A matrix of 1,000 products by 6 regions with four such measures over 1 million rows takes about half a second (new perf scenario P26); over 100,000 rows it went from 4.8 s to 65 ms. What the one pass does not cover is still evaluated per group.
 
 ### Fixed
 
 - The bands of tables and matrices follow the theme, so rows stay readable on a dark one.
+- Scatter charts draw every legend value, up to 10,000 points, and only line and area charts stop at 60 legend values, so the bars of other charts add up. What is cut is reported with a warning.
+- A measure filter on a chart with a legend judges each series of a category, so the chart no longer stays empty when only some series pass.
+- Label settings of one measure no longer hold for the other measures of a chart, and a measure that only fills a tooltip or a color rule adds no empty categories or series.
+- Stacked areas add negative values to the series below, and the second value axis of a line chart follows `y2Axis`.
 - A matrix keeps its column headers when the grand total is blank, and keeps a group that has a value of its own when its details are blank.
 - `SUMMARIZECOLUMNS` no longer drops a group because of a filter on another table that the measure removes, such as `CALCULATE([Amount], REMOVEFILTERS(Sales))` under a filter on `Sales`.
 - `SUMMARIZECOLUMNS` lists group values like Power BI Desktop: filters (outer ones and filter arguments) restrict a group column only when they reach its table through the expanded table, not by cross-filtering over a bidirectional relationship, with or without expressions (new ground-truth suite `acme-filters`). Slicers list their values with `VALUES`, as Power BI's slicer queries do, so they still cross-filter each other over bidirectional relationships.

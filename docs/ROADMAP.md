@@ -240,9 +240,9 @@ The items below predate the plan; each is annotated with the plan step that now 
 - [x] Highlight interactions (`HighlightFilter` and default highlighting; highlight values in DataViews) (→ M9.1; supported chart types are implemented, with remaining geometry and combo-line fidelity tracked in [GAPS.md](GAPS.md#6-interactions)).
 - [x] Bookmarks and drillthrough (read and apply bookmark state, drillthrough pages and filters); report-page tooltips (→ M9.5, M9.4, M9.3; remaining unsupported bookmark states are documented in [GAPS.md](GAPS.md#6-interactions)).
 - [ ] Pie and donut slice separators: adjacent slices with the same color (a conditional color, or repeated `dataPoint` colors) merge into one wedge; draw the service's thin separators between slices (→ M21.8).
-- [ ] Conditional formats of column headers, totals, titles, card callouts, gauges and KPIs (reported "not applied" today, [VISUALS.md](VISUALS.md#conditional-formatting)) (→ M21.7).
-- [ ] Per-legend conditional chart colors (a measure colors each legend value) and conditional colors of line, area, combo, waterfall and gauge charts (→ M21.7).
-- [ ] Expression-based titles and other `fx` text properties (titles, subtitles, button text from a measure) (→ M21.7).
+- [x] Conditional formats of column headers, totals, titles, card callouts, gauges and KPIs, over measures and aggregations; rules over columns are left ([VISUALS.md](VISUALS.md#conditional-formatting)) (→ M21.7).
+- [x] Per-legend conditional chart colors (a measure colors each legend value) and conditional colors of line, area, combo, waterfall and gauge charts (→ M21.7).
+- [x] Expression-based titles and other `fx` text properties (titles, subtitles, button text from a measure) (→ M21.7).
 - [x] Synced slicers (`syncGroup`): selections copied across the sync group (→ M9.6).
 - [x] Draggable range / relative-date slicers (→ M9.7; Desktop's exact relative-time rounding and calendar popup remain in GAPS).
 - [ ] DIN- and Calibri-metric fonts under a permissive license, to close the remaining golden-image gaps (→ M31.6).

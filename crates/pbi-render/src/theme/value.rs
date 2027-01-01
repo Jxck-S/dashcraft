@@ -50,11 +50,12 @@ pub fn as_bool(value: &Value) -> Option<bool> {
     }
 }
 
-/// Numeric value (`12`, `"12D"`, `"221L"`, `"2.5M"`, numeric text). Non-finite
-/// numbers yield `None`.
+/// Numeric value (`12`, `"12D"`, `"221L"`, `"2.5M"`, numeric text), or the serial day of a date
+/// (`datetime'2026-01-03T00:00:00'`). Non-finite numbers yield `None`.
 pub fn as_number(value: &Value) -> Option<f64> {
     let n = match literal(value)? {
         LiteralValue::Text(s) => s.trim().parse::<f64>().ok()?,
+        LiteralValue::DateTime(s) => crate::query::parse_datetime(&s)?.as_f64()?,
         other => other.as_f64()?,
     };
     n.is_finite().then_some(n)
@@ -85,6 +86,10 @@ mod tests {
         assert_eq!(as_number(&json!(12)), Some(12.0));
         assert_eq!(as_number(&json!(1.5)), Some(1.5));
         assert_eq!(as_number(&json!("12D")), Some(12.0));
+        assert_eq!(
+            as_number(&lit("datetime'2026-01-03T12:00:00'")),
+            Some(46_025.5)
+        );
         assert_eq!(as_number(&json!("12")), Some(12.0));
         assert_eq!(as_text(&lit("'Segoe UI'")).as_deref(), Some("Segoe UI"));
         assert_eq!(as_text(&json!("'Segoe UI'")).as_deref(), Some("Segoe UI"));

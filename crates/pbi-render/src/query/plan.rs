@@ -678,6 +678,18 @@ pub(crate) struct SortKey {
 pub(crate) fn sort_keys(visual: &Visual, fields: &[PlannedField]) -> (Vec<SortKey>, Vec<String>) {
     let mut keys = Vec::new();
     let mut missing = Vec::new();
+    let size = |f: &PlannedField| f.meta.roles.iter().any(|r| r == "Values");
+    if let Some(field) = fields
+        .iter()
+        .position(size)
+        .filter(|_| visual.visual_type == "treemap")
+    {
+        keys.push(SortKey {
+            field,
+            descending: true,
+        });
+        return (keys, missing);
+    }
     for s in &visual.sort {
         match fields.iter().position(|f| same_field(&f.field, &s.field)) {
             Some(i) => {
@@ -692,20 +704,6 @@ pub(crate) fn sort_keys(visual: &Visual, fields: &[PlannedField]) -> (Vec<SortKe
         }
     }
     (keys, missing)
-}
-
-/// Visual types whose default order is by the first value, descending.
-/// Waterfalls are not: the service shows their categories in ascending
-/// (chronological) order.
-pub(crate) fn sorts_by_value_by_default(visual_type: &str) -> bool {
-    let t = visual_type.to_ascii_lowercase();
-    t.contains("bar")
-        || t.contains("column")
-        || t.contains("pie")
-        || t.contains("donut")
-        || t.contains("funnel")
-        || t.contains("treemap")
-        || t.contains("ribbon")
 }
 
 #[cfg(test)]
@@ -816,16 +814,6 @@ mod tests {
         );
         assert_eq!(query_ref_aggregation("Orders.Order count"), None);
         assert_eq!(query_ref_aggregation("Foo(T.C)"), None);
-    }
-
-    #[test]
-    fn default_sorts() {
-        assert!(sorts_by_value_by_default("clusteredBarChart"));
-        assert!(sorts_by_value_by_default("pieChart"));
-        assert!(sorts_by_value_by_default("funnel"));
-        assert!(!sorts_by_value_by_default("lineChart"));
-        assert!(!sorts_by_value_by_default("waterfallChart"));
-        assert!(!sorts_by_value_by_default("scatterChart"));
     }
 
     #[test]

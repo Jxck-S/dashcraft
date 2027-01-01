@@ -389,6 +389,12 @@ impl<'a, H: ResourceHost> StreamEmitter<'a, H> {
         }
 
         let c = t.style.color;
+        if c.a < 255 {
+            let alpha = c.opacity();
+            let gs = self.host.register_gstate(alpha, alpha);
+            self.used.gstates.insert(alpha_key(alpha, alpha));
+            let _ = writeln!(self.out, "q\n/{gs} gs");
+        }
         let _ = writeln!(
             self.out,
             "{} {} {} rg\nBT",
@@ -432,6 +438,9 @@ impl<'a, H: ResourceHost> StreamEmitter<'a, H> {
             );
         }
 
+        if c.a < 255 {
+            self.out.push_str("Q\n");
+        }
         if t.clip.is_some() {
             self.out.push_str("Q\n");
         }
@@ -466,11 +475,12 @@ impl<'a, H: ResourceHost> StreamEmitter<'a, H> {
     }
 
     fn begin_paint_state(&mut self, fill: Option<&Paint>, stroke: Option<&Stroke>) -> bool {
-        let fill_alpha = fill.map_or(1.0, |p| p.opacity);
-        let stroke_alpha = stroke.map_or(1.0, |s| s.opacity);
+        let fill_alpha = fill.map_or(1.0, Paint::drawn_opacity);
+        let stroke_alpha = stroke.map_or(1.0, Stroke::drawn_opacity);
         let has_alpha = fill_alpha < 1.0 - 1e-6 || stroke_alpha < 1.0 - 1e-6;
         let has_dash = stroke.is_some_and(|s| has_visible_dash(&s.dash));
-        let needs_q = has_alpha || has_dash;
+        let round = stroke.is_some_and(|s| s.round || s.dash.first() == Some(&0.0));
+        let needs_q = has_alpha || has_dash || round;
         if needs_q {
             self.out.push_str("q\n");
         }
@@ -499,6 +509,9 @@ impl<'a, H: ResourceHost> StreamEmitter<'a, H> {
                 fmt_num(f64::from(s.color.b) / 255.0),
                 fmt_num(s.width),
             );
+            if round {
+                self.out.push_str("1 J\n1 j\n");
+            }
             if has_dash {
                 let dash: Vec<String> = s
                     .dash

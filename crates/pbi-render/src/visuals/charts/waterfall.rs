@@ -34,19 +34,20 @@
 
 use crate::scene::{Color, Group, Paint, Rect, RectNode, Stroke, TextAnchor};
 
+use super::bar::overlaps;
 use super::cartesian::{self, Spec};
 use super::format::{NumberStyle, data_label_in};
-use super::labels::{DataLabels, baseline_centered, prefers_white_text, width};
+use super::labels::{DataLabels, LABEL_DROP_EM, line_height, prefers_white_text, width};
 use super::legend::{Legend, LegendItem};
 use super::scale;
 use super::{ChartCtx, ChartData};
 
 /// Default `breakdown.maxBreakdowns`.
 pub const DEFAULT_MAX_BREAKDOWNS: usize = 5;
-/// Label of the grand total column.
-pub const TOTAL_LABEL: &str = "Total";
-/// Label of the column grouping the smaller breakdown changes.
-pub const OTHER_LABEL: &str = "Other";
+/// Gap between a label inside a column and its end.
+const INSIDE_END: f64 = 6.0;
+/// Room a label inside a column needs beside its text.
+const INSIDE_SIDES: f64 = 5.0;
 
 /// What a column shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -130,7 +131,7 @@ pub fn steps(data: &ChartData, max_breakdowns: usize) -> Vec<Step> {
                 }),
             }
         }
-        out.push(step(TOTAL_LABEL.to_owned(), StepKind::Total, 0.0, running));
+        out.push(step("Total".to_owned(), StepKind::Total, 0.0, running));
         return out;
     }
     // Breakdown: category totals joined by per-breakdown changes.
@@ -179,7 +180,7 @@ pub fn steps(data: &ChartData, max_breakdowns: usize) -> Vec<Step> {
                             .unwrap_or_default();
                         (label, change_kind(d), (s, k))
                     }
-                    None => (OTHER_LABEL.to_owned(), StepKind::Other, (pillar, k)),
+                    None => ("Other".to_owned(), StepKind::Other, (pillar, k)),
                 };
                 out.push(Step {
                     hit: Some(hit),
@@ -254,25 +255,33 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     let mut area = cc.area;
     let mut items = vec![
         LegendItem {
+            line: None,
+            mark: None,
             label: "Increase".to_owned(),
             color: colors.increase,
         },
         LegendItem {
+            line: None,
+            mark: None,
             label: "Decrease".to_owned(),
             color: colors.decrease,
         },
         LegendItem {
-            label: TOTAL_LABEL.to_owned(),
+            line: None,
+            mark: None,
+            label: "Total".to_owned(),
             color: colors.total,
         },
     ];
     if steps.iter().any(|s| s.kind == StepKind::Other) {
         items.push(LegendItem {
-            label: OTHER_LABEL.to_owned(),
+            line: None,
+            mark: None,
+            label: "Other".to_owned(),
             color: colors.other,
         });
     }
-    if let Some(legend) = Legend::read(&cc.props, true, None, items) {
+    if let Some(legend) = Legend::read(&cc.props, true, None, items, cc.text_side()) {
         area = legend.draw(&mut g, area, fonts).plot;
     }
     if area.is_empty() {
@@ -283,9 +292,13 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         categories: steps.iter().map(|s| s.label.clone()).collect(),
         category_values: vec![Vec::new(); steps.len()],
         category_metas: data.category_metas.clone(),
+        category_levels: Vec::new(),
         series: data.series.iter().take(1).cloned().collect(),
         series_meta: None,
+        outer_series_metas: Vec::new(),
+        scale: None,
         truncated: data.truncated,
+        rows: Vec::new(),
     };
     let wcc = ChartCtx {
         data: &columns,
@@ -296,13 +309,21 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         data.series.first().and_then(|s| s.format_string.as_deref()),
         culture,
     );
+    let levels = steps
+        .iter()
+        .flat_map(|s| [(s.kind != StepKind::Total).then_some(s.from), Some(s.to)])
+        .flatten();
     let spec = Spec {
-        domain: scale::value_domain(steps.iter().flat_map(|s| [s.from, s.to]), true),
+        domain: scale::value_domain(levels, data.series_meta.is_none()),
         domain2: None,
         style: style.clone(),
         style2: NumberStyle::default(),
         allow_continuous: false,
         bars: true,
+        above: None,
+        below: None,
+        single: false,
+        marker: 0.0,
     };
     let layout = cartesian::layout(&wcc, area, &spec);
     layout.draw_axes(&wcc, &mut g);
@@ -310,8 +331,8 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     let opacity = cc.selection_opacity();
     let connector = Stroke::new(
         cc.resolver()
-            .named_color("foregroundNeutralSecondary")
-            .unwrap_or(Color::rgb(0x60, 0x5E, 0x5C)),
+            .named_color("foregroundNeutralTertiary")
+            .unwrap_or(Color::rgb(0xB3, 0xB0, 0xAD)),
         1.0,
     );
     let mut connectors = Group::new().with_class("pbi-connectors");
@@ -319,14 +340,14 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
     let visible = layout.x.visible(steps.len());
     let mut previous: Option<(f64, f64)> = None;
     for j in visible.clone() {
-        let (Some(s), Some((x, w))) = (steps.get(j), layout.x.bar_slot(j)) else {
+        let (Some(s), Some((x, w))) = (steps.get(j), layout.x.bar_slot(cc, j)) else {
             continue;
         };
         if let Some((px, level)) = previous {
             let ly = y(level);
-            connectors.line(px, ly, x, ly, connector.clone());
+            connectors.line(px, ly, x + w, ly, connector.clone());
         }
-        previous = Some((x + w, s.to));
+        previous = Some((x, s.to));
         if s.blank {
             continue;
         }
@@ -346,16 +367,17 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
         col.push(RectNode::new(rect).fill(Paint::solid(colors.of(s.kind))));
         bars.push(col);
     }
-    g.push(connectors);
     g.push(bars);
+    g.push(connectors);
 
-    let labels = DataLabels::read(&cc.props, false);
+    let labels = DataLabels::read(&cc.props, false).in_chart(cc.text_side());
     if labels.show {
         let max_abs = steps.iter().map(|s| s.value.abs()).fold(0.0, f64::max);
-        let lh = labels.style.line_height();
+        let lh = line_height(&labels.style);
         let mut lg = Group::new().with_class("pbi-data-labels");
+        let mut placed = Vec::new();
         for j in visible {
-            let (Some(s), Some((x, w))) = (steps.get(j), layout.x.bar_slot(j)) else {
+            let (Some(s), Some((x, w))) = (steps.get(j), layout.x.bar_slot(cc, j)) else {
                 continue;
             };
             if s.blank {
@@ -370,34 +392,51 @@ pub fn render(cc: &ChartCtx<'_>) -> Group {
                 labels.precision,
                 culture,
             );
-            if text.is_empty() || width(fonts, &text, &labels.style) > w + 6.0 {
+            if text.is_empty() {
                 continue;
             }
+            let tw = width(fonts, &text, &labels.style);
             let (top, bottom) = (y(s.from.max(s.to)), y(s.from.min(s.to)));
             let up = s.value >= 0.0;
             let outside = if up {
-                top - 2.0 - lh / 2.0
+                top - labels.offset - 0.433 * labels.style.size_px()
             } else {
-                bottom + 2.0 + lh / 2.0
+                bottom + labels.offset + 0.442 * labels.style.size_px()
             };
-            let fits = outside - lh / 2.0 >= layout.plot.y - 0.5
-                && outside + lh / 2.0 <= layout.plot.bottom() + 0.5;
+            let highest = layout.plot.y + labels.style.size_px() / 2.0;
+            let fits = outside >= highest - 1.0 && outside <= layout.plot.bottom();
             let (cy, st) = if fits {
                 (outside, labels.style.clone())
-            } else if bottom - top >= lh + 2.0 {
+            } else if bottom - top >= lh + 2.0 && tw + INSIDE_SIDES <= w {
                 let mut st = labels.style.clone();
                 st.color = if prefers_white_text(colors.of(s.kind)) {
                     Color::WHITE
                 } else {
                     Color::rgb(0x25, 0x24, 0x23)
                 };
-                ((top + bottom) / 2.0, st)
+                let from_end = INSIDE_END + lh / 2.0;
+                (
+                    if up {
+                        top + from_end
+                    } else {
+                        bottom - from_end
+                    },
+                    st,
+                )
+            } else if up {
+                (highest, labels.style.clone())
             } else {
                 continue;
             };
+            let px = st.size_px();
+            let rect = Rect::new(x + w / 2.0 - tw / 2.0, cy - px / 2.0, tw, px);
+            if overlaps(&rect, &placed) {
+                continue;
+            }
+            placed.push(rect);
             lg.text(
                 x + w / 2.0,
-                baseline_centered(&st, cy),
+                cy + LABEL_DROP_EM * st.size_px(),
                 text,
                 st,
                 TextAnchor::Middle,

@@ -37,6 +37,7 @@ use crate::theme::{PropLookup, ThemeResolver};
 
 use super::VisualCtx;
 use super::button::{ButtonAction, button_shape};
+use super::charts::SharedColors;
 use super::common::{ellipsize, family_metrics, text_node};
 
 /// What navigators can list: the report's pages and bookmarks, the page
@@ -50,6 +51,9 @@ pub struct Navigation {
     pub bookmarks: Vec<NavBookmark>,
     /// Internal name of the bookmark applied last, if any.
     pub active_bookmark: Option<String>,
+    /// The theme colors that the charts of the page share.
+    #[serde(skip)]
+    pub colors: SharedColors,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -75,6 +79,7 @@ pub static EMPTY: Navigation = Navigation {
     pages: Vec::new(),
     bookmarks: Vec::new(),
     active_bookmark: None,
+    colors: SharedColors::NONE,
 };
 
 impl Navigation {
@@ -113,6 +118,7 @@ impl Navigation {
             pages,
             bookmarks,
             active_bookmark: active_bookmark.map(str::to_owned),
+            colors: SharedColors::NONE,
         }
     }
 }

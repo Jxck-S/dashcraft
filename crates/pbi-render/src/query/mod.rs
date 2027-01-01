@@ -112,12 +112,11 @@
 //!
 //! **Sorting.** `sortDefinition` (fields of the visual; a column's model
 //! `sortByColumn` is honoured), or the order a bookmark set
-//! ([`InteractionState::sort`]). Defaults: bar/column/pie/donut/funnel/
-//! treemap/waterfall/ribbon charts by the first value descending; other
-//! charts by category ascending; tables by the first column (ascending, or
-//! descending for a value); slicers and matrix row and column levels
-//! ascending (by the sort-by column when the model sets one). Series
-//! are ordered ascending. Text sorts case-insensitively, BLANK first.
+//! ([`InteractionState::sort`]). Defaults: charts by
+//! category ascending, a treemap always by its value descending; tables
+//! by the first column (ascending, or descending for a value); slicers
+//! and matrix row and column levels ascending (by the sort-by column when
+//! the model sets one). Series are ordered ascending. Text sorts case-insensitively, BLANK first.
 //!
 //! # Filter support
 //!
@@ -163,6 +162,7 @@
 //!   sampling algorithms.
 
 pub mod bookmark;
+mod bound;
 mod context;
 pub mod drill;
 pub mod drillthrough;
@@ -188,6 +188,8 @@ use serde::Serialize;
 
 pub use crate::dataview::{DataView, QueryWarning, WarningScope};
 pub use bookmark::{BookmarkEffect, apply_bookmark};
+pub use bound::BoundProperty;
+pub(crate) use bound::{bound_page, takes_one_color};
 pub(crate) use drill::expansion_state;
 pub use drill::{
     DrillAction, DrillInfo, DrillState, DrillStep, drill, drill_filters_others, drill_info,
@@ -213,6 +215,11 @@ pub use tooltip::{TooltipPage, tooltip_page, tooltip_state, visual_tooltip_page}
 
 use filter::ColumnRef as Col;
 
+/// Default of [`QueryLimits::max_categories`].
+const MAX_CATEGORIES: usize = 1_000;
+/// Default of [`QueryLimits::max_cells`].
+const MAX_CELLS: usize = 1_000_000;
+
 /// Query limits and cancellation.
 #[derive(Debug, Clone)]
 pub struct QueryLimits {
@@ -220,18 +227,53 @@ pub struct QueryLimits {
     pub max_rows: usize,
     /// Categories of a chart, columns of a matrix (default 1 000).
     pub max_categories: usize,
-    /// Series of a chart (default 60).
+    /// Points of a scatter chart, over all its series (default 10 000). A `max_categories` under
+    /// its default holds for them too.
+    pub max_points: usize,
+    /// Series of a line or area chart (default 60). Other charts show every series, up to
+    /// [`max_points`](Self::max_points) or [`max_cells`](Self::max_cells); all but a scatter chart
+    /// show this number at least.
     pub max_series: usize,
+    /// Values of all series of a chart together (default 1 000 000).
+    pub max_cells: usize,
     /// Cancels the evaluation (the visual then fails with `cancelled`).
     pub cancel: CancellationToken,
+}
+
+impl QueryLimits {
+    /// Most categories of a visual type: scatter charts have a limit of their own.
+    fn categories_of(&self, visual_type: &str) -> usize {
+        if visual_type != "scatterChart" {
+            self.max_categories
+        } else if self.max_categories < MAX_CATEGORIES {
+            self.max_points.min(self.max_categories)
+        } else {
+            self.max_points
+        }
+    }
+
+    /// Most series of a visual type, given the number of cells each takes.
+    fn series_of(&self, visual_type: &str, cells: usize) -> usize {
+        if matches!(visual_type, "lineChart" | "areaChart" | "stackedAreaChart") {
+            return self.max_series;
+        }
+        if visual_type == "scatterChart" {
+            return self.max_points;
+        }
+        (self.max_cells / cells.max(1))
+            .min(self.max_points)
+            .max(self.max_series)
+    }
 }
 
 impl Default for QueryLimits {
     fn default() -> Self {
         Self {
             max_rows: 30_000,
-            max_categories: 1_000,
+            max_categories: MAX_CATEGORIES,
+            max_points: 10_000,
             max_series: 60,
+            max_cells: MAX_CELLS,
             cancel: CancellationToken::new(),
         }
     }
@@ -510,7 +552,11 @@ impl QueryEnv {
             _ => std::borrow::Cow::Borrowed(visual),
         };
         let drilled = drill::drilled_visual(&sorted, state);
-        exec::run_visual_with_base(self, report, page, &drilled, state, limits, page_base)
+        let mut data =
+            exec::run_visual_with_base(self, report, page, &drilled, state, limits, page_base)?;
+        self.query_legend(report, page, &drilled, state, limits, page_base, &mut data);
+        self.bind_properties(report, page, visual, state, limits, page_base, &mut data);
+        Ok(data)
     }
 
     /// See [`query_page`].
